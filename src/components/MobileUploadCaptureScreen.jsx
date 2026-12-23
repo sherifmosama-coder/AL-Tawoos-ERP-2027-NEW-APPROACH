@@ -48,6 +48,12 @@ export default function MobileUploadCaptureScreen({ sessionId = '', isAr = true,
     setIsUploading(true);
     setErrorMsg('');
     try {
+      // Broadcast active upload state so desktop immediately shows the animated PeacockLoader
+      updateDoc(doc(db, 'mobile_upload_sessions', sessionId), {
+        status: 'uploading',
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+
       const processed = [];
       for (const f of files) {
         const res = await fileToDataUrl(f);
@@ -65,11 +71,21 @@ export default function MobileUploadCaptureScreen({ sessionId = '', isAr = true,
       if (processed.length > 0) {
         await updateDoc(doc(db, 'mobile_upload_sessions', sessionId), {
           files: arrayUnion(...processed),
+          status: 'uploaded',
           updatedAt: serverTimestamp(),
         });
+      } else {
+        updateDoc(doc(db, 'mobile_upload_sessions', sessionId), {
+          status: 'idle',
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
       }
     } catch (err) {
       console.error('Mobile capture upload failed:', err);
+      updateDoc(doc(db, 'mobile_upload_sessions', sessionId), {
+        status: 'error',
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
       setErrorMsg(
         err?.message ||
           (isAr ? 'تعذر رفع الملف. حاول مرة أخرى.' : 'Upload failed. Please try again.')
@@ -137,6 +153,15 @@ export default function MobileUploadCaptureScreen({ sessionId = '', isAr = true,
             {errorMsg && (
               <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
                 {errorMsg}
+              </div>
+            )}
+
+            {isUploading && (
+              <div className="p-4 rounded-2xl bg-brand-50/70 border border-brand-200 flex flex-col items-center justify-center gap-2.5 text-center">
+                <PeacockLoader size="md" />
+                <p className="text-xs font-black text-brand-900">
+                  {isAr ? 'جاري ضغط وإرسال المرفق إلى الكمبيوتر...' : 'Compressing & sending attachment to desktop...'}
+                </p>
               </div>
             )}
 

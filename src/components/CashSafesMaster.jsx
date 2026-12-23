@@ -1635,10 +1635,10 @@ export default function CashSafesMaster({
                                 <div className="absolute z-30 bottom-full mb-1.5 start-0 hidden group-hover:block w-48 p-2 bg-slate-900 text-white text-[10px] rounded-xl shadow-xl pointer-events-none whitespace-normal">
                                   <div className="font-extrabold">
                                     {tx.taxDocumentType === 'taxable'
-                                      ? (isAr ? 'مستند ضريبي رسمي (فاتورة)' : 'Official Tax Invoice')
+                                      ? (isAr ? 'فاتورة' : 'Invoice')
                                       : tx.taxDocumentType === 'non_taxable'
-                                      ? (isAr ? 'إيصال عرفي / غير خاضع للضريبة' : 'Informal Receipt')
-                                      : (isAr ? 'بدون مستند ضريبي' : 'No Tax Document')}
+                                      ? (isAr ? 'إيصال استلام' : 'Receipt')
+                                      : (isAr ? 'بدون مستند' : 'No Document')}
                                   </div>
                                   {tx.taxDetails?.invoiceNumber && (
                                     <div className="text-slate-300 font-mono mt-0.5">

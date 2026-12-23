@@ -1231,6 +1231,7 @@ service cloud.firestore {
             'label',
             'accept',
             'multiple',
+            'status',
             'files',
             'createdBy',
             'createdAt',
@@ -1242,6 +1243,7 @@ service cloud.firestore {
           isValidOptionalStringOrNull(data, 'label', 0, 200) &&
           isValidOptionalStringOrNull(data, 'accept', 0, 200) &&
           isValidOptionalBool(data, 'multiple') &&
+          isValidOptionalStringOrNull(data, 'status', 0, 32) &&
           'files' in data &&
           isValidList(data.files, 10) &&
           isValidOptionalStringOrNull(data, 'createdBy', 0, 128) &&

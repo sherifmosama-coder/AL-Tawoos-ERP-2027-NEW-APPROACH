@@ -49,6 +49,7 @@ import AdaptiveSelect from './banks/AdaptiveSelect';
 import FilterToggleButton from './FilterToggleButton';
 import WhtNotePrintSlip from './WhtNotePrintSlip';
 import SupplierPaymentPrintSlip from './SupplierPaymentPrintSlip';
+import ConsolidatedGrnPaymentPrintSlip from './ConsolidatedGrnPaymentPrintSlip';
 import AttachmentViewerModal from './AttachmentViewerModal';
 import { partitionRecordAttachments } from '../utils/printedReceiptArchiveHelpers';
 import FolderTabs from './FolderTabs';
@@ -224,6 +225,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
   // Supplier Payment Acknowledgment Printout & Preview State
   const [activePaymentSlip, setActivePaymentSlip] = useState(null);
+  const [activeConsolidatedGrnSlip, setActiveConsolidatedGrnSlip] = useState(null);
   const [previewAttachmentState, setPreviewAttachmentState] = useState({ att: null, recordAttachments: [] });
   const [pendingPrintRequest, setPendingPrintRequest] = useState(() => {
     const pre = typeof window !== 'undefined' ? window.__appFocusDuesTracking : null;
@@ -236,6 +238,18 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     const hp = getScopedHashParams(['dues_tracking', 'dues']);
     const pv = hp.get('printVoucher');
     return pv ? { id: pv, src: hp.get('printSrc') || '' } : null;
+  });
+  const [pendingConsolidatedRequest, setPendingConsolidatedRequest] = useState(() => {
+    const pre = typeof window !== 'undefined' ? window.__appFocusDuesTracking : null;
+    if (pre?.printConsolidatedGrn) {
+      const req = { grnId: pre.printConsolidatedGrn, date: pre.printConsolidatedDate || '' };
+      delete pre.printConsolidatedGrn;
+      delete pre.printConsolidatedDate;
+      return req;
+    }
+    const hp = getScopedHashParams(['dues_tracking', 'dues']);
+    const grnId = hp.get('printConsolidatedGrn');
+    return grnId ? { grnId, date: hp.get('printConsolidatedDate') || '' } : null;
   });
 
   // Payment History Drawer/Modal for a specific Tranche
@@ -331,6 +345,13 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       if (d.printVoucher) {
         setActiveSubTab('suppliers');
         setPendingPrintRequest({ id: d.printVoucher, src: d.printSrc || '' });
+      }
+      if (d.printConsolidatedGrn) {
+        setActiveSubTab('suppliers');
+        setPendingConsolidatedRequest({
+          grnId: d.printConsolidatedGrn,
+          date: d.printConsolidatedDate || '',
+        });
       }
     };
     window.addEventListener('app_focus_dues_tracking', handleFocusEvent);
@@ -801,6 +822,127 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     records.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
     return records;
   }, [goodsReceipts, purchaseOrders, suppliersById, settlementsMap, isAr]);
+
+  // Build & open Consolidated GRN Payment Voucher strictly grouped by paymentDate
+  const openConsolidatedGrnVoucherById = (grnId, initialDate = '') => {
+    const grnTranches = allDuesRecords.filter((r) => r.docId === grnId);
+    if (grnTranches.length === 0) return false;
+    const primaryRec = grnTranches[0];
+    const byBatch = new Map();
+
+    grnTranches.forEach((tr) => {
+      (tr.paymentsHistory || []).forEach((p) => {
+        if (p.reversed) return;
+        const batchId = p.batchId || `${p.paymentDate || 'nodate'}_${p.linkedBankTxId || p.linkedCashVoucherId || Math.random()}`;
+        const existing = byBatch.get(batchId);
+        if (existing) {
+          existing.amount = round2(existing.amount + (Number(p.amount) || 0));
+          return;
+        }
+        const batchDoc = paymentBatches.find((b) => b.id === p.batchId);
+        const bankTxId = p.linkedBankTxId || batchDoc?.linkedBankTxId || '';
+        const cashVoucherId = p.linkedCashVoucherId || batchDoc?.linkedCashVoucherId || '';
+        const bankDoc = bankTxId ? bankTransactions.find((b) => b.id === bankTxId) : null;
+        const cashDoc = cashVoucherId ? cashTransactions.find((c) => c.id === cashVoucherId) : null;
+        const bankObj = bankDoc?.bankId
+          ? bankAccounts.find((b) => b.id === bankDoc.bankId)
+          : batchDoc?.sourceBankId
+          ? bankAccounts.find((b) => b.id === batchDoc.sourceBankId)
+          : null;
+        const attachments = [
+          ...(Array.isArray(bankDoc?.attachments) ? bankDoc.attachments : []),
+          ...(Array.isArray(cashDoc?.attachments) ? cashDoc.attachments : []),
+          ...(Array.isArray(batchDoc?.attachments) ? batchDoc.attachments : []),
+        ];
+        const chequeAtt = attachments.find(
+          (a) =>
+            a?.kind === 'cheque_copy' ||
+            (String(a?.fileType || a?.type || '').startsWith('image/') && !String(a?.kind || '').startsWith('recipient_id'))
+        );
+        const chequeImageUrl = chequeAtt?.dataUrl || chequeAtt?.url || '';
+        const isCheque =
+          Boolean(bankDoc?.chequeSerial || batchDoc?.chequeNumber) ||
+          bankDoc?.tranxType === 'cheque_out' ||
+          p.method === 'cheque' ||
+          batchDoc?.paymentMethod === 'cheque';
+        const paymentDate = String(p.paymentDate || batchDoc?.paymentDate || '').trim() || '—';
+
+        byBatch.set(batchId, {
+          paymentKey: batchId,
+          batchId: p.batchId || '',
+          bankTxId,
+          cashVoucherId,
+          paymentDate,
+          sourceLabel: p.sourceLabel || batchDoc?.sourceLabel || '',
+          bankName: bankObj?.nameAr || bankObj?.bankNameAr || bankDoc?.bankName || p.sourceLabel || '',
+          isCheque,
+          chequeSerial: bankDoc?.chequeSerial || batchDoc?.chequeNumber || '',
+          chequeDueDate: bankDoc?.chequeDueDate || batchDoc?.chequeDueDate || '',
+          amount: round2(Number(p.amount) || 0),
+          attachments,
+          chequeImageUrl,
+        });
+      });
+    });
+
+    const groupsMap = new Map();
+    byBatch.forEach((entry) => {
+      if (!groupsMap.has(entry.paymentDate)) {
+        groupsMap.set(entry.paymentDate, []);
+      }
+      groupsMap.get(entry.paymentDate).push(entry);
+    });
+
+    const dateGroups = Array.from(groupsMap.entries())
+      .map(([paymentDate, payments]) => ({
+        paymentDate,
+        payments: payments.sort((a, b) =>
+          String(a.chequeDueDate || a.batchId).localeCompare(String(b.chequeDueDate || b.batchId))
+        ),
+      }))
+      .sort((a, b) => String(b.paymentDate).localeCompare(String(a.paymentDate)));
+
+    if (dateGroups.length === 0) return false;
+
+    const grnTotalAmount = round2(grnTranches.reduce((s, r) => s + (Number(r.originalDueAmount) || 0), 0));
+    const grnRemainingAmount = round2(grnTranches.reduce((s, r) => s + (Number(r.remainingAmount) || 0), 0));
+
+    setActiveConsolidatedGrnSlip({
+      grnId: primaryRec.docId,
+      invoiceNumber: primaryRec.invoiceNumber || '',
+      supplier: suppliersById[primaryRec.supplierId] || { id: primaryRec.supplierId, name: primaryRec.supplierName },
+      grnTotalAmount,
+      grnRemainingAmount,
+      dateGroups,
+      initialDate: initialDate || '',
+    });
+    return true;
+  };
+
+  const handleOpenConsolidatedGrnVoucher = (rec) => {
+    openConsolidatedGrnVoucherById(rec.docId, '');
+  };
+
+  // Deep-link auto-open for Consolidated GRN Payment Voucher (from Mobile QR Scan)
+  useEffect(() => {
+    if (!pendingConsolidatedRequest?.grnId) return undefined;
+    const { grnId, date } = pendingConsolidatedRequest;
+    const opened = openConsolidatedGrnVoucherById(grnId, date);
+    if (opened) {
+      setActiveSubTab('suppliers');
+      setPendingConsolidatedRequest(null);
+      return undefined;
+    }
+    if (loading) return undefined;
+    // Wait briefly in case settlements/batches snapshots are still arriving
+    const timer = setTimeout(() => {
+      const retryOpened = openConsolidatedGrnVoucherById(grnId, date);
+      if (retryOpened) setActiveSubTab('suppliers');
+      setPendingConsolidatedRequest(null);
+    }, 800);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingConsolidatedRequest, allDuesRecords, paymentBatches, bankTransactions, cashTransactions, bankAccounts, suppliersById, loading]);
 
   // Visible Table Records (Applying Filters)
   const filteredRecords = useMemo(() => {
@@ -1944,7 +2086,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       >
                         <option value="all">{isAr ? 'كل المعاملات الضريبية' : 'All Tax Types'}</option>
                         <option value="taxable_wht">{isAr ? 'خاضع لإشعار خصم 1% (WHT)' : 'Subject to 1% WHT Note'}</option>
-                        <option value="non_taxable">{isAr ? 'غير ضريبي' : 'Non-Taxable'}</option>
+                        <option value="non_taxable">{isAr ? 'أذون استلام' : 'Receipts'}</option>
                       </select>
 
                       {(activeSupplierFiltersCount > 0 || searchTerm) && (
@@ -2408,7 +2550,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               </div>
                             ) : (
                               <span className="text-[11px] text-slate-400">
-                                {isAr ? 'غير ضريبي' : 'Non-Taxable'}
+                                {isAr ? 'إذن استلام' : 'Receipt'}
                               </span>
                             )}
                           </td>
@@ -2557,6 +2699,18 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                     tone: 'primary',
                                     hidden: !(rec.paymentsHistory?.length > 0 || rec.prePaidViaPoAdvanceAmount > 0),
                                     onClick: () => setHistoryModalTranche(rec),
+                                  },
+                                  {
+                                    key: 'consolidated_voucher',
+                                    label: isAr ? 'طباعة سند سداد مجمع للإذن' : 'Print Consolidated GRN Voucher',
+                                    icon: Printer,
+                                    tone: 'primary',
+                                    hidden: !allDuesRecords.some(
+                                      (r) =>
+                                        r.docId === rec.docId &&
+                                        (r.paymentsHistory || []).some((p) => !p.reversed)
+                                    ),
+                                    onClick: () => handleOpenConsolidatedGrnVoucher(rec),
                                   },
                                 ]}
                               />
@@ -3494,6 +3648,29 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
           originTab="dues_tracking"
           voucherTarget={activePaymentSlip.voucherTarget}
           supplier={activePaymentSlip.supplier}
+          currentUser={currentUser}
+          isAr={isAr}
+        />
+      )}
+
+      {/* A4 CONSOLIDATED GRN PAYMENT VOUCHER (Strictly Grouped by Payment Date) */}
+      {activeConsolidatedGrnSlip && (
+        <ConsolidatedGrnPaymentPrintSlip
+          isOpen={Boolean(activeConsolidatedGrnSlip)}
+          onClose={() => {
+            setActiveConsolidatedGrnSlip(null);
+            syncTabHashParams(['dues_tracking', 'dues'], 'finance', (params) => {
+              params.delete('printConsolidatedGrn');
+              params.delete('printConsolidatedDate');
+            });
+          }}
+          grnId={activeConsolidatedGrnSlip.grnId}
+          invoiceNumber={activeConsolidatedGrnSlip.invoiceNumber}
+          supplier={activeConsolidatedGrnSlip.supplier}
+          grnTotalAmount={activeConsolidatedGrnSlip.grnTotalAmount}
+          grnRemainingAmount={activeConsolidatedGrnSlip.grnRemainingAmount}
+          dateGroups={activeConsolidatedGrnSlip.dateGroups}
+          initialDate={activeConsolidatedGrnSlip.initialDate || ''}
           currentUser={currentUser}
           isAr={isAr}
         />

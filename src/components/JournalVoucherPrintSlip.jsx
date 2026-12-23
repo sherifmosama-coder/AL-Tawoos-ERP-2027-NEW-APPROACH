@@ -229,19 +229,12 @@ export default function JournalVoucherPrintSlip({
                 {entry.streamType === 'cash' ? (isAr ? 'نقدي' : 'Cash') : (isAr ? 'استحقاق' : 'Accrual')}
               </span>
             </div>
-            <div className="text-end">
-              <span className="text-slate-400 block mb-0.5">{isAr ? 'الضريبة:' : 'Tax:'}</span>
-              {entry.isTaxOfficial ? (
-                <span className="font-bold text-blue-700 block text-[11px]">
-                  {isAr ? 'ضريبي' : 'Taxable'}
-                  {entry.taxInvoiceNumber && <span className="font-mono block text-slate-600 font-normal">#{entry.taxInvoiceNumber}</span>}
-                </span>
-              ) : (
-                <span className="text-slate-500 italic block text-[11px]">
-                  {isAr ? 'غير ضريبي' : 'Non-Taxable'}
-                </span>
-              )}
-            </div>
+            {entry.isTaxOfficial && entry.taxInvoiceNumber ? (
+              <div className="text-end">
+                <span className="text-slate-400 block mb-0.5">{isAr ? 'الفاتورة:' : 'Invoice:'}</span>
+                <span className="font-mono font-bold text-slate-700 block text-[11px]">#{entry.taxInvoiceNumber}</span>
+              </div>
+            ) : null}
           </div>
 
           {/* Description */}

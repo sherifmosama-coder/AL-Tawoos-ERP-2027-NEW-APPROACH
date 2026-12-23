@@ -1258,6 +1258,7 @@ export default function BankTransactionsJournal({
         cashSafesList={cashSafesList}
         costCentersList={costCentersList}
         accountingLinks={accountingLinks}
+        currentUser={currentUser}
         isSaving={isSaving}
         onSave={(payload, opts) => {
           if (fullModalState.mode === 'edit' && fullModalState.seed?.id) {

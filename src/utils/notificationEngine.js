@@ -234,7 +234,7 @@ export function resolveModuleAndTab(targetModule, targetTab) {
     if (tab === 'contracts') tab = 'client_contracts';
   }
 
-  return { module: mod || 'purchases', tab: tab || 'orders' };
+  return { module: mod || 'purchases', tab: tab || (mod ? '' : 'orders') };
 }
 
 // =========================================================================

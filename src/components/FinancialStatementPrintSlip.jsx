@@ -213,8 +213,8 @@ export default function FinancialStatementPrintSlip({
                 <div className="pt-0.5">
                   <span className="inline-block px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-[10px] font-bold text-slate-700">
                     {activeLedgerMode === 'official'
-                      ? (isAr ? 'الدفتر الضريبي الرسمي' : 'Official Tax Ledger')
-                      : (isAr ? 'الدفتر الشامل الموحد' : 'Consolidated Ledger')}
+                      ? (isAr ? 'قياسي (Standard)' : 'Standard')
+                      : (isAr ? 'مجمع شامل (Consolidated)' : 'Consolidated')}
                   </span>
                 </div>
               </div>

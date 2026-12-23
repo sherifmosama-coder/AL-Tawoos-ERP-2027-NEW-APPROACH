@@ -1394,6 +1394,25 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     }
   };
 
+  // Fast direct handler for already-compressed mobile QR uploads (zero double compression)
+  const handleMobileAttachmentsReceived = (items = []) => {
+    const processed = items
+      .filter((res) => res?.url)
+      .map((res) => ({
+        id: res.id || `att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        fileName: res.name || 'mobile-capture.jpg',
+        fileSize: res.size || '—',
+        fileType: res.type || 'image/jpeg',
+        dataUrl: res.url,
+        label: String(res.name || 'mobile-capture').replace(/\.[^/.]+$/, ''),
+        uploadedAt: res.uploadedAt || new Date().toISOString(),
+        uploadedBy: currentUserName,
+      }));
+    if (processed.length > 0) {
+      setStagedAttachments((prev) => [...prev, ...processed]);
+    }
+  };
+
   const handleUpdateAttachmentLabel = (index, newLabel) => {
     setStagedAttachments((prev) => {
       const updated = [...prev];
@@ -2308,9 +2327,9 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
               className="w-full p-1.5 border border-slate-200 rounded-lg bg-slate-50 font-medium text-slate-700 text-xs"
             >
               <option value="all">{isAr ? 'الكل' : 'All'}</option>
-              <option value="tax_verified">{isAr ? 'ضريبية مكتملة وموثقة' : 'Tax Official & Registered'}</option>
-              <option value="tax_incomplete">{isAr ? 'ضريبية بيانات ناقصة' : 'Taxable (Incomplete)'}</option>
-              <option value="non_taxable">{isAr ? 'توريد غير ضريبي' : 'Non-Taxable'}</option>
+              <option value="tax_verified">{isAr ? 'فواتير مكتملة' : 'Invoiced & Verified'}</option>
+              <option value="tax_incomplete">{isAr ? 'فواتير بيانات ناقصة' : 'Invoiced (Incomplete)'}</option>
+              <option value="non_taxable">{isAr ? 'أذون استلام فقط' : 'Receipts Only'}</option>
             </select>
           </div>
 
@@ -2603,7 +2622,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                             grn.taxInvoiceNumber && grn.etaPortalRegistered ? (
                               <div
                                 className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-help transition hover:scale-105"
-                                title={`${isAr ? 'النوع: فاتورة ضريبية رسمية' : 'Type: Official Tax Invoice'}\n${isAr ? 'رقم الفاتورة' : 'Invoice #'}: ${grn.taxInvoiceNumber}\n${isAr ? 'منظومة الضرائب (ETA): موثقة ومسجلة' : 'ETA Portal: Verified & Registered'}`}
+                                title={`${isAr ? 'النوع: فاتورة' : 'Type: Invoice'}\n${isAr ? 'رقم الفاتورة' : 'Invoice #'}: ${grn.taxInvoiceNumber}\n${isAr ? 'منظومة الضرائب (ETA): موثقة ومسجلة' : 'ETA Portal: Verified & Registered'}`}
                               >
                                 <ShieldCheck className="h-4 w-4" />
                               </div>
@@ -2619,7 +2638,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                         ) : (
                           <div
                             className="p-1.5 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 cursor-help transition hover:scale-105"
-                            title={isAr ? (isReturn ? 'النوع: مرتجع داخلي / غير ضريبي' : 'النوع: توريد داخلي / غير ضريبي') : (isReturn ? 'Type: Internal Return' : 'Type: Internal Receipt')}
+                            title={isAr ? (isReturn ? 'النوع: إذن مرتجع' : 'النوع: إذن استلام') : (isReturn ? 'Type: Return Note' : 'Type: Receipt')}
                           >
                             <Receipt className="h-4 w-4" />
                           </div>
@@ -3475,8 +3494,8 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                   />
                   <span>
                     {docType === 'return'
-                      ? (isAr ? 'معاملة ضريبية (إصدار إشعار دائن/خصم)' : 'Official Tax Credit Note')
-                      : (isAr ? 'معاملة ضريبية رسمية (فاتورة إلكترونية معتمدة)' : 'Official Tax Invoice')}
+                      ? (isAr ? 'مصحوب بإشعار دائن' : 'With Credit Note')
+                      : (isAr ? 'مصحوب بفاتورة' : 'With Invoice')}
                   </span>
                 </label>
               </div>
@@ -3695,6 +3714,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                     sessionLabel={isAr ? 'مرفقات إذن الاستلام (GRN)' : 'GRN Attachments'}
                     currentUser={currentUser}
                     onFilesSelect={(files) => handleFilesSelected({ target: { files, value: '' } })}
+                    onMobileDataReceived={(items) => handleMobileAttachmentsReceived(items)}
                     className="min-w-[180px]"
                   />
                 </div>
@@ -3746,7 +3766,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                         <input
                           type="text"
                           value={att.label || ''}
-                          placeholder={isAr ? 'وصف المرفق (مثال: فاتورة ضريبية رسمية)' : 'Attachment description'}
+                          placeholder={isAr ? 'وصف المرفق (مثال: فاتورة مورد / إذن استلام)' : 'Attachment description (e.g. Supplier Invoice / Receipt)'}
                           onChange={(e) => handleUpdateAttachmentLabel(idx, e.target.value)}
                           className="w-full p-1 bg-white border border-slate-200 rounded text-[11px] text-slate-700 focus:border-purple-400"
                         />
@@ -3967,6 +3987,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                 sessionLabel={isAr ? 'مرفقات إذن الاستلام (GRN)' : 'GRN Attachments'}
                 currentUser={currentUser}
                 onFilesSelect={(files) => handleFilesSelected({ target: { files, value: '' } })}
+                onMobileDataReceived={(items) => handleMobileAttachmentsReceived(items)}
                 className="min-w-[225px]"
               />
             </div>
@@ -4194,30 +4215,22 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                       </>
                     ) : (
                       <span className="text-indigo-900 font-semibold block text-[11px]">
-                        {printLang === 'ar' ? 'مرتجع ضريبي رسمي (بانتظار تسجيل إشعار الخصم/الدائن)' : 'Official Tax Return (Credit Note Pending)'}
+                        {printLang === 'ar' ? 'بانتظار إشعار الدائن' : 'Credit Note Pending'}
                       </span>
                     )
-                  ) : (
-                    <span className="text-slate-500 italic block text-[11px]">
-                      {printLang === 'ar' ? 'مرتجع داخلي غير ضريبي' : 'Internal Non-Taxable Return'}
-                    </span>
-                  )
+                  ) : null
                 ) : (
                   printGrnData.isTaxOfficial ? (
                     printGrnData.taxInvoiceNumber ? (
                       <span className="text-slate-700 block font-mono">
-                        {printLang === 'ar' ? 'الفاتورة الضريبية:' : 'Tax Invoice:'} {printGrnData.taxInvoiceNumber}
+                        {printLang === 'ar' ? 'فاتورة:' : 'Invoice:'} {printGrnData.taxInvoiceNumber}
                       </span>
                     ) : (
                       <span className="text-indigo-900 font-semibold block text-[11px]">
-                        {printLang === 'ar' ? 'توريد ضريبي رسمي (بانتظار الفاتورة الضريبية)' : 'Official Tax Receipt (Invoice Pending)'}
+                        {printLang === 'ar' ? 'بانتظار رقم الفاتورة' : 'Invoice Pending'}
                       </span>
                     )
-                  ) : (
-                    <span className="text-slate-500 italic block text-[11px]">
-                      {printLang === 'ar' ? 'توريد داخلي غير ضريبي' : 'Internal Non-Taxable Receipt'}
-                    </span>
-                  )
+                  ) : null
                 )}
                 <span className="text-slate-600 block pt-0.5">
                   {isPrintReturn

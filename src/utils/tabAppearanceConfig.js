@@ -1494,6 +1494,7 @@ export const DEFAULT_TABS_CONFIG = {
 
 const STORAGE_KEY = 'APP_TAB_APPEARANCE_CONFIG_V1';
 const MODULE_ORDER_STORAGE_KEY = 'APP_MODULE_ORDER_CONFIG_V1';
+const MODULE_APPEARANCE_STORAGE_KEY = 'APP_MODULE_APPEARANCE_CONFIG_V1';
 const TAB_APPEARANCE_DOC_REF = doc(db, 'system_config', 'tab_appearance');
 
 export const DEFAULT_MODULE_ORDER = [
@@ -1505,12 +1506,26 @@ export const DEFAULT_MODULE_ORDER = [
   'hr',
 ];
 
+export const DEFAULT_MODULE_APPEARANCE = {
+  master_data: { color: '#4f46e5', iconName: 'Database', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
+  purchases: { color: '#059669', iconName: 'ShoppingCart', labelAr: 'الخامات والمشتريات', labelEn: 'Materials & Procurement' },
+  production: { color: '#2563eb', iconName: 'Factory', labelAr: 'الإنتاج والتشغيل', labelEn: 'Production & Manufacturing' },
+  finance: { color: '#0d9488', iconName: 'BadgeDollarSign', labelAr: 'المالية والحسابات والسيولة', labelEn: 'Finance, Accounts & Treasury' },
+  sales: { color: '#d97706', iconName: 'TrendingUp', labelAr: 'المبيعات والتوزيع', labelEn: 'Sales & Distribution' },
+  hr: { color: '#e11d48', iconName: 'Users', labelAr: 'الموارد البشرية', labelEn: 'Human Resources (HR)' },
+  opening_balances: { color: '#d97706', iconName: 'Scale', labelAr: 'الأرصدة الافتتاحية', labelEn: 'Opening Balances' },
+};
+
 let inMemoryTabConfigs = null;
 let inMemoryModuleOrder = null;
+let inMemoryModuleAppearance = null;
+let inFlightModuleAppearanceWrites = 0;
+let lastLocalModuleAppearanceEditAt = 0;
 let activeTabSyncUnsubscribe = null;
 const tabSyncCallbacks = new Set();
 let syncTimeoutId = null;
 let lastModuleOrderSyncPromise = Promise.resolve({ ok: true });
+let lastModuleAppearanceSyncPromise = Promise.resolve({ ok: true });
 
 function normalizeModuleIdForOrder(moduleId) {
   if (moduleId === 'materials') return 'purchases';
@@ -1629,6 +1644,20 @@ export function initTabAppearanceLiveSync(onSyncCallback = null) {
               try {
                 localStorage.setItem(MODULE_ORDER_STORAGE_KEY, JSON.stringify(mergedOrder));
               } catch (_) {}
+            }
+            if (cloudData?.moduleAppearance && typeof cloudData.moduleAppearance === 'object') {
+              // Ignore stale server snapshots while a local moduleAppearance write is in flight
+              // or just completed, so edits to color/icon/name never flicker or revert.
+              const isRecentLocalEdit = Date.now() - lastLocalModuleAppearanceEditAt < 2500;
+              const isPendingOrInFlight =
+                inFlightModuleAppearanceWrites > 0 || (isRecentLocalEdit && snap.metadata?.fromCache);
+              if (!isPendingOrInFlight) {
+                const mergedAppearance = mergeModuleAppearanceWithDefaults(cloudData.moduleAppearance);
+                inMemoryModuleAppearance = mergedAppearance;
+                try {
+                  localStorage.setItem(MODULE_APPEARANCE_STORAGE_KEY, JSON.stringify(mergedAppearance));
+                } catch (_) {}
+              }
             }
             try {
               localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
@@ -1870,6 +1899,151 @@ export function resetAllTabConfigs() {
   }
 }
 
+export function mergeModuleAppearanceWithDefaults(incomingMap) {
+  const merged = {};
+  Object.keys(DEFAULT_MODULE_APPEARANCE).forEach((id) => {
+    const def = DEFAULT_MODULE_APPEARANCE[id];
+    const inc = incomingMap && typeof incomingMap === 'object' ? incomingMap[id] : null;
+    merged[id] = {
+      color:
+        inc && typeof inc.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(inc.color.trim())
+          ? inc.color.trim()
+          : def.color,
+      iconName:
+        inc && typeof inc.iconName === 'string' && inc.iconName.trim()
+          ? inc.iconName.trim()
+          : def.iconName,
+      labelAr:
+        inc && typeof inc.labelAr === 'string' && inc.labelAr.trim()
+          ? inc.labelAr.trim()
+          : def.labelAr,
+      labelEn:
+        inc && typeof inc.labelEn === 'string' && inc.labelEn.trim()
+          ? inc.labelEn.trim()
+          : def.labelEn,
+    };
+  });
+  return merged;
+}
+
+export function getStoredModuleAppearance() {
+  if (inMemoryModuleAppearance) {
+    return mergeModuleAppearanceWithDefaults(inMemoryModuleAppearance);
+  }
+  if (typeof window === 'undefined') {
+    return mergeModuleAppearanceWithDefaults(DEFAULT_MODULE_APPEARANCE);
+  }
+  try {
+    const raw = localStorage.getItem(MODULE_APPEARANCE_STORAGE_KEY);
+    if (!raw) return mergeModuleAppearanceWithDefaults(DEFAULT_MODULE_APPEARANCE);
+    const parsed = JSON.parse(raw);
+    const merged = mergeModuleAppearanceWithDefaults(parsed);
+    inMemoryModuleAppearance = merged;
+    return merged;
+  } catch (err) {
+    console.warn('Failed to load module appearance from storage:', err);
+    return mergeModuleAppearanceWithDefaults(DEFAULT_MODULE_APPEARANCE);
+  }
+}
+
+export function saveModuleAppearance(nextMap) {
+  const normalized = mergeModuleAppearanceWithDefaults(nextMap);
+  inMemoryModuleAppearance = normalized;
+  lastLocalModuleAppearanceEditAt = Date.now();
+  inFlightModuleAppearanceWrites += 1;
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(MODULE_APPEARANCE_STORAGE_KEY, JSON.stringify(normalized));
+    } catch (_) {}
+  }
+  dispatchTabConfigUpdatedEvent();
+  lastModuleAppearanceSyncPromise = setDoc(
+    TAB_APPEARANCE_DOC_REF,
+    {
+      moduleAppearance: normalized,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  )
+    .then(() => ({ ok: true, appearance: normalized }))
+    .catch((err) => {
+      console.error('Error syncing module appearance to Firestore:', err);
+      return { ok: false, appearance: normalized, error: err?.message || 'Firestore write failed' };
+    })
+    .finally(() => {
+      inFlightModuleAppearanceWrites = Math.max(0, inFlightModuleAppearanceWrites - 1);
+    });
+  return normalized;
+}
+
+export function updateModuleAppearance(moduleId, patch = {}) {
+  const current = getStoredModuleAppearance();
+  const id = normalizeModuleIdForOrder(moduleId);
+  const base = current[id] || DEFAULT_MODULE_APPEARANCE[id] || { color: '#014EA8', iconName: 'Package', labelAr: '', labelEn: '' };
+  const next = {
+    ...current,
+    [id]: {
+      color:
+        typeof patch.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(patch.color.trim())
+          ? patch.color.trim()
+          : base.color,
+      iconName:
+        typeof patch.iconName === 'string' && patch.iconName.trim()
+          ? patch.iconName.trim()
+          : base.iconName,
+      labelAr:
+        typeof patch.labelAr === 'string' && patch.labelAr.trim()
+          ? patch.labelAr.trim()
+          : base.labelAr,
+      labelEn:
+        typeof patch.labelEn === 'string' && patch.labelEn.trim()
+          ? patch.labelEn.trim()
+          : base.labelEn,
+    },
+  };
+  return saveModuleAppearance(next);
+}
+
+export function resetModuleAppearance(moduleId = null) {
+  if (!moduleId) {
+    return saveModuleAppearance(DEFAULT_MODULE_APPEARANCE);
+  }
+  const id = normalizeModuleIdForOrder(moduleId);
+  const def = DEFAULT_MODULE_APPEARANCE[id];
+  if (!def) return getStoredModuleAppearance();
+  return updateModuleAppearance(id, def);
+}
+
+export async function flushModuleAppearanceToFirestore(appearance = null) {
+  const normalized = mergeModuleAppearanceWithDefaults(appearance || getStoredModuleAppearance());
+  inMemoryModuleAppearance = normalized;
+  lastLocalModuleAppearanceEditAt = Date.now();
+  inFlightModuleAppearanceWrites += 1;
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(MODULE_APPEARANCE_STORAGE_KEY, JSON.stringify(normalized));
+    } catch (_) {}
+  }
+  dispatchTabConfigUpdatedEvent();
+  try {
+    await lastModuleAppearanceSyncPromise.catch(() => {});
+    await setDoc(
+      TAB_APPEARANCE_DOC_REF,
+      {
+        moduleAppearance: normalized,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return { ok: true, appearance: normalized };
+  } catch (err) {
+    console.error('Error syncing module appearance to Firestore:', err);
+    return { ok: false, appearance: normalized, error: err?.message || 'Firestore write failed' };
+  } finally {
+    inFlightModuleAppearanceWrites = Math.max(0, inFlightModuleAppearanceWrites - 1);
+  }
+}
+
 export function getStoredModuleOrder() {
   if (inMemoryModuleOrder) {
     return mergeModuleOrderWithDefaults(inMemoryModuleOrder);
@@ -2030,16 +2204,17 @@ export function hexToRgba(hex, alpha = 1) {
 export function getAtmosphericWatercolorBannerStyle(hexColor) {
   const color = hexColor || '#059669';
   const { r, g, b } = hexToRgb(color);
+  const darkR = Math.round(r * 0.72);
+  const darkG = Math.round(g * 0.72);
+  const darkB = Math.round(b * 0.72);
+  const lightR = Math.min(255, Math.round(r + (255 - r) * 0.2));
+  const lightG = Math.min(255, Math.round(g + (255 - g) * 0.2));
+  const lightB = Math.min(255, Math.round(b + (255 - b) * 0.2));
 
   return {
-    background: `
-      radial-gradient(ellipse 70% 80% at 10% 20%, rgba(${r}, ${g}, ${b}, 0.14) 0%, transparent 60%),
-      radial-gradient(ellipse 60% 70% at 90% 85%, rgba(${r}, ${g}, ${b}, 0.10) 0%, transparent 65%),
-      radial-gradient(circle at 50% 50%, rgba(${r}, ${g}, ${b}, 0.04) 0%, transparent 80%),
-      linear-gradient(135deg, rgba(${r}, ${g}, ${b}, 0.05) 0%, #ffffff 50%, rgba(${r}, ${g}, ${b}, 0.06) 100%)
-    `,
-    borderColor: `rgba(${r}, ${g}, ${b}, 0.22)`,
-    boxShadow: `0 4px 20px -3px rgba(${r}, ${g}, ${b}, 0.08), 0 1px 3px 0 rgba(${r}, ${g}, ${b}, 0.04)`
+    background: `linear-gradient(100deg, rgb(${darkR}, ${darkG}, ${darkB}) 0%, ${color} 52%, rgb(${lightR}, ${lightG}, ${lightB}) 100%)`,
+    borderColor: `rgba(${darkR}, ${darkG}, ${darkB}, 0.28)`,
+    boxShadow: `0 10px 24px -10px rgba(15, 23, 42, 0.30), 0 3px 8px -3px rgba(${darkR}, ${darkG}, ${darkB}, 0.24)`
   };
 }
 

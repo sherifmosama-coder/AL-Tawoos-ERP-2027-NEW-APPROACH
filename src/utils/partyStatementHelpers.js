@@ -166,8 +166,35 @@ export function buildPartnerStatementData({
 
   const items = [];
   const pendingItems = [];
+  const bankTxById = new Map((bankTransactions || []).map((b) => [b.id, b]));
+
+  const formatPaymentVoucherLabel = (je, fallbackLabel) => {
+    const linkedBankTx = bankTxById.get(je.sourceDocId);
+    const dueDate = String(
+      linkedBankTx?.chequeDueDate ||
+        linkedBankTx?.expectedValueDate ||
+        linkedBankTx?.valueDate ||
+        je.chequeDueDate ||
+        ''
+    ).trim();
+    let label = (isAr ? je.docLabelAr : (je.docLabelEn || je.docLabelAr)) || fallbackLabel || '';
+    if (label.includes('(أوراق دفع)') || label.includes('(أوراق قبض)')) {
+      label = label
+        .replace(/\(أوراق دفع\)|\(أوراق قبض\)/g, dueDate ? `(استحقاق ${dueDate})` : '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    }
+    if (label.includes('(Notes Payable)') || label.includes('(Notes Receivable)')) {
+      label = label
+        .replace(/\(Notes Payable\)|\(Notes Receivable\)/g, dueDate ? `(Due ${dueDate})` : '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    }
+    return label;
+  };
 
   if (partyType === 'supplier') {
+    const grnById = new Map((goodsReceipts || []).map((g) => [g.id, g]));
     // Track GRNs already represented by an approved JE (`JE-${grnId}`) to prevent 2x double counting
     const jeCoveredGrnIds = new Set();
     (journalEntries || []).forEach((je) => {
@@ -216,6 +243,8 @@ export function buildPartnerStatementData({
           etaPortalRegistered: Boolean(grn.etaPortalRegistered),
           taxInvoiceNo: taxDocNumber,
           isTaxOfficial: Boolean(grn.isTaxOfficial || taxDocNumber),
+          isReturn: Boolean(isReturn),
+          supplierDeliveryNote: String(grn.supplierDeliveryNote || '').trim(),
           debit,
           credit,
           status: isReversed ? 'reversed' : isCancelled ? 'cancelled' : 'approved',
@@ -298,6 +327,11 @@ export function buildPartnerStatementData({
         etaPortalRegistered: Boolean(tx.etaPortalRegistered || tx.taxDetails?.etaPortalRegistered),
         taxInvoiceNo: taxDocNumber,
         isTaxOfficial: tx.taxDocumentType === 'taxable' || tx.isTaxOfficial === true || Boolean(taxDocNumber),
+        isPaymentDoc: true,
+        paymentVoucherType: isAdvGl
+          ? (isAr ? `دفعة مقدمة للمورد (${supAdvCode})` : `Supplier Advance (${supAdvCode})`)
+          : (tx.typeAr || (isOutflow ? (isAr ? 'سند صرف نقدية' : 'Cash Disbursement') : (isAr ? 'سند تحصيل نقدية' : 'Cash Receipt'))),
+        paymentVoucherNo: String(tx.voucherNumber || tx.docNo || tx.id || '').trim(),
         debit,
         credit,
         status: isRev ? 'reversed' : st || 'posted',
@@ -403,6 +437,12 @@ export function buildPartnerStatementData({
         }
       }
 
+      const isBankJe = je.sourceDocType === 'bank_transaction';
+      const linkedGrn = isGrnJe || isRtnJe ? grnById.get(je.sourceDocId) : null;
+      const supplierDeliveryNote = isGrnJe || isRtnJe
+        ? String(je.supplierDeliveryNote || linkedGrn?.supplierDeliveryNote || '').trim()
+        : '';
+
       items.push({
         id: je.id,
         sourceDocType: isGrnJe || isRtnJe ? 'grn' : 'journal',
@@ -420,6 +460,15 @@ export function buildPartnerStatementData({
         etaPortalRegistered: Boolean(je.etaPortalRegistered),
         taxInvoiceNo: taxDocNumber,
         isTaxOfficial: Boolean(je.isTaxOfficial || taxDocNumber),
+        isReturn: Boolean(isRtnJe),
+        supplierDeliveryNote,
+        isPaymentDoc: isBankJe,
+        paymentVoucherType: isBankJe
+          ? formatPaymentVoucherLabel(je, typeLabel)
+          : '',
+        paymentVoucherNo: isBankJe
+          ? String(je.referenceNumber || je.chequeNumber || je.sourceDocId || je.entryNumber || je.id || '').trim()
+          : '',
         debit,
         credit,
         status: isRev ? 'reversed' : je.status || 'posted',
@@ -502,6 +551,11 @@ export function buildPartnerStatementData({
         etaPortalRegistered: Boolean(tx.etaPortalRegistered || tx.taxDetails?.etaPortalRegistered),
         taxInvoiceNo: taxDocNumber,
         isTaxOfficial: tx.taxDocumentType === 'taxable' || tx.isTaxOfficial === true || Boolean(taxDocNumber),
+        isPaymentDoc: true,
+        paymentVoucherType: isAdvanceReceipt
+          ? (isAr ? `دفعة مقدمة من عميل (${cliAdvCode})` : `Customer Advance (${cliAdvCode})`)
+          : (tx.typeAr || (isInflow ? (isAr ? 'سند تحصيل نقدية' : 'Cash Receipt') : (isAr ? 'سند صرف نقدية' : 'Cash Disbursement'))),
+        paymentVoucherNo: String(tx.voucherNumber || tx.docNo || tx.id || '').trim(),
         debit,
         credit,
         status: isRev ? 'reversed' : st || 'posted',
@@ -641,6 +695,7 @@ export function buildPartnerStatementData({
         }
       }
 
+      const isClientBankJe = je.sourceDocType === 'bank_transaction';
       items.push({
         id: je.id,
         sourceDocType: 'journal',
@@ -661,6 +716,13 @@ export function buildPartnerStatementData({
         etaPortalRegistered: Boolean(je.etaPortalRegistered),
         taxInvoiceNo: taxDocNumber,
         isTaxOfficial: Boolean(je.isTaxOfficial || taxDocNumber),
+        isPaymentDoc: isClientBankJe,
+        paymentVoucherType: isClientBankJe
+          ? formatPaymentVoucherLabel(je, resolvedTypeLabel)
+          : '',
+        paymentVoucherNo: isClientBankJe
+          ? String(je.referenceNumber || je.chequeNumber || je.sourceDocId || je.entryNumber || je.id || '').trim()
+          : '',
         debit,
         credit,
         status: isRev ? 'reversed' : je.status || 'posted',
