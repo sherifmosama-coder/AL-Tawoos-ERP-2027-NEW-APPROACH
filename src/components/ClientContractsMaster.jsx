@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { db, openBase64Document } from '../firebase';
+import { db, functions, openBase64Document } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
 import {
   collection,
   onSnapshot,
@@ -362,19 +363,22 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         ...payload,
         auditTrail: nextTrail,
         updatedAt: nowIso,
-        updatedAtServer: serverTimestamp(),
         updatedBy: currentUserId,
         updatedByName: currentUserName,
         ...(!isEdit
           ? {
               createdAt: payload.createdAt || nowIso,
-              createdAtServer: serverTimestamp(),
               createdBy: payload.createdBy || currentUserId,
               createdByName: payload.createdByName || currentUserName
             }
           : {})
       });
-      await setDoc(docRef, record, { merge: true });
+      const applyContractFn = httpsCallable(functions, 'salesApplyClientContractBatch');
+      await applyContractFn({
+        actionLabel: isEdit ? 'client_contract_updated' : 'client_contract_created',
+        ops: [{ type: 'set', id: payload.id, merge: true, data: record }],
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
+      });
       return true;
     } catch (err) {
       console.error('Error saving client_contracts record:', err);
@@ -417,25 +421,17 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         customSummaryEn: `Renewed contract (${srcNum}) and auto-closed previous on ${closePreviousContract.endDate}`
       });
 
-      const newRef = doc(db, 'client_contracts', contractPayload.id);
-      batch.set(
-        newRef,
-        sanitizeFirestorePayload({
-          ...contractPayload,
-          auditTrail: [renewAuditEntry],
-          createdAt: nowIso,
-          createdAtServer: serverTimestamp(),
-          createdBy: currentUserId,
-          createdByName: currentUserName,
-          updatedAt: nowIso,
-          updatedAtServer: serverTimestamp(),
-          updatedBy: currentUserId,
-          updatedByName: currentUserName
-        }),
-        { merge: true }
-      );
+      const newData = sanitizeFirestorePayload({
+        ...contractPayload,
+        auditTrail: [renewAuditEntry],
+        createdAt: nowIso,
+        createdBy: currentUserId,
+        createdByName: currentUserName,
+        updatedAt: nowIso,
+        updatedBy: currentUserId,
+        updatedByName: currentUserName
+      });
 
-      const prevRef = doc(db, 'client_contracts', closePreviousContract.id);
       const prevExisting = contractsById[closePreviousContract.id] || { id: closePreviousContract.id };
       const prevNextStatus = computeContractLifecycleStatus(
         { ...prevExisting, endDate: closePreviousContract.endDate, status: 'active' },
@@ -461,21 +457,24 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       });
       const prevTrail = Array.isArray(prevExisting?.auditTrail) ? prevExisting.auditTrail : [];
 
-      batch.set(
-        prevRef,
-        sanitizeFirestorePayload({
-          endDate: closePreviousContract.endDate,
-          status: prevNextStatus,
-          auditTrail: [...prevTrail, closeAuditEntry].slice(-200),
-          updatedAt: nowIso,
-          updatedAtServer: serverTimestamp(),
-          updatedBy: currentUserId,
-          updatedByName: currentUserName
-        }),
-        { merge: true }
-      );
+      const prevData = sanitizeFirestorePayload({
+        endDate: closePreviousContract.endDate,
+        status: prevNextStatus,
+        auditTrail: [...prevTrail, closeAuditEntry].slice(-200),
+        updatedAt: nowIso,
+        updatedBy: currentUserId,
+        updatedByName: currentUserName
+      });
 
-      await batch.commit();
+      const applyContractFn = httpsCallable(functions, 'salesApplyClientContractBatch');
+      await applyContractFn({
+        actionLabel: 'client_contract_renewed',
+        ops: [
+          { type: 'set', id: contractPayload.id, merge: true, data: newData },
+          { type: 'set', id: closePreviousContract.id, merge: true, data: prevData }
+        ],
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
+      });
       return true;
     } catch (err) {
       console.error('Error saving renewed contract batch:', err);
@@ -518,25 +517,17 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         customSummaryEn: `Renewed schedule (${srcCode}) and auto-closed previous on ${closePreviousSchedule.endDate}`
       });
 
-      const newRef = doc(db, 'client_contracts', schedulePayload.id);
-      batch.set(
-        newRef,
-        sanitizeFirestorePayload({
-          ...schedulePayload,
-          auditTrail: [renewAuditEntry],
-          createdAt: nowIso,
-          createdAtServer: serverTimestamp(),
-          createdBy: currentUserId,
-          createdByName: currentUserName,
-          updatedAt: nowIso,
-          updatedAtServer: serverTimestamp(),
-          updatedBy: currentUserId,
-          updatedByName: currentUserName
-        }),
-        { merge: true }
-      );
+      const newData = sanitizeFirestorePayload({
+        ...schedulePayload,
+        auditTrail: [renewAuditEntry],
+        createdAt: nowIso,
+        createdBy: currentUserId,
+        createdByName: currentUserName,
+        updatedAt: nowIso,
+        updatedBy: currentUserId,
+        updatedByName: currentUserName
+      });
 
-      const prevRef = doc(db, 'client_contracts', closePreviousSchedule.id);
       const prevExisting = schedulesById[closePreviousSchedule.id] || { id: closePreviousSchedule.id };
       const prevNextStatus = computeContractLifecycleStatus(
         { ...prevExisting, endDate: closePreviousSchedule.endDate, status: 'active' },
@@ -562,21 +553,24 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       });
       const prevTrail = Array.isArray(prevExisting?.auditTrail) ? prevExisting.auditTrail : [];
 
-      batch.set(
-        prevRef,
-        sanitizeFirestorePayload({
-          endDate: closePreviousSchedule.endDate,
-          status: prevNextStatus,
-          auditTrail: [...prevTrail, closeAuditEntry].slice(-200),
-          updatedAt: nowIso,
-          updatedAtServer: serverTimestamp(),
-          updatedBy: currentUserId,
-          updatedByName: currentUserName
-        }),
-        { merge: true }
-      );
+      const prevData = sanitizeFirestorePayload({
+        endDate: closePreviousSchedule.endDate,
+        status: prevNextStatus,
+        auditTrail: [...prevTrail, closeAuditEntry].slice(-200),
+        updatedAt: nowIso,
+        updatedBy: currentUserId,
+        updatedByName: currentUserName
+      });
 
-      await batch.commit();
+      const applyContractFn = httpsCallable(functions, 'salesApplyClientContractBatch');
+      await applyContractFn({
+        actionLabel: 'client_contract_schedule_renewed',
+        ops: [
+          { type: 'set', id: schedulePayload.id, merge: true, data: newData },
+          { type: 'set', id: closePreviousSchedule.id, merge: true, data: prevData }
+        ],
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
+      });
       return true;
     } catch (err) {
       console.error('Error saving renewed invoice discount schedule:', err);
@@ -592,7 +586,12 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     const ok = await showConfirm({ message: isAr ? `هل أنت متأكد من حذف "${label}"؟` : `Are you sure you want to delete "${label}"?`, variant: 'danger' });
     if (!ok) return;
     try {
-      await deleteDoc(doc(db, 'client_contracts', docId));
+      const applyContractFn = httpsCallable(functions, 'salesApplyClientContractBatch');
+      await applyContractFn({
+        actionLabel: 'client_contract_deleted',
+        ops: [{ type: 'delete', id: docId }],
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
+      });
     } catch (err) {
       console.error('Delete failed:', err);
       showAlert({ message: (isAr ? 'فشل الحذف: ' : 'Delete failed: ') + (err.message || err), variant: 'error' });

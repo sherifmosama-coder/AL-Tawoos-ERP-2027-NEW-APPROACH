@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
 import {
   collection,
   onSnapshot,
@@ -118,15 +119,13 @@ export default function PricingStrategiesModal({
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'pricing_strategies'), async (snap) => {
       if (snap.empty) {
-        // Auto-seed default strategies
+        // Auto-seed default strategies via backend Cloud Function
         try {
-          for (const s of DEFAULT_PRICING_STRATEGIES) {
-            await setDoc(doc(db, 'pricing_strategies', s.id), {
-              ...s,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp()
-            });
-          }
+          const mutateStrategyFn = httpsCallable(functions, 'salesMutatePricingStrategy');
+          await mutateStrategyFn({
+            action: 'seed',
+            strategies: DEFAULT_PRICING_STRATEGIES,
+          });
         } catch (e) {
           console.error('Error auto-seeding default pricing strategies:', e);
         }
@@ -200,14 +199,14 @@ export default function PricingStrategiesModal({
         isSpecialPricing: Boolean(formData.isSpecialPricing),
         description: formData.description.trim(),
         isSystem: editingStrategy ? Boolean(editingStrategy.isSystem) : false,
-        updatedAt: serverTimestamp()
       };
 
-      if (!editingStrategy) {
-        payload.createdAt = serverTimestamp();
-      }
-
-      await setDoc(doc(db, 'pricing_strategies', stratId), payload, { merge: true });
+      const mutateStrategyFn = httpsCallable(functions, 'salesMutatePricingStrategy');
+      await mutateStrategyFn({
+        action: 'upsert',
+        strategyId: stratId,
+        payload,
+      });
       setIsFormOpen(false);
       setEditingStrategy(null);
     } catch (err) {
@@ -220,7 +219,11 @@ export default function PricingStrategiesModal({
 
   const handleDeleteStrategy = async (stratId) => {
     try {
-      await deleteDoc(doc(db, 'pricing_strategies', stratId));
+      const mutateStrategyFn = httpsCallable(functions, 'salesMutatePricingStrategy');
+      await mutateStrategyFn({
+        action: 'delete',
+        strategyId: stratId,
+      });
       setDeleteConfirmId(null);
     } catch (err) {
       console.error('Error deleting pricing strategy:', err);

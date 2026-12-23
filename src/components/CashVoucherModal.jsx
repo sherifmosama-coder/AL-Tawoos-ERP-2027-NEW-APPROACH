@@ -27,7 +27,8 @@ import {
   Clock
 } from 'lucide-react';
 import { collection, doc, query, where, getDocs, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase.js';
+import { db, functions } from '../firebase.js';
+import { httpsCallable } from 'firebase/functions';
 import {
   EGP_DENOMINATIONS,
   CASH_TRANSACTION_TYPES,
@@ -1026,37 +1027,43 @@ export default function CashVoucherModal({
           .map((inv) => inv.formattedSerial || inv.serialNo)
           .join(', ');
 
-        await Promise.all(
-          selectedDeductionEntries.map(async ([vCode, actualVal]) => {
-            const voucherObj = clientOpenDeductions.find((d) => d.voucherCode === vCode);
-            if (!voucherObj) return;
-            const docId = voucherObj.id || sanitizeVoucherDocId(vCode);
-            const appliedAmt = round2(Number(voucherObj.remainingAmount) || 0);
-            const actualDed = round2(Number(actualVal) || 0);
-            const newSettlement = {
-              id: `SET-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              date: todayStr,
-              collectionRef: clientReference || safeDisplayName || safe.id,
-              invoiceRefs,
-              appliedAmount: actualDed,
-              actualDeducted: actualDed,
-              variance: round2(actualDed - appliedAmt),
-              notes: description || ''
-            };
-            const nextSettlements = [...(Array.isArray(voucherObj.settlements) ? voucherObj.settlements : []), newSettlement];
-            const payload = sanitizeFirestorePayload({
-              ...voucherObj,
-              id: docId,
-              recordType: 'deduction',
-              settlements: nextSettlements,
-              updatedAt: nowIso,
-              updatedAtServer: serverTimestamp(),
-              updatedBy: currentUser?.id || currentUser?.uid || 'usr_unknown'
-            });
-            delete payload.isPersisted;
-            await setDoc(doc(db, 'client_contracts', docId), payload, { merge: true });
-          })
-        );
+        const contractOps = [];
+        selectedDeductionEntries.forEach(([vCode, actualVal]) => {
+          const voucherObj = clientOpenDeductions.find((d) => d.voucherCode === vCode);
+          if (!voucherObj) return;
+          const docId = voucherObj.id || sanitizeVoucherDocId(vCode);
+          const appliedAmt = round2(Number(voucherObj.remainingAmount) || 0);
+          const actualDed = round2(Number(actualVal) || 0);
+          const newSettlement = {
+            id: `SET-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            date: todayStr,
+            collectionRef: clientReference || safeDisplayName || safe.id,
+            invoiceRefs,
+            appliedAmount: actualDed,
+            actualDeducted: actualDed,
+            variance: round2(actualDed - appliedAmt),
+            notes: description || ''
+          };
+          const nextSettlements = [...(Array.isArray(voucherObj.settlements) ? voucherObj.settlements : []), newSettlement];
+          const payload = sanitizeFirestorePayload({
+            ...voucherObj,
+            id: docId,
+            recordType: 'deduction',
+            settlements: nextSettlements,
+            updatedAt: nowIso,
+            updatedBy: currentUser?.id || currentUser?.uid || 'usr_unknown'
+          });
+          delete payload.isPersisted;
+          contractOps.push({ type: 'set', id: docId, merge: true, data: payload });
+        });
+        if (contractOps.length > 0) {
+          const applyContractFn = httpsCallable(functions, 'salesApplyClientContractBatch');
+          await applyContractFn({
+            actionLabel: 'deduction_settlement_from_cash_voucher',
+            ops: contractOps,
+            currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
+          });
+        }
       }
 
       const createdVoucher = {

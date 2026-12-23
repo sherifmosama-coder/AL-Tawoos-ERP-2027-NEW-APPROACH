@@ -165,6 +165,11 @@ import {
   salesMutateTruckDispatch,
 } from "./sales/salesOrdersEngine.js";
 import {
+  salesApplyPriceListBatch,
+  salesApplyClientContractBatch,
+  salesMutatePricingStrategy,
+} from "./sales/pricingAndContractsEngine.js";
+import {
   financeApplyClientAdvanceToInvoices,
   financeReverseClientAdvanceSettlement,
 } from "./finance/clientReceivablesEngine.js";
@@ -293,6 +298,9 @@ export {
   salesApplyOrderBatch,
   salesSettleRetailOrder,
   salesMutateTruckDispatch,
+  salesApplyPriceListBatch,
+  salesApplyClientContractBatch,
+  salesMutatePricingStrategy,
   financeSyncOpeningTreasuryGl,
   financePostOpeningTreasuryTab,
   financePostOpeningPartnersTab,

@@ -121,7 +121,7 @@ test('repriceOrderLinesForPeriod updates changed prices & totals while preservin
 
 test('PriceListsMaster replaces items via update(), hides Activate on active edits, and wires impact modal', () => {
   const src = READ_SRC('../src/components/PriceListsMaster.jsx');
-  assert.match(src, /batch\.update\(periodRef,\s*payload\)/);
+  assert.match(src, /type:\s*'update',\s*id:\s*formData\.id,\s*data:\s*payload/);
   assert.match(src, /if \(valStr === '' \|\| isNaN\(parsed\) \|\| parsed <= 0\)/);
   assert.match(src, /isEditingActive \?/);
   assert.match(src, /'Save Changes'/);

@@ -302,12 +302,17 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
     if (missing.length === 0) return;
 
     try {
-      const batch = writeBatch(db);
-      missing.forEach((pl) => {
-        const s = resolvePeriodSerial(pl, priceLists);
-        batch.update(doc(db, 'price_lists', pl.id), { serial: s });
-      });
-      batch.commit().catch((err) => console.warn('Serial backfill warning:', err));
+      const applyPlFn = httpsCallable(functions, 'salesApplyPriceListBatch');
+      const ops = missing.map((pl) => ({
+        type: 'update',
+        id: pl.id,
+        data: { serial: resolvePeriodSerial(pl, priceLists) }
+      }));
+      applyPlFn({
+        actionLabel: 'price_list_serial_backfill',
+        ops,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
+      }).catch((err) => console.warn('Serial backfill warning:', err));
     } catch (e) {
       console.warn('Serial backfill error:', e);
     }
@@ -675,18 +680,25 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
         }
       };
 
-      await setDoc(
-        doc(db, 'price_lists', period.id),
-        {
-          endDate: closeDateStr,
-          status: 'expired',
-          auditTrail: [...(period.auditTrail || []), closeAudit],
-          updatedBy: currentUserName,
-          updatedById: currentUserId,
-          updatedAt: serverTimestamp()
-        },
-        { merge: true }
-      );
+      const applyPlFn = httpsCallable(functions, 'salesApplyPriceListBatch');
+      await applyPlFn({
+        actionLabel: 'price_list_close_now',
+        ops: [
+          {
+            type: 'set',
+            id: period.id,
+            merge: true,
+            data: {
+              endDate: closeDateStr,
+              status: 'expired',
+              auditTrail: [...(period.auditTrail || []), closeAudit],
+              updatedBy: currentUserName,
+              updatedById: currentUserId
+            }
+          }
+        ],
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
+      });
       setActiveActionsMenuId(null);
     } catch (e) {
       console.error('Error closing period:', e);
@@ -710,7 +722,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
     if (!(await showConfirm({ message: confirmMsg, variant: 'warning' }))) return;
 
     try {
-      const batch = writeBatch(db);
+      const plOps = [];
 
       // Find active overlapping period of the same strategy, type, client/branch
       const activeOverlapping = priceLists.find((pl) => {
@@ -748,12 +760,15 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
           }
         };
 
-        batch.update(doc(db, 'price_lists', activeOverlapping.id), {
-          endDate: autoCloseDate,
-          auditTrail: [...(activeOverlapping.auditTrail || []), autoCloseAudit],
-          updatedBy: currentUserName,
-          updatedById: currentUserId,
-          updatedAt: serverTimestamp()
+        plOps.push({
+          type: 'update',
+          id: activeOverlapping.id,
+          data: {
+            endDate: autoCloseDate,
+            auditTrail: [...(activeOverlapping.auditTrail || []), autoCloseAudit],
+            updatedBy: currentUserName,
+            updatedById: currentUserId
+          }
         });
       }
 
@@ -777,17 +792,25 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
         }
       };
 
-      batch.update(doc(db, 'price_lists', period.id), {
-        status: 'active',
-        startDate: effectiveStartDate,
-        autoClosedPeriodId: activeOverlapping ? activeOverlapping.id : null,
-        auditTrail: [...(period.auditTrail || []), activateAudit],
-        updatedBy: currentUserName,
-        updatedById: currentUserId,
-        updatedAt: serverTimestamp()
+      plOps.push({
+        type: 'update',
+        id: period.id,
+        data: {
+          status: 'active',
+          startDate: effectiveStartDate,
+          autoClosedPeriodId: activeOverlapping ? activeOverlapping.id : null,
+          auditTrail: [...(period.auditTrail || []), activateAudit],
+          updatedBy: currentUserName,
+          updatedById: currentUserId
+        }
       });
 
-      await batch.commit();
+      const applyPlFn = httpsCallable(functions, 'salesApplyPriceListBatch');
+      await applyPlFn({
+        actionLabel: 'price_list_activate_draft',
+        ops: plOps,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
+      });
       setActiveActionsMenuId(null);
     } catch (err) {
       console.error('Error activating draft period:', err);
@@ -797,7 +820,12 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
 
   const handleDeletePeriod = async (periodId) => {
     try {
-      await deleteDoc(doc(db, 'price_lists', periodId));
+      const applyPlFn = httpsCallable(functions, 'salesApplyPriceListBatch');
+      await applyPlFn({
+        actionLabel: 'price_list_delete',
+        ops: [{ type: 'delete', id: periodId }],
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
+      });
       setDeleteConfirmPeriod(null);
     } catch (e) {
       console.error('Error deleting price list period:', e);
@@ -2007,8 +2035,7 @@ function PriceListEditorModal({
       effectiveStartDate = todayStr;
     }
 
-    const batch = writeBatch(db);
-    const periodRef = doc(db, 'price_lists', formData.id);
+    const plOps = [];
     const isExistingDoc = isEditingExistingDoc;
 
     // Auto-close overlapping active period ONLY when activating a draft/new period
@@ -2018,7 +2045,6 @@ function PriceListEditorModal({
       startDateObj.setDate(startDateObj.getDate() - 1);
       const dayBeforeStart = formatDateKey(startDateObj);
 
-      const oldRef = doc(db, 'price_lists', overlappingPeriod.id);
       const autoCloseAudit = {
         id: `audit_${Date.now()}_autoclose`,
         timestamp: new Date().toISOString(),
@@ -2038,12 +2064,15 @@ function PriceListEditorModal({
         }
       };
 
-      batch.update(oldRef, {
-        endDate: dayBeforeStart,
-        auditTrail: [...(overlappingPeriod.auditTrail || []), autoCloseAudit],
-        updatedBy: currentUserName,
-        updatedById: currentUserId,
-        updatedAt: serverTimestamp()
+      plOps.push({
+        type: 'update',
+        id: overlappingPeriod.id,
+        data: {
+          endDate: dayBeforeStart,
+          auditTrail: [...(overlappingPeriod.auditTrail || []), autoCloseAudit],
+          updatedBy: currentUserName,
+          updatedById: currentUserId
+        }
       });
       autoClosedId = overlappingPeriod.id;
     }
@@ -2069,13 +2098,11 @@ function PriceListEditorModal({
       notes: (formData.notes || '').trim(),
       items: cleanItems,
       autoClosedPeriodId: autoClosedId,
-      updatedAt: serverTimestamp()
     };
 
     if (!isExistingDoc) {
       payload.createdBy = editingPeriod?.createdBy || currentUserName;
       payload.createdById = editingPeriod?.createdById || currentUserId;
-      payload.createdAt = serverTimestamp();
       payload.updatedBy = currentUserName;
       payload.updatedById = currentUserId;
 
@@ -2127,7 +2154,12 @@ function PriceListEditorModal({
         ? [...editingPeriod.auditTrail, createAuditEntry]
         : [createAuditEntry];
 
-      batch.set(periodRef, payload);
+      plOps.push({
+        type: 'set',
+        id: formData.id,
+        merge: false,
+        data: payload
+      });
     } else {
       payload.createdBy = editingPeriod.createdBy || currentUserName;
       payload.createdById = editingPeriod.createdById || currentUserId;
@@ -2269,7 +2301,11 @@ function PriceListEditorModal({
 
       // Use update() so the `items` map is completely replaced in Firestore
       // (set with merge:true would deep-merge and retain deleted product keys).
-      batch.update(periodRef, payload);
+      plOps.push({
+        type: 'update',
+        id: formData.id,
+        data: payload
+      });
     }
 
     // Reprice affected unfulfilled orders when user explicitly selected overwrite & reprice
@@ -2306,7 +2342,12 @@ function PriceListEditorModal({
       });
     }
 
-    await batch.commit();
+    const applyPlFn = httpsCallable(functions, 'salesApplyPriceListBatch');
+    await applyPlFn({
+      actionLabel: isExistingDoc ? 'price_list_updated' : 'price_list_created',
+      ops: plOps,
+      currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+    });
 
     if (orderUpdatesToPropagate.length > 0) {
       const applyBatchFn = httpsCallable(functions, 'salesApplyOrderBatch');
@@ -2356,84 +2397,92 @@ function PriceListEditorModal({
       const cleanItems = sanitizePriceListItems(formData.items);
       const nowIso = new Date().toISOString();
 
-      const batch = writeBatch(db);
-      const oldRef = doc(db, 'price_lists', editingPeriod.id);
-      batch.update(oldRef, {
-        endDate: oldEndDate,
-        updatedAt: serverTimestamp(),
-        updatedBy: currentUserName,
-        updatedById: currentUserId,
-        auditTrail: [
-          ...(editingPeriod.auditTrail || []),
-          {
-            id: `audit_${Date.now()}_splitclose`,
-            timestamp: nowIso,
-            action: 'auto_closed',
-            actionLabelAr: 'إغلاق لإصدار فترة جديدة',
-            actionLabelEn: 'Closed for New Revision',
-            performedBy: currentUserName,
-            performedById: currentUserId,
-            summaryAr: `تم إغلاق الفترة بتاريخ (${oldEndDate}) لإنشاء قائمة أسعار جديدة (#${nextSerial}) اعتباراً من (${newStart})`,
-            summaryEn: `Closed on (${oldEndDate}) to create new price list revision (#${nextSerial}) starting (${newStart})`,
-            status: 'expired',
-            changes: {
-              metadata: [{ field: 'endDate', labelAr: 'تاريخ الانتهاء', labelEn: 'End Date', oldValue: editingPeriod.endDate || null, newValue: oldEndDate }],
-              priceChanges: [],
-            },
+      const revisionOps = [
+        {
+          type: 'update',
+          id: editingPeriod.id,
+          data: {
+            endDate: oldEndDate,
+            updatedBy: currentUserName,
+            updatedById: currentUserId,
+            auditTrail: [
+              ...(editingPeriod.auditTrail || []),
+              {
+                id: `audit_${Date.now()}_splitclose`,
+                timestamp: nowIso,
+                action: 'auto_closed',
+                actionLabelAr: 'إغلاق لإصدار فترة جديدة',
+                actionLabelEn: 'Closed for New Revision',
+                performedBy: currentUserName,
+                performedById: currentUserId,
+                summaryAr: `تم إغلاق الفترة بتاريخ (${oldEndDate}) لإنشاء قائمة أسعار جديدة (#${nextSerial}) اعتباراً من (${newStart})`,
+                summaryEn: `Closed on (${oldEndDate}) to create new price list revision (#${nextSerial}) starting (${newStart})`,
+                status: 'expired',
+                changes: {
+                  metadata: [{ field: 'endDate', labelAr: 'تاريخ الانتهاء', labelEn: 'End Date', oldValue: editingPeriod.endDate || null, newValue: oldEndDate }],
+                  priceChanges: [],
+                },
+              },
+            ],
           },
-        ],
-      });
-
-      const newRef = doc(db, 'price_lists', newPeriodId);
-      const newPayload = {
-        id: newPeriodId,
-        serial: nextSerial,
-        strategyId: formData.strategyId,
-        strategyNameAr: selectedStrategy?.nameAr || formData.strategyId,
-        type: formData.type,
-        status: 'active',
-        isSpecialPricing,
-        clientId: isSpecialPricing ? formData.clientId : null,
-        clientName: isSpecialPricing ? (selectedClient?.tradeNameAr || selectedClient?.name || '') : null,
-        branchId: isSpecialPricing && !formData.allBranches ? formData.branchId : null,
-        branchName: isSpecialPricing && !formData.allBranches
-          ? selectedClient?.branches?.find((b) => b.id === formData.branchId)?.nameAr || null
-          : null,
-        allBranches: Boolean(formData.allBranches),
-        startDate: newStart,
-        endDate: formData.endDate || null,
-        notes: (formData.notes || '').trim(),
-        items: cleanItems,
-        duplicatedFromId: editingPeriod.id,
-        createdBy: currentUserName,
-        createdById: currentUserId,
-        createdAt: serverTimestamp(),
-        updatedBy: currentUserName,
-        updatedById: currentUserId,
-        updatedAt: serverTimestamp(),
-        auditTrail: [
-          {
-            id: `audit_${Date.now()}_revision`,
-            timestamp: nowIso,
-            action: 'duplicate_created',
-            actionLabelAr: 'فترة جديدة معدلة',
-            actionLabelEn: 'Created Revised Period',
-            performedBy: currentUserName,
-            performedById: currentUserId,
-            summaryAr: `تم إنشاء فترة أسعار جديدة من الفترة السابقة (#${editingPeriod.serial || editingPeriod.id}) اعتباراً من (${newStart}) مع تسعير (${Object.keys(cleanItems).length}) صنف`,
-            summaryEn: `Created revised price list from (#${editingPeriod.serial || editingPeriod.id}) starting (${newStart}) with (${Object.keys(cleanItems).length}) priced item(s)`,
+        },
+        {
+          type: 'set',
+          id: newPeriodId,
+          merge: false,
+          data: {
+            id: newPeriodId,
+            serial: nextSerial,
+            strategyId: formData.strategyId,
+            strategyNameAr: selectedStrategy?.nameAr || formData.strategyId,
+            type: formData.type,
             status: 'active',
-            changes: {
-              metadata: [
-                { field: 'startDate', labelAr: 'تاريخ البداية', labelEn: 'Start Date', oldValue: editingPeriod.startDate, newValue: newStart },
-              ],
-              priceChanges: [],
-            },
+            isSpecialPricing,
+            clientId: isSpecialPricing ? formData.clientId : null,
+            clientName: isSpecialPricing ? (selectedClient?.tradeNameAr || selectedClient?.name || '') : null,
+            branchId: isSpecialPricing && !formData.allBranches ? formData.branchId : null,
+            branchName: isSpecialPricing && !formData.allBranches
+              ? selectedClient?.branches?.find((b) => b.id === formData.branchId)?.nameAr || null
+              : null,
+            allBranches: Boolean(formData.allBranches),
+            startDate: newStart,
+            endDate: formData.endDate || null,
+            notes: (formData.notes || '').trim(),
+            items: cleanItems,
+            duplicatedFromId: editingPeriod.id,
+            createdBy: currentUserName,
+            createdById: currentUserId,
+            updatedBy: currentUserName,
+            updatedById: currentUserId,
+            auditTrail: [
+              {
+                id: `audit_${Date.now()}_revision`,
+                timestamp: nowIso,
+                action: 'duplicate_created',
+                actionLabelAr: 'فترة جديدة معدلة',
+                actionLabelEn: 'Created Revised Period',
+                performedBy: currentUserName,
+                performedById: currentUserId,
+                summaryAr: `تم إنشاء فترة أسعار جديدة من الفترة السابقة (#${editingPeriod.serial || editingPeriod.id}) اعتباراً من (${newStart}) مع تسعير (${Object.keys(cleanItems).length}) صنف`,
+                summaryEn: `Created revised price list from (#${editingPeriod.serial || editingPeriod.id}) starting (${newStart}) with (${Object.keys(cleanItems).length}) priced item(s)`,
+                status: 'active',
+                changes: {
+                  metadata: [
+                    { field: 'startDate', labelAr: 'تاريخ البداية', labelEn: 'Start Date', oldValue: editingPeriod.startDate, newValue: newStart },
+                  ],
+                  priceChanges: [],
+                },
+              },
+            ],
           },
-        ],
-      };
-      batch.set(newRef, newPayload);
-      await batch.commit();
+        },
+      ];
+      const applyPlFn = httpsCallable(functions, 'salesApplyPriceListBatch');
+      await applyPlFn({
+        actionLabel: 'price_list_revised_period',
+        ops: revisionOps,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       setImpactPrompt(null);
       onClose();
