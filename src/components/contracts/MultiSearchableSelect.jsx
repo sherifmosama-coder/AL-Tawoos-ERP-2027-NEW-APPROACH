@@ -81,10 +81,11 @@ export default function MultiSearchableSelect({
   useEffect(() => {
     if (!isOpen) return;
     const onScrollOrResize = (e) => {
-      if (popoverRef.current && popoverRef.current.contains(e.target)) return;
+      if (popoverRef.current && e?.target instanceof Node && popoverRef.current.contains(e.target)) return;
       updateCoords();
     };
     const onOutsideClick = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (
         containerRef.current?.contains(e.target) ||
         popoverRef.current?.contains(e.target)

@@ -127,7 +127,7 @@ export default function VariantComboBox({
 
     const handleScrollOrResize = (e) => {
       // Don't reposition if user is scrolling inside the options popover list
-      if (popoverRef.current && popoverRef.current.contains(e.target)) {
+      if (popoverRef.current && e?.target instanceof Node && popoverRef.current.contains(e.target)) {
         return;
       }
       updateCoords();
@@ -144,6 +144,7 @@ export default function VariantComboBox({
   // Close when clicking outside both container and portal popover
   useEffect(() => {
     const handleClickOutside = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (
         containerRef.current &&
         !containerRef.current.contains(e.target) &&

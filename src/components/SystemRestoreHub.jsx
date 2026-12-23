@@ -215,7 +215,7 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
       if (p.kind === 'auto') autoCount += 1;
       else if (p.kind === 'daily') dailyCount += 1;
       else if (p.kind === 'pre_restore' || p.kind === 'pre_purge') safetyCount += 1;
-      if (p.pinned || p.kind === 'manual') pinnedCount += 1;
+      if (Boolean(p.pinned)) pinnedCount += 1;
       Object.values(p.collections || {}).forEach((meta) => {
         if (meta?.sha256 && !uniqueBlobs.has(meta.sha256)) {
           uniqueBlobs.set(meta.sha256, Number(meta.compressedBytes || 0));
@@ -1007,7 +1007,7 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                         <button
                           type="button"
                           title={pt.pinned ? (isAr ? 'إلغاء التثبيت' : 'Unpin') : (isAr ? 'تثبيت دائم' : 'Pin')}
-                          onClick={() => togglePinRestorePoint(pt.id, !pt.pinned)}
+                          onClick={() => togglePinRestorePoint(pt.id, !pt.pinned, currentUser)}
                           className="p-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
                         >
                           {pt.pinned ? <PinOff className="h-3.5 w-3.5 text-amber-600" /> : <Pin className="h-3.5 w-3.5" />}
@@ -1025,7 +1025,7 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                           title={isAr ? 'حذف هذه النقطة' : 'Delete Point'}
                           onClick={async () => {
                             if (!(await showConfirm({ message: isAr ? 'حذف نقطة الاستعادة هذه؟' : 'Delete this checkpoint?', variant: 'danger' }))) return;
-                            await deleteRestorePoint(pt.id);
+                            await deleteRestorePoint(pt.id, currentUser);
                           }}
                           className="p-1.5 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 text-rose-600 cursor-pointer"
                         >

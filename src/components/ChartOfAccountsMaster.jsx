@@ -1424,6 +1424,48 @@ export default function ChartOfAccountsMaster({
     return { systemDocs, uploadedDocs };
   };
 
+  // Ledger-scoped stream filter pill counts (respecting Official Tax Mode)
+  const ledgerScopedJournalCounts = useMemo(() => {
+    const isOfficial = activeLedgerMode === LEDGER_MODES.OFFICIAL;
+    const cash = transactionsList.filter((tx) => {
+      if (
+        !tx ||
+        tx.direction === 'zero_sum' ||
+        tx.type === 'change_exchange' ||
+        tx.status === 'draft' ||
+        tx.status === 'cancelled' ||
+        tx.status === 'rejected' ||
+        tx.status === 'pending_approval'
+      ) {
+        return false;
+      }
+      if (!isOfficial) return true;
+      return isTransactionTaxOfficial({
+        ...tx,
+        sourceDocType: 'cash_voucher',
+        isTaxOfficial: tx.taxDocumentType === 'taxable' || tx.isTaxOfficial === true,
+        taxInvoiceNumber: tx.taxDetails?.invoiceNumber || ''
+      });
+    }).length;
+    const accrual = journalEntries.filter((je) => {
+      if (je.sourceDocType === 'manual_adjustment') return false;
+      if (!isOfficial) return true;
+      const sourceGrnId = je.sourceDocId || je.id?.replace('JE-REV-', '').replace('JE-', '');
+      const sourceGrn = receiptsList.find((r) => r.id === sourceGrnId);
+      return isTransactionTaxOfficial({
+        ...je,
+        isTaxOfficial: Boolean(je.isTaxOfficial !== undefined ? je.isTaxOfficial : sourceGrn?.isTaxOfficial),
+        taxInvoiceNumber: je.taxInvoiceNumber || sourceGrn?.taxInvoiceNumber || ''
+      });
+    }).length;
+    const manual = journalEntries.filter((je) => {
+      if (je.sourceDocType !== 'manual_adjustment') return false;
+      if (!isOfficial) return true;
+      return isTransactionTaxOfficial(je);
+    }).length;
+    return { all: cash + accrual + manual, cash, accrual, manual };
+  }, [transactionsList, journalEntries, receiptsList, activeLedgerMode]);
+
   // Filtered Journal Stream by Search, Status, Date Range, and Dual-Ledger Tier
   const filteredJournalList = useMemo(() => {
     return unifiedJournalList.filter((entry) => {
@@ -3167,28 +3209,28 @@ export default function ChartOfAccountsMaster({
                     onClick={() => setJournalStreamFilter('all')}
                     className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${journalStreamFilter === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                   >
-                    {isAr ? `الكل (${unifiedJournalList.length})` : `All (${unifiedJournalList.length})`}
+                    {isAr ? `الكل (${ledgerScopedJournalCounts.all})` : `All (${ledgerScopedJournalCounts.all})`}
                   </button>
                   <button
                     type="button"
                     onClick={() => setJournalStreamFilter('cash')}
                     className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${journalStreamFilter === 'cash' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                   >
-                    {isAr ? `سندات النقدية (${transactionsList.length})` : `Cash Vouchers (${transactionsList.length})`}
+                    {isAr ? `سندات النقدية (${ledgerScopedJournalCounts.cash})` : `Cash Vouchers (${ledgerScopedJournalCounts.cash})`}
                   </button>
                   <button
                     type="button"
                     onClick={() => setJournalStreamFilter('accrual')}
                     className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${journalStreamFilter === 'accrual' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                   >
-                    {isAr ? `قيود التوريد (${journalEntries.filter((e) => e.sourceDocType !== 'manual_adjustment').length})` : `Procurement Accruals (${journalEntries.filter((e) => e.sourceDocType !== 'manual_adjustment').length})`}
+                    {isAr ? `قيود التوريد (${ledgerScopedJournalCounts.accrual})` : `Procurement Accruals (${ledgerScopedJournalCounts.accrual})`}
                   </button>
                   <button
                     type="button"
                     onClick={() => setJournalStreamFilter('manual')}
                     className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${journalStreamFilter === 'manual' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                   >
-                    {isAr ? `قيود التسوية (${journalEntries.filter((e) => e.sourceDocType === 'manual_adjustment').length})` : `Manual Adjustments (${journalEntries.filter((e) => e.sourceDocType === 'manual_adjustment').length})`}
+                    {isAr ? `قيود التسوية (${ledgerScopedJournalCounts.manual})` : `Manual Adjustments (${ledgerScopedJournalCounts.manual})`}
                   </button>
                 </div>
 
