@@ -76,7 +76,7 @@ import {
   Send
 } from 'lucide-react';
 import { saveMasterPinToFirestore } from '../utils/dualLedgerEngine.js';
-import { getTabConfig, getIconComponent, hexToRgb } from '../utils/tabAppearanceConfig';
+import { getTabConfig, getIconComponent, hexToRgb, getStoredModuleOrder, sortModulesByOrder } from '../utils/tabAppearanceConfig';
 import { useNotification } from '../context/NotificationContext';
 
 
@@ -87,9 +87,11 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
 
   // In-app configured tab appearance (respecting user-configured icon and color)
   const [tabConfig, setTabConfig] = useState(() => getTabConfig('admin_panel'));
+  const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
   useEffect(() => {
     const handleConfigUpdate = () => {
       setTabConfig(getTabConfig('admin_panel'));
+      setModuleOrder(getStoredModuleOrder());
     };
     window.addEventListener('app_tab_config_updated', handleConfigUpdate);
     return () => window.removeEventListener('app_tab_config_updated', handleConfigUpdate);
