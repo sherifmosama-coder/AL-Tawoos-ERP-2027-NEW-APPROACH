@@ -1464,6 +1464,8 @@ export const DEFAULT_MODULE_APPEARANCE = {
 let inMemoryTabConfigs = null;
 let inMemoryModuleOrder = null;
 let inMemoryModuleAppearance = null;
+let inFlightModuleAppearanceWrites = 0;
+let lastLocalModuleAppearanceEditAt = 0;
 let activeTabSyncUnsubscribe = null;
 const tabSyncCallbacks = new Set();
 let syncTimeoutId = null;
@@ -1589,11 +1591,18 @@ export function initTabAppearanceLiveSync(onSyncCallback = null) {
               } catch (_) {}
             }
             if (cloudData?.moduleAppearance && typeof cloudData.moduleAppearance === 'object') {
-              const mergedAppearance = mergeModuleAppearanceWithDefaults(cloudData.moduleAppearance);
-              inMemoryModuleAppearance = mergedAppearance;
-              try {
-                localStorage.setItem(MODULE_APPEARANCE_STORAGE_KEY, JSON.stringify(mergedAppearance));
-              } catch (_) {}
+              // Ignore stale server snapshots while a local moduleAppearance write is in flight
+              // or just completed, so edits to color/icon/name never flicker or revert.
+              const isRecentLocalEdit = Date.now() - lastLocalModuleAppearanceEditAt < 2500;
+              const isPendingOrInFlight =
+                inFlightModuleAppearanceWrites > 0 || (isRecentLocalEdit && snap.metadata?.fromCache);
+              if (!isPendingOrInFlight) {
+                const mergedAppearance = mergeModuleAppearanceWithDefaults(cloudData.moduleAppearance);
+                inMemoryModuleAppearance = mergedAppearance;
+                try {
+                  localStorage.setItem(MODULE_APPEARANCE_STORAGE_KEY, JSON.stringify(mergedAppearance));
+                } catch (_) {}
+              }
             }
             try {
               localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
@@ -1885,6 +1894,8 @@ export function getStoredModuleAppearance() {
 export function saveModuleAppearance(nextMap) {
   const normalized = mergeModuleAppearanceWithDefaults(nextMap);
   inMemoryModuleAppearance = normalized;
+  lastLocalModuleAppearanceEditAt = Date.now();
+  inFlightModuleAppearanceWrites += 1;
   if (typeof window !== 'undefined') {
     try {
       localStorage.setItem(MODULE_APPEARANCE_STORAGE_KEY, JSON.stringify(normalized));
@@ -1903,6 +1914,9 @@ export function saveModuleAppearance(nextMap) {
     .catch((err) => {
       console.error('Error syncing module appearance to Firestore:', err);
       return { ok: false, appearance: normalized, error: err?.message || 'Firestore write failed' };
+    })
+    .finally(() => {
+      inFlightModuleAppearanceWrites = Math.max(0, inFlightModuleAppearanceWrites - 1);
     });
   return normalized;
 }
@@ -1948,6 +1962,8 @@ export function resetModuleAppearance(moduleId = null) {
 export async function flushModuleAppearanceToFirestore(appearance = null) {
   const normalized = mergeModuleAppearanceWithDefaults(appearance || getStoredModuleAppearance());
   inMemoryModuleAppearance = normalized;
+  lastLocalModuleAppearanceEditAt = Date.now();
+  inFlightModuleAppearanceWrites += 1;
   if (typeof window !== 'undefined') {
     try {
       localStorage.setItem(MODULE_APPEARANCE_STORAGE_KEY, JSON.stringify(normalized));
@@ -1968,6 +1984,8 @@ export async function flushModuleAppearanceToFirestore(appearance = null) {
   } catch (err) {
     console.error('Error syncing module appearance to Firestore:', err);
     return { ok: false, appearance: normalized, error: err?.message || 'Firestore write failed' };
+  } finally {
+    inFlightModuleAppearanceWrites = Math.max(0, inFlightModuleAppearanceWrites - 1);
   }
 }
 
