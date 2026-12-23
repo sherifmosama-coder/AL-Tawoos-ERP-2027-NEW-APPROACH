@@ -1566,6 +1566,7 @@ export function mergeWithDefaults(incomingConfigs) {
     if (DEPRECATED_TAB_IDS.includes(id)) return;
     const fallback = DEFAULT_TABS_CONFIG[id];
     const override = incomingConfigs ? incomingConfigs[id] : null;
+    const moduleMoved = Boolean(override && override.moduleKey && override.moduleKey !== fallback.moduleKey);
     merged[id] = {
       ...fallback,
       ...(override || {}),
@@ -1573,8 +1574,10 @@ export function mergeWithDefaults(incomingConfigs) {
       // This prevents stale Firestore/localStorage data from misclassifying tabs.
       id: fallback.id,
       moduleKey: fallback.moduleKey,
+      categoryAr: fallback.categoryAr,
+      categoryEn: fallback.categoryEn,
     };
-    if (typeof merged[id].order !== 'number') {
+    if (moduleMoved || typeof merged[id].order !== 'number') {
       merged[id].order = fallback.order || 99;
     }
   });
