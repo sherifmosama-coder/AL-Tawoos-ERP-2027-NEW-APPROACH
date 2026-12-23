@@ -397,7 +397,7 @@ export default function OrderSplitModal({
             },
           },
         ],
-        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        currentUser: { id: currentUserId, name: currentUserName, nameAr: currentUserName },
       });
       if (onSplitSuccess) onSplitSuccess(order, []);
       onClose();
@@ -759,7 +759,7 @@ export default function OrderSplitModal({
             },
           },
         ],
-        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        currentUser: { id: currentUserId, name: currentUserName, nameAr: currentUserName },
       });
       if (onSplitSuccess) onSplitSuccess(order, splitChildrenSummary);
       onClose();

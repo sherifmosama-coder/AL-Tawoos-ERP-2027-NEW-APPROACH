@@ -206,3 +206,31 @@ test('Audit 5: Cross-module pure/validator engine checks (HR, Sales, Production,
   assert.equal(hydrated.d.seconds, 123);
   assert.equal(hydrated.d.nanoseconds, 4);
 });
+
+test('Audit 6: No function in refactored components uses undeclared currentUser', () => {
+  const issues = [];
+  for (const f of walkFiles(path.join(ROOT, 'src/components'))) {
+    const txt = fs.readFileSync(f, 'utf8');
+    if (!txt.includes('currentUser ?') && !txt.includes('currentUser.id')) continue;
+    const lines = txt.split('\n');
+    const funcs = [];
+    lines.forEach((l, i) => {
+      const m = l.match(/^(?:export\s+(?:default\s+)?)?function\s+(\w+)\s*\(/);
+      if (m) funcs.push({ name: m[1], start: i });
+    });
+    funcs.forEach((fn, idx) => {
+      const end = idx + 1 < funcs.length ? funcs[idx + 1].start : lines.length;
+      const body = lines.slice(fn.start, end).join('\n');
+      const sig = lines.slice(fn.start, Math.min(end, fn.start + 30)).join('\n');
+      if (body.includes('currentUser ?') || body.includes('currentUser.id')) {
+        const hasCU =
+          /\bcurrentUser\b/.test(sig.split(')')[0] || '') ||
+          /(?:const|let)\s+(?:\{[^}]*\bcurrentUser\b|currentUser\s*=)/.test(body);
+        if (!hasCU) {
+          issues.push(`${path.relative(ROOT, f)} -> ${fn.name}()`);
+        }
+      }
+    });
+  }
+  assert.deepEqual(issues, [], `Functions using undeclared currentUser: ${issues.join(', ')}`);
+});

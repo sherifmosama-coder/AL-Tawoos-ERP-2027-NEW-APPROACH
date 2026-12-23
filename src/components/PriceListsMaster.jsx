@@ -2346,7 +2346,7 @@ function PriceListEditorModal({
     await applyPlFn({
       actionLabel: isExistingDoc ? 'price_list_updated' : 'price_list_created',
       ops: plOps,
-      currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      currentUser: { id: currentUserId, name: currentUserName, nameAr: currentUserName },
     });
 
     if (orderUpdatesToPropagate.length > 0) {
@@ -2354,7 +2354,7 @@ function PriceListEditorModal({
       await applyBatchFn({
         actionLabel: 'price_list_reprice_orders',
         orderUpdates: orderUpdatesToPropagate,
-        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        currentUser: { id: currentUserId, name: currentUserName, nameAr: currentUserName },
       });
     }
   };
@@ -2481,7 +2481,7 @@ function PriceListEditorModal({
       await applyPlFn({
         actionLabel: 'price_list_revised_period',
         ops: revisionOps,
-        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        currentUser: { id: currentUserId, name: currentUserName, nameAr: currentUserName },
       });
 
       setImpactPrompt(null);

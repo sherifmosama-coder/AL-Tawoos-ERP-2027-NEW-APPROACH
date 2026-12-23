@@ -459,7 +459,7 @@ export default function RetailSettlementModal({
         orderPatch: { ...payload, updatedBy: currentUserName },
         linkedTripId: tripPayloadToCommit ? linkedTripId : null,
         tripPayload: tripPayloadToCommit,
-        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        currentUser: { id: currentUserId, name: currentUserName, nameAr: currentUserName },
       });
 
       if (tripPayloadToCommit) {
@@ -615,7 +615,7 @@ export default function RetailSettlementModal({
         orderId: order.id,
         mode: 'deferred',
         orderPatch: serializableDeferred,
-        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        currentUser: { id: currentUserId, name: currentUserName, nameAr: currentUserName },
       });
       void syncOrdersDeliveryGlNonBlocking([order.id], { id: currentUserId, name: currentUserName });
       if (onSuccess) onSuccess({ mode: 'deferred', payload: deferredPayload });

@@ -1958,7 +1958,7 @@ export function SalesOrderEditorModal({
         isNew,
         actionLabel: isNew ? 'sales_order_created' : 'sales_order_updated',
         payload: serializablePayload,
-        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        currentUser: { id: currentUserId, name: currentUserName, nameAr: currentUserName },
       });
       if (
         ['delivered', 'paid'].includes(payload.fulfillmentStatus) ||
