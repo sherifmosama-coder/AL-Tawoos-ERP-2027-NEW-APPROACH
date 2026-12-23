@@ -50,6 +50,7 @@ import PeacockLoader from './PeacockLoader.jsx';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
 import EmployeeProfileView, { formatTenure } from './hr/EmployeeProfileView.jsx';
+import CreateEmployeeWizard from './hr/CreateEmployeeWizard.jsx';
 import {
   normalizeHrProfile,
   evaluateAllEmployeesExpiringDocuments,
@@ -124,6 +125,7 @@ export default function EmployeesDirectoryMaster({
   });
   const [isCheckingDocs, setIsCheckingDocs] = useState(false);
   const [selectedProfileEmpId, setSelectedProfileEmpId] = useState('');
+  const [isCreatingWizard, setIsCreatingWizard] = useState(false);
 
   const empById = useMemo(
     () => Object.fromEntries(employees.map((e) => [e.id, e])),
@@ -596,6 +598,24 @@ export default function EmployeesDirectoryMaster({
     }
   };
 
+  if (isCreatingWizard) {
+    return (
+      <CreateEmployeeWizard
+        allEmployees={employees}
+        departments={departments}
+        users={users}
+        currentUser={currentUser}
+        permissions={permissions}
+        isAr={isAr}
+        onCancel={() => setIsCreatingWizard(false)}
+        onCreated={(newEmpId) => {
+          setIsCreatingWizard(false);
+          if (newEmpId) setSelectedProfileEmpId(newEmpId);
+        }}
+      />
+    );
+  }
+
   if (selectedProfileEmp && !isModalOpen) {
     return (
       <EmployeeProfileView
@@ -604,7 +624,7 @@ export default function EmployeesDirectoryMaster({
         departments={departments}
         deptById={deptById}
         onBack={() => setSelectedProfileEmpId('')}
-        onEditBasic={(emp) => handleOpenEdit(emp)}
+        onEditBasic={(emp) => openEditModal(emp)}
         currentUser={currentUser}
         permissions={permissions}
         isAr={isAr}
@@ -707,8 +727,8 @@ export default function EmployeesDirectoryMaster({
           {canCreate && (
             <button
               type="button"
-              onClick={openCreateModal}
-              className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+              onClick={() => setIsCreatingWizard(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>{isAr ? 'إضافة موظف / عامل' : 'Add Staff / Worker'}</span>
