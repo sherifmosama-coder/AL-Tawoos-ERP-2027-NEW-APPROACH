@@ -446,6 +446,7 @@ export default function TopNavbar({
       labelEn: 'HR',
       icon: Users,
       defaultTab: 'employees',
+      status: 'active',
       tabs: [
         { id: 'employees', moduleKey: 'employees', labelAr: 'الموظفون والملفات الوظيفية', labelEn: 'Employees & Profiles', icon: Users },
         { id: 'hr_org', moduleKey: 'hr_org', labelAr: 'الهيكل والمستخدمون', labelEn: 'Org & Users', icon: Building2 },

@@ -224,6 +224,7 @@ export default function LandingPage({
       titleEn: 'Human Resources (HR)',
       icon: Users,
       color: 'rose',
+      status: 'active',
       permissionModuleKey: 'hr',
       tabs: [
         { id: 'employees', moduleKey: 'employees', labelAr: 'الموظفون والملفات الوظيفية', labelEn: 'Employees & Profiles', icon: Users },
