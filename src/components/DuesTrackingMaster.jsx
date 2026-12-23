@@ -1485,15 +1485,12 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
   const handleToggleWhtDelivered = async (whtData) => {
     try {
       const nextState = !whtData.isDeliveredToSupplier;
-      await setDoc(
-        doc(db, 'wht_notes', whtData.id),
-        {
-          isDeliveredToSupplier: nextState,
-          deliveredAt: nextState ? new Date().toISOString() : null,
-          deliveredBy: nextState ? currentUserName : null
-        },
-        { merge: true }
-      );
+      const toggleWhtFn = httpsCallable(functions, 'financeToggleWhtNoteDelivered');
+      await toggleWhtFn({
+        whtNoteId: whtData.id,
+        isDeliveredToSupplier: nextState,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
+      });
       setActiveWhtSlip((prev) =>
         prev ? { ...prev, whtData: { ...prev.whtData, isDeliveredToSupplier: nextState } } : null
       );

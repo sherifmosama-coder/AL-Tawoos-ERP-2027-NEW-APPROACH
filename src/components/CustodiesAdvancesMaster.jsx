@@ -1476,7 +1476,8 @@ export default function CustodiesAdvancesMaster({
           amount: totalCustodyItemizedExpenses,
           description: custodySettleNotes || (isAr ? `تسوية عهدة مستندية (${validExpenseItems.length} بنود مصروف)` : 'Custody expense bills liquidation'),
           items: validExpenseItems,
-          attachments: custodySettleAttachments
+          attachments: custodySettleAttachments,
+          currentUser
         });
       }
 
@@ -1585,7 +1586,8 @@ export default function CustodiesAdvancesMaster({
           amount: numDeductAmt,
           payrollMonth: advancePayrollMonth,
           description: advanceSettleNotes || (isAr ? `خصم سلفة معتمدة من راتب شهر ${advancePayrollMonth}` : `Payroll deduction for month ${advancePayrollMonth}`),
-          attachments: advanceSettleAttachments
+          attachments: advanceSettleAttachments,
+          currentUser
         });
       } else {
         // Mode 3: Multiple Months Installments Schedule
@@ -1617,7 +1619,8 @@ export default function CustodiesAdvancesMaster({
           amount: totalAdvanceInstallmentsSum,
           installments: validInstallments,
           description: advanceSettleNotes || (isAr ? `جدولة تقسيط سلفة على ${validInstallments.length} أشهر` : `Installment plan across ${validInstallments.length} months`),
-          attachments: advanceSettleAttachments
+          attachments: advanceSettleAttachments,
+          currentUser
         });
       }
 

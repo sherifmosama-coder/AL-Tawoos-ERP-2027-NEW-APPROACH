@@ -1138,7 +1138,7 @@ service cloud.firestore {
     }
     match /custody_ledger/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow create, update: if false;
       allow delete: if isGeneralAdmin();
     }
     match /custody_advance_drafts/{docId} {
@@ -1147,7 +1147,7 @@ service cloud.firestore {
     }
     match /custodies_and_advances/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow create, update: if false;
       allow delete: if isGeneralAdmin();
     }
     match /dues_settlements/{docId} {
@@ -1162,8 +1162,7 @@ service cloud.firestore {
     }
     match /wht_notes/{docId} {
       allow read: if isSignedIn();
-      allow create: if false;
-      allow update: if isSignedIn() && isValidWhtNoteDeliveryUpdate(request.resource.data);
+      allow create, update: if false;
       allow delete: if isGeneralAdmin();
     }
     match /sales_orders/{docId} {

@@ -1938,208 +1938,26 @@ export async function updateCustodyLedgerAfterVoucher({
   items = [],
   payrollMonth = null,
   installments = [],
-  attachments = []
+  attachments = [],
+  currentUser = null
 }) {
-  const finalId = ssotId || voucherId;
-  const custodyRef = doc(db, 'custody_ledger', `CUST-${workerId}`);
-  const snap = await getDoc(custodyRef);
-
-  let currentCustody = 0;
-  let currentAdvance = 0;
-  let activeCustodies = {};
-  let activeAdvances = {};
-  let history = [];
-
-  if (snap.exists()) {
-    const data = snap.data();
-    currentCustody = Number(data.currentCustodyBalance) || 0;
-    currentAdvance = Number(data.currentAdvanceBalance) || 0;
-    activeCustodies = data.activeCustodies || {};
-    activeAdvances = data.activeAdvances || {};
-    history = data.history || [];
-  }
-
-  const now = new Date().toISOString();
-
-  // 1. Custody Issue
-  if (type === 'custody_issue') {
-    currentCustody += amount;
-    const itemData = {
-      id: finalId,
-      type: 'custody_issue',
-      workerId,
-      workerName,
-      originalAmount: amount,
-      settledAmount: 0,
-      remainingAmount: amount,
-      status: 'active',
-      sourceSafeId: safeId || '',
-      issuedAt: now,
-      notes: description || '',
-      attachments: attachments || [],
-      settlements: []
-    };
-    activeCustodies[finalId] = itemData;
-
-    // Index in global SSOT collection
-    await setDoc(doc(db, 'custodies_and_advances', finalId), itemData, { merge: true }).catch(() => {});
-  }
-
-  // 2. Custody Settle (Cash return or Expense bills)
-  if (type === 'custody_settle' || type === 'settlement_expense') {
-    currentCustody = Math.max(0, currentCustody - amount);
-    
-    // If targetCustodyId is specified, update that specific custody
-    if (targetCustodyId) {
-      if (!activeCustodies[targetCustodyId]) {
-        activeCustodies[targetCustodyId] = {
-          id: targetCustodyId,
-          type: 'custody_issue',
-          workerId,
-          workerName,
-          originalAmount: currentCustody + amount,
-          settledAmount: 0,
-          remainingAmount: currentCustody + amount,
-          status: 'active',
-          sourceSafeId: safeId || '',
-          issuedAt: now,
-          notes: 'Legacy open custody',
-          attachments: [],
-          settlements: []
-        };
-      }
-      const c = activeCustodies[targetCustodyId];
-      c.settledAmount = (Number(c.settledAmount) || 0) + amount;
-      c.remainingAmount = Math.max(0, (Number(c.originalAmount) || 0) - c.settledAmount);
-      c.status = c.remainingAmount <= 0.01 ? 'settled' : 'partially_settled';
-      if (!c.settlements) c.settlements = [];
-      c.settlements.push({
-        settlementId: finalId,
-        date: now,
-        amount,
-        type,
-        notes: description || '',
-        items: items || [],
-        attachments: attachments || []
-      });
-
-      // Update global SSOT doc
-      await setDoc(doc(db, 'custodies_and_advances', targetCustodyId), c, { merge: true }).catch(() => {});
-    }
-  }
-
-  // 3. Salary Advance Issue
-  if (type === 'salary_advance') {
-    currentAdvance += amount;
-    const itemData = {
-      id: finalId,
-      type: 'salary_advance',
-      workerId,
-      workerName,
-      originalAmount: amount,
-      settledAmount: 0,
-      remainingAmount: amount,
-      status: 'active',
-      sourceSafeId: safeId || '',
-      issuedAt: now,
-      notes: description || '',
-      settlementMethod: null,
-      payrollMonth: null,
-      installments: [],
-      attachments: attachments || [],
-      settlements: []
-    };
-    activeAdvances[finalId] = itemData;
-
-    // Index in global SSOT collection
-    await setDoc(doc(db, 'custodies_and_advances', finalId), itemData, { merge: true }).catch(() => {});
-  }
-
-  // 4. Advance Settle (Cash, Single Month Deduction, or Installments Plan)
-  if (type === 'advance_settle' || type === 'salary_deduction_month' || type === 'advance_installments_plan') {
-    currentAdvance = Math.max(0, currentAdvance - amount);
-
-    if (targetAdvanceId) {
-      if (!activeAdvances[targetAdvanceId]) {
-        activeAdvances[targetAdvanceId] = {
-          id: targetAdvanceId,
-          type: 'salary_advance',
-          workerId,
-          workerName,
-          originalAmount: currentAdvance + amount,
-          settledAmount: 0,
-          remainingAmount: currentAdvance + amount,
-          status: 'active',
-          sourceSafeId: safeId || '',
-          issuedAt: now,
-          notes: 'Legacy open advance',
-          settlementMethod: null,
-          payrollMonth: null,
-          installments: [],
-          attachments: [],
-          settlements: []
-        };
-      }
-      const a = activeAdvances[targetAdvanceId];
-      a.settledAmount = (Number(a.settledAmount) || 0) + amount;
-      a.remainingAmount = Math.max(0, (Number(a.originalAmount) || 0) - a.settledAmount);
-      a.status = a.remainingAmount <= 0.01 ? 'settled' : 'partially_settled';
-
-      if (type === 'salary_deduction_month') {
-        a.settlementMethod = 'payroll_deduction';
-        a.payrollMonth = payrollMonth;
-        a.deductionId = finalId;
-      } else if (type === 'advance_installments_plan') {
-        a.settlementMethod = 'installments';
-        a.installments = installments;
-      }
-
-      if (!a.settlements) a.settlements = [];
-      a.settlements.push({
-        settlementId: finalId,
-        date: now,
-        amount,
-        type,
-        payrollMonth,
-        notes: description || '',
-        attachments: attachments || []
-      });
-
-      // Update global SSOT doc
-      await setDoc(doc(db, 'custodies_and_advances', targetAdvanceId), a, { merge: true }).catch(() => {});
-    }
-  }
-
-  // Record History Item
-  history.unshift({
-    voucherId: finalId,
-    ssotId: finalId,
-    targetCustodyId,
-    targetAdvanceId,
-    date: now,
-    type,
-    amount,
-    payrollMonth,
-    installmentCount: installments?.length || 0,
-    items,
-    attachments: attachments || [],
-    custodyBalanceAfter: currentCustody,
-    advanceBalanceAfter: currentAdvance,
-    notes: description || ''
-  });
-
-  if (history.length > 60) history = history.slice(0, 60);
-
-  await setDoc(custodyRef, {
+  return callFinanceCallable('financeApplyCustodySettlementOrDeduction', {
     workerId,
     workerName,
-    currentCustodyBalance: currentCustody,
-    currentAdvanceBalance: currentAdvance,
-    activeCustodies,
-    activeAdvances,
-    history,
-    updatedAt: now
-  }, { merge: true });
+    voucherId,
+    ssotId,
+    targetCustodyId,
+    targetAdvanceId,
+    type,
+    amount,
+    description,
+    safeId,
+    items,
+    payrollMonth,
+    installments,
+    attachments,
+    currentUser: serializeActorUser(currentUser)
+  });
 }
 
 /**
@@ -2240,96 +2058,17 @@ export async function updateCustodyOrAdvanceRecord({
 }) {
   if (!recordId) throw new Error('كود السند غير محدد');
 
-  const now = new Date().toISOString();
-
-  // 1. Update global SSOT doc
-  const ssotRef = doc(db, 'custodies_and_advances', recordId);
-  const ssotSnap = await getDoc(ssotRef);
-  let targetType = 'custody_issue';
-  let targetWorkerId = workerId;
-
-  if (ssotSnap.exists()) {
-    const d = ssotSnap.data();
-    targetType = d.type || targetType;
-    targetWorkerId = d.workerId || targetWorkerId;
-
-    const updatedData = {
-      notes: notes !== undefined ? notes : (d.notes || ''),
-      attachments: attachments || d.attachments || [],
-      updatedAt: now,
-      lastEditedByName: currentUser?.name || currentUser?.nameAr || currentUser?.id || 'Admin'
-    };
-
-    if (signedDocument) {
-      updatedData.signedDocument = signedDocument;
-    }
-
-    if (newWorkerId && newWorkerId !== targetWorkerId) {
-      updatedData.workerId = newWorkerId;
-      updatedData.workerName = newWorkerName || newWorkerId;
-    }
-
-    await updateDoc(ssotRef, updatedData);
-  }
-
-  // 2. Update custody_ledger for the worker
-  const custodyRef = doc(db, 'custody_ledger', `CUST-${targetWorkerId}`);
-  const custodySnap = await getDoc(custodyRef);
-  if (custodySnap.exists()) {
-    const cData = custodySnap.data();
-    const mapKey = targetType.includes('advance') ? 'activeAdvances' : 'activeCustodies';
-    const activeMap = cData[mapKey] || {};
-
-    if (activeMap[recordId]) {
-      const item = { ...activeMap[recordId] };
-      item.notes = notes !== undefined ? notes : item.notes;
-      item.attachments = attachments || item.attachments || [];
-      if (signedDocument) item.signedDocument = signedDocument;
-
-      if (newWorkerId && newWorkerId !== targetWorkerId) {
-        delete activeMap[recordId];
-        await updateDoc(custodyRef, { [mapKey]: activeMap, updatedAt: now });
-
-        const newCustodyRef = doc(db, 'custody_ledger', `CUST-${newWorkerId}`);
-        const newSnap = await getDoc(newCustodyRef);
-        const newActiveMap = newSnap.exists() ? (newSnap.data()[mapKey] || {}) : {};
-        item.workerId = newWorkerId;
-        item.workerName = newWorkerName || newWorkerId;
-        newActiveMap[recordId] = item;
-        await setDoc(newCustodyRef, { [mapKey]: newActiveMap, updatedAt: now }, { merge: true });
-      } else {
-        activeMap[recordId] = item;
-        await updateDoc(custodyRef, { [mapKey]: activeMap, updatedAt: now });
-      }
-    }
-  }
-
-  // 3. If voucher exists in cash_transactions, update description, attachments, and auditLog
-  const voucherRef = doc(db, 'cash_transactions', recordId);
-  const voucherSnap = await getDoc(voucherRef);
-  if (voucherSnap.exists()) {
-    const vData = voucherSnap.data();
-    const auditEntry = {
-      action: 'custody_edited',
-      timestamp: now,
-      userId: currentUser?.id || 'unknown',
-      userName: currentUser?.name || currentUser?.nameAr || currentUser?.id || 'Admin',
-      reason: reason || 'تعديل بيانات العهدة / السلفة',
-      diff: {
-        notes: { before: vData.description, after: notes },
-        attachmentsCount: { before: (vData.attachments || []).length, after: (attachments || []).length }
-      }
-    };
-    const currentAuditLog = Array.isArray(vData.auditLog) ? vData.auditLog : [];
-    await updateDoc(voucherRef, {
-      description: notes !== undefined ? notes : vData.description,
-      attachments: attachments || vData.attachments || [],
-      auditLog: [...currentAuditLog, auditEntry],
-      updatedAt: now
-    });
-  }
-
-  return { success: true };
+  return callFinanceCallable('financeUpdateCustodyOrAdvanceRecord', {
+    recordId,
+    workerId,
+    newWorkerId,
+    newWorkerName,
+    notes,
+    attachments,
+    signedDocument,
+    reason,
+    currentUser: serializeActorUser(currentUser)
+  });
 }
 
 /**

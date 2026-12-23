@@ -28,6 +28,12 @@ import {
   financeExecuteSafeCountAudit,
 } from "./finance/cashSafesEngine.js";
 import {
+  financeApplyCustodySettlementOrDeduction,
+  financeUpdateCustodyOrAdvanceRecord,
+  financeToggleWhtNoteDelivered,
+  financeRecalculateSafeBalance,
+} from "./finance/custodyLedgerEngine.js";
+import {
   financePostManualJournalEntry,
   financeReverseJournalEntry,
 } from "./finance/journalEngine.js";
@@ -163,6 +169,10 @@ export {
   financeRejectInterSafeTransfer,
   financeExecuteChangeExchange,
   financeExecuteSafeCountAudit,
+  financeApplyCustodySettlementOrDeduction,
+  financeUpdateCustodyOrAdvanceRecord,
+  financeToggleWhtNoteDelivered,
+  financeRecalculateSafeBalance,
   financePostManualJournalEntry,
   financeReverseJournalEntry,
   financePostBankTransaction,
