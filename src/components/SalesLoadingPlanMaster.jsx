@@ -460,6 +460,7 @@ function FleetRichTooltip({ children, content, widthClass = 'w-60', enableTap = 
   useEffect(() => {
     if (!isOpen) return;
     const handleOutside = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
         setIsOpen(false);
       }

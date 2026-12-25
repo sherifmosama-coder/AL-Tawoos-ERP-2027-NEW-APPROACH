@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import FolderTabs from '../FolderTabs';
 import SplitUploadQrButton from '../SplitUploadQrButton';
-import { fileToDataUrl } from '../../firebase';
+import { fileToDataUrl, openBase64Document } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
 import {
   HR_DOCUMENT_TYPES,
@@ -690,15 +690,14 @@ export default function EmployeeProfileSections({
                       </div>
                       <div className="flex items-center gap-1.5">
                         {d.fileDataUrl && (
-                          <a
-                            href={d.fileDataUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-brand-700 font-bold text-[10px] hover:bg-brand-50"
+                          <button
+                            type="button"
+                            onClick={() => openBase64Document({ url: d.fileDataUrl, name: d.fileName || d.labelEn || 'document' })}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-brand-700 font-bold text-[10px] hover:bg-brand-50 cursor-pointer"
                           >
                             <ExternalLink className="w-3 h-3" />
                             {d.fileName || (isAr ? 'عرض' : 'View')}
-                          </a>
+                          </button>
                         )}
                         {canManageDocs && (
                           <SplitUploadQrButton

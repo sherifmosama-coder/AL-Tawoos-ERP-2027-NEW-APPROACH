@@ -42,6 +42,42 @@ const CUSTODY_VOUCHER_TYPES = new Set([
   "advance_settle",
 ]);
 
+/**
+ * Pure guard: prevents generic cash disbursements/receipts from bypassing
+ * the Custodies & Advances SSOT workflow by targeting GL 1020401 (or configured
+ * custody/advance control GL codes).
+ */
+export function assertNotGenericCustodyGl(
+  type,
+  mainCode = "",
+  parentCode = "",
+  accountingLinks = null
+) {
+  if (CUSTODY_VOUCHER_TYPES.has(String(type || "").trim())) return;
+  const blockedCodes = new Set(["1020401"]);
+  const custCode = String(
+    accountingLinks?.custodiesAccount?.primaryCode ||
+      accountingLinks?.custodiesAccount?.code ||
+      ""
+  ).trim();
+  const advCode = String(
+    accountingLinks?.advancesAccount?.primaryCode ||
+      accountingLinks?.advancesAccount?.code ||
+      ""
+  ).trim();
+  if (custCode) blockedCodes.add(custCode);
+  if (advCode) blockedCodes.add(advCode);
+
+  const m = String(mainCode || "").trim();
+  const p = String(parentCode || "").trim();
+  if (blockedCodes.has(m) || blockedCodes.has(p)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Employee Custodies & Advances (1020401) must be issued through Custodies & Advances (+ Issue Custody), not generic disbursement."
+    );
+  }
+}
+
 function buildSafeUpdatePayload(currency, balanceVal, denominationsMap, nowIso) {
   const payload = {
     [`balances.${currency}.currentBalance`]: balanceVal,
@@ -275,6 +311,15 @@ export const financePostCashVoucher = onCall(
       : isSubRegisteredInCoa
         ? mainAccount
         : null;
+
+    const accLinksSnap = await db.collection("system_config").doc("accounting_links").get();
+    const serverAccLinks = accLinksSnap.exists ? accLinksSnap.data() || {} : null;
+    assertNotGenericCustodyGl(
+      type,
+      effectiveMainAccount,
+      effectiveParentAccountCode,
+      serverAccLinks
+    );
 
     const coaMeta = normalizeAccountAttributesServer({
       code: effectiveMainAccount,

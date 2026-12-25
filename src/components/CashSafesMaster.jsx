@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { getScopedHashParams, parseHashLocation, syncTabHashParams } from '../utils/urlRouting';
 import {
@@ -2169,9 +2170,9 @@ export default function CashSafesMaster({
       )}
 
       {/* 9.5. Inter-Safe Transfer Two-Party Custody Confirmation / Rejection Modal */}
-      {transferHandshakeModal.isOpen && transferHandshakeModal.transfer && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
+      {transferHandshakeModal.isOpen && transferHandshakeModal.transfer && createPortal(
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             <div className={`px-6 py-4 text-white flex items-center justify-between shrink-0 ${
               transferHandshakeModal.mode === 'confirm'
                 ? 'bg-gradient-to-r from-emerald-600 via-teal-700 to-slate-900'
@@ -2322,13 +2323,14 @@ export default function CashSafesMaster({
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* 11. Align Banknotes & Finalize Cash Draft Modal */}
-      {alignDraftModal.isOpen && alignDraftModal.voucher && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
+      {alignDraftModal.isOpen && alignDraftModal.voucher && createPortal(
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <Coins className="h-5 w-5 text-purple-300" />
@@ -2474,13 +2476,14 @@ export default function CashSafesMaster({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* 10. Voucher Reversal Confirmation Modal */}
-      {reversalDialog.isOpen && reversalDialog.voucher && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
+      {reversalDialog.isOpen && reversalDialog.voucher && createPortal(
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             <div className="bg-rose-600 px-6 py-4 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <RotateCcw className="h-5 w-5" />
@@ -2552,7 +2555,8 @@ export default function CashSafesMaster({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* 11. Cash Voucher Approval / Rejection Modal */}

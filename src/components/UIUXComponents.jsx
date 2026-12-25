@@ -320,6 +320,7 @@ export const HeaderPresencePill = ({
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (pillRef.current && !pillRef.current.contains(e.target)) {
         setIsExpanded(false);
         setActiveTooltip(null);
@@ -591,6 +592,7 @@ export const RowActionsMenu = ({
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (menuRef.current && !menuRef.current.contains(e.target)) {
         setIsOpen(false);
         setConfirmDelete(false);

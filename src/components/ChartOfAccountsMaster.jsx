@@ -1085,7 +1085,7 @@ export default function ChartOfAccountsMaster({
   };
 
   // Unified Journal Stream (Cash Vouchers + Procurement 4-leg Accruals)
-  const unifiedJournalList = useMemo(() => {
+  const allUnifiedJournalList = useMemo(() => {
     const accountsMap = new Map();
     accountsList.forEach((a) => {
       const code = String(a.code || a.id || '').trim();
@@ -1279,16 +1279,21 @@ export default function ChartOfAccountsMaster({
       return dateB.localeCompare(dateA);
     });
 
-    if (journalStreamFilter === 'cash') {
-      merged = merged.filter((e) => e.streamType === 'cash');
-    } else if (journalStreamFilter === 'accrual') {
-      merged = merged.filter((e) => e.streamType === 'accrual' && e.sourceDocType !== 'manual_adjustment');
-    } else if (journalStreamFilter === 'manual') {
-      merged = merged.filter((e) => e.sourceDocType === 'manual_adjustment');
-    }
-
     return merged;
-  }, [transactionsList, journalEntries, receiptsList, purchaseOrdersList, stockTransfersList, accountingLinks, accountsList, safesList, journalStreamFilter]);
+  }, [transactionsList, journalEntries, receiptsList, purchaseOrdersList, stockTransfersList, accountingLinks, accountsList, safesList]);
+
+  const unifiedJournalList = useMemo(() => {
+    if (journalStreamFilter === 'cash') {
+      return allUnifiedJournalList.filter((e) => e.streamType === 'cash');
+    }
+    if (journalStreamFilter === 'accrual') {
+      return allUnifiedJournalList.filter((e) => e.streamType === 'accrual' && e.sourceDocType !== 'manual_adjustment');
+    }
+    if (journalStreamFilter === 'manual') {
+      return allUnifiedJournalList.filter((e) => e.sourceDocType === 'manual_adjustment');
+    }
+    return allUnifiedJournalList;
+  }, [allUnifiedJournalList, journalStreamFilter]);
 
   // Resolve all system-generated official slips & uploaded audit attachments for an entry
   const resolveEntryDocuments = (entry) => {
@@ -1424,47 +1429,27 @@ export default function ChartOfAccountsMaster({
     return { systemDocs, uploadedDocs };
   };
 
-  // Ledger-scoped stream filter pill counts (respecting Official Tax Mode)
+  // Ledger- and filter-scoped stream pill counts (matches ALL active filters identically)
   const ledgerScopedJournalCounts = useMemo(() => {
-    const isOfficial = activeLedgerMode === LEDGER_MODES.OFFICIAL;
-    const cash = transactionsList.filter((tx) => {
-      if (
-        !tx ||
-        tx.direction === 'zero_sum' ||
-        tx.type === 'change_exchange' ||
-        tx.status === 'draft' ||
-        tx.status === 'cancelled' ||
-        tx.status === 'rejected' ||
-        tx.status === 'pending_approval'
-      ) {
-        return false;
+    const q = journalSearchTerm.toLowerCase().trim();
+    const scoped = allUnifiedJournalList.filter((entry) => {
+      if (activeLedgerMode === LEDGER_MODES.OFFICIAL && !isTransactionTaxOfficial(entry)) return false;
+      if (journalStatusFilter === 'posted' && entry.status === 'reversed') return false;
+      if (journalStatusFilter === 'reversed' && entry.status !== 'reversed') return false;
+      const entryDate = entry.entryDate || entry.createdAt?.slice(0, 10) || '';
+      if (journalStartDate && entryDate < journalStartDate) return false;
+      if (journalEndDate && entryDate > journalEndDate) return false;
+      if (q) {
+        const searchStr = `${entry.entryNumber || entry.id} ${entry.referenceNumber || ''} ${entry.supplierName || ''} ${entry.subAccountName || ''} ${entry.safeId || ''} ${entry.descriptionAr || ''} ${entry.descriptionEn || ''} ${entry.docLabelAr || ''} ${(entry.lines || []).map((l) => `${l.accountCode} ${l.accountNameAr} ${l.notes || ''}`).join(' ')}`.toLowerCase();
+        if (!searchStr.includes(q)) return false;
       }
-      if (!isOfficial) return true;
-      return isTransactionTaxOfficial({
-        ...tx,
-        sourceDocType: 'cash_voucher',
-        isTaxOfficial: tx.taxDocumentType === 'taxable' || tx.isTaxOfficial === true,
-        taxInvoiceNumber: tx.taxDetails?.invoiceNumber || ''
-      });
-    }).length;
-    const accrual = journalEntries.filter((je) => {
-      if (je.sourceDocType === 'manual_adjustment') return false;
-      if (!isOfficial) return true;
-      const sourceGrnId = je.sourceDocId || je.id?.replace('JE-REV-', '').replace('JE-', '');
-      const sourceGrn = receiptsList.find((r) => r.id === sourceGrnId);
-      return isTransactionTaxOfficial({
-        ...je,
-        isTaxOfficial: Boolean(je.isTaxOfficial !== undefined ? je.isTaxOfficial : sourceGrn?.isTaxOfficial),
-        taxInvoiceNumber: je.taxInvoiceNumber || sourceGrn?.taxInvoiceNumber || ''
-      });
-    }).length;
-    const manual = journalEntries.filter((je) => {
-      if (je.sourceDocType !== 'manual_adjustment') return false;
-      if (!isOfficial) return true;
-      return isTransactionTaxOfficial(je);
-    }).length;
-    return { all: cash + accrual + manual, cash, accrual, manual };
-  }, [transactionsList, journalEntries, receiptsList, activeLedgerMode]);
+      return true;
+    });
+    const cash = scoped.filter((e) => e.streamType === 'cash').length;
+    const accrual = scoped.filter((e) => e.streamType === 'accrual' && e.sourceDocType !== 'manual_adjustment').length;
+    const manual = scoped.filter((e) => e.sourceDocType === 'manual_adjustment').length;
+    return { all: scoped.length, cash, accrual, manual };
+  }, [allUnifiedJournalList, activeLedgerMode, journalStatusFilter, journalStartDate, journalEndDate, journalSearchTerm]);
 
   // Filtered Journal Stream by Search, Status, Date Range, and Dual-Ledger Tier
   const filteredJournalList = useMemo(() => {
@@ -2065,6 +2050,7 @@ export default function ChartOfAccountsMaster({
   useEffect(() => {
     if (!tbSubledgerPopover) return undefined;
     const onMouseDown = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (tbPopoverRef.current && !tbPopoverRef.current.contains(e.target)) {
         setTbSubledgerPopover(null);
       }

@@ -23,6 +23,7 @@ export default function BankStatusSelect({
   useEffect(() => {
     if (!isOpen) return undefined;
     const onMouseDown = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (
         menuRef.current &&
         !menuRef.current.contains(e.target) &&

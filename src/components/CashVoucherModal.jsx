@@ -296,9 +296,27 @@ export default function CashVoucherModal({
       }));
     }
 
+    const isGenericOutflow =
+      isOutflow &&
+      !['custody_issue', 'custody_settle', 'salary_advance', 'advance_settle'].includes(voucherType);
+    const blockedCustodyCodes = new Set(['1020401']);
+    const cfgCustCode = String(
+      accountingLinks?.custodiesAccount?.primaryCode ||
+        accountingLinks?.custodiesAccount?.code ||
+        ''
+    ).trim();
+    const cfgAdvCode = String(
+      accountingLinks?.advancesAccount?.primaryCode ||
+        accountingLinks?.advancesAccount?.code ||
+        ''
+    ).trim();
+    if (cfgCustCode) blockedCustodyCodes.add(cfgCustCode);
+    if (cfgAdvCode) blockedCustodyCodes.add(cfgAdvCode);
+
     const selectable = accountsMaster.filter((acc) => {
       if (acc.isActive === false) return false;
       const code = String(acc.code || acc.id).trim();
+      if (isGenericOutflow && blockedCustodyCodes.has(code)) return false;
       const isParent = parentCodeSet.has(code);
       const role = resolveAccountMasterRole(code, accountsMaster, accountingLinks);
       return !isParent || Boolean(role);
@@ -332,7 +350,7 @@ export default function CashVoucherModal({
         group
       };
     });
-  }, [accountsMaster, parentCodeSet, accountingLinks, isAr]);
+  }, [accountsMaster, parentCodeSet, accountingLinks, isAr, isOutflow, voucherType]);
 
   // Sub-Ledger / Beneficiary Options dynamically resolved by accountRole
   const subAccountOptions = useMemo(() => {
@@ -1529,6 +1547,13 @@ export default function CashVoucherModal({
                   createLabel={isAr ? '+ إضافة حساب أستاذ عام جديد' : '+ Add New GL Account'}
                   allowWrap
                 />
+                {isOutflow && (
+                  <p className="mt-1 text-[10px] text-amber-700 font-semibold leading-snug">
+                    {isAr
+                      ? 'لصرف عُهد أو سُلف الموظفين (1020401)، استخدم تبويب العُهد والسُلف ← إصدار عُهدة جديدة.'
+                      : 'For employee custodies & advances (1020401), use Custodies & Advances → + Issue Custody.'}
+                  </p>
+                )}
               </div>
 
               {/* Sub-Ledger / Beneficiary (SearchableSelect with Add New, full client name accommodation) */}

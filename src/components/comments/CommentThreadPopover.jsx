@@ -323,9 +323,10 @@ export default function CommentThreadPopover() {
       if (
         !viewerAttachment &&
         popoverRef.current &&
+        e?.target instanceof Node &&
         !popoverRef.current.contains(e.target) &&
-        !e.target.closest('#comment-context-menu') &&
-        !e.target.closest('.group\\/commentable')
+        !e.target.closest?.('#comment-context-menu') &&
+        !e.target.closest?.('.group\\/commentable')
       ) {
         closeCommentPopover();
       }

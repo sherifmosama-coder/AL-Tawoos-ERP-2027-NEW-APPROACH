@@ -132,6 +132,7 @@ export default function TopNavbar({
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (headerRef.current && !headerRef.current.contains(e.target)) {
         setOpenDropdown(null);
       }

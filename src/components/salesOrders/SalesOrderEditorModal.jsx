@@ -245,6 +245,7 @@ export function SalesOrderEditorModal({
   useEffect(() => {
     if (!isChangesPopoverOpen) return undefined;
     const handleOutside = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (changesPopoverRef.current && changesPopoverRef.current.contains(e.target)) return;
       if (e.target?.closest?.('[data-changes-popover="true"]')) return;
       setIsChangesPopoverOpen(false);

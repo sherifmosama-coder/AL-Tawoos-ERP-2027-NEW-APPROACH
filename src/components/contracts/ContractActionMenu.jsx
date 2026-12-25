@@ -64,6 +64,7 @@ export default function ContractActionMenu({
     updatePosition();
 
     const handleOutsideClick = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (
         menuRef.current &&
         !menuRef.current.contains(e.target) &&

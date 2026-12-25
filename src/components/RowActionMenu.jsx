@@ -73,6 +73,7 @@ export default function RowActionMenu({
   useEffect(() => {
     if (!open) return;
     const handleOutside = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (triggerRef.current?.contains(e.target)) return;
       if (menuRef.current?.contains(e.target)) return;
       setOpen(false);

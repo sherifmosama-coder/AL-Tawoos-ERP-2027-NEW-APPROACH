@@ -17,6 +17,8 @@ import {
   applyCustodyMutationPure,
   replaySafeLedgerPure,
 } from '../functions/finance/custodyLedgerEngine.js';
+import { assertNotGenericCustodyGl } from '../functions/finance/cashSafesEngine.js';
+import { resolveServerBankGlCode } from '../functions/finance/bankTransactionHelpers.js';
 import {
   validateRestoreCollectionName,
   hydrateRestoreValueServer,
@@ -244,4 +246,40 @@ test('Audit 7: No Cloud Function references undefined actor.id or actor.name', (
     }
   }
   assert.deepEqual(issues, [], `Cloud Functions must use actor.effectiveUserId / actor.effectiveUserName: ${issues.join(', ')}`);
+});
+
+test('Audit 8: Pre-launch fixes (GL 1020401 guard, bank GL explicit override, HR Blob viewer, Custodies portals)', () => {
+  // 1. Generic disbursement blocked on GL 1020401 (and configured custody/advance GL), allowed on custody_issue
+  assert.throws(() => assertNotGenericCustodyGl('disbursement', '1020401', '', null));
+  assert.throws(() => assertNotGenericCustodyGl('supplier_payment', '1020401-01', '1020401', null));
+  assert.throws(() =>
+    assertNotGenericCustodyGl('disbursement', '1020999', '', { custodiesAccount: { primaryCode: '1020999' } })
+  );
+  assert.doesNotThrow(() => assertNotGenericCustodyGl('custody_issue', '1020401', '', null));
+  assert.doesNotThrow(() => assertNotGenericCustodyGl('disbursement', '2020101', '', null));
+
+  // 2. Bank GL routing honors explicit accountDoc.glAccountCode before accountingLinks & default
+  assert.equal(resolveServerBankGlCode({ accountType: 'current', glAccountCode: '1020102' }, {}), '1020102');
+  assert.equal(
+    resolveServerBankGlCode({ accountType: 'current' }, { corporateBanksAccount: { primaryCode: '1020102' } }),
+    '1020102'
+  );
+  assert.equal(resolveServerBankGlCode({ accountType: 'current' }, {}), '1020103');
+
+  // 3. No raw data-URL anchor tags remain in src/components/hr/
+  for (const f of walkFiles(path.join(ROOT, 'src/components/hr'))) {
+    const txt = fs.readFileSync(f, 'utf8');
+    assert.doesNotMatch(
+      txt,
+      /<a\b[^>]*href=\{[^}]*fileDataUrl/,
+      `${path.relative(ROOT, f)} must open base64 attachments via openBase64Document (Blob URL), not <a href>`
+    );
+  }
+
+  // 4. All 4 CustodiesAdvancesMaster dialogs use createPortal at z-[100]
+  const custTxt = fs.readFileSync(path.join(ROOT, 'src/components/CustodiesAdvancesMaster.jsx'), 'utf8');
+  assert.match(custTxt, /import\s*\{\s*createPortal\s*\}\s*from\s*['"]react-dom['"]/);
+  const dialogMatches = custTxt.match(/role="dialog"/g) || [];
+  const portalZ100Matches = custTxt.match(/createPortal\(\s*<div role="dialog"[^>]*z-\[100\]/g) || [];
+  assert.equal(portalZ100Matches.length, dialogMatches.length, 'Every CustodiesAdvancesMaster dialog must use createPortal at z-[100]');
 });

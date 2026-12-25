@@ -285,6 +285,7 @@ export default function FgDailyStocktakePanel({
   useEffect(() => {
     if (!activePopover) return undefined;
     const onDocDown = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (popoverRef.current && !popoverRef.current.contains(e.target)) {
         setActivePopover(null);
       }

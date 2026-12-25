@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { doc, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
@@ -29,7 +30,7 @@ import {
   HeartPulse,
   Printer,
 } from 'lucide-react';
-import { db, functions, fileToDataUrl } from '../../firebase';
+import { db, functions, fileToDataUrl, openBase64Document } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
 import FolderTabs from '../FolderTabs';
 import SearchableSelect from '../SearchableSelect';
@@ -1114,10 +1115,14 @@ export default function EmployeeFullEditor({
                           </div>
                           <div className="flex items-center gap-1.5">
                             {d.fileDataUrl && (
-                              <a href={d.fileDataUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-brand-700 font-bold text-[10px]">
+                              <button
+                                type="button"
+                                onClick={() => openBase64Document({ url: d.fileDataUrl, name: d.fileName || d.labelEn || 'document' })}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-brand-700 font-bold text-[10px] hover:bg-brand-50 cursor-pointer"
+                              >
                                 <ExternalLink className="w-3 h-3" />
                                 {d.fileName || (isAr ? 'عرض' : 'View')}
-                              </a>
+                              </button>
                             )}
                             {canManageDocs && (
                               <SplitUploadQrButton

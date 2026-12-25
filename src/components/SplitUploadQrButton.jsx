@@ -106,6 +106,7 @@ export default function SplitUploadQrButton({
   useEffect(() => {
     if (!qrOpen) return;
     const handleOutside = (e) => {
+      if (!(e?.target instanceof Node)) return;
       if (containerRef.current?.contains(e.target)) return;
       if (popoverRef.current?.contains(e.target)) return;
       setQrOpen(false);

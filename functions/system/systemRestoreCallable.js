@@ -48,6 +48,31 @@ function assertGeneralAdminCaller(request) {
   return caller;
 }
 
+async function writeRestoreAuditLog(
+  db,
+  { action, collectionName, docId, actor, summary = "", before = null, after = null }
+) {
+  const auditRef = db.collection("audit_logs").doc();
+  await auditRef.set({
+    id: auditRef.id,
+    action: String(action || "mutation"),
+    module: "system",
+    collection: String(collectionName || ""),
+    docId: String(docId || ""),
+    summary: String(summary || ""),
+    actorUid: actor?.authUid || "",
+    actorErpUserId: actor?.realErpUserId || "",
+    actorEmail: actor?.authEmail || "",
+    effectiveUserId: actor?.effectiveUserId || "",
+    effectiveUserName: actor?.effectiveUserName || "",
+    actedAsPersona: actor?.actedAsPersona || null,
+    before: before || null,
+    after: after || null,
+    timestamp: new Date().toISOString(),
+    createdAt: FieldValue.serverTimestamp(),
+  });
+}
+
 export function validateRestoreCollectionName(collName, { allowInternal = false } = {}) {
   const clean = String(collName || "").trim();
   if (!clean || clean.includes("/") || clean.length > 128) {
@@ -738,15 +763,12 @@ export const systemRestoreCreatePoint = onCall(
       actorName: actor.effectiveUserName,
     });
 
-    await db.collection("audit_logs").add({
+    await writeRestoreAuditLog(db, {
       action: "system_restore_point_created",
-      module: "system",
       collectionName: "system_restore_points",
       docId: manifest.id,
-      actorId: actor.effectiveUserId,
-      actorName: actor.effectiveUserName,
+      actor,
       summary: `Created restore point ${manifest.id} (${manifest.kind}, ${manifest.totalDocuments} docs)`,
-      timestamp: new Date().toISOString(),
     });
 
     return { manifest };
@@ -763,15 +785,12 @@ export const systemRestoreTogglePin = onCall({ region: "me-central1" }, async (r
   }
   const db = getFirestore();
   await db.collection("system_restore_points").doc(pointId).set({ pinned: Boolean(data.pinned) }, { merge: true });
-  await db.collection("audit_logs").add({
+  await writeRestoreAuditLog(db, {
     action: "system_restore_point_pinned",
-    module: "system",
     collectionName: "system_restore_points",
     docId: pointId,
-    actorId: actor.effectiveUserId,
-    actorName: actor.effectiveUserName,
+    actor,
     summary: `${data.pinned ? "Pinned" : "Unpinned"} restore point ${pointId}`,
-    timestamp: new Date().toISOString(),
   });
   return { success: true };
 });
@@ -796,15 +815,12 @@ export const systemRestoreDeletePoint = onCall(
     await db.collection("system_restore_points").doc(pointId).delete();
     const deletedBlobs = await deleteOrphanedBlobsServer(db, surviving, [target]);
 
-    await db.collection("audit_logs").add({
+    await writeRestoreAuditLog(db, {
       action: "system_restore_point_deleted",
-      module: "system",
       collectionName: "system_restore_points",
       docId: pointId,
-      actorId: actor.effectiveUserId,
-      actorName: actor.effectiveUserName,
+      actor,
       summary: `Deleted restore point ${pointId} (${deletedBlobs} orphan blob(s) cleaned)`,
-      timestamp: new Date().toISOString(),
     });
     return { success: true, deletedBlobs };
   }
@@ -953,15 +969,12 @@ export const systemRestoreExecute = onCall(
     };
 
     await db.collection("system_restore_logs").doc(logId).set(logEntry);
-    await db.collection("audit_logs").add({
+    await writeRestoreAuditLog(db, {
       action: "system_restore_executed",
-      module: "system",
       collectionName: "system_restore_logs",
       docId: logId,
-      actorId: actor.effectiveUserId,
-      actorName: actor.effectiveUserName,
+      actor,
       summary: `Executed restore from ${pointId} (created=${totalCreated}, updated=${totalUpdated}, deleted=${totalDeleted})`,
-      timestamp: executedAt,
     });
 
     return { logEntry, safetyPoint, totals };
@@ -988,15 +1001,12 @@ export const systemRestoreImportCollectionBatch = onCall(
         const ops = snap.docs.map((d) => (b) => b.delete(d.ref));
         await commitChunkedOps(db, ops);
       }
-      await db.collection("audit_logs").add({
+      await writeRestoreAuditLog(db, {
         action: "system_backup_import_purged",
-        module: "system",
         collectionName: collName,
         docId: collName,
-        actorId: actor.effectiveUserId,
-        actorName: actor.effectiveUserName,
+        actor,
         summary: `Purged ${snap.size} docs from ${collName} for JSON restore`,
-        timestamp: new Date().toISOString(),
       });
       return { success: true, purged: snap.size };
     }
