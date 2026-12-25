@@ -6,6 +6,7 @@ import { tafqeetArabic } from '../utils/tafqeet.js';
 import { generateQRCodeDataURL } from '../utils/qrCodeGenerator.js';
 import { EGP_DENOMINATIONS } from '../utils/cashLedgerEngine.js';
 import { useCompanyProfile } from '../hooks/useCompanyProfile.js';
+import { buildCustodySettleQrUrl } from '../utils/glRoutingHelpers.js';
 import VatNumberDisplay from './VatNumberDisplay.jsx';
 import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos.js';
 
@@ -24,8 +25,13 @@ export default function CustodyAcknowledgmentPrintSlip({
   useEffect(() => {
     if (documentData?.id) {
       const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://al-tawoos-erp.web.app';
-      // Direct navigation link to the exact custody / advance record in Tawoos ERP
-      const link = `${currentOrigin}/?tab=cash_safes&subTab=custodies&recordId=${encodeURIComponent(documentData.id)}&workerId=${encodeURIComponent(documentData.workerId || '')}`;
+      // Direct QR deep-link to pre-filled Settle Custody / Settle Advance modal
+      const link = buildCustodySettleQrUrl({
+        origin: currentOrigin,
+        recordId: documentData.id,
+        workerId: documentData.workerId || '',
+        kind: documentData.type === 'salary_advance' ? 'advance' : 'custody',
+      });
       generateQRCodeDataURL(link, { width: 150, margin: 1, errorCorrectionLevel: 'M' }).then(setQrDataUrl);
     }
   }, [documentData]);

@@ -76,6 +76,7 @@ export const UPLOADED_CHART_OF_ACCOUNTS_ROWS = [
   ['1020405', 'ضريبة أرباح تجارية وصناعية', 'Withholding Tax (WHT) Receivable', '4', 'sub', '10204', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'asset', 'FALSE', '42', '', ''],
   ['1020406', 'مصروفات مقدمة', 'Prepaid Expenses', '4', 'sub', '10204', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'asset', 'FALSE', '43', '', ''],
   ['1020407', 'دفعات مقدمة للموردين', 'Supplier Advances (Prepayments)', '4', 'sub', '10204', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'supplier', 'TRUE', '43.5', 'الدفعات المقدمة والمبالغ المسددة للموردين قبل استلام المخزون', 'Advance payments and prepayments made to suppliers prior to stock receipt'],
+  ['1020499', 'حساب معلق — بانتظار التوجيه المحاسبي', 'Suspense — Pending GL Classification', '4', 'sub', '10204', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'asset', 'FALSE', '44', 'حساب وسيط لحركات النقدية والبنوك والعهد بانتظار توجيهها المحاسبي في تبويب التوجيه المحاسبي', 'Temporary suspense account for cash, bank, and custody expense transactions pending GL routing'],
 
   // =========================================================================
   // 2 - LIABILITIES & EQUITY (الالتزامات وحقوق الملكية)
@@ -183,6 +184,27 @@ export const UPLOADED_CHART_OF_ACCOUNTS_ROWS = [
   ['4010204', 'أرباح وفروق تسوية جرد الخزينة', 'Cash Surplus & Discrepancy Revenue', '4', 'sub', '40102', 'income_statement', 'other_revenue_expense', 'add', 'credit', 'operating', 'revenue', 'FALSE', '128', '', ''],
   ['4010205', 'أرباح وفروق تسوية مخزون الإنتاج التام', 'FG Stocktake & Return Surplus Revenue', '4', 'sub', '40102', 'income_statement', 'other_revenue_expense', 'add', 'credit', 'operating', 'revenue', 'FALSE', '129', '', '']
 ];
+
+export const PRECONFIGURED_COA = UPLOADED_CHART_OF_ACCOUNTS_ROWS.map((row) => ({
+  code: String(row[0] || '').trim(),
+  nameAr: row[1] || '',
+  nameEn: row[2] || '',
+  level: row[3] || '4',
+  accountType: row[4] || 'sub',
+  type: row[4] || 'sub',
+  parentCode: row[5] || '',
+  statement: row[6] || 'balance_sheet',
+  reportCategory: row[7] || 'current_asset',
+  statementEffect: row[8] || 'add',
+  nature: row[9] || 'debit',
+  cashFlowCategory: row[10] || 'operating',
+  subType: row[11] || 'other',
+  requiresCostCenter: String(row[12] || '').toUpperCase() === 'TRUE',
+  displayOrder: Number(row[13]) || 0,
+  descriptionAr: row[14] || '',
+  descriptionEn: row[15] || '',
+  isActive: true,
+}));
 
 /**
  * Generates UTF-8 BOM CSV string for the 16-column COA sheet (either from live accounts or the pre-filled 127-account sheet)

@@ -1286,6 +1286,17 @@ export const DEFAULT_TABS_CONFIG = {
     categoryAr: 'المالية والحسابات والسيولة',
     categoryEn: 'Finance & Treasury'
   },
+  gl_routing: {
+    id: 'gl_routing',
+    moduleKey: 'finance',
+    order: 7,
+    labelAr: 'التوجيه والترحيل المحاسبي',
+    labelEn: 'GL Routing & Classification',
+    iconName: 'GitBranch',
+    color: '#d97706',
+    categoryAr: 'المالية والحسابات والسيولة',
+    categoryEn: 'Finance & Treasury'
+  },
   // ==========================================
   // SALES & COMMERCIAL MODULE (4 TABS)
   // ==========================================

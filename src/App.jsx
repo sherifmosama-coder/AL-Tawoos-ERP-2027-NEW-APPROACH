@@ -48,7 +48,8 @@ import {
   Handshake,
   LogOut,
   Gauge,
-  Wallet
+  Wallet,
+  GitBranch
 } from 'lucide-react';
 import AuthLoginGate from './components/AuthLoginGate';
 import LandingPage from './components/LandingPage';
@@ -114,6 +115,7 @@ import BanksMaster from './components/BanksMaster';
 import FinancialStatementsMaster from './components/FinancialStatementsMaster';
 import PartnerStatementsMaster from './components/PartnerStatementsMaster';
 import DuesTrackingMaster from './components/DuesTrackingMaster';
+import GlRoutingHub from './components/finance/GlRoutingHub';
 import FinanceUpcomingView from './components/FinanceUpcomingView';
 import AdminControlPanel from './components/AdminControlPanel';
 import ScopedPermissionMatrixModal from './components/ScopedPermissionMatrixModal';
@@ -1046,6 +1048,7 @@ export default function App() {
       { id: 'party_statements', labelAr: 'كشوف حسابات الموردين والعملاء', labelEn: 'Partner Statements', icon: FileText, moduleKey: 'party_statements' },
       { id: 'accounts', labelAr: 'دليل الحسابات والأستاذ العام', labelEn: 'Chart of Accounts & GL', icon: BadgeDollarSign, moduleKey: 'accounts' },
       { id: 'financial_statements', labelAr: 'القوائم المالية والتقارير', labelEn: 'Financial Statements', icon: BarChart3, moduleKey: 'financial_statements' },
+      { id: 'gl_routing', labelAr: 'التوجيه والترحيل المحاسبي', labelEn: 'GL Routing & Classification', icon: GitBranch, moduleKey: 'gl_routing' },
     ],
     sales: [
       { id: 'sales_orders', labelAr: 'أوامر البيع والتوريد', labelEn: 'Sales Orders', icon: ShoppingCart, moduleKey: 'sales_orders' },
@@ -2231,7 +2234,7 @@ export default function App() {
               activeTab === 'cash_safes' || 
               activeTab === 'cash_safes_hub' || 
               activeTab === 'custodies_advances' || 
-              (activeModule === 'finance' && !['banks', 'accounts', 'financial_statements', 'party_statements', 'dues_tracking'].includes(activeTab))
+              (activeModule === 'finance' && !['banks', 'accounts', 'financial_statements', 'party_statements', 'dues_tracking', 'gl_routing'].includes(activeTab))
             ) && (
               <CashSafesMaster
                 currentUser={currentUser}
@@ -2270,6 +2273,15 @@ export default function App() {
                 currentUser={currentUser}
                 onNavigateToAccounts={() => handleSelectModule('finance', 'accounts')}
                 onNavigateToCash={() => handleSelectModule('finance', 'cash_safes')}
+              />
+            )}
+
+            {/* GL Routing & Re-Classification Hub (#gl_routing) */}
+            {activeTab !== 'admin_panel' && activeTab !== 'landing' && activeTab === 'gl_routing' && (
+              <GlRoutingHub
+                currentUser={currentUser}
+                effectivePermissions={effectivePermissions}
+                onNavigateToAccounts={() => handleSelectModule('finance', 'accounts')}
               />
             )}
 

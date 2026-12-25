@@ -942,6 +942,27 @@ export const APP_ARCHITECTURE = {
             showZeroBalances: { labelAr: "إظهار الحسابات الصفرية", labelEn: "Show Zero Balance Accounts", type: "boolean", sample: false },
             currency: { labelAr: "عملة العرض", labelEn: "Reporting Currency", type: "string", sample: "EGP" }
           }
+        },
+        gl_routing: {
+          id: "gl_routing",
+          collection: "journal_entries",
+          labelAr: "التوجيه والترحيل المحاسبي",
+          labelEn: "GL Routing & Re-Classification",
+          icon: "GitBranch",
+          subtabs: [
+            { id: "pending", labelAr: "معاملات بانتظار التوجيه", labelEn: "Pending Classification", isDefault: true },
+            { id: "all", labelAr: "كافة المعاملات الموجهة", labelEn: "All Routed Transactions" }
+          ],
+          actions: [
+            { key: "canView", labelAr: "عرض شاشة التوجيه والترحيل المحاسبي", labelEn: "View GL Routing Hub" },
+            { key: "canRoute", labelAr: "توجيه وإعادة تصنيف الحسابات المالية", labelEn: "Route & Re-Classify GL Accounts" },
+            { key: "canChangePeriod", labelAr: "تعديل شهر الاستحقاق المحاسبي (Period Override)", labelEn: "Override Accounting Month" }
+          ],
+          fields: {
+            sourceType: { labelAr: "المصدر", labelEn: "Source Type", type: "enum", options: ["cash_voucher", "bank_tx", "custody_settlement"], sample: "cash_voucher" },
+            accountCode: { labelAr: "الحساب المحاسبي (GL)", labelEn: "GL Account Code", type: "string", required: true, sample: "1020499" },
+            accountingMonth: { labelAr: "شهر الاستحقاق المحاسبي", labelEn: "Accounting Month", type: "string", sample: "2026-11" }
+          }
         }
       }
     },
@@ -1277,6 +1298,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       accounts: true,
       party_statements: true,
       financial_statements: true,
+      gl_routing: true,
       sales: true,
       sales_orders: true,
       loading_plan: true,
@@ -1432,6 +1454,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       accounts: true,
       party_statements: true,
       financial_statements: true,
+      gl_routing: true,
       sales: true,
       sales_orders: true,
       loading_plan: true,

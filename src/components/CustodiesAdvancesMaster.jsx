@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import RowActionMenu from './RowActionMenu';
 import SplitUploadQrButton from './SplitUploadQrButton';
@@ -68,6 +68,14 @@ import {
   updateCustodyOrAdvanceRecord
 } from '../utils/cashLedgerEngine.js';
 import { sortBankAccountsGlobal, getAccountDisplayName } from '../utils/bankEngine.js';
+import {
+  SUSPENSE_GL_CODE,
+  SUSPENSE_GL_ACCOUNT,
+  isEligibleCustodyBankAccount,
+  resolveEffectiveAccountingDate,
+  hasPeriodOverride,
+} from '../utils/glRoutingHelpers.js';
+import { PRECONFIGURED_COA } from '../utils/preconfiguredChartOfAccounts.js';
 import AttachmentViewerModal from './AttachmentViewerModal.jsx';
 import { RowCommentButton } from './comments';
 import CustodyAcknowledgmentPrintSlip from './CustodyAcknowledgmentPrintSlip.jsx';
@@ -167,9 +175,10 @@ export default function CustodiesAdvancesMaster({
     };
   }, [activeMenuRecordId]);
 
-  // Live Drafts Collection Subscription
+  // Live Drafts & COA Collection Subscription
   const [draftsList, setDraftsList] = useState([]);
   const [liveCorporateBanks, setLiveCorporateBanks] = useState([]);
+  const [liveCoaAccounts, setLiveCoaAccounts] = useState([]);
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'custody_advance_drafts'), (snap) => {
       const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
@@ -179,19 +188,47 @@ export default function CustodiesAdvancesMaster({
     const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
       const list = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((b) => !b.isDeleted && b.isActive !== false);
+        .filter((b) => isEligibleCustodyBankAccount(b));
       setLiveCorporateBanks(sortBankAccountsGlobal(list));
+    });
+    const unsubCoa = onSnapshot(collection(db, 'chart_of_accounts'), (snap) => {
+      setLiveCoaAccounts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
     return () => {
       unsub();
       unsubBanks();
+      unsubCoa();
     };
   }, []);
 
-  const selectableBankAccounts = useMemo(
-    () => (liveCorporateBanks.length > 0 ? liveCorporateBanks : CORPORATE_BANK_ACCOUNTS),
-    [liveCorporateBanks]
-  );
+  const selectableBankAccounts = useMemo(() => {
+    const pool = liveCorporateBanks.length > 0 ? liveCorporateBanks : CORPORATE_BANK_ACCOUNTS;
+    return pool.filter((b) => isEligibleCustodyBankAccount(b));
+  }, [liveCorporateBanks]);
+
+  const custodyExpenseCoaOptions = useMemo(() => {
+    const map = new Map();
+    for (const acc of PRECONFIGURED_COA) map.set(String(acc.code), acc);
+    for (const acc of liveCoaAccounts) {
+      const c = String(acc.code || acc.id || '').trim();
+      if (c) map.set(c, { ...(map.get(c) || {}), ...acc, code: c });
+    }
+    if (!map.has(SUSPENSE_GL_CODE)) map.set(SUSPENSE_GL_CODE, SUSPENSE_GL_ACCOUNT);
+    const blocked = new Set(['1020101', '1020102', '1020401']);
+    return Array.from(map.values())
+      .filter((a) => {
+        const c = String(a.code || '');
+        if (!c || a.isActive === false || blocked.has(c)) return false;
+        return a.type === 'sub' || a.accountType === 'sub' || String(a.level) === '4' || String(a.level) === '5' || c === SUSPENSE_GL_CODE;
+      })
+      .sort((a, b) => String(a.code).localeCompare(String(b.code)))
+      .map((a) => ({
+        value: String(a.code),
+        label: `${a.nameAr || a.nameEn || a.code} — ${a.code}`,
+        nameAr: a.nameAr || a.nameEn || a.code,
+        searchText: `${a.code} ${a.nameAr || ''} ${a.nameEn || ''}`,
+      }));
+  }, [liveCoaAccounts]);
 
   // Action feedback alert toast
   const [actionAlert, setActionAlert] = useState(null); // { type: 'success' | 'error', text: '' }
@@ -202,37 +239,39 @@ export default function CustodiesAdvancesMaster({
     }
   }, [actionAlert]);
 
-  // Focus on specific custody/advance record when navigating from QR code
+  // Focus on specific custody/advance record (and optional action=settle) when navigating from QR code
+  const pendingQrActionRef = useRef(null);
   useEffect(() => {
-    const handleFocusCustody = (e) => {
-      const { recordId } = e.detail || {};
-      if (recordId) {
-        setSearchQuery(recordId);
-        if (recordId.startsWith('ADV-') || recordId.startsWith('DED-')) {
-          setActiveHubTab('installments_schedule');
-        } else if (recordId.startsWith('CST-DRF-') || recordId.startsWith('ADV-DRF-')) {
-          setActiveHubTab('drafts');
-        } else {
-          setActiveHubTab('custodies_registry');
-        }
-        setTimeout(() => highlightTargetRow(recordId), 600);
+    const captureQrTarget = (recordId, action, workerId, kind) => {
+      if (!recordId) return;
+      if (action === 'settle') {
+        pendingQrActionRef.current = { recordId, workerId: workerId || '', kind: kind || (recordId.startsWith('ADV-') ? 'advance' : 'custody') };
       }
+      setSearchQuery(recordId);
+      if (recordId.startsWith('ADV-') || recordId.startsWith('DED-')) {
+        setActiveHubTab('installments_schedule');
+      } else if (recordId.startsWith('CST-DRF-') || recordId.startsWith('ADV-DRF-')) {
+        setActiveHubTab('drafts');
+      } else {
+        setActiveHubTab('custodies_registry');
+      }
+      setTimeout(() => highlightTargetRow(recordId), 600);
+    };
+
+    const handleFocusCustody = (e) => {
+      const { recordId, action, workerId, kind } = e.detail || {};
+      captureQrTarget(recordId, action, workerId, kind);
     };
 
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
       const hp = new URLSearchParams((window.location.hash || '').split('?')[1] || '');
       const rId = sp.get('recordId') || hp.get('recordId') || sp.get('id') || hp.get('id');
+      const action = sp.get('action') || hp.get('action') || '';
+      const workerId = sp.get('workerId') || hp.get('workerId') || '';
+      const kind = sp.get('kind') || hp.get('kind') || '';
       if (rId) {
-        setSearchQuery(rId);
-        if (rId.startsWith('ADV-') || rId.startsWith('DED-')) {
-          setActiveHubTab('installments_schedule');
-        } else if (rId.startsWith('CST-DRF-') || rId.startsWith('ADV-DRF-')) {
-          setActiveHubTab('drafts');
-        } else {
-          setActiveHubTab('custodies_registry');
-        }
-        setTimeout(() => highlightTargetRow(rId), 700);
+        captureQrTarget(rId, action, workerId, kind);
       }
     }
 
@@ -305,6 +344,12 @@ export default function CustodiesAdvancesMaster({
   });
   const [issueNotes, setIssueNotes] = useState('');
   const [issueAttachments, setIssueAttachments] = useState([]);
+  const [bankReleaseMethod, setBankReleaseMethod] = useState('cash_withdrawal'); // 'cash_withdrawal' | 'cheque'
+  const [issueChequeNumber, setIssueChequeNumber] = useState('');
+  const [issueChequeDueDate, setIssueChequeDueDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [issueBankRefNumber, setIssueBankRefNumber] = useState('');
+  const [issueAccountingMonth, setIssueAccountingMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [showIssueGlRouting, setShowIssueGlRouting] = useState(false);
   const [hasPrinted, setHasPrinted] = useState(false);
   const [signedDocument, setSignedDocument] = useState(null);
   const [isPrintingAck, setIsPrintingAck] = useState(false);
@@ -329,6 +374,8 @@ export default function CustodiesAdvancesMaster({
   });
   const [custodySettleNotes, setCustodySettleNotes] = useState('');
   const [custodySettleAttachments, setCustodySettleAttachments] = useState([]);
+  const [settleAccountingMonth, setSettleAccountingMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [showSettleGlRouting, setShowSettleGlRouting] = useState(false);
 
   // Multiple Expense Items State for Liquidate Tab
   const [custodyExpenseItems, setCustodyExpenseItems] = useState([
@@ -1302,6 +1349,52 @@ export default function CustodiesAdvancesMaster({
     setAdvanceDenoms(init);
   };
 
+  // Consume one-shot QR settle deep-link once live custody records arrive
+  useEffect(() => {
+    const req = pendingQrActionRef.current;
+    if (!req || !req.recordId) return;
+    if (custodyRecords.length === 0) return;
+
+    const match = allHistoricalAndActiveRecords.find((item) => item.id === req.recordId);
+    pendingQrActionRef.current = null;
+
+    if (match) {
+      const rem = Number(match.remainingAmount) || 0;
+      if (match.status === 'settled' || rem <= 0.01) {
+        setActiveHubTab('all_records');
+        setSearchQuery(match.id);
+        setActionAlert({
+          type: 'success',
+          text: isAr
+            ? `السجل (${match.id}) مسوى بالكامل بالفعل.`
+            : `Record (${match.id}) is already fully settled.`,
+        });
+      } else if (req.kind === 'advance' || match.type === 'salary_advance') {
+        handleOpenSettleAdvance(match.workerId || req.workerId, 'cash', match.id);
+      } else {
+        handleOpenSettleCustody(match.workerId || req.workerId, 'expense_bill', match.id);
+      }
+    } else if (req.workerId) {
+      if (req.kind === 'advance') {
+        handleOpenSettleAdvance(req.workerId, 'cash', req.recordId);
+      } else {
+        handleOpenSettleCustody(req.workerId, 'expense_bill', req.recordId);
+      }
+    }
+
+    // Clear one-shot params so page reload doesn't re-open modal
+    if (typeof window !== 'undefined' && window.location.hash.includes('?')) {
+      const [hashTab, hashQ] = window.location.hash.split('?');
+      const params = new URLSearchParams(hashQ || '');
+      params.delete('action');
+      params.delete('recordId');
+      params.delete('workerId');
+      params.delete('kind');
+      const nextQ = params.toString();
+      window.history.replaceState(null, '', nextQ ? `${hashTab}?${nextQ}` : hashTab);
+    }
+  }, [custodyRecords, allHistoricalAndActiveRecords]);
+
   // ---------------------------------------------------------------------------
   // SUBMISSION HANDLERS
   // ---------------------------------------------------------------------------
@@ -1338,6 +1431,14 @@ export default function CustodiesAdvancesMaster({
         );
         return;
       }
+    } else if (bankReleaseMethod === 'cheque' && !issueChequeNumber.trim()) {
+      setIssueError(isAr ? 'يرجى إدخال رقم الشيك عند اختيار الصرف بشيك بنكي' : 'Cheque number is required for cheque releases');
+      return;
+    }
+
+    if (issueNotes.trim().length < 3) {
+      setIssueError(isAr ? 'يرجى إدخال بيان وسبب صرف واضح (3 أحرف على الأقل) لتسهيل المراجعة والتوجيه المحاسبي' : 'Please enter a clear disbursement statement (at least 3 characters)');
+      return;
     }
 
     setIsSubmittingIssue(true);
@@ -1372,7 +1473,12 @@ export default function CustodiesAdvancesMaster({
         mainAccountAr: issueModal.type === 'custody_issue' ? 'عهد العاملين' : 'سلف العاملين',
         subAccountId: issueWorkerId,
         subAccountName: workerName,
-        description: issueNotes || (issueModal.type === 'custody_issue' ? 'صرف عهدة تشغيل ومصروفات' : 'صرف سلفة شخصية للعامل'),
+        description: issueNotes.trim(),
+        bankReleaseMethod: isIssueBank ? bankReleaseMethod : undefined,
+        chequeNumber: isIssueBank && bankReleaseMethod === 'cheque' ? issueChequeNumber.trim() : '',
+        chequeDueDate: isIssueBank && bankReleaseMethod === 'cheque' ? issueChequeDueDate : '',
+        bankRefNumber: isIssueBank ? issueBankRefNumber.trim() : '',
+        accountingMonth: issueAccountingMonth,
         attachments: finalAttachments,
         currentUser,
         customVoucherId: ssotId,
@@ -1487,7 +1593,24 @@ export default function CustodiesAdvancesMaster({
           return;
         }
 
-        const validExpenseItems = custodyExpenseItems.filter((i) => (Number(i.amount) || 0) > 0);
+        const validExpenseItems = custodyExpenseItems
+          .filter((i) => (Number(i.amount) || 0) > 0)
+          .map((i) => {
+            const code = String(i.accountCode || '').trim() || SUSPENSE_GL_CODE;
+            const coaOpt = custodyExpenseCoaOptions.find((o) => o.value === code);
+            return {
+              ...i,
+              description: i.title || custodySettleNotes || '',
+              accountCode: code,
+              accountNameAr: i.accountNameAr || coaOpt?.nameAr || (code === SUSPENSE_GL_CODE ? 'حساب معلق — بانتظار التوجيه المحاسبي' : code),
+            };
+          });
+
+        if (custodySettleNotes.trim().length < 3 && !validExpenseItems.some((it) => String(it.title || '').trim().length >= 2)) {
+          setCustodySettleError(isAr ? 'يرجى إدخال بيان ووصف مصروفات تسوية العهدة (3 أحرف على الأقل).' : 'Please enter a clear statement for custody expense settlement.');
+          setIsSubmittingCustodySettle(false);
+          return;
+        }
         
         await updateCustodyLedgerAfterVoucher({
           workerId: custodySettleModal.workerId,
@@ -1497,7 +1620,8 @@ export default function CustodiesAdvancesMaster({
           targetCustodyId,
           type: 'settlement_expense',
           amount: totalCustodyItemizedExpenses,
-          description: custodySettleNotes || (isAr ? `تسوية عهدة مستندية (${validExpenseItems.length} بنود مصروف)` : 'Custody expense bills liquidation'),
+          description: custodySettleNotes.trim() || (isAr ? `تسوية عهدة مستندية (${validExpenseItems.length} بنود مصروف)` : 'Custody expense bills liquidation'),
+          accountingMonth: settleAccountingMonth,
           items: validExpenseItems,
           attachments: custodySettleAttachments,
           currentUser
@@ -2993,7 +3117,7 @@ export default function CustodiesAdvancesMaster({
                       </option>
                     ))}
                   </optgroup>
-                  <optgroup label={isAr ? 'الحسابات البنكية المعتمدة (تحويل بنكي / شيك)' : 'Corporate Bank Accounts'}>
+                  <optgroup label={isAr ? 'الحسابات البنكية الجارية المعتمدة فقط' : 'Eligible Current Bank Accounts Only'}>
                     {selectableBankAccounts.map((b) => (
                       <option key={b.id} value={b.id}>
                         {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
@@ -3002,6 +3126,85 @@ export default function CustodiesAdvancesMaster({
                   </optgroup>
                 </select>
               </div>
+
+              {/* Bank Release Method Selector (Current Account Only: Direct Cash Withdrawal vs Cheque) */}
+              {isIssueBank && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-2.5">
+                  <div className="text-[11px] font-black text-blue-900">
+                    {isAr ? 'طريقة الصرف من الحساب البنكي الجاري *:' : 'Bank Release Method *:'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBankReleaseMethod('cash_withdrawal')}
+                      className={`px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                        bankReleaseMethod === 'cash_withdrawal'
+                          ? 'bg-blue-700 text-white border-blue-700 shadow-sm'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                      }`}
+                    >
+                      {isAr ? 'سحب نقدي مباشر (منفذ فوراً)' : 'Direct Cash Withdrawal (Done)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBankReleaseMethod('cheque')}
+                      className={`px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                        bankReleaseMethod === 'cheque'
+                          ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-amber-300'
+                      }`}
+                    >
+                      {isAr ? 'شيك صادر (معلق حتى الصرف)' : 'Outgoing Cheque (Not Yet)'}
+                    </button>
+                  </div>
+                  {bankReleaseMethod === 'cheque' ? (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                          {isAr ? 'رقم الشيك *' : 'Cheque Number *'}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={issueChequeNumber}
+                          onChange={(e) => setIssueChequeNumber(e.target.value)}
+                          placeholder="CHQ-000123"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                          {isAr ? 'تاريخ الاستحقاق' : 'Due Date'}
+                        </label>
+                        <input
+                          type="date"
+                          value={issueChequeDueDate}
+                          onChange={(e) => setIssueChequeDueDate(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                        {isAr ? 'مرجع السحب / الإيصال البنكي (اختياري)' : 'Bank Withdrawal Ref (optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        value={issueBankRefNumber}
+                        onChange={(e) => setIssueBankRefNumber(e.target.value)}
+                        placeholder={isAr ? 'رقم إيصال السحب من البنك' : 'ATM / teller receipt #'}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs"
+                      />
+                    </div>
+                  )}
+                  <p className="text-[10px] text-blue-800/80">
+                    {bankReleaseMethod === 'cheque'
+                      ? (isAr ? 'يُسجّل الشيك تلقائياً في سجل الحركات البنكية بحالة (معلق) مع قيد أوراق دفع.' : 'Logs automatically to Bank Transactions as Not Yet with Notes Payable transit JE.')
+                      : (isAr ? 'يُسجّل السحب تلقائياً في سجل الحركات البنكية بحالة (منفذ) ويُخصم من رصيد البنك فوراً.' : 'Logs automatically to Bank Transactions as Done and deducts bank balance immediately.')}
+                  </p>
+                </div>
+              )}
 
               {/* Amount & Balance Indicator */}
               <div className="grid grid-cols-2 gap-3">
@@ -3027,7 +3230,11 @@ export default function CustodiesAdvancesMaster({
                   <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-600">
                     <span className="text-[10px] text-slate-400 block">{isAr ? 'قناة الصرف:' : 'Channel:'}</span>
                     <strong className="text-slate-800">
-                      {isIssueBank ? (isAr ? 'تحويل بنكي مباشر' : 'Bank Wire') : (isAr ? 'صرف نقدية بالخزينة' : 'Physical Vault Cash')}
+                      {isIssueBank
+                        ? bankReleaseMethod === 'cheque'
+                          ? (isAr ? 'شيك صادر (معلق)' : 'Outgoing Cheque (Not Yet)')
+                          : (isAr ? 'سحب نقدي مباشر (منفذ)' : 'Direct Cash Withdrawal (Done)')
+                        : (isAr ? 'صرف نقدية بالخزينة' : 'Physical Vault Cash')}
                     </strong>
                   </div>
                 </div>
@@ -3116,18 +3323,54 @@ export default function CustodiesAdvancesMaster({
                 </div>
               )}
 
-              {/* Notes */}
+              {/* Notes (Mandatory Statement) */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'بيان وسبب الصرف:' : 'Disbursement Notes & Purpose:'}
+                  {isAr ? 'بيان وسبب الصرف (إلزامي للمحاسبة) *:' : 'Disbursement Statement & Purpose (Mandatory) *:'}
                 </label>
                 <input
                   type="text"
+                  required
                   value={issueNotes}
                   onChange={(e) => setIssueNotes(e.target.value)}
                   placeholder={issueModal.type === 'custody_issue' ? (isAr ? 'مثال: عهدة صيانة خط 1 وشراء مستلزمات' : 'e.g. Line 1 maintenance supplies') : (isAr ? 'مثال: سلفة زواج أو علاج تخصم من راتب الشهر' : 'e.g. Personal advance deducted from salary')}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none"
                 />
+              </div>
+
+              {/* Collapsed Accounting & Period Routing */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowIssueGlRouting((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <span>
+                    {isAr ? 'التوجيه المحاسبي والفترة (تلقائي: 1020401 — العهد والسلف)' : 'Accounting & Period Routing (Auto: 1020401)'}
+                  </span>
+                  <ChevronDown className={`w-4 h-4 transition ${showIssueGlRouting ? 'rotate-180' : ''}`} />
+                </button>
+                {showIssueGlRouting && (
+                  <div className="p-3 border-t border-slate-200 bg-white space-y-2 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">{isAr ? 'الحساب المحاسبي:' : 'GL Account:'}</span>
+                      <span className="font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                        1020401 · {issueModal.type === 'custody_issue' ? (isAr ? 'العهد' : 'Custody') : (isAr ? 'السلف' : 'Advance')}
+                      </span>
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-600 mb-1">
+                        {isAr ? 'شهر الاستحقاق المحاسبي (اختياري):' : 'Accounting Month Override (optional):'}
+                      </label>
+                      <input
+                        type="month"
+                        value={issueAccountingMonth}
+                        onChange={(e) => setIssueAccountingMonth(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Supporting Attachments */}
@@ -3732,7 +3975,11 @@ export default function CustodiesAdvancesMaster({
                           <tr>
                             <th className="py-2.5 px-3 text-center w-10">#</th>
                             <th className="py-2.5 px-3 text-start min-w-[140px]">{isAr ? 'بيان المصروف *' : 'Description *'}</th>
-                            <th className="py-2.5 px-3 text-start min-w-[130px]">{isAr ? 'التصنيف المحاسبي' : 'Category'}</th>
+                            <th className="py-2.5 px-3 text-start min-w-[130px]">
+                              {showSettleGlRouting
+                                ? (isAr ? 'الحساب المحاسبي (GL)' : 'GL Account')
+                                : (isAr ? 'التصنيف المحاسبي' : 'Category')}
+                            </th>
                             <th className="py-2.5 px-3 text-start min-w-[110px]">{isAr ? 'مركز التكلفة' : 'Cost Center'}</th>
                             <th className="py-2.5 px-3 text-start min-w-[90px]">{isAr ? 'رقم الفاتورة' : 'Invoice #'}</th>
                             <th className="py-2.5 px-3 text-end min-w-[90px]">{isAr ? 'القيمة (ج.م) *' : 'Amount (EGP) *'}</th>
@@ -3760,23 +4007,43 @@ export default function CustodiesAdvancesMaster({
                                   className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-amber-500 focus:outline-none"
                                 />
                               </td>
-                              <td className="py-2 px-3">
-                                <select
-                                  value={item.category}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    setCustodyExpenseItems((prev) =>
-                                      prev.map((r, i) => (i === index ? { ...r, category: val } : r))
-                                    );
-                                  }}
-                                  className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                                >
-                                  {CUSTODY_EXPENSE_CATEGORIES.map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                      {isAr ? c.nameAr : c.nameEn}
-                                    </option>
-                                  ))}
-                                </select>
+                              <td className="py-2 px-3 min-w-[180px]">
+                                {showSettleGlRouting ? (
+                                  <SearchableSelect
+                                    options={custodyExpenseCoaOptions}
+                                    value={item.accountCode || SUSPENSE_GL_CODE}
+                                    onChange={(val) => {
+                                      const opt = custodyExpenseCoaOptions.find((o) => o.value === val);
+                                      setCustodyExpenseItems((prev) =>
+                                        prev.map((r, i) =>
+                                          i === index
+                                            ? { ...r, accountCode: val, accountNameAr: opt?.nameAr || val }
+                                            : r
+                                        )
+                                      );
+                                    }}
+                                    placeholder={isAr ? 'حساب معلق (1020499)' : 'Pending (1020499)'}
+                                    isAr={isAr}
+                                    allowWrap
+                                  />
+                                ) : (
+                                  <select
+                                    value={item.category}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setCustodyExpenseItems((prev) =>
+                                        prev.map((r, i) => (i === index ? { ...r, category: val } : r))
+                                      );
+                                    }}
+                                    className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:ring-1 focus:ring-amber-500 focus:outline-none"
+                                  >
+                                    {CUSTODY_EXPENSE_CATEGORIES.map((c) => (
+                                      <option key={c.id} value={c.id}>
+                                        {isAr ? c.nameAr : c.nameEn}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
                               </td>
                               <td className="py-2 px-3">
                                 <select
@@ -3865,6 +4132,42 @@ export default function CustodiesAdvancesMaster({
                     </div>
                   </div>
 
+                  {/* Collapsed Accounting & Period Routing Bar */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowSettleGlRouting((v) => !v)}
+                      className="w-full flex items-center justify-between px-3 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <span>
+                        {isAr
+                          ? 'التوجيه المحاسبي والفترة (اختياري — يُرحّل تلقائياً إلى 1020499 للمحاسبين)'
+                          : 'Accounting & Period Routing (Optional — defaults to 1020499 Pending GL)'}
+                      </span>
+                      <ChevronDown className={`w-4 h-4 transition ${showSettleGlRouting ? 'rotate-180' : ''}`} />
+                    </button>
+                    {showSettleGlRouting && (
+                      <div className="p-3 border-t border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+                        <div>
+                          <label className="block font-bold text-slate-600 mb-1">
+                            {isAr ? 'شهر الاستحقاق المحاسبي (P&L):' : 'Accounting Month (P&L):'}
+                          </label>
+                          <input
+                            type="month"
+                            value={settleAccountingMonth}
+                            onChange={(e) => setSettleAccountingMonth(e.target.value)}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono text-xs"
+                          />
+                        </div>
+                        <div className="flex items-end text-[10px] text-slate-500">
+                          {isAr
+                            ? 'تم تفعيل عمود الحساب المحاسبي (GL) لكل بند في الجدول أدناه.'
+                            : 'Per-line GL Account selector is now enabled in the table below.'}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Summary Bar */}
                   <div className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-between ${
                     totalCustodyItemizedExpenses > custodyOutstandingBalance
@@ -3883,13 +4186,14 @@ export default function CustodiesAdvancesMaster({
                 </div>
               )}
 
-              {/* Notes */}
+              {/* Notes (Mandatory Statement) */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'بيان وتفاصيل التسوية العامة:' : 'General Settlement Statement & Purpose:'}
+                  {isAr ? 'بيان وتفاصيل التسوية العامة (إلزامي) *:' : 'General Settlement Statement & Purpose (Mandatory) *:'}
                 </label>
                 <input
                   type="text"
+                  required
                   value={custodySettleNotes}
                   onChange={(e) => setCustodySettleNotes(e.target.value)}
                   placeholder={custodySettleModal.method === 'cash_return' ? (isAr ? 'مثال: توريد فائض العهدة بعد انتهاء الصيانة' : 'e.g. Return surplus custody') : (isAr ? 'مثال: تسوية فواتير صيانة وعمليات شهر أكتوبر' : 'e.g. October maintenance bills liquidation')}

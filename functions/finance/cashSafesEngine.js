@@ -12,7 +12,15 @@ import {
   assertErpCaller,
   resolveActorIdentity,
   writeAuditLogInTx,
+  prepareSequentialCounterFromSnap,
 } from "../shared/serverAuthAndAudit.js";
+import {
+  SUSPENSE_GL_CODE,
+  ensureSuspenseGlExists,
+  resolveEffectiveAccountingDateServer,
+  isEligibleCustodyBankAccountServer,
+} from "./glRoutingEngine.js";
+import { buildBankJournalEntryPayload } from "./bankTransactionHelpers.js";
 import {
   EGP_DENOMINATIONS,
   CASH_TRANSACTION_TYPES,
@@ -199,16 +207,34 @@ export const financePostCashVoucher = onCall(
     const subAccountName = String(data.subAccountName || "");
     const targetSafeId = data.targetSafeId || null;
     const requiresApproval = Boolean(data.requiresApproval);
-    const description = String(data.description || "");
+    const description = String(data.description || "").trim();
     const attachments = Array.isArray(data.attachments) ? data.attachments : [];
     const targetCustodyId = data.targetCustodyId || null;
     const targetAdvanceId = data.targetAdvanceId || null;
+    const bankReleaseMethod = String(data.bankReleaseMethod || "cash_withdrawal").trim();
+    const chequeNumber = String(data.chequeNumber || "").trim();
+    const chequeDueDate = String(data.chequeDueDate || "").trim();
+    const bankRefNumber = String(data.bankRefNumber || "").trim();
+    const requestedAccountingMonth = String(data.accountingMonth || "").trim().slice(0, 7);
 
     if (!safeId) {
       throw new HttpsError("invalid-argument", "Safe or bank identifier is required.");
     }
     if (!Number.isFinite(numAmount) || numAmount <= 0) {
       throw new HttpsError("invalid-argument", "يرجى إدخال مبلغ صحيح أكبر من الصفر");
+    }
+    const typesRequiringDescription = new Set([
+      "disbursement",
+      "supplier_payment",
+      "collection",
+      "custody_issue",
+      "salary_advance",
+    ]);
+    if (typesRequiringDescription.has(type) && description.length < 3) {
+      throw new HttpsError(
+        "invalid-argument",
+        "يرجى إدخال بيان ووصف واضح للمعاملة (3 أحرف على الأقل)."
+      );
     }
 
     const isBank = safeId.startsWith("BANK-");
@@ -285,6 +311,23 @@ export const financePostCashVoucher = onCall(
     if (mainAccount === "1020407") {
       await ensureSupplierAdvancesCoaExists(db);
     }
+    const autoRoutedTypes = new Set([
+      "supplier_payment",
+      "collection",
+      "client_collection",
+      "custody_issue",
+      "custody_settle",
+      "salary_advance",
+      "advance_settle",
+      "safe_transfer",
+      "change_exchange",
+      "balance_adjustment",
+    ]);
+    const normalizedInputMainAccount =
+      mainAccount || (!autoRoutedTypes.has(type) ? SUSPENSE_GL_CODE : "");
+    if (normalizedInputMainAccount === SUSPENSE_GL_CODE) {
+      await ensureSuspenseGlExists(db);
+    }
 
     // Resolve COA hierarchy attributes server-side
     const accountsMaster = Array.isArray(data.accountsMaster) ? data.accountsMaster : [];
@@ -305,12 +348,14 @@ export const financePostCashVoucher = onCall(
       ? advCode
       : isSubRegisteredInCoa
         ? subCodeCandidate
-        : mainAccount;
+        : normalizedInputMainAccount;
     const effectiveParentAccountCode = isDirectClientAdvance
       ? "20202"
       : isSubRegisteredInCoa
-        ? mainAccount
+        ? normalizedInputMainAccount
         : null;
+    const glRoutingStatus =
+      effectiveMainAccount === SUSPENSE_GL_CODE ? "unclassified" : "routed";
 
     const accLinksSnap = await db.collection("system_config").doc("accounting_links").get();
     const serverAccLinks = accLinksSnap.exists ? accLinksSnap.data() || {} : null;
@@ -388,6 +433,23 @@ export const financePostCashVoucher = onCall(
     };
 
     const voucherDate = String(data.date || nowIso.slice(0, 10)).slice(0, 10);
+    const accountingMonth = /^\d{4}-\d{2}$/.test(requestedAccountingMonth)
+      ? requestedAccountingMonth
+      : voucherDate.slice(0, 7);
+    const effectiveAccountingDate = resolveEffectiveAccountingDateServer(
+      voucherDate,
+      accountingMonth
+    );
+    baseVoucherFields.date = voucherDate;
+    baseVoucherFields.accountingMonth = accountingMonth;
+    baseVoucherFields.effectiveAccountingDate = effectiveAccountingDate;
+    baseVoucherFields.glRoutingStatus = glRoutingStatus;
+    if (effectiveMainAccount === SUSPENSE_GL_CODE && !data.mainAccountNameAr) {
+      baseVoucherFields.mainAccountAr = "حساب معلق — بانتظار التوجيه المحاسبي";
+    }
+    const shouldWriteBankTxForCustody = isBank && hasCustodySideEffect && (type === "custody_issue" || type === "salary_advance");
+    const bankDateCompact = voucherDate.replace(/-/g, "") || nowIso.slice(0, 10).replace(/-/g, "");
+    const bankCounterId = `bank_tx_${bankDateCompact}`;
 
     const resultStatus = await db.runTransaction(async (tx) => {
       const voucherRef = db.collection("cash_transactions").doc(voucherId);
@@ -419,6 +481,10 @@ export const financePostCashVoucher = onCall(
       const safeSnap = safeRef ? await tx.get(safeRef) : null;
       const targetSafeSnap = targetSafeRef ? await tx.get(targetSafeRef) : null;
       const custodySnap = custodyRef ? await tx.get(custodyRef) : null;
+      const bankCounterRef = shouldWriteBankTxForCustody
+        ? db.collection("system_counters").doc(bankCounterId)
+        : null;
+      const bankCounterSnap = bankCounterRef ? await tx.get(bankCounterRef) : null;
       const preparedBatchRef = preparedDuesBatchId
         ? db.collection("dues_batches").doc(preparedDuesBatchId)
         : null;
@@ -463,6 +529,17 @@ export const financePostCashVoucher = onCall(
 
       if (isBank) {
         const liveBankDoc = safeSnap?.exists ? safeSnap.data() : null;
+        if (shouldWriteBankTxForCustody) {
+          if (!liveBankDoc || !isEligibleCustodyBankAccountServer(liveBankDoc)) {
+            throw new HttpsError(
+              "failed-precondition",
+              "Only active Current bank accounts can be used to release custodies or advances."
+            );
+          }
+          if (bankReleaseMethod === "cheque" && !chequeNumber) {
+            throw new HttpsError("invalid-argument", "Cheque number is required for cheque-based custody releases.");
+          }
+        }
         const bankAccount =
           liveBankDoc || CORPORATE_BANK_ACCOUNTS.find((b) => b.id === safeId);
         const bankDisplayAr = bankAccount?.bankNameAr || bankAccount?.accountLabel || bankAccount?.bankNameEn || safeId;
@@ -491,6 +568,94 @@ export const financePostCashVoucher = onCall(
           (appliedClientAlloc?.mode === "invoices" && appliedClientAlloc.allocations?.length > 0
             ? false
             : baseVoucherFields.isTaxOfficial);
+
+        let linkedBankTxId = null;
+        if (shouldWriteBankTxForCustody && bankCounterRef) {
+          const seqPlan = prepareSequentialCounterFromSnap(
+            bankCounterSnap,
+            bankCounterRef,
+            `BNK-${bankDateCompact}-`,
+            3
+          );
+          seqPlan.commitCounter(tx);
+          linkedBankTxId = seqPlan.formattedId;
+
+          const isCheque = bankReleaseMethod === "cheque";
+          const bankTxStatus = isCheque ? "not_yet" : "done";
+          const bankTranxType = isCheque ? "cheque_out" : "cash_withdrawal";
+          const bankTxDoc = {
+            id: linkedBankTxId,
+            bankAccountId: safeId,
+            bankGroup: liveBankDoc?.bankGroup || "",
+            bankAccountNameAr: bankDisplayAr,
+            bankAccountNameEn: bankDisplayEn,
+            currency: liveBankDoc?.currency || currency || "EGP",
+            tranxType: bankTranxType,
+            tranxTypeLabelAr: isCheque ? "شيك صادر (عهدة/سلفة)" : "سحب نقدي مباشر (عهدة/سلفة)",
+            tranxTypeLabelEn: isCheque ? "Outgoing Cheque (Custody/Advance)" : "Direct Cash Withdrawal (Custody/Advance)",
+            postingDate: voucherDate,
+            documentDate: voucherDate,
+            chequeDueDate: isCheque ? (chequeDueDate || voucherDate) : "",
+            expectedValueDate: isCheque ? (chequeDueDate || voucherDate) : voucherDate,
+            valueDate: isCheque ? "" : voucherDate,
+            accountingMonth,
+            effectiveAccountingDate,
+            status: bankTxStatus,
+            debit: 0,
+            credit: round2(numAmount),
+            feeAmount: 0,
+            chequeSerial: isCheque ? chequeNumber : "",
+            payeeDisplayName: subAccountName || subAccountId || "",
+            refNumber: isCheque ? chequeNumber : (bankRefNumber || voucherId),
+            description: `${description} (${voucherId})`,
+            counterAccountCode: "1020401",
+            counterAccountNameAr: type === "custody_issue" ? "العهد" : "السلف",
+            partnerType: "worker",
+            partnerId: subAccountId || "",
+            partnerName: subAccountName || "",
+            useNotesTransit: isCheque,
+            isTaxOfficial: false,
+            isRevised: false,
+            isDeleted: false,
+            linkedCustodyVoucherId: voucherId,
+            linkedCustodySsotId: finalSsotId,
+            glRoutingStatus: "routed",
+            attachments,
+            createdBy: actor.effectiveUserName,
+            createdByUserId: actor.effectiveUserId,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+          tx.set(db.collection("bank_transactions").doc(linkedBankTxId), bankTxDoc);
+
+          if (!isCheque) {
+            const bCurr = liveBankDoc?.currency || "EGP";
+            const prevBal = Number(liveBankDoc?.currentBalance ?? liveBankDoc?.openingBalance ?? liveBankDoc?.balance ?? 0) || 0;
+            const nextBal = round2(prevBal - numAmount);
+            const bPatch = { currentBalance: nextBal, balance: nextBal, updatedAt: nowIso };
+            if (liveBankDoc?.balances && typeof liveBankDoc.balances === "object") {
+              const prevCurr = Number(liveBankDoc.balances?.[bCurr]?.currentBalance ?? prevBal) || 0;
+              bPatch[`balances.${bCurr}.currentBalance`] = round2(prevCurr - numAmount);
+            }
+            tx.set(safeRef, bPatch, { merge: true });
+          }
+
+          const custodyJe = buildBankJournalEntryPayload({
+            txDoc: bankTxDoc,
+            accountDoc: liveBankDoc || { id: safeId, ...bankAccount },
+            accountingLinks: serverAccLinks || {},
+            actorName: actor.effectiveUserName,
+            nowIso,
+            mode: isCheque ? "notes_transit" : "cleared",
+          });
+          if (custodyJe) {
+            custodyJe.entryDate = effectiveAccountingDate;
+            custodyJe.physicalDate = voucherDate;
+            custodyJe.accountingMonth = accountingMonth;
+            tx.set(db.collection("journal_entries").doc(custodyJe.id), custodyJe);
+          }
+        }
+
         const voucherDoc = {
           ...baseVoucherFields,
           isTaxOfficial: effectiveIsTax,
@@ -503,6 +668,10 @@ export const financePostCashVoucher = onCall(
           bankAccountId: safeId,
           bankAccountNameAr: bankDisplayAr,
           bankAccountNameEn: bankDisplayEn,
+          bankReleaseMethod: shouldWriteBankTxForCustody ? bankReleaseMethod : null,
+          chequeNumber: shouldWriteBankTxForCustody && bankReleaseMethod === "cheque" ? chequeNumber : "",
+          linkedBankTxId,
+          glHandledByBankTx: Boolean(linkedBankTxId),
           isBank: true,
           status: "posted",
         };

@@ -12,6 +12,11 @@ import {
   resolveActorIdentity,
   writeAuditLogInTx,
 } from "../shared/serverAuthAndAudit.js";
+import {
+  SUSPENSE_GL_CODE,
+  ensureSuspenseGlExists,
+  resolveEffectiveAccountingDateServer,
+} from "./glRoutingEngine.js";
 import { EGP_DENOMINATIONS, round2 } from "./financeValidators.js";
 
 const VALID_CUSTODY_TYPES = new Set([
@@ -122,13 +127,34 @@ export function applyCustodyMutationPure(
       c.settledAmount = round2((Number(c.settledAmount) || 0) + numAmount);
       c.remainingAmount = Math.max(0, round2((Number(c.originalAmount) || 0) - c.settledAmount));
       c.status = c.remainingAmount <= 0.01 ? "settled" : "partially_settled";
+      const normalizedItems = Array.isArray(items)
+        ? items.map((it) => {
+            const code = String(it?.accountCode || "").trim() || SUSPENSE_GL_CODE;
+            return {
+              ...it,
+              accountCode: code,
+              accountNameAr: String(it?.accountNameAr || (code === SUSPENSE_GL_CODE ? "حساب معلق — بانتظار التوجيه المحاسبي" : code)).trim(),
+              subAccountId: it?.subAccountId ? String(it.subAccountId).trim() : null,
+              subAccountName: String(it?.subAccountName || "").trim(),
+              glRoutingStatus: code === SUSPENSE_GL_CODE ? "unclassified" : "routed",
+            };
+          })
+        : [];
+      const anyUnclassified = normalizedItems.some((it) => it.accountCode === SUSPENSE_GL_CODE);
+      const settlementMonth = String(params.accountingMonth || nowIso.slice(0, 7)).trim().slice(0, 7);
+      const physicalDate = nowIso.slice(0, 10);
+      const effectiveAccountingDate = resolveEffectiveAccountingDateServer(physicalDate, settlementMonth);
+
       c.settlements.push({
         settlementId: finalId,
         date: nowIso,
         amount: numAmount,
         type,
         notes: description || "",
-        items: Array.isArray(items) ? items : [],
+        items: normalizedItems,
+        accountingMonth: settlementMonth,
+        effectiveAccountingDate,
+        glRoutingStatus: normalizedItems.length > 0 ? (anyUnclassified ? "unclassified" : "routed") : "routed",
         attachments: Array.isArray(attachments) ? attachments : [],
       });
       activeCustodies[targetCustodyId] = c;
@@ -271,6 +297,23 @@ export const financeApplyCustodySettlementOrDeduction = onCall(
     if (!workerId) {
       throw new HttpsError("invalid-argument", "workerId is required.");
     }
+    if (data.type === "settlement_expense") {
+      const hasDesc = String(data.description || "").trim().length >= 3;
+      const hasItemDesc = Array.isArray(data.items) && data.items.some((it) => String(it?.description || "").trim().length >= 2);
+      if (!hasDesc && !hasItemDesc) {
+        throw new HttpsError(
+          "invalid-argument",
+          "يرجى إدخال بيان ووصف مصروفات تسوية العهدة (3 أحرف على الأقل)."
+        );
+      }
+      const needsSuspense =
+        !Array.isArray(data.items) ||
+        data.items.length === 0 ||
+        data.items.some((it) => !String(it?.accountCode || "").trim() || String(it.accountCode).trim() === SUSPENSE_GL_CODE);
+      if (needsSuspense) {
+        await ensureSuspenseGlExists(db);
+      }
+    }
 
     const nowIso = new Date().toISOString();
     const custodyRef = db.collection("custody_ledger").doc(`CUST-${workerId}`);
@@ -302,6 +345,71 @@ export const financeApplyCustodySettlementOrDeduction = onCall(
           .collection("custodies_and_advances")
           .doc(computed.ssotUpdate.id);
         tx.set(ssotWriteRef, computed.ssotUpdate.data, { merge: true });
+      }
+
+      // Auto-post balanced JE for Custody Expense Settlements (parks unclassified lines in 1020499)
+      if (data.type === "settlement_expense" && computed.ssotUpdate) {
+        const ssotData = computed.ssotUpdate.data || {};
+        const lastSettlement = Array.isArray(ssotData.settlements)
+          ? ssotData.settlements[ssotData.settlements.length - 1]
+          : null;
+        if (lastSettlement && Array.isArray(lastSettlement.items) && lastSettlement.items.length > 0) {
+          const debitLines = lastSettlement.items
+            .filter((it) => Number(it.amount) > 0)
+            .map((it) => ({
+              accountCode: String(it.accountCode || SUSPENSE_GL_CODE).trim(),
+              accountNameAr: it.accountNameAr || it.accountCode || SUSPENSE_GL_CODE,
+              nature: "debit",
+              debit: round2(Number(it.amount) || 0),
+              credit: 0,
+              subledgerType: it.subAccountId ? "coa_sub_account" : "other",
+              subledgerId: it.subAccountId || "",
+              subledgerName: it.subAccountName || "",
+              notes: it.description || data.description || "",
+            }));
+          const sumDebits = round2(debitLines.reduce((s, l) => s + l.debit, 0));
+          if (sumDebits > 0) {
+            const jeId = `JE-CSET-${computed.finalId}`;
+            const physicalDate = nowIso.slice(0, 10);
+            const settlementMonth = String(lastSettlement.accountingMonth || physicalDate.slice(0, 7)).slice(0, 7);
+            const effectiveAccountingDate = lastSettlement.effectiveAccountingDate || resolveEffectiveAccountingDateServer(physicalDate, settlementMonth);
+            tx.set(db.collection("journal_entries").doc(jeId), {
+              id: jeId,
+              entryNumber: jeId,
+              sourceDocType: "custody_settlement",
+              sourceDocId: computed.ssotUpdate.id,
+              settlementId: computed.finalId,
+              entryDate: effectiveAccountingDate,
+              physicalDate,
+              accountingMonth: settlementMonth,
+              descriptionAr: `تسوية عهدة ${computed.ssotUpdate.id} — ${data.workerName || workerId}`,
+              descriptionEn: `Custody settlement ${computed.ssotUpdate.id} — ${data.workerName || workerId}`,
+              status: "posted",
+              isTaxOfficial: false,
+              glRoutingStatus: lastSettlement.glRoutingStatus || "routed",
+              totalDebit: sumDebits,
+              totalCredit: sumDebits,
+              isBalanced: true,
+              lines: [
+                ...debitLines,
+                {
+                  accountCode: "1020401",
+                  accountNameAr: "العهد",
+                  nature: "credit",
+                  debit: 0,
+                  credit: sumDebits,
+                  subledgerType: "worker",
+                  subledgerId: workerId,
+                  subledgerName: data.workerName || workerId,
+                  notes: data.description || "",
+                },
+              ],
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              createdBy: actor.effectiveUserName,
+            });
+          }
+        }
       }
 
       writeAuditLogInTx(tx, db, {

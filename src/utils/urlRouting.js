@@ -8,14 +8,15 @@
  */
 
 export const TAB_ALLOWED_PARAMS = {
-  cash_safes: ['subTab', 'subSubTab', 'view', 'safeId', 'voucherId', 'recordId', 'id', 'highlight', 'printVoucher'],
-  cash_safes_hub: ['subTab', 'subSubTab', 'view', 'safeId', 'voucherId', 'recordId', 'id', 'highlight', 'printVoucher'],
-  custodies_advances: ['subTab', 'subSubTab', 'view', 'safeId', 'voucherId', 'recordId', 'id', 'highlight', 'printVoucher'],
+  cash_safes: ['subTab', 'subSubTab', 'view', 'safeId', 'voucherId', 'recordId', 'id', 'highlight', 'printVoucher', 'action', 'workerId', 'kind'],
+  cash_safes_hub: ['subTab', 'subSubTab', 'view', 'safeId', 'voucherId', 'recordId', 'id', 'highlight', 'printVoucher', 'action', 'workerId', 'kind'],
+  custodies_advances: ['subTab', 'subSubTab', 'view', 'safeId', 'voucherId', 'recordId', 'id', 'highlight', 'printVoucher', 'action', 'workerId', 'kind'],
   banks: ['subTab', 'subSubTab', 'view', 'recordId', 'id', 'highlight', 'printVoucher', 'mobileUpload'],
   dues_tracking: ['subTab', 'subSubTab', 'view', 'clientId', 'recordId', 'id', 'highlight', 'printVoucher', 'printSrc', 'printConsolidatedGrn', 'printConsolidatedDate'],
   accounts: ['subTab', 'subSubTab', 'view', 'highlight'],
   party_statements: ['subTab', 'subSubTab', 'view', 'partyId', 'id', 'highlight'],
   financial_statements: ['subTab', 'subSubTab', 'view', 'highlight'],
+  gl_routing: ['subTab', 'sourceType', 'status', 'highlight'],
   stock: ['subTab', 'highlight', 'filterItem'],
   transfers: ['prefillDestWh', 'prefillItem', 'prefillQty', 'highlight'],
   work_orders: ['subTab', 'highlight'],

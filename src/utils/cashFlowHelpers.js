@@ -188,8 +188,8 @@ export function computeUnifiedCashFlow({
     const matchedCounterAcc = hierarchyMap.get(counterCode);
     const cat = resolveCounterCategory(counterCode, hierarchyMap, 'operating', investCodes);
 
-    const resolvedDate = typeof (je.entryDate || je.date || je.createdAt) === 'string'
-      ? (je.entryDate || je.date || je.createdAt).slice(0, 10)
+    const resolvedDate = typeof (je.physicalDate || je.entryDate || je.date || je.createdAt) === 'string'
+      ? (je.physicalDate || je.entryDate || je.date || je.createdAt).slice(0, 10)
       : '';
 
     pushCashFlowItem(cat, isCashIn, amount, {

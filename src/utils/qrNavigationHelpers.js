@@ -23,6 +23,7 @@ const DEFAULT_MODULE_BY_TAB = {
   party_statements: 'finance',
   accounts: 'finance',
   financial_statements: 'finance',
+  gl_routing: 'finance',
   orders: 'purchases',
   receipts: 'purchases',
   transfers: 'purchases',

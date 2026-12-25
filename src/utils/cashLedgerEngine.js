@@ -1617,7 +1617,12 @@ export async function postCashVoucher({
   customVoucherId = null,
   ssotId = null,
   targetCustodyId = null,
-  targetAdvanceId = null
+  targetAdvanceId = null,
+  bankReleaseMethod = null,
+  chequeNumber = '',
+  chequeDueDate = '',
+  bankRefNumber = '',
+  accountingMonth = '',
 }) {
   const numAmount = Number(amount);
   if (isNaN(numAmount) || numAmount <= 0) {
@@ -1693,7 +1698,12 @@ export async function postCashVoucher({
     customVoucherId,
     ssotId,
     targetCustodyId,
-    targetAdvanceId
+    targetAdvanceId,
+    bankReleaseMethod,
+    chequeNumber,
+    chequeDueDate,
+    bankRefNumber,
+    accountingMonth,
   });
 
   if (result.status === 'pending_approval' && result.voucherId) {
@@ -1939,6 +1949,7 @@ export async function updateCustodyLedgerAfterVoucher({
   payrollMonth = null,
   installments = [],
   attachments = [],
+  accountingMonth = '',
   currentUser = null
 }) {
   return callFinanceCallable('financeApplyCustodySettlementOrDeduction', {
@@ -1956,6 +1967,7 @@ export async function updateCustodyLedgerAfterVoucher({
     payrollMonth,
     installments,
     attachments,
+    accountingMonth,
     currentUser: serializeActorUser(currentUser)
   });
 }

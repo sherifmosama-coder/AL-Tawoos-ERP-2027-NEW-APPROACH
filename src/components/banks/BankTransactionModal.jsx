@@ -42,6 +42,8 @@ import {
   resolveDefaultDoneValueDate,
   resolveAutoUseNotesTransit
 } from '../../utils/bankEngine';
+import { SUSPENSE_GL_CODE } from '../../utils/glRoutingHelpers';
+import { useNotification } from '../../context/NotificationContext';
 import PeacockLoader from '../PeacockLoader';
 import { getCairoTodayDateKey } from '../../utils/cairoTime';
 import { buildInitialDraft } from './BankJournalInlineRow';
@@ -91,7 +93,10 @@ export default function BankTransactionModal({
   const [uploadError, setUploadError] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [purposeMode, setPurposeMode] = useState('other_gl'); // 'supplier' | 'client' | 'own_transfer' | 'cash_safe' | 'other_gl'
+  const { showToast } = useNotification();
   const [showGlOverride, setShowGlOverride] = useState(false);
+  const [showOtherGlRouting, setShowOtherGlRouting] = useState(false);
+  const [bankAccountingMonth, setBankAccountingMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [showJePreview, setShowJePreview] = useState(false);
   const [preparedVouchers, setPreparedVouchers] = useState([]);
   const [selectedPreparedBatchId, setSelectedPreparedBatchId] = useState('');
@@ -717,13 +722,25 @@ export default function BankTransactionModal({
     if (needsRefForPromotion) return;
     if (form.isOwnTransfer && !form.toOwnAccountId) return;
     if (form.status === 'done' && (!form.valueDate || hasFutureDoneValueDate)) return;
+    if (resolvedTranxType !== 'fees' && String(form.description || '').trim().length < 3) {
+      showToast(
+        isAr ? 'يرجى إدخال بيان ووصف واضح للحركة البنكية (3 أحرف على الأقل).' : 'Please enter a clear bank transaction statement (at least 3 characters).',
+        'warning'
+      );
+      return;
+    }
 
     const isInflow = form.direction === 'in';
-    const selectedGl = accountsList.find((a) => String(a.code || a.id) === String(form.counterAccountCode));
+    const effectiveCounterCode =
+      String(form.counterAccountCode || '').trim() ||
+      (purposeMode === 'other_gl' ? SUSPENSE_GL_CODE : '');
+    const selectedGl = accountsList.find((a) => String(a.code || a.id) === String(effectiveCounterCode));
     const selectedPartner = partnerOptions.find((p) => p.value === form.partnerId);
 
     onSave({
       ...form,
+      counterAccountCode: effectiveCounterCode,
+      accountingMonth: form.accountingMonth || bankAccountingMonth,
       preparedDuesBatchId: selectedPreparedBatchId || '',
       tranxType: resolvedTranxType,
       tranxTypeLabelAr: typeMeta?.labelAr || '',
@@ -734,7 +751,9 @@ export default function BankTransactionModal({
       debit: isInflow ? numAmount : 0,
       credit: isInflow ? 0 : numAmount,
       feeAmount: Math.max(0, Number(form.feeAmount) || 0),
-      counterAccountNameAr: selectedGl ? (selectedGl.nameAr || selectedGl.nameEn) : form.counterAccountNameAr,
+      counterAccountNameAr: selectedGl
+        ? (selectedGl.nameAr || selectedGl.nameEn)
+        : (effectiveCounterCode === SUSPENSE_GL_CODE ? 'حساب معلق — بانتظار التوجيه المحاسبي' : form.counterAccountNameAr),
       partnerName: selectedPartner ? selectedPartner.label : form.partnerName,
     }, { openPrintAfterSave });
   };
@@ -1542,31 +1561,61 @@ export default function BankTransactionModal({
                 )}
 
                 {purposeMode === 'other_gl' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                        {isAr ? 'الحساب المحاسبي الفرعي المقابل (Sub-Account):' : 'Counter Leaf GL Sub-Account:'}
-                      </label>
-                      <SearchableSelect
-                        options={leafGlOptions}
-                        value={form.counterAccountCode}
-                        onChange={(val) => setForm((p) => ({ ...p, counterAccountCode: val || '' }))}
-                        placeholder={isAr ? 'اختر الحساب الفرعي...' : 'Select leaf sub-account...'}
-                        isAr={isAr}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'مركز التكلفة (اختياري):' : 'Cost Center (Optional):'}
-                      </label>
-                      <SearchableSelect
-                        options={costCenterOptions}
-                        value={form.costCenterId}
-                        onChange={(val) => setForm((p) => ({ ...p, costCenterId: val || '' }))}
-                        placeholder={isAr ? 'اختر مركز التكلفة...' : 'Select cost center...'}
-                        isAr={isAr}
-                      />
-                    </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowOtherGlRouting((v) => !v)}
+                      className="w-full flex items-center justify-between px-3 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <span>
+                        {isAr
+                          ? 'التوجيه المحاسبي وشهر الاستحقاق (اختياري — يُرحّل تلقائياً إلى 1020499 للمحاسبين)'
+                          : 'Accounting & Period Routing (Optional — defaults to 1020499 Pending GL)'}
+                      </span>
+                      <ChevronDown className={`w-4 h-4 transition ${showOtherGlRouting ? 'rotate-180' : ''}`} />
+                    </button>
+                    {showOtherGlRouting && (
+                      <div className="p-3 border-t border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                            {isAr ? 'الحساب المحاسبي الفرعي المقابل:' : 'Counter Leaf GL Sub-Account:'}
+                          </label>
+                          <SearchableSelect
+                            options={leafGlOptions}
+                            value={form.counterAccountCode}
+                            onChange={(val) => setForm((p) => ({ ...p, counterAccountCode: val || '' }))}
+                            placeholder={isAr ? 'معلق (1020499)' : 'Pending (1020499)'}
+                            isAr={isAr}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                            {isAr ? 'مركز التكلفة (اختياري):' : 'Cost Center (Optional):'}
+                          </label>
+                          <SearchableSelect
+                            options={costCenterOptions}
+                            value={form.costCenterId}
+                            onChange={(val) => setForm((p) => ({ ...p, costCenterId: val || '' }))}
+                            placeholder={isAr ? 'اختر مركز التكلفة...' : 'Select cost center...'}
+                            isAr={isAr}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                            {isAr ? 'شهر الاستحقاق المحاسبي (P&L):' : 'Accounting Month (P&L):'}
+                          </label>
+                          <input
+                            type="month"
+                            value={form.accountingMonth || bankAccountingMonth}
+                            onChange={(e) => {
+                              setBankAccountingMonth(e.target.value);
+                              setForm((p) => ({ ...p, accountingMonth: e.target.value }));
+                            }}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono text-xs"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1590,10 +1639,11 @@ export default function BankTransactionModal({
                 <div className="md:col-span-7">
                   <label className="flex items-center gap-1 text-[11px] font-extrabold text-slate-700 mb-1">
                     <FileText className="h-3.5 w-3.5 text-slate-400" />
-                    <span>{isAr ? 'الملاحظات والبيان التفصيلي:' : 'Notes & Description:'}</span>
+                    <span>{isAr ? 'الملاحظات والبيان التفصيلي (إلزامي) *:' : 'Notes & Description (Mandatory) *:'}</span>
                   </label>
                   <textarea
                     rows={3}
+                    required={resolvedTranxType !== 'fees'}
                     value={form.description}
                     onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
                     placeholder={isAr ? 'اكتب تفاصيل الحركة، المستفيد، أو أرقام الفواتير...' : 'Enter transaction memo, payee details, or invoice references...'}

@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { getNextSequentialNumber } from '../utils/sequentialId';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import { hasPeriodOverride } from '../utils/glRoutingHelpers';
 import PeacockLoader from './PeacockLoader';
 import FolderTabs from './FolderTabs';
 import FilterToggleButton from './FilterToggleButton';
@@ -1096,6 +1097,7 @@ export default function ChartOfAccountsMaster({
       .filter(
         (tx) =>
           tx &&
+          tx.glHandledByBankTx !== true &&
           tx.direction !== 'zero_sum' &&
           tx.type !== 'change_exchange' &&
           tx.status !== 'draft' &&
@@ -1208,7 +1210,9 @@ export default function ChartOfAccountsMaster({
         sourceDocType: 'cash_voucher',
         docLabelAr,
         docLabelEn,
-        entryDate: tx.createdAt ? tx.createdAt.slice(0, 10) : (tx.date || ''),
+        entryDate: tx.effectiveAccountingDate || (tx.createdAt ? tx.createdAt.slice(0, 10) : (tx.date || '')),
+        physicalDate: tx.date || (tx.createdAt ? tx.createdAt.slice(0, 10) : ''),
+        accountingMonth: tx.accountingMonth || '',
         createdAt: tx.createdAt || '',
         referenceNumber: tx.referenceNumber || tx.id,
         descriptionAr: tx.description || `${tx.typeAr || ''} - ${glName}${subAccountDisplayName ? ` (${subAccountDisplayName})` : ''}`,
@@ -3510,7 +3514,15 @@ export default function ChartOfAccountsMaster({
                               </div>
                             </td>
                             <td className="py-2.5 px-3 text-slate-500 font-mono text-[11px] whitespace-nowrap">
-                              {entry.entryDate || entry.createdAt?.slice(0, 10)}
+                              <div>{entry.entryDate || entry.createdAt?.slice(0, 10)}</div>
+                              {hasPeriodOverride(entry.physicalDate || entry.rawTx?.date || '', entry.accountingMonth || entry.rawTx?.accountingMonth || '') && (
+                                <span
+                                  className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                  title={isAr ? `تاريخ الدفع الفعلي: ${entry.physicalDate || entry.rawTx?.date}` : `Physical Date: ${entry.physicalDate || entry.rawTx?.date}`}
+                                >
+                                  {isAr ? `مُرحّل (${entry.accountingMonth || entry.rawTx?.accountingMonth})` : `Shifted (${entry.accountingMonth || entry.rawTx?.accountingMonth})`}
+                                </span>
+                              )}
                             </td>
                             <td className="py-2.5 px-3">
                               <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${

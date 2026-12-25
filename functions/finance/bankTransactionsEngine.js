@@ -27,6 +27,11 @@ import { buildServerReversalJournalEntry } from "./journalEngine.js";
 import { restoreDuesBatchTranchesInTx, ensureSupplierAdvancesCoaExists } from "./duesSettlementEngine.js";
 import { ensureCustomerAdvancesCoaExists } from "../sales/salesAccountingEngine.js";
 import {
+  SUSPENSE_GL_CODE,
+  ensureSuspenseGlExists,
+  resolveEffectiveAccountingDateServer,
+} from "./glRoutingEngine.js";
+import {
   round2,
   normalizeBankTxStatus,
   resolveAutoUseNotesTransit,
@@ -286,8 +291,41 @@ export const financePostBankTransaction = onCall(
     if (toOwnAccountId && linkedSafeId) {
       throw new HttpsError("invalid-argument", "Cannot link both an Own Bank Account and a Cash Safe on the same row.");
     }
+    const txDescription = String(payload.description || "").trim();
+    if (tranxType !== "fees" && txDescription.length < 3) {
+      throw new HttpsError(
+        "invalid-argument",
+        "يرجى إدخال بيان ووصف واضح للحركة البنكية (3 أحرف على الأقل)."
+      );
+    }
+    const physicalDateForMonth = valueDate || postingDate;
+    const requestedAcctMonth = String(payload.accountingMonth || "").trim().slice(0, 7);
+    const accountingMonth = /^\d{4}-\d{2}$/.test(requestedAcctMonth)
+      ? requestedAcctMonth
+      : physicalDateForMonth.slice(0, 7);
+    const effectiveAccountingDate = resolveEffectiveAccountingDateServer(
+      physicalDateForMonth,
+      accountingMonth
+    );
+    const isPartnerOrTransfer = Boolean(
+      payload.partnerType === "client" ||
+      payload.partnerType === "supplier" ||
+      toOwnAccountId ||
+      linkedSafeId ||
+      tranxType === "fees" ||
+      tranxType === "interest" ||
+      tranxType === "installment"
+    );
+    const resolvedCounterCode =
+      String(payload.counterAccountCode || "").trim() ||
+      (!isPartnerOrTransfer ? SUSPENSE_GL_CODE : "");
+    const glRoutingStatus =
+      resolvedCounterCode === SUSPENSE_GL_CODE ? "unclassified" : "routed";
 
     const db = getFirestore();
+    if (resolvedCounterCode === SUSPENSE_GL_CODE) {
+      await ensureSuspenseGlExists(db);
+    }
     const nowIso = new Date().toISOString();
     const dateCompact = postingDate.replace(/-/g, "") || nowIso.slice(0, 10).replace(/-/g, "");
     const counterId = `bank_tx_${dateCompact}`;
@@ -451,9 +489,14 @@ export const financePostBankTransaction = onCall(
         printedAt: String(payload.printedAt || "").trim(),
         printCount: Number(payload.printCount) || 0,
         refNumber: String(payload.refNumber || payload.chequeSerial || "").trim(),
-        description: String(payload.description || "").trim(),
-        counterAccountCode: String(payload.counterAccountCode || "").trim(),
-        counterAccountNameAr: String(payload.counterAccountNameAr || "").trim(),
+        description: txDescription,
+        counterAccountCode: resolvedCounterCode,
+        counterAccountNameAr:
+          String(payload.counterAccountNameAr || "").trim() ||
+          (resolvedCounterCode === SUSPENSE_GL_CODE ? "حساب معلق — بانتظار التوجيه المحاسبي" : ""),
+        accountingMonth,
+        effectiveAccountingDate,
+        glRoutingStatus,
         partnerType: String(payload.partnerType || "").trim(),
         partnerId: String(payload.partnerId || "").trim(),
         partnerName: String(payload.partnerName || "").trim(),
@@ -679,6 +722,10 @@ export const financePostBankTransaction = onCall(
         mode: status === "done" ? "cleared" : "notes_transit",
       });
       if (primaryJe) {
+        primaryJe.entryDate = effectiveAccountingDate;
+        primaryJe.physicalDate = valueDate || postingDate;
+        primaryJe.accountingMonth = accountingMonth;
+        primaryJe.glRoutingStatus = glRoutingStatus;
         tx.set(db.collection("journal_entries").doc(primaryJe.id), primaryJe);
       }
 
@@ -914,6 +961,21 @@ export const financeUpdateBankTransaction = onCall(
         }
       }
 
+      const nextCounterCode = String(patch.counterAccountCode ?? existing.counterAccountCode ?? "").trim();
+      const nextPhysicalDate = nextValueDate || nextPostingDate;
+      const nextAcctMonthRaw = String(patch.accountingMonth ?? existing.accountingMonth ?? "").trim().slice(0, 7);
+      const nextAccountingMonth = /^\d{4}-\d{2}$/.test(nextAcctMonthRaw)
+        ? nextAcctMonthRaw
+        : nextPhysicalDate.slice(0, 7);
+      const nextEffectiveAccountingDate = resolveEffectiveAccountingDateServer(
+        nextPhysicalDate,
+        nextAccountingMonth
+      );
+      const nextGlRoutingStatus =
+        nextCounterCode === SUSPENSE_GL_CODE
+          ? "unclassified"
+          : String(patch.glRoutingStatus ?? existing.glRoutingStatus ?? (nextCounterCode ? "routed" : "routed"));
+
       const updatedDoc = {
         ...existing,
         bankAccountId: nextBankId,
@@ -929,6 +991,9 @@ export const financeUpdateBankTransaction = onCall(
         chequeDueDate: String(patch.chequeDueDate ?? existing.chequeDueDate ?? "").trim(),
         expectedValueDate: nextExpectedDate,
         valueDate: nextValueDate,
+        accountingMonth: nextAccountingMonth,
+        effectiveAccountingDate: nextEffectiveAccountingDate,
+        glRoutingStatus: nextGlRoutingStatus,
         status: nextStatus,
         debit: nextDebit,
         credit: nextCredit,
@@ -1164,6 +1229,10 @@ export const financeUpdateBankTransaction = onCall(
         mode: "cleared",
       });
       if (nextClearedJe) {
+        nextClearedJe.entryDate = nextEffectiveAccountingDate;
+        nextClearedJe.physicalDate = nextPhysicalDate;
+        nextClearedJe.accountingMonth = nextAccountingMonth;
+        nextClearedJe.glRoutingStatus = nextGlRoutingStatus;
         tx.set(jeClearedRef, nextClearedJe);
       } else if (jeClearedSnap.exists) {
         tx.set(jeClearedRef, { status: "reversed", isReversed: true, updatedAt: nowIso }, { merge: true });
@@ -1179,6 +1248,10 @@ export const financeUpdateBankTransaction = onCall(
         mode: "notes_transit",
       });
       if (nextTransitJe) {
+        nextTransitJe.entryDate = nextEffectiveAccountingDate;
+        nextTransitJe.physicalDate = nextPhysicalDate;
+        nextTransitJe.accountingMonth = nextAccountingMonth;
+        nextTransitJe.glRoutingStatus = nextGlRoutingStatus;
         tx.set(jeTransitRef, nextTransitJe);
       } else if (jeTransitSnap.exists && updatedDoc.status !== "done") {
         tx.set(jeTransitRef, { status: "reversed", isReversed: true, updatedAt: nowIso }, { merge: true });

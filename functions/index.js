@@ -33,6 +33,7 @@ import {
   financeToggleWhtNoteDelivered,
   financeRecalculateSafeBalance,
 } from "./finance/custodyLedgerEngine.js";
+import { financeRouteTransactionGl } from "./finance/glRoutingEngine.js";
 import {
   financePostManualJournalEntry,
   financeReverseJournalEntry,
@@ -219,6 +220,7 @@ export {
   financeUpdateCustodyOrAdvanceRecord,
   financeToggleWhtNoteDelivered,
   financeRecalculateSafeBalance,
+  financeRouteTransactionGl,
   financePostManualJournalEntry,
   financeReverseJournalEntry,
   financePostBankTransaction,

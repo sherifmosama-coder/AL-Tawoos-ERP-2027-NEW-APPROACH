@@ -342,15 +342,16 @@ export default function FinancialStatementsMaster({
     return map;
   }, [receiptsList]);
 
-  // Helper to extract normalized YYYY-MM-DD date from any transaction or journal entry
+  // Helper to extract normalized YYYY-MM-DD date from any transaction or journal entry (prefers effectiveAccountingDate for P&L / Trial Balance / Balance Sheet)
   const resolveDocDate = (docObj) => {
-    const raw = docObj?.entryDate || docObj?.date || docObj?.createdAt || '';
+    const raw = docObj?.effectiveAccountingDate || docObj?.entryDate || docObj?.date || docObj?.createdAt || '';
     return typeof raw === 'string' ? raw.slice(0, 10) : '';
   };
 
   // Scope-Filtered & Posted-Only Cash Transactions and Journal Entries (Before Date Split)
   const scopedPostedData = useMemo(() => {
     const validCashTxs = transactionsList.filter((tx) => {
+      if (tx.glHandledByBankTx === true) return false;
       if (tx.status === 'reversed' || tx.status === 'pending_approval' || tx.status === 'rejected' || tx.status === 'draft' || tx.status === 'cancelled') return false;
       if (tx.status && tx.status !== 'posted' && tx.status !== 'draft_pending_banknotes') return false;
       if (activeLedgerMode === LEDGER_MODES.OFFICIAL && !isTransactionTaxOfficial(tx)) return false;

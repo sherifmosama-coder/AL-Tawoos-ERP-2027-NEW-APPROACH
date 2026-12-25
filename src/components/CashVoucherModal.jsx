@@ -24,8 +24,10 @@ import {
   Calendar,
   Layers,
   Printer,
-  Clock
+  Clock,
+  ChevronDown
 } from 'lucide-react';
+import { SUSPENSE_GL_CODE, AUTO_ROUTED_CASH_TYPES, resolveEffectiveAccountingDate, hasPeriodOverride } from '../utils/glRoutingHelpers';
 import { collection, doc, query, where, getDocs, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db, functions } from '../firebase.js';
 import { httpsCallable } from 'firebase/functions';
@@ -173,6 +175,8 @@ export default function CashVoucherModal({
   const [subAccountId, setSubAccountId] = useState('');
   const [subAccountName, setSubAccountName] = useState('');
   const [targetSafeId, setTargetSafeId] = useState('');
+  const [showGlRouting, setShowGlRouting] = useState(false);
+  const [accountingMonth, setAccountingMonth] = useState(() => new Date().toISOString().slice(0, 7));
 
   // Prepared Payment / Collection Vouchers from #dues_tracking
   const [preparedVouchers, setPreparedVouchers] = useState([]);
@@ -1002,6 +1006,18 @@ export default function CashVoucherModal({
         : description;
       const resolvedSubAccountName = accountRole === 'worker' ? `${subAccountName} [${payrollPeriod}]` : subAccountName;
 
+      const isGenericNonAutoVoucher =
+        !AUTO_ROUTED_CASH_TYPES.has(voucherType) &&
+        !['supplier', 'client', 'worker', 'safe'].includes(accountRole);
+      const effectiveMainAccountForPost =
+        isGenericNonAutoVoucher && !showGlRouting && !subAccountId
+          ? SUSPENSE_GL_CODE
+          : mainAccount || SUSPENSE_GL_CODE;
+      const effectiveMainAccountAr =
+        effectiveMainAccountForPost === SUSPENSE_GL_CODE
+          ? 'حساب معلق — بانتظار التوجيه المحاسبي'
+          : (selectedAccountObj?.nameAr || mainAccount);
+
       const postRes = await postCashVoucher({
         safeId: safe.id,
         type: voucherType,
@@ -1010,9 +1026,10 @@ export default function CashVoucherModal({
         exchangeRate: Number(exchangeRate) || 1,
         denominations: cleanDenominations,
         draftMode: cleanDraftMode,
-        mainAccount,
-        mainAccountName: selectedAccountObj?.nameEn || selectedAccountObj?.nameAr || mainAccount,
-        mainAccountNameAr: selectedAccountObj?.nameAr || mainAccount,
+        mainAccount: effectiveMainAccountForPost,
+        mainAccountName: effectiveMainAccountForPost === SUSPENSE_GL_CODE ? 'Suspense — Pending GL Classification' : (selectedAccountObj?.nameEn || selectedAccountObj?.nameAr || mainAccount),
+        mainAccountNameAr: effectiveMainAccountAr,
+        accountingMonth,
         accountsMaster,
         subAccountId,
         subAccountName: resolvedSubAccountName,
@@ -1138,9 +1155,22 @@ export default function CashVoucherModal({
       return;
     }
 
-    // Verify child account selection before draft/normal flow
+    if (String(description || '').trim().length < 3) {
+      setErrorMsg(
+        isAr
+          ? 'يرجى إدخال بيان وشرح تفصيلي واضح للعملية (3 أحرف على الأقل) لتسهيل التوجيه المحاسبي.'
+          : 'Please enter a clear Description & Transaction Statement (at least 3 characters).'
+      );
+      return;
+    }
+
+    // Verify child account selection before draft/normal flow (skip when generic routing is collapsed to Suspense 1020499)
     const isParentAccount = parentCodeSet.has(String(mainAccount).trim());
-    if (isParentAccount && !subAccountId && !['supplier', 'client', 'worker', 'safe'].includes(accountRole)) {
+    const willParkInSuspense =
+      !showGlRouting &&
+      !AUTO_ROUTED_CASH_TYPES.has(voucherType) &&
+      !['supplier', 'client', 'worker', 'safe'].includes(accountRole);
+    if (!willParkInSuspense && isParentAccount && !subAccountId && !['supplier', 'client', 'worker', 'safe'].includes(accountRole)) {
       setErrorMsg(
         isAr
           ? 'يرجى اختيار الحساب التحليلي الفرعي (Child Account) المندرج تحت هذا الحساب الرئيسي لضمان دقة التوجيه المحاسبي'
@@ -1521,9 +1551,35 @@ export default function CashVoucherModal({
             </div>
           )}
 
-          {/* 4. Accounting Hierarchy & Entity Linking (Suppliers / Salaries / Clients / GL) */}
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+          {/* 4. Accounting & Period Routing (Auto-assigned for Partner/Transfer; Collapsed by default otherwise) */}
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+            {['supplier', 'client', 'worker', 'safe'].includes(accountRole) || voucherType === 'safe_transfer' ? (
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-slate-700">
+                  {isAr ? 'التوجيه المحاسبي:' : 'GL Routing:'}
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {isAr ? `توجيه تلقائي (${mainAccount})` : `Auto-Assigned (${mainAccount})`}
+                </span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowGlRouting((v) => !v)}
+                className="w-full flex items-center justify-between text-[11px] font-bold text-slate-700 hover:text-slate-900 cursor-pointer"
+              >
+                <span>
+                  {isAr
+                    ? 'التوجيه المحاسبي وشهر الاستحقاق (اختياري — يُرحّل تلقائياً إلى 1020499 للمحاسبين)'
+                    : 'Accounting & Period Routing (Optional — defaults to 1020499 Pending GL)'}
+                </span>
+                <ChevronDown className={`w-4 h-4 transition ${showGlRouting ? 'rotate-180' : ''}`} />
+              </button>
+            )}
+
+            {(showGlRouting || ['supplier', 'client', 'worker', 'safe'].includes(accountRole) || voucherType === 'safe_transfer') && (
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-2 border-t border-slate-200">
               {/* Main GL Account (SearchableSelect with Add New) */}
               <div className="md:col-span-5">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -1615,6 +1671,7 @@ export default function CashVoucherModal({
                 )}
               </div>
             </div>
+            )}
 
             {/* Extra Field for Salaries: Payroll Month */}
             {accountRole === 'worker' && (
@@ -2168,16 +2225,29 @@ export default function CashVoucherModal({
                 </div>
               </div>
             )}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
+              <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                <span>{isAr ? 'شهر الاستحقاق المحاسبي (P&L):' : 'Accounting Month (P&L):'}</span>
+              </label>
+              <input
+                type="month"
+                value={accountingMonth}
+                onChange={(e) => setAccountingMonth(e.target.value)}
+                className="px-2.5 py-1 text-[11px] font-mono rounded-lg border border-slate-300 bg-white outline-none"
+              />
+            </div>
           </div>
 
           {/* 6. Description & File Attachments */}
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                {isAr ? 'البيان والشرح التفصيلي للعملية:' : 'Description & Transaction Statement:'}
+                {isAr ? 'البيان والشرح التفصيلي للعملية (إلزامي) *:' : 'Description & Transaction Statement (Mandatory) *:'}
               </label>
               <textarea
                 rows={2}
+                required
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder={isAr ? 'اكتب تفاصيل وبيان السند المالي...' : 'Write detailed statement and notes...'}
