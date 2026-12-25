@@ -202,3 +202,19 @@ test('Settle Custody modal removes Category & Cost Center; GlRoutingHub manages 
   assert.ok(glEngine.includes('notes_transit'));
   assert.ok(!glEngine.includes('? "cleared" : "transit"'));
 });
+
+test('gl_routing is registered in LandingPage, TopNavbar, App and supports inline edit, audit trail & red negatives', () => {
+  const landing = fs.readFileSync('src/components/LandingPage.jsx', 'utf8');
+  const navbar = fs.readFileSync('src/components/TopNavbar.jsx', 'utf8');
+  const app = fs.readFileSync('src/App.jsx', 'utf8');
+  const glHub = fs.readFileSync('src/components/finance/GlRoutingHub.jsx', 'utf8');
+  const glEngine = fs.readFileSync('functions/finance/glRoutingEngine.js', 'utf8');
+
+  assert.ok(landing.includes("id: 'gl_routing'"));
+  assert.ok(navbar.includes("id: 'gl_routing'"));
+  assert.ok(app.includes("activeTab === 'gl_routing'"));
+  assert.ok(glEngine.includes('glRoutingHistory'));
+  assert.ok(glHub.includes('glRoutingHistory'));
+  assert.ok(glHub.includes('handleInlineSave'));
+  assert.ok(glHub.includes('text-rose-600'));
+});

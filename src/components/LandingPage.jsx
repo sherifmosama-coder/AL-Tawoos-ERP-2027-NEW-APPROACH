@@ -43,6 +43,7 @@ import {
   Truck,
   FileText,
   Receipt,
+  GitBranch,
   Handshake,
   LogOut,
   ArrowUpDown,
@@ -197,6 +198,7 @@ export default function LandingPage({
         { id: 'party_statements', moduleKey: 'party_statements', labelAr: 'كشوف حسابات الموردين والعملاء', labelEn: 'Partner Statements', icon: FileText },
         { id: 'accounts', moduleKey: 'accounts', labelAr: 'دليل الحسابات والأستاذ العام', labelEn: 'Chart of Accounts & GL', icon: BadgeDollarSign },
         { id: 'financial_statements', moduleKey: 'financial_statements', labelAr: 'القوائم المالية والتقارير', labelEn: 'Financial Statements', icon: BarChart3 },
+        { id: 'gl_routing', moduleKey: 'gl_routing', labelAr: 'التوجيه والترحيل المحاسبي', labelEn: 'GL Routing & Classification', icon: GitBranch },
       ]
     },
     {

@@ -195,6 +195,24 @@ export const financeRouteTransactionGl = onCall(
         }
         const effectiveAccountingDate = resolveEffectiveAccountingDateServer(physicalDate, nextMonth);
 
+        const historyEntry = {
+          at: nowIso,
+          by: actor.effectiveUserName,
+          byUserId: actor.effectiveUserId,
+          fromAccount: prev.mainAccount || SUSPENSE_GL_CODE,
+          toAccount: targetAccountCode,
+          toAccountNameAr: targetAccountNameAr,
+          fromSubAccount: prev.subAccountName || prev.subAccountId || "",
+          toSubAccount: subAccountName || subAccountId || "",
+          fromCostCenter: prev.costCenterName || prev.costCenterId || "",
+          toCostCenter: costCenterName || costCenterId || "",
+          fromMonth: prevMonth,
+          toMonth: nextMonth,
+          notes: routingNotes || "",
+        };
+        const prevHistory = Array.isArray(prev.glRoutingHistory) ? prev.glRoutingHistory : [];
+        const glRoutingHistory = [historyEntry, ...prevHistory].slice(0, 50);
+
         const patch = {
           mainAccount: targetAccountCode,
           parentAccountCode: targetParentCode,
@@ -210,6 +228,7 @@ export const financeRouteTransactionGl = onCall(
           glRoutedByUserId: actor.effectiveUserId,
           glRoutedAt: nowIso,
           glRoutingNotes: routingNotes || prev.glRoutingNotes || "",
+          glRoutingHistory,
           updatedAt: nowIso,
         };
         tx.update(vRef, patch);
@@ -267,6 +286,24 @@ export const financeRouteTransactionGl = onCall(
         }
         const effectiveAccountingDate = resolveEffectiveAccountingDateServer(physicalDate, nextMonth);
 
+        const historyEntry = {
+          at: nowIso,
+          by: actor.effectiveUserName,
+          byUserId: actor.effectiveUserId,
+          fromAccount: prev.counterAccountCode || SUSPENSE_GL_CODE,
+          toAccount: targetAccountCode,
+          toAccountNameAr: targetAccountNameAr,
+          fromSubAccount: prev.subAccountName || prev.subAccountId || "",
+          toSubAccount: subAccountName || subAccountId || "",
+          fromCostCenter: prev.costCenterName || prev.costCenterId || "",
+          toCostCenter: costCenterName || costCenterId || "",
+          fromMonth: prevMonth,
+          toMonth: nextMonth,
+          notes: routingNotes || "",
+        };
+        const prevHistory = Array.isArray(prev.glRoutingHistory) ? prev.glRoutingHistory : [];
+        const glRoutingHistory = [historyEntry, ...prevHistory].slice(0, 50);
+
         const nextTxDoc = {
           ...prev,
           counterAccountCode: targetAccountCode,
@@ -282,6 +319,7 @@ export const financeRouteTransactionGl = onCall(
           glRoutedByUserId: actor.effectiveUserId,
           glRoutedAt: nowIso,
           glRoutingNotes: routingNotes || prev.glRoutingNotes || "",
+          glRoutingHistory,
           updatedAt: nowIso,
         };
         tx.update(bTxRef, {
@@ -298,6 +336,7 @@ export const financeRouteTransactionGl = onCall(
           glRoutedByUserId: nextTxDoc.glRoutedByUserId,
           glRoutedAt: nextTxDoc.glRoutedAt,
           glRoutingNotes: nextTxDoc.glRoutingNotes,
+          glRoutingHistory,
           updatedAt: nowIso,
         });
 
@@ -387,6 +426,25 @@ export const financeRouteTransactionGl = onCall(
 
       const prevItemsSummary = items.map((it) => it.accountCode || SUSPENSE_GL_CODE);
 
+      const prevItemRef = lineIndex !== null && items[lineIndex] ? items[lineIndex] : null;
+      const historyEntry = {
+        at: nowIso,
+        by: actor.effectiveUserName,
+        byUserId: actor.effectiveUserId,
+        lineIndex,
+        fromAccount: prevItemRef?.accountCode || prevItemsSummary[0] || SUSPENSE_GL_CODE,
+        toAccount: targetAccountCode,
+        toAccountNameAr: targetAccountNameAr,
+        fromSubAccount: prevItemRef?.subAccountName || prevItemRef?.subAccountId || "",
+        toSubAccount: subAccountName || subAccountId || "",
+        fromCostCenter: prevItemRef?.costCenterName || prevItemRef?.costCenterId || targetSettlement.costCenterName || "",
+        toCostCenter: costCenterName || costCenterId || "",
+        fromMonth: prevMonth,
+        toMonth: nextMonth,
+        notes: routingNotes || "",
+      };
+      const prevSettleHistory = Array.isArray(targetSettlement.glRoutingHistory) ? targetSettlement.glRoutingHistory : [];
+
       if (items.length > 0) {
         if (lineIndex !== null && items[lineIndex]) {
           items[lineIndex] = {
@@ -430,6 +488,7 @@ export const financeRouteTransactionGl = onCall(
       targetSettlement.glRoutedBy = actor.effectiveUserName;
       targetSettlement.glRoutedAt = nowIso;
       targetSettlement.glRoutingNotes = routingNotes || targetSettlement.glRoutingNotes || "";
+      targetSettlement.glRoutingHistory = [historyEntry, ...prevSettleHistory].slice(0, 50);
       settlements[idx] = targetSettlement;
 
       tx.update(ssotRef, {

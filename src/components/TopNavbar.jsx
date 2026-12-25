@@ -53,6 +53,7 @@ import {
   Handshake,
   Globe,
   ExternalLink,
+  GitBranch,
 } from 'lucide-react';
 import { applyModuleFavicon, resetDefaultFavicon } from '../utils/dynamicFavicon';
 import { HeaderPresencePill } from './UIUXComponents';
@@ -386,6 +387,17 @@ export default function TopNavbar({
             { id: 'income_statement', labelAr: 'قائمة الدخل (P&L)', labelEn: 'Income Statement' },
             { id: 'balance_sheet', labelAr: 'المركز المالي', labelEn: 'Balance Sheet' },
             { id: 'cash_flow', labelAr: 'التدفقات النقدية', labelEn: 'Cash Flow' },
+          ]
+        },
+        {
+          id: 'gl_routing',
+          moduleKey: 'gl_routing',
+          labelAr: 'التوجيه والترحيل المحاسبي',
+          labelEn: 'GL Routing & Classification',
+          icon: GitBranch,
+          subtabs: [
+            { id: 'pending', labelAr: 'بانتظار التوجيه', labelEn: 'Pending Queue' },
+            { id: 'all', labelAr: 'كافة المعاملات', labelEn: 'All Transactions' },
           ]
         },
       ]

@@ -1,10 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import {
-  collection,
-  onSnapshot,
-} from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
   GitBranch,
@@ -20,6 +17,11 @@ import {
   X,
   ArrowRight,
   RefreshCw,
+  Check,
+  RotateCcw,
+  History,
+  SlidersHorizontal,
+  Lock,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
@@ -33,11 +35,10 @@ import {
   hasPeriodOverride,
 } from '../../utils/glRoutingHelpers';
 
-const EXCLUDED_CONTROL_PREFIXES = [];
 const EXCLUDED_CONTROL_CODES = new Set(['1020101', '1020102']);
 
 function formatMoney(v) {
-  const n = Number(v) || 0;
+  const n = Math.abs(Number(v) || 0);
   return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
@@ -45,7 +46,24 @@ function shortMonthLabel(ym, isAr) {
   if (!/^\d{4}-\d{2}$/.test(String(ym || ''))) return ym || '—';
   const [y, m] = ym.split('-').map(Number);
   const d = new Date(Date.UTC(y, m - 1, 1));
-  return d.toLocaleDateString(isAr ? 'ar-EG' : 'en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+  return d.toLocaleDateString(isAr ? 'ar-EG' : 'en-US', {
+    month: 'short',
+    year: '2-digit',
+    timeZone: 'UTC',
+  });
+}
+
+function formatAuditTime(iso, isAr) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(isAr ? 'ar-EG' : 'en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export default function GlRoutingHub({
@@ -63,7 +81,7 @@ export default function GlRoutingHub({
   const canChangePeriod = isAdmin || Boolean(tabActions.canChangePeriod);
 
   const [subView, setSubView] = useState('pending'); // 'pending' | 'all'
-  const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'cash_voucher' | 'bank_tx' | 'custody_settlement'
+  const [sourceFilter, setSourceFilter] = useState('all');
   const [physicalMonthFilter, setPhysicalMonthFilter] = useState('');
   const [accountingMonthFilter, setAccountingMonthFilter] = useState('');
   const [glFilter, setGlFilter] = useState('');
@@ -76,8 +94,16 @@ export default function GlRoutingHub({
   const [custodyDocs, setCustodyDocs] = useState([]);
   const [coaDocs, setCoaDocs] = useState([]);
   const [costCenterDocs, setCostCenterDocs] = useState([]);
+  const [suppliersDocs, setSuppliersDocs] = useState([]);
+  const [clientsDocs, setClientsDocs] = useState([]);
+  const [employeesDocs, setEmployeesDocs] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // Per-row inline drafts keyed by rowKey: { accountCode, subAccountId, costCenterId, accountingMonth }
+  const [draftsByRow, setDraftsByRow] = useState({});
+  const [savingRowKey, setSavingRowKey] = useState('');
+
+  // Optional detail modal (with notes) & audit trail modal
   const [routingRow, setRoutingRow] = useState(null);
   const [targetAccountCode, setTargetAccountCode] = useState('');
   const [targetSubAccountId, setTargetSubAccountId] = useState('');
@@ -85,6 +111,8 @@ export default function GlRoutingHub({
   const [targetAccountingMonth, setTargetAccountingMonth] = useState('');
   const [routingNotes, setRoutingNotes] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const [historyRow, setHistoryRow] = useState(null);
 
   useEffect(() => {
     let mounted = true;
@@ -138,7 +166,44 @@ export default function GlRoutingHub({
       collection(db, 'cost_centers'),
       (snap) => {
         if (!mounted) return;
-        setCostCenterDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((c) => !c.isDeleted && c.isActive !== false));
+        setCostCenterDocs(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter((c) => !c.isDeleted && c.isActive !== false)
+        );
+      },
+      () => {}
+    );
+
+    const unsubSup = onSnapshot(
+      collection(db, 'suppliers'),
+      (snap) => {
+        if (!mounted) return;
+        setSuppliersDocs(
+          snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((s) => !s.isDeleted)
+        );
+      },
+      () => {}
+    );
+
+    const unsubCli = onSnapshot(
+      collection(db, 'clients'),
+      (snap) => {
+        if (!mounted) return;
+        setClientsDocs(
+          snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((c) => !c.isDeleted)
+        );
+      },
+      () => {}
+    );
+
+    const unsubEmp = onSnapshot(
+      collection(db, 'employees'),
+      (snap) => {
+        if (!mounted) return;
+        setEmployeesDocs(
+          snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => !e.isDeleted)
+        );
       },
       () => {}
     );
@@ -150,6 +215,9 @@ export default function GlRoutingHub({
       unsubCustody();
       unsubCoa();
       unsubCc();
+      unsubSup();
+      unsubCli();
+      unsubEmp();
     };
   }, []);
 
@@ -176,6 +244,26 @@ export default function GlRoutingHub({
     return m;
   }, [mergedCoa]);
 
+  const coaSelectOptions = useMemo(() => {
+    return mergedCoa
+      .filter((a) => {
+        const code = String(a.code || '');
+        if (EXCLUDED_CONTROL_CODES.has(code)) return false;
+        return (
+          a.type === 'sub' ||
+          a.accountType === 'sub' ||
+          String(a.level) === '4' ||
+          String(a.level) === '5' ||
+          code === SUSPENSE_GL_CODE
+        );
+      })
+      .map((a) => ({
+        value: String(a.code),
+        label: `${isAr ? a.nameAr || a.nameEn : a.nameEn || a.nameAr} — ${a.code}`,
+        searchText: `${a.code} ${a.nameAr || ''} ${a.nameEn || ''}`,
+      }));
+  }, [mergedCoa, isAr]);
+
   const costCenterList = useMemo(() => {
     const map = new Map();
     for (const cc of DEFAULT_COST_CENTERS) map.set(cc.id, cc);
@@ -187,32 +275,58 @@ export default function GlRoutingHub({
   }, [costCenterDocs]);
 
   const costCenterOptions = useMemo(() => {
-    return costCenterList.map((cc) => ({
-      value: cc.id,
-      label: isAr ? (cc.nameAr || cc.nameEn || cc.id) : (cc.nameEn || cc.nameAr || cc.id),
-      searchText: `${cc.id} ${cc.nameAr || ''} ${cc.nameEn || ''}`,
-    }));
+    return [
+      { value: '', label: isAr ? '— بدون مركز تكلفة —' : '— None —', searchText: 'none' },
+      ...costCenterList.map((cc) => ({
+        value: cc.id,
+        label: isAr ? cc.nameAr || cc.nameEn || cc.id : cc.nameEn || cc.nameAr || cc.id,
+        searchText: `${cc.id} ${cc.nameAr || ''} ${cc.nameEn || ''}`,
+      })),
+    ];
   }, [costCenterList, isAr]);
 
-  const coaSelectOptions = useMemo(() => {
-    return mergedCoa
-      .filter((a) => {
-        const code = String(a.code || '');
-        if (EXCLUDED_CONTROL_CODES.has(code)) return false;
-        if (EXCLUDED_CONTROL_PREFIXES.some((p) => code.startsWith(p))) return false;
-        return a.type === 'sub' || a.accountType === 'sub' || String(a.level) === '4' || String(a.level) === '5' || code === SUSPENSE_GL_CODE;
-      })
-      .map((a) => ({
-        value: String(a.code),
-        label: `${a.nameAr || a.nameEn || a.code} — ${a.code}`,
-        searchText: `${a.code} ${a.nameAr || ''} ${a.nameEn || ''}`,
+  // Smart sub-account/subledger options based on selected GL account
+  const getSubLedgerOptions = (accountCode) => {
+    const acct = coaByCode.get(String(accountCode || ''));
+    if (!acct) return [];
+    const customSubs = Array.isArray(acct.subAccounts) ? acct.subAccounts : [];
+    if (customSubs.length > 0) {
+      return customSubs.map((sa) => ({
+        value: String(sa.id || sa.code || sa.nameAr || ''),
+        label: isAr ? sa.nameAr || sa.nameEn || sa.code : sa.nameEn || sa.nameAr || sa.code,
+        searchText: `${sa.code || ''} ${sa.nameAr || ''} ${sa.nameEn || ''}`,
       }));
-  }, [mergedCoa]);
+    }
+    const subType = String(acct.subType || acct.subledgerType || '').toLowerCase();
+    const code = String(acct.code || '');
+    if (subType === 'supplier' || code.startsWith('2020101') || code.startsWith('2020102') || code === '1020407') {
+      return suppliersDocs.map((s) => ({
+        value: s.id,
+        label: isAr ? s.nameAr || s.name || s.id : s.nameEn || s.name || s.id,
+        searchText: `${s.id} ${s.nameAr || ''} ${s.name || ''}`,
+      }));
+    }
+    if (subType === 'client' || code.startsWith('1020301') || code === '2020205') {
+      return clientsDocs.map((c) => ({
+        value: c.id,
+        label: isAr ? c.tradeNameAr || c.nameAr || c.name || c.id : c.tradeNameEn || c.nameEn || c.name || c.id,
+        searchText: `${c.id} ${c.tradeNameAr || ''} ${c.name || ''}`,
+      }));
+    }
+    if (subType === 'worker' || code === '1020401' || code === '2020305') {
+      return employeesDocs.map((e) => ({
+        value: e.id,
+        label: isAr ? e.nameAr || e.fullNameAr || e.name || e.id : e.nameEn || e.fullNameEn || e.name || e.id,
+        searchText: `${e.id} ${e.employeeCode || ''} ${e.nameAr || ''} ${e.nameEn || ''}`,
+      }));
+    }
+    return [];
+  };
 
   const normalizedRows = useMemo(() => {
     const rows = [];
 
-    // 1. Cash Vouchers (skip reversed/draft & bank-custody / custody-reimb rows handled elsewhere)
+    // 1. Cash Vouchers
     for (const tx of cashDocs) {
       if (tx.status === 'reversed' || tx.status === 'cancelled' || tx.status === 'draft' || tx.isDeleted) continue;
       if (tx.glHandledByBankTx === true || tx.glHandledByCustodyJe === true) continue;
@@ -222,6 +336,8 @@ export default function GlRoutingHub({
       const code = String(tx.mainAccount || '').trim() || SUSPENSE_GL_CODE;
       const isPending = tx.glRoutingStatus === 'unclassified' || code === SUSPENSE_GL_CODE;
       const acctMeta = coaByCode.get(code);
+      const rawAmt = Number(tx.amountInEGP ?? tx.amount) || 0;
+      const signedAmount = (tx.direction || 'out') === 'out' ? -Math.abs(rawAmt) : Math.abs(rawAmt);
       rows.push({
         rowKey: `cash:${tx.id}`,
         sourceType: 'cash_voucher',
@@ -232,16 +348,14 @@ export default function GlRoutingHub({
         sourceName: tx.safeNameAr || tx.bankAccountNameAr || tx.safeId || '—',
         partyName: tx.subAccountName || tx.subAccountId || tx.counterpartyName || '',
         statement: tx.description || '',
-        amount: Number(tx.amountInEGP ?? tx.amount) || 0,
-        direction: tx.direction || 'out',
+        amount: signedAmount,
+        direction: signedAmount < 0 ? 'out' : 'in',
         currency: tx.currency || 'EGP',
         physicalDate: physDate,
         accountingMonth: acctMonth,
         effectiveAccountingDate: tx.effectiveAccountingDate || resolveEffectiveAccountingDate(physDate, acctMonth),
         accountCode: code,
-        accountName: isAr
-          ? (tx.mainAccountAr || acctMeta?.nameAr || code)
-          : (acctMeta?.nameEn || tx.mainAccountAr || code),
+        accountName: isAr ? tx.mainAccountAr || acctMeta?.nameAr || code : acctMeta?.nameEn || tx.mainAccountAr || code,
         subAccountId: tx.subAccountId || '',
         subAccountName: tx.subAccountName || '',
         costCenterId: tx.costCenterId || '',
@@ -249,11 +363,12 @@ export default function GlRoutingHub({
         glRoutedBy: tx.glRoutedBy || '',
         glRoutedAt: tx.glRoutedAt || '',
         glRoutingNotes: tx.glRoutingNotes || '',
+        glRoutingHistory: Array.isArray(tx.glRoutingHistory) ? tx.glRoutingHistory : [],
         isPending,
       });
     }
 
-    // 2. Bank Transactions (skip deleted, reversed, own-account mirror legs, custody reimb handled by JE-CSET)
+    // 2. Bank Transactions
     for (const tx of bankDocs) {
       if (tx.isDeleted || tx.isReversed || tx.status === 'reversed' || tx.linkKind === 'own_mirror') continue;
       if (tx.glHandledByCustodyJe === true) continue;
@@ -263,7 +378,9 @@ export default function GlRoutingHub({
       const code = String(tx.counterAccountCode || '').trim() || SUSPENSE_GL_CODE;
       const isPending = tx.glRoutingStatus === 'unclassified' || code === SUSPENSE_GL_CODE;
       const acctMeta = coaByCode.get(code);
-      const amt = Math.max(Number(tx.debit) || 0, Number(tx.credit) || 0);
+      const isIn = (Number(tx.debit) || 0) > 0;
+      const absAmt = Math.max(Number(tx.debit) || 0, Number(tx.credit) || 0);
+      const signedAmount = isIn ? Math.abs(absAmt) : -Math.abs(absAmt);
       rows.push({
         rowKey: `bank:${tx.id}`,
         sourceType: 'bank_tx',
@@ -274,23 +391,22 @@ export default function GlRoutingHub({
         sourceName: tx.bankAccountNameAr || tx.bankAccountNameEn || tx.bankAccountId || '—',
         partyName: tx.partnerName || tx.payeeDisplayName || '',
         statement: tx.description || '',
-        amount: amt,
-        direction: (Number(tx.debit) || 0) > 0 ? 'in' : 'out',
+        amount: signedAmount,
+        direction: isIn ? 'in' : 'out',
         currency: tx.currency || 'EGP',
         physicalDate: physDate,
         accountingMonth: acctMonth,
         effectiveAccountingDate: tx.effectiveAccountingDate || resolveEffectiveAccountingDate(physDate, acctMonth),
         accountCode: code,
-        accountName: isAr
-          ? (tx.counterAccountNameAr || acctMeta?.nameAr || code)
-          : (acctMeta?.nameEn || tx.counterAccountNameAr || code),
-        subAccountId: tx.partnerId || '',
-        subAccountName: tx.partnerName || '',
+        accountName: isAr ? tx.counterAccountNameAr || acctMeta?.nameAr || code : acctMeta?.nameEn || tx.counterAccountNameAr || code,
+        subAccountId: tx.subAccountId || tx.partnerId || '',
+        subAccountName: tx.subAccountName || tx.partnerName || '',
         costCenterId: tx.costCenterId || '',
         costCenterName: tx.costCenterName || '',
         glRoutedBy: tx.glRoutedBy || '',
         glRoutedAt: tx.glRoutedAt || '',
         glRoutingNotes: tx.glRoutingNotes || '',
+        glRoutingHistory: Array.isArray(tx.glRoutingHistory) ? tx.glRoutingHistory : [],
         isPending,
       });
     }
@@ -303,6 +419,7 @@ export default function GlRoutingHub({
         if (s.type !== 'settlement_expense') return;
         const physDate = String(s.date || c.issuedAt || '').slice(0, 10);
         const acctMonth = String(s.accountingMonth || physDate.slice(0, 7)).slice(0, 7);
+        const settleHistory = Array.isArray(s.glRoutingHistory) ? s.glRoutingHistory : [];
         const items = Array.isArray(s.items) ? s.items : [];
         if (items.length === 0) {
           const code = String(s.accountCode || '').trim() || SUSPENSE_GL_CODE;
@@ -318,14 +435,14 @@ export default function GlRoutingHub({
             sourceName: isAr ? 'تسوية عهدة' : 'Custody Settle',
             partyName: c.workerName || c.workerId || '',
             statement: s.notes || '',
-            amount: Number(s.amount) || 0,
+            amount: -Math.abs(Number(s.amount) || 0),
             direction: 'out',
             currency: 'EGP',
             physicalDate: physDate,
             accountingMonth: acctMonth,
             effectiveAccountingDate: s.effectiveAccountingDate || resolveEffectiveAccountingDate(physDate, acctMonth),
             accountCode: code,
-            accountName: isAr ? (acctMeta?.nameAr || code) : (acctMeta?.nameEn || acctMeta?.nameAr || code),
+            accountName: isAr ? acctMeta?.nameAr || code : acctMeta?.nameEn || acctMeta?.nameAr || code,
             subAccountId: '',
             subAccountName: '',
             costCenterId: s.costCenterId || '',
@@ -333,6 +450,7 @@ export default function GlRoutingHub({
             glRoutedBy: s.glRoutedBy || '',
             glRoutedAt: s.glRoutedAt || '',
             glRoutingNotes: s.glRoutingNotes || '',
+            glRoutingHistory: settleHistory,
             isPending,
           });
         } else {
@@ -350,16 +468,14 @@ export default function GlRoutingHub({
               sourceName: isAr ? 'تسوية عهدة' : 'Custody Settle',
               partyName: c.workerName || c.workerId || '',
               statement: it.description || s.notes || '',
-              amount: Number(it.amount) || 0,
+              amount: -Math.abs(Number(it.amount) || 0),
               direction: 'out',
               currency: 'EGP',
               physicalDate: physDate,
               accountingMonth: acctMonth,
               effectiveAccountingDate: s.effectiveAccountingDate || resolveEffectiveAccountingDate(physDate, acctMonth),
               accountCode: code,
-              accountName: isAr
-                ? (it.accountNameAr || acctMeta?.nameAr || code)
-                : (acctMeta?.nameEn || it.accountNameAr || code),
+              accountName: isAr ? it.accountNameAr || acctMeta?.nameAr || code : acctMeta?.nameEn || it.accountNameAr || code,
               subAccountId: it.subAccountId || '',
               subAccountName: it.subAccountName || '',
               costCenterId: it.costCenterId || '',
@@ -367,6 +483,9 @@ export default function GlRoutingHub({
               glRoutedBy: s.glRoutedBy || '',
               glRoutedAt: s.glRoutedAt || '',
               glRoutingNotes: s.glRoutingNotes || '',
+              glRoutingHistory: settleHistory.filter(
+                (h) => h.lineIndex === null || h.lineIndex === undefined || h.lineIndex === idx
+              ),
               isPending,
             });
           });
@@ -377,11 +496,7 @@ export default function GlRoutingHub({
     return rows.sort((a, b) => String(b.physicalDate).localeCompare(String(a.physicalDate)));
   }, [cashDocs, bankDocs, custodyDocs, coaByCode, isAr]);
 
-  const pendingCount = useMemo(
-    () => normalizedRows.filter((r) => r.isPending).length,
-    [normalizedRows]
-  );
-
+  const pendingCount = useMemo(() => normalizedRows.filter((r) => r.isPending).length, [normalizedRows]);
   const overrideCount = useMemo(
     () => normalizedRows.filter((r) => hasPeriodOverride(r.physicalDate, r.accountingMonth)).length,
     [normalizedRows]
@@ -405,73 +520,128 @@ export default function GlRoutingHub({
     });
   }, [normalizedRows, subView, sourceFilter, physicalMonthFilter, accountingMonthFilter, glFilter, costCenterFilter, overrideOnly, searchQuery]);
 
-  const selectedAccountDoc = useMemo(
-    () => coaByCode.get(String(targetAccountCode || '')) || null,
-    [coaByCode, targetAccountCode]
-  );
+  // Inline draft helpers
+  const getDraft = (row) => {
+    return (
+      draftsByRow[row.rowKey] || {
+        accountCode: row.accountCode,
+        subAccountId: row.subAccountId || '',
+        costCenterId: row.costCenterId || '',
+        accountingMonth: row.accountingMonth || row.physicalDate.slice(0, 7),
+      }
+    );
+  };
 
-  const subAccountOptions = useMemo(() => {
-    const subs = selectedAccountDoc?.subAccounts;
-    if (!Array.isArray(subs) || subs.length === 0) return [];
-    return subs.map((sa) => ({
-      value: String(sa.id || sa.code || sa.nameAr || ''),
-      label: isAr ? (sa.nameAr || sa.nameEn || sa.code) : (sa.nameEn || sa.nameAr || sa.code),
-      searchText: `${sa.code || ''} ${sa.nameAr || ''} ${sa.nameEn || ''}`,
-    }));
-  }, [selectedAccountDoc, isAr]);
+  const updateDraft = (row, patch) => {
+    setDraftsByRow((prev) => {
+      const base = prev[row.rowKey] || {
+        accountCode: row.accountCode,
+        subAccountId: row.subAccountId || '',
+        costCenterId: row.costCenterId || '',
+        accountingMonth: row.accountingMonth || row.physicalDate.slice(0, 7),
+      };
+      return { ...prev, [row.rowKey]: { ...base, ...patch } };
+    });
+  };
 
+  const clearDraft = (rowKey) => {
+    setDraftsByRow((prev) => {
+      if (!prev[rowKey]) return prev;
+      const next = { ...prev };
+      delete next[rowKey];
+      return next;
+    });
+  };
+
+  const isRowDirty = (row) => {
+    const d = draftsByRow[row.rowKey];
+    if (!d) return false;
+    return (
+      d.accountCode !== row.accountCode ||
+      (d.subAccountId || '') !== (row.subAccountId || '') ||
+      (d.costCenterId || '') !== (row.costCenterId || '') ||
+      (d.accountingMonth || '') !== (row.accountingMonth || '')
+    );
+  };
+
+  const submitRoute = async (row, payload) => {
+    const acct = coaByCode.get(payload.accountCode);
+    const subOpts = getSubLedgerOptions(payload.accountCode);
+    const subOpt = subOpts.find((o) => o.value === payload.subAccountId);
+    const ccObj = costCenterList.find((c) => c.id === payload.costCenterId);
+
+    const fn = httpsCallable(functions, 'financeRouteTransactionGl');
+    await fn({
+      sourceType: row.sourceType,
+      docId: row.docId,
+      settlementId: row.settlementId || '',
+      lineIndex: row.lineIndex,
+      accountCode: payload.accountCode,
+      accountNameAr: acct?.nameAr || acct?.nameEn || payload.accountCode,
+      parentAccountCode: acct?.parentCode || null,
+      subAccountId: payload.subAccountId || null,
+      subAccountName: subOpt?.label || '',
+      costCenterId: payload.costCenterId || '',
+      costCenterName: ccObj ? (isAr ? ccObj.nameAr || ccObj.nameEn : ccObj.nameEn || ccObj.nameAr) : '',
+      accountingMonth: payload.accountingMonth,
+      notes: (payload.notes || '').trim(),
+      currentUser: {
+        id: currentUser?.id || currentUser?.uid || '',
+        name: currentUser?.name || currentUser?.nameAr || '',
+      },
+    });
+  };
+
+  const handleInlineSave = async (row) => {
+    const draft = getDraft(row);
+    if (!draft.accountCode) {
+      showToast(isAr ? 'يرجى اختيار الحساب المحاسبي (GL).' : 'Please select a GL account.', 'warning');
+      return;
+    }
+    setSavingRowKey(row.rowKey);
+    try {
+      await submitRoute(row, { ...draft, notes: isAr ? 'تعديل مباشر من جدول التوجيه' : 'Inline routing update' });
+      clearDraft(row.rowKey);
+      showToast(
+        isAr ? `تم حفظ توجيه (${row.reference}) وتحديث القيد.` : `Saved routing for ${row.reference}.`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Inline route save error:', err);
+      showToast(err?.message || (isAr ? 'تعذر حفظ التعديل.' : 'Failed to save routing.'), 'error');
+    } finally {
+      setSavingRowKey('');
+    }
+  };
+
+  // Optional detail modal
   const openRouteModal = (row) => {
+    const d = getDraft(row);
     setRoutingRow(row);
-    setTargetAccountCode(row.accountCode === SUSPENSE_GL_CODE ? '' : row.accountCode);
-    setTargetSubAccountId(row.subAccountId || '');
-    setTargetCostCenterId(row.costCenterId || '');
-    setTargetAccountingMonth(row.accountingMonth || row.physicalDate.slice(0, 7));
+    setTargetAccountCode(d.accountCode === SUSPENSE_GL_CODE ? '' : d.accountCode);
+    setTargetSubAccountId(d.subAccountId || '');
+    setTargetCostCenterId(d.costCenterId || '');
+    setTargetAccountingMonth(d.accountingMonth || row.physicalDate.slice(0, 7));
     setRoutingNotes(row.glRoutingNotes || '');
   };
 
-  const closeRouteModal = () => {
-    if (saving) return;
-    setRoutingRow(null);
-  };
-
-  const previewEffectiveDate = useMemo(() => {
-    if (!routingRow) return '';
-    return resolveEffectiveAccountingDate(routingRow.physicalDate, targetAccountingMonth);
-  }, [routingRow, targetAccountingMonth]);
-
-  const handleSaveRouting = async (e) => {
+  const handleSaveModalRouting = async (e) => {
     e.preventDefault();
     if (!routingRow) return;
     if (!targetAccountCode) {
       showToast(isAr ? 'يرجى اختيار الحساب المحاسبي (GL).' : 'Please select a GL account.', 'warning');
       return;
     }
-    const acct = coaByCode.get(targetAccountCode);
-    const subOpt = subAccountOptions.find((o) => o.value === targetSubAccountId);
-    const ccObj = costCenterList.find((c) => c.id === targetCostCenterId);
-
     setSaving(true);
     try {
-      const fn = httpsCallable(functions, 'financeRouteTransactionGl');
-      await fn({
-        sourceType: routingRow.sourceType,
-        docId: routingRow.docId,
-        settlementId: routingRow.settlementId || '',
-        lineIndex: routingRow.lineIndex,
+      await submitRoute(routingRow, {
         accountCode: targetAccountCode,
-        accountNameAr: acct?.nameAr || acct?.nameEn || targetAccountCode,
-        parentAccountCode: acct?.parentCode || null,
-        subAccountId: targetSubAccountId || null,
-        subAccountName: subOpt?.label || '',
-        costCenterId: targetCostCenterId || '',
-        costCenterName: ccObj ? (isAr ? (ccObj.nameAr || ccObj.nameEn) : (ccObj.nameEn || ccObj.nameAr)) : '',
+        subAccountId: targetSubAccountId,
+        costCenterId: targetCostCenterId,
         accountingMonth: targetAccountingMonth,
-        notes: routingNotes.trim(),
-        currentUser: {
-          id: currentUser?.id || currentUser?.uid || '',
-          name: currentUser?.name || currentUser?.nameAr || '',
-        },
+        notes: routingNotes,
       });
+      clearDraft(routingRow.rowKey);
       showToast(
         isAr ? 'تم توجيه الحساب وتحديث القيد المحاسبي بنجاح.' : 'GL routing & journal entry updated successfully.',
         'success'
@@ -485,10 +655,20 @@ export default function GlRoutingHub({
     }
   };
 
+  const modalSubOptions = useMemo(
+    () => getSubLedgerOptions(targetAccountCode),
+    [targetAccountCode, coaByCode, suppliersDocs, clientsDocs, employeesDocs, isAr]
+  );
+
+  const previewEffectiveDate = useMemo(() => {
+    if (!routingRow) return '';
+    return resolveEffectiveAccountingDate(routingRow.physicalDate, targetAccountingMonth);
+  }, [routingRow, targetAccountingMonth]);
+
   const sourceBadge = (sourceType) => {
     if (sourceType === 'bank_tx') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
           <Landmark className="w-3 h-3" />
           {isAr ? 'بنك' : 'Bank'}
         </span>
@@ -496,14 +676,14 @@ export default function GlRoutingHub({
     }
     if (sourceType === 'custody_settlement') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
           <Briefcase className="w-3 h-3" />
           {isAr ? 'تسوية عهدة' : 'Custody'}
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
         <Coins className="w-3 h-3" />
         {isAr ? 'خزينة' : 'Cash'}
       </span>
@@ -517,7 +697,7 @@ export default function GlRoutingHub({
         <button
           type="button"
           onClick={() => setSubView('pending')}
-          className={`text-start p-4 rounded-2xl border transition ${
+          className={`text-start p-4 rounded-2xl border transition cursor-pointer ${
             subView === 'pending'
               ? 'bg-amber-50/80 border-amber-300 shadow-sm'
               : 'bg-white border-slate-200 hover:border-amber-200'
@@ -535,7 +715,7 @@ export default function GlRoutingHub({
         <button
           type="button"
           onClick={() => setSubView('all')}
-          className={`text-start p-4 rounded-2xl border transition ${
+          className={`text-start p-4 rounded-2xl border transition cursor-pointer ${
             subView === 'all'
               ? 'bg-blue-50/80 border-blue-300 shadow-sm'
               : 'bg-white border-slate-200 hover:border-blue-200'
@@ -556,7 +736,7 @@ export default function GlRoutingHub({
             setSubView('all');
             setOverrideOnly((v) => !v);
           }}
-          className={`text-start p-4 rounded-2xl border transition ${
+          className={`text-start p-4 rounded-2xl border transition cursor-pointer ${
             overrideOnly
               ? 'bg-indigo-50/80 border-indigo-300 shadow-sm'
               : 'bg-white border-slate-200 hover:border-indigo-200'
@@ -579,10 +759,8 @@ export default function GlRoutingHub({
             <button
               type="button"
               onClick={() => setSubView('pending')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-                subView === 'pending'
-                  ? 'bg-amber-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                subView === 'pending' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
@@ -594,10 +772,8 @@ export default function GlRoutingHub({
             <button
               type="button"
               onClick={() => setSubView('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-                subView === 'all'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                subView === 'all' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
@@ -605,15 +781,21 @@ export default function GlRoutingHub({
             </button>
           </div>
 
-          {onNavigateToAccounts && (
-            <button
-              type="button"
-              onClick={onNavigateToAccounts}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              {isAr ? 'فتح دليل الحسابات وميزان المراجعة' : 'Open COA & Trial Balance'}
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-500 font-semibold">
+              <Lock className="w-3 h-3" />
+              {isAr ? 'الطرف النقدي/البنكي ثابت لحماية التسويات' : 'Treasury leg locked to protect reconciliations'}
+            </span>
+            {onNavigateToAccounts && (
+              <button
+                type="button"
+                onClick={onNavigateToAccounts}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                {isAr ? 'فتح دليل الحسابات وميزان المراجعة' : 'Open COA & Trial Balance'}
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-7 gap-2.5">
@@ -663,7 +845,7 @@ export default function GlRoutingHub({
             <option value="">{isAr ? 'كل مراكز التكلفة' : 'All Cost Centers'}</option>
             {costCenterList.map((cc) => (
               <option key={cc.id} value={cc.id}>
-                {isAr ? (cc.nameAr || cc.nameEn) : (cc.nameEn || cc.nameAr)}
+                {isAr ? cc.nameAr || cc.nameEn : cc.nameEn || cc.nameAr}
               </option>
             ))}
           </select>
@@ -679,7 +861,7 @@ export default function GlRoutingHub({
               setOverrideOnly(false);
               setSearchQuery('');
             }}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 flex items-center justify-center gap-1"
+            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 flex items-center justify-center gap-1 cursor-pointer"
           >
             <Filter className="w-3.5 h-3.5" />
             {isAr ? 'إعادة ضبط' : 'Reset'}
@@ -687,18 +869,18 @@ export default function GlRoutingHub({
         </div>
       </div>
 
-      {/* Table */}
+      {/* Inline Editable Table */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                <th className="text-start py-3 px-3 font-bold">{isAr ? 'البيان / الوصف' : 'Statement / Description'}</th>
-                <th className="text-start py-3 px-3 font-bold">{isAr ? 'المصدر والمرجع' : 'Source & Ref'}</th>
-                <th className="text-start py-3 px-3 font-bold">{isAr ? 'التاريخ الفعلي / المحاسبي' : 'Physical / Acct Month'}</th>
-                <th className="text-start py-3 px-3 font-bold">{isAr ? 'الحساب المحاسبي (GL)' : 'GL Account'}</th>
-                <th className="text-end py-3 px-3 font-bold">{isAr ? 'المبلغ' : 'Amount'}</th>
-                <th className="text-center py-3 px-3 font-bold">{isAr ? 'إجراء' : 'Action'}</th>
+                <th className="text-start py-3 px-3 font-bold min-w-[210px]">{isAr ? 'البيان / المصدر' : 'Statement & Source'}</th>
+                <th className="text-start py-3 px-3 font-bold min-w-[140px]">{isAr ? 'الفعلي / شهر الاستحقاق' : 'Physical / Acct Month'}</th>
+                <th className="text-start py-3 px-3 font-bold min-w-[250px]">{isAr ? 'الحساب المحاسبي / الفرعي' : 'GL Account / Subledger'}</th>
+                <th className="text-start py-3 px-3 font-bold min-w-[165px]">{isAr ? 'مركز التكلفة' : 'Cost Center'}</th>
+                <th className="text-end py-3 px-3 font-bold whitespace-nowrap">{isAr ? 'المبلغ' : 'Amount'}</th>
+                <th className="text-center py-3 px-3 font-bold whitespace-nowrap">{isAr ? 'حفظ / سجل' : 'Save / Audit'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -713,86 +895,188 @@ export default function GlRoutingHub({
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-500">
                     {subView === 'pending'
-                      ? (isAr ? 'ممتاز! لا توجد معاملات معلقة بانتظار التوجيه.' : 'All caught up! No pending unclassified transactions.')
-                      : (isAr ? 'لا توجد معاملات مطابقة للفلاتر الحالية.' : 'No transactions match the active filters.')}
+                      ? isAr ? 'ممتاز! لا توجد معاملات معلقة بانتظار التوجيه.' : 'All caught up! No pending unclassified transactions.'
+                      : isAr ? 'لا توجد معاملات مطابقة للفلاتر الحالية.' : 'No transactions match the active filters.'}
                   </td>
                 </tr>
               ) : (
                 filteredRows.map((row) => {
-                  const isShifted = hasPeriodOverride(row.physicalDate, row.accountingMonth);
+                  const draft = getDraft(row);
+                  const dirty = isRowDirty(row);
+                  const isSavingRow = savingRowKey === row.rowKey;
+                  const isShifted = hasPeriodOverride(row.physicalDate, draft.accountingMonth);
+                  const subOpts = getSubLedgerOptions(draft.accountCode);
+                  const isNegative = Number(row.amount) < 0;
+
                   return (
-                    <tr key={row.rowKey} className="hover:bg-slate-50/70 transition">
-                      <td className="py-3 px-3 max-w-[300px]">
+                    <tr
+                      key={row.rowKey}
+                      className={`transition align-top ${
+                        dirty
+                          ? 'bg-amber-50/70'
+                          : row.isPending
+                            ? 'bg-amber-50/25 hover:bg-amber-50/45'
+                            : 'hover:bg-slate-50/70'
+                      }`}
+                    >
+                      {/* Statement & Source */}
+                      <td className="py-3 px-3 max-w-[260px]">
                         <div className="font-bold text-slate-900 leading-snug">
                           {row.statement || (isAr ? '— بدون بيان —' : '— No statement —')}
                         </div>
-                        {row.partyName && (
-                          <div className="text-[11px] text-slate-500 mt-0.5">{row.partyName}</div>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">{sourceBadge(row.sourceType)}</div>
-                        <div className="text-[11px] text-slate-500 font-mono mt-1">{row.reference}</div>
-                        <div className="text-[11px] text-slate-600">{row.sourceName}</div>
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <div className="font-mono text-slate-800">{row.physicalDate || '—'}</div>
-                        <div className="mt-1 flex items-center gap-1">
-                          {isShifted ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                              <Calendar className="w-3 h-3" />
-                              {shortMonthLabel(row.physicalDate.slice(0, 7), isAr)}
-                              <ArrowRight className="w-2.5 h-2.5" />
-                              {shortMonthLabel(row.accountingMonth, isAr)}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-slate-400 font-mono">{row.accountingMonth}</span>
-                          )}
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {sourceBadge(row.sourceType)}
+                          <span className="text-[10px] font-mono text-slate-500">{row.reference}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1">
+                          <Lock className="w-2.5 h-2.5 opacity-60 shrink-0" />
+                          <span>{row.sourceName}</span>
+                          {row.partyName && <span>· {row.partyName}</span>}
                         </div>
                       </td>
-                      <td className="py-3 px-3">
-                        {row.isPending ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                            <AlertTriangle className="w-3 h-3" />
-                            {isAr ? 'معلق — بانتظار التوجيه' : 'Pending Classification'}
-                            <span className="font-mono text-[10px] opacity-75">({SUSPENSE_GL_CODE})</span>
-                          </span>
-                        ) : (
-                          <div>
-                            <div className="font-semibold text-slate-900">{row.accountName}</div>
-                        <div className="text-[11px] font-mono text-slate-500">
-                          {row.accountCode}
-                          {row.subAccountName ? ` · ${row.subAccountName}` : ''}
-                        </div>
-                        {row.costCenterId && (
-                          <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-semibold">
-                            {row.costCenterName || row.costCenterId}
-                          </span>
-                        )}
+
+                      {/* Physical Date & Inline Accounting Month */}
+                      <td className="py-3 px-3 whitespace-nowrap space-y-1.5">
+                        <div className="font-mono text-[11px] text-slate-700">{row.physicalDate || '—'}</div>
+                        <input
+                          type="month"
+                          value={draft.accountingMonth}
+                          disabled={!canRoute || !canChangePeriod || isSavingRow}
+                          onChange={(e) => updateDraft(row, { accountingMonth: e.target.value })}
+                          className="w-[132px] px-2 py-1 text-[11px] font-mono rounded-lg border border-slate-200 bg-white disabled:bg-slate-100 outline-none focus:border-indigo-400"
+                        />
+                        {isShifted && (
+                          <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            <Calendar className="w-2.5 h-2.5" />
+                            {shortMonthLabel(row.physicalDate.slice(0, 7), isAr)}
+                            <ArrowRight className="w-2.5 h-2.5" />
+                            {shortMonthLabel(draft.accountingMonth, isAr)}
                           </div>
                         )}
                       </td>
+
+                      {/* Inline GL Account + Smart Subledger */}
+                      <td className="py-3 px-3 space-y-1.5 min-w-[250px]">
+                        {canRoute ? (
+                          <SearchableSelect
+                            options={coaSelectOptions}
+                            value={draft.accountCode}
+                            disabled={isSavingRow}
+                            onChange={(val) =>
+                              updateDraft(row, {
+                                accountCode: val || SUSPENSE_GL_CODE,
+                                subAccountId: '',
+                              })
+                            }
+                            placeholder={isAr ? 'اختر الحساب المحاسبي...' : 'Select GL Account...'}
+                            isAr={isAr}
+                            allowWrap
+                          />
+                        ) : (
+                          <div className="font-semibold text-slate-900">{row.accountName}</div>
+                        )}
+
+                        {draft.accountCode === SUSPENSE_GL_CODE && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                            <AlertTriangle className="w-2.5 h-2.5" />
+                            {isAr ? 'معلق بانتظار التوجيه (1020499)' : 'Pending Classification (1020499)'}
+                          </span>
+                        )}
+
+                        {canRoute && subOpts.length > 0 && (
+                          <SearchableSelect
+                            options={[
+                              { value: '', label: isAr ? '— بدون حساب مساعد —' : '— No Subledger —', searchText: 'none' },
+                              ...subOpts,
+                            ]}
+                            value={draft.subAccountId || ''}
+                            disabled={isSavingRow}
+                            onChange={(val) => updateDraft(row, { subAccountId: val || '' })}
+                            placeholder={isAr ? 'الحساب المساعد / الطرف...' : 'Sub-Account / Party...'}
+                            isAr={isAr}
+                            allowWrap
+                          />
+                        )}
+                      </td>
+
+                      {/* Inline Cost Center */}
+                      <td className="py-3 px-3 min-w-[165px]">
+                        {canRoute ? (
+                          <SearchableSelect
+                            options={costCenterOptions}
+                            value={draft.costCenterId || ''}
+                            disabled={isSavingRow}
+                            onChange={(val) => updateDraft(row, { costCenterId: val || '' })}
+                            placeholder={isAr ? 'مركز التكلفة...' : 'Cost Center...'}
+                            isAr={isAr}
+                            allowWrap
+                          />
+                        ) : (
+                          <span className="text-[11px] text-slate-600">{row.costCenterName || row.costCenterId || '—'}</span>
+                        )}
+                      </td>
+
+                      {/* Amount (Negative / Outflow strictly RED) */}
                       <td className="py-3 px-3 text-end whitespace-nowrap">
-                        <span className={`font-black tabular-nums ${row.direction === 'in' ? 'text-emerald-700' : 'text-slate-900'}`}>
-                          {row.direction === 'in' ? '+' : '-'}{formatMoney(row.amount)}
+                        <span
+                          className={`font-black tabular-nums ${
+                            isNegative ? 'text-rose-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {isNegative ? '-' : '+'}{formatMoney(row.amount)}
                         </span>
                         <span className="text-[10px] text-slate-500 ms-1">{row.currency}</span>
                       </td>
+
+                      {/* Inline Save / Reset / Audit / Detail Modal */}
                       <td className="py-3 px-3 text-center whitespace-nowrap">
-                        <button
-                          type="button"
-                          disabled={!canRoute}
-                          onClick={() => openRouteModal(row)}
-                          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${
-                            !canRoute
-                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                              : row.isPending
-                                ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-sm'
-                                : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
-                          }`}
-                        >
-                          {row.isPending ? (isAr ? 'توجيه الآن' : 'Route Now') : (isAr ? 'تعديل التوجيه' : 'Re-Route')}
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          {dirty && canRoute && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isSavingRow}
+                                onClick={() => handleInlineSave(row)}
+                                title={isAr ? 'حفظ التغييرات وتحديث القيد' : 'Save & Update JE'}
+                                className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm disabled:opacity-50 cursor-pointer"
+                              >
+                                {isSavingRow ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSavingRow}
+                                onClick={() => clearDraft(row.rowKey)}
+                                title={isAr ? 'تراجع عن التعديل' : 'Discard changes'}
+                                className="p-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setHistoryRow(row)}
+                            title={isAr ? 'سجل التعديلات والتدقيق (Audit Trail)' : 'Routing Audit Trail'}
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
+                              row.glRoutingHistory.length > 0
+                                ? 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
+                                : 'bg-white border-slate-200 text-slate-400 hover:text-slate-700'
+                            }`}
+                          >
+                            <History className="w-3 h-3" />
+                            <span>{row.glRoutingHistory.length}</span>
+                          </button>
+                          {canRoute && (
+                            <button
+                              type="button"
+                              onClick={() => openRouteModal(row)}
+                              title={isAr ? 'توجيه مع ملاحظات وتفاصيل' : 'Route with notes & details'}
+                              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                            >
+                              <SlidersHorizontal className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -803,7 +1087,106 @@ export default function GlRoutingHub({
         </div>
       </div>
 
-      {/* Route / Re-Route Modal (Portaled to body) */}
+      {/* Audit Trail Modal */}
+      {historyRow &&
+        createPortal(
+          <div className="fixed inset-0 z-[105] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+            <div
+              dir={isAr ? 'rtl' : 'ltr'}
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[85vh] flex flex-col overflow-hidden"
+            >
+              <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
+                    <History className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">
+                      {isAr ? 'سجل تدقيق التوجيه المحاسبي' : 'GL Routing Audit Trail'}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 font-mono">{historyRow.reference}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHistoryRow(null)}
+                  className="p-2 rounded-xl hover:bg-slate-200/70 text-slate-500 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto flex-1 space-y-3">
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs">
+                  <div className="font-bold text-slate-900">{historyRow.statement || '—'}</div>
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
+                    <span>{historyRow.sourceName}</span>
+                    <span className={`font-black tabular-nums ${historyRow.amount < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                      {historyRow.amount < 0 ? '-' : '+'}{formatMoney(historyRow.amount)} {historyRow.currency}
+                    </span>
+                  </div>
+                </div>
+
+                {historyRow.glRoutingHistory.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    {isAr
+                      ? 'لا توجد تعديلات توجيه مسجلة على هذه المعاملة حتى الآن.'
+                      : 'No routing changes recorded for this transaction yet.'}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {historyRow.glRoutingHistory.map((h, i) => (
+                      <div key={i} className="rounded-2xl border border-slate-200 bg-white p-3.5 text-[11px] space-y-1.5 shadow-2xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900">{h.by || '—'}</span>
+                          <span className="text-[10px] font-mono text-slate-400">{formatAuditTime(h.at, isAr)}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-500">{isAr ? 'الحساب:' : 'GL:'}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-slate-700">{h.fromAccount || '—'}</span>
+                          <ArrowRight className="w-3 h-3 text-slate-400" />
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 font-mono font-bold text-emerald-800">{h.toAccount}</span>
+                        </div>
+                        {(h.fromSubAccount || h.toSubAccount) && h.fromSubAccount !== h.toSubAccount && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-500">{isAr ? 'الفرعي:' : 'Sub:'}</span>
+                            <span className="text-slate-600">{h.fromSubAccount || '—'}</span>
+                            <ArrowRight className="w-3 h-3 text-slate-400" />
+                            <span className="font-bold text-slate-900">{h.toSubAccount || '—'}</span>
+                          </div>
+                        )}
+                        {(h.fromCostCenter || h.toCostCenter) && h.fromCostCenter !== h.toCostCenter && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-500">{isAr ? 'مركز التكلفة:' : 'CC:'}</span>
+                            <span className="text-slate-600">{h.fromCostCenter || '—'}</span>
+                            <ArrowRight className="w-3 h-3 text-slate-400" />
+                            <span className="font-bold text-indigo-800">{h.toCostCenter || '—'}</span>
+                          </div>
+                        )}
+                        {h.fromMonth !== h.toMonth && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-500">{isAr ? 'الفترة:' : 'Month:'}</span>
+                            <span className="font-mono text-slate-600">{h.fromMonth}</span>
+                            <ArrowRight className="w-3 h-3 text-slate-400" />
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 font-mono font-bold text-indigo-700">{h.toMonth}</span>
+                          </div>
+                        )}
+                        {h.notes && (
+                          <div className="text-slate-500 italic pt-0.5 border-t border-slate-100">
+                            {h.notes}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Optional Detail Route / Re-Route Modal */}
       {routingRow &&
         createPortal(
           <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
@@ -825,25 +1208,24 @@ export default function GlRoutingHub({
                 </div>
                 <button
                   type="button"
-                  onClick={closeRouteModal}
-                  className="p-2 rounded-xl hover:bg-slate-200/70 text-slate-500"
+                  onClick={() => !saving && setRoutingRow(null)}
+                  className="p-2 rounded-xl hover:bg-slate-200/70 text-slate-500 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleSaveRouting} className="p-6 space-y-5">
-                {/* Read-only context */}
+              <form onSubmit={handleSaveModalRouting} className="p-6 space-y-5">
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     {sourceBadge(routingRow.sourceType)}
-                    <span className="text-sm font-black text-slate-900 tabular-nums">
-                      {formatMoney(routingRow.amount)} {routingRow.currency}
+                    <span className={`text-sm font-black tabular-nums ${routingRow.amount < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                      {routingRow.amount < 0 ? '-' : '+'}{formatMoney(routingRow.amount)} {routingRow.currency}
                     </span>
                   </div>
                   <div className="text-sm font-bold text-slate-900">{routingRow.statement || '—'}</div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
-                    <span>{isAr ? 'المصدر:' : 'Source:'} <strong>{routingRow.sourceName}</strong></span>
+                    <span>{isAr ? 'الطرف الثابت:' : 'Locked Treasury Leg:'} <strong>{routingRow.sourceName}</strong></span>
                     {routingRow.partyName && (
                       <span>{isAr ? 'الطرف:' : 'Party:'} <strong>{routingRow.partyName}</strong></span>
                     )}
@@ -851,7 +1233,6 @@ export default function GlRoutingHub({
                   </div>
                 </div>
 
-                {/* GL Account Picker */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-700">
                     {isAr ? 'الحساب المحاسبي (GL Account) *' : 'Target GL Account *'}
@@ -869,24 +1250,25 @@ export default function GlRoutingHub({
                   />
                 </div>
 
-                {/* Sub-Account if available */}
-                {subAccountOptions.length > 0 && (
+                {modalSubOptions.length > 0 && (
                   <div className="space-y-1.5">
                     <label className="text-xs font-bold text-slate-700">
-                      {isAr ? 'الحساب الفرعي / المساعد' : 'Sub-Account / Subledger'}
+                      {isAr ? 'الحساب المساعد / الأستاذ الفرعي' : 'Sub-Account / Subledger'}
                     </label>
                     <SearchableSelect
-                      options={subAccountOptions}
+                      options={[
+                        { value: '', label: isAr ? '— بدون حساب مساعد —' : '— None —', searchText: 'none' },
+                        ...modalSubOptions,
+                      ]}
                       value={targetSubAccountId}
                       onChange={setTargetSubAccountId}
-                      placeholder={isAr ? 'اختر الحساب الفرعي (اختياري)...' : 'Select Sub-Account (optional)...'}
+                      placeholder={isAr ? 'اختر الحساب المساعد (اختياري)...' : 'Select Subledger (optional)...'}
                       isAr={isAr}
                       allowWrap
                     />
                   </div>
                 )}
 
-                {/* Cost Center (1 per transaction / expense line) */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-700">
                     {isAr ? 'مركز التكلفة (Cost Center)' : 'Cost Center'}
@@ -901,7 +1283,6 @@ export default function GlRoutingHub({
                   />
                 </div>
 
-                {/* Accounting Month Override */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
                     <span>{isAr ? 'شهر الاستحقاق المحاسبي (Accounting Month)' : 'Assigned Accounting Month'}</span>
@@ -930,14 +1311,8 @@ export default function GlRoutingHub({
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] text-slate-400">
-                    {isAr
-                      ? 'يبقى تاريخ الحركة الفعلي كما هو لأرصدة الخزائن وتسوية البنوك وقائمة التدفقات النقدية.'
-                      : 'Physical Cash/Value Date remains untouched for safe balances, bank reconciliation, and Cash Flow.'}
-                  </p>
                 </div>
 
-                {/* Notes */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-700">
                     {isAr ? 'ملاحظات التوجيه المحاسبي' : 'Routing Notes'}
@@ -954,19 +1329,17 @@ export default function GlRoutingHub({
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                   <button
                     type="button"
-                    onClick={closeRouteModal}
-                    className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                    onClick={() => !saving && setRoutingRow(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                   >
                     {isAr ? 'إلغاء' : 'Cancel'}
                   </button>
                   <button
                     type="submit"
                     disabled={saving || !targetAccountCode}
-                    className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm"
+                    className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm cursor-pointer"
                   >
-                    {saving
-                      ? (isAr ? 'جاري الترحيل...' : 'Saving...')
-                      : (isAr ? 'حفظ وتحديث القيد' : 'Save & Update JE')}
+                    {saving ? (isAr ? 'جاري الترحيل...' : 'Saving...') : (isAr ? 'حفظ وتحديث القيد' : 'Save & Update JE')}
                   </button>
                 </div>
               </form>
