@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   SUSPENSE_GL_CODE,
+  EMPLOYEE_REIMBURSEMENT_GL_CODE,
+  DEFAULT_COST_CENTERS,
   AUTO_ROUTED_CASH_TYPES,
   isEligibleCustodyBankAccount,
   resolveEffectiveAccountingDate,
@@ -11,6 +13,7 @@ import {
   buildCustodySettleQrUrl,
 } from '../src/utils/glRoutingHelpers.js';
 import { PRECONFIGURED_COA } from '../src/utils/preconfiguredChartOfAccounts.js';
+import { applyCustodyMutationPure } from '../functions/finance/custodyLedgerEngine.js';
 
 test('isEligibleCustodyBankAccount strictly allows active Current accounts only', () => {
   assert.equal(
@@ -113,6 +116,89 @@ test('static wiring: zero double-count guard present in COA & Financial Statemen
   const fsComp = fs.readFileSync('src/components/FinancialStatementsMaster.jsx', 'utf8');
   const cf = fs.readFileSync('src/utils/cashFlowHelpers.js', 'utf8');
   assert.ok(coa.includes('tx.glHandledByBankTx !== true'));
-  assert.ok(fsComp.includes('tx.glHandledByBankTx === true'));
+  assert.ok(coa.includes('tx.glHandledByCustodyJe !== true'));
+  assert.ok(fsComp.includes('tx.glHandledByBankTx === true || tx.glHandledByCustodyJe === true'));
   assert.ok(cf.includes('je.physicalDate || je.entryDate'));
+});
+
+test('EMPLOYEE_REIMBURSEMENT_GL_CODE (2020305) & DEFAULT_COST_CENTERS exist', () => {
+  const reimb = PRECONFIGURED_COA.find((a) => String(a.code) === EMPLOYEE_REIMBURSEMENT_GL_CODE);
+  assert.ok(reimb, '2020305 must exist in PRECONFIGURED_COA');
+  assert.equal(reimb.parentCode, '20203');
+  assert.ok(Array.isArray(DEFAULT_COST_CENTERS) && DEFAULT_COST_CENTERS.length >= 4);
+});
+
+test('applyCustodyMutationPure handles overspent custody with pay_later and pay_now cleanly', () => {
+  const existingLedger = {
+    workerId: 'W-1',
+    currentCustodyBalance: 375,
+    currentAdvanceBalance: 0,
+    currentReimbursementDueBalance: 0,
+    activeCustodies: {
+      'CST-1': {
+        id: 'CST-1',
+        originalAmount: 375,
+        settledAmount: 0,
+        remainingAmount: 375,
+        status: 'active',
+        settlements: [],
+      },
+    },
+  };
+
+  // pay_later: 450 expenses on 375 custody -> closes custody to 0, books 75 due to employee
+  const resLater = applyCustodyMutationPure(
+    existingLedger,
+    existingLedger.activeCustodies['CST-1'],
+    {
+      workerId: 'W-1',
+      targetCustodyId: 'CST-1',
+      type: 'settlement_expense',
+      amount: 450,
+      reimbursementMode: 'pay_later',
+      description: 'Extra urgent parts',
+      items: [{ description: 'Parts', amount: 450 }],
+    },
+    '2026-12-25T10:00:00.000Z'
+  );
+  assert.equal(resLater.ledger.currentCustodyBalance, 0);
+  assert.equal(resLater.ledger.currentReimbursementDueBalance, 75);
+  assert.equal(resLater.ssotUpdate.data.status, 'settled');
+  assert.equal(resLater.ssotUpdate.data.remainingAmount, 0);
+  assert.equal(resLater.ssotUpdate.data.reimbursementDueAmount, 75);
+  assert.equal(resLater.ssotUpdate.data.settlements[0].custodyApplied, 375);
+  assert.equal(resLater.ssotUpdate.data.settlements[0].overSpentAmount, 75);
+
+  // pay_now: 450 expenses on 375 custody -> closes custody to 0, due stays 0, paid = 75
+  const resNow = applyCustodyMutationPure(
+    existingLedger,
+    existingLedger.activeCustodies['CST-1'],
+    {
+      workerId: 'W-1',
+      targetCustodyId: 'CST-1',
+      type: 'settlement_expense',
+      amount: 450,
+      reimbursementMode: 'pay_now',
+      reimbursementSourceId: 'SAFE-01',
+      description: 'Extra urgent parts paid now',
+      items: [{ description: 'Parts', amount: 450 }],
+    },
+    '2026-12-25T10:00:00.000Z'
+  );
+  assert.equal(resNow.ledger.currentCustodyBalance, 0);
+  assert.equal(resNow.ledger.currentReimbursementDueBalance, 0);
+  assert.equal(resNow.ssotUpdate.data.reimbursementPaidAmount, 75);
+  assert.equal(resNow.ssotUpdate.data.reimbursementStatus, 'paid');
+});
+
+test('Settle Custody modal removes Category & Cost Center; GlRoutingHub manages Cost Center', () => {
+  const custodies = fs.readFileSync('src/components/CustodiesAdvancesMaster.jsx', 'utf8');
+  const glHub = fs.readFileSync('src/components/finance/GlRoutingHub.jsx', 'utf8');
+  const glEngine = fs.readFileSync('functions/finance/glRoutingEngine.js', 'utf8');
+  assert.ok(!custodies.includes('CUSTODY_EXPENSE_CATEGORIES.map'));
+  assert.ok(!custodies.includes('COST_CENTERS_LIST.map'));
+  assert.ok(glHub.includes('costCenterOptions'));
+  assert.ok(glHub.includes('costCenterId: targetCostCenterId'));
+  assert.ok(glEngine.includes('notes_transit'));
+  assert.ok(!glEngine.includes('? "cleared" : "transit"'));
 });

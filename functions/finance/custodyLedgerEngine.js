@@ -14,9 +14,13 @@ import {
 } from "../shared/serverAuthAndAudit.js";
 import {
   SUSPENSE_GL_CODE,
+  EMPLOYEE_REIMBURSEMENT_GL_CODE,
   ensureSuspenseGlExists,
+  ensureEmployeeReimbursementGlExists,
   resolveEffectiveAccountingDateServer,
+  isEligibleCustodyBankAccountServer,
 } from "./glRoutingEngine.js";
+import { prepareSequentialCounterFromSnap } from "../shared/serverAuthAndAudit.js";
 import { EGP_DENOMINATIONS, round2 } from "./financeValidators.js";
 
 const VALID_CUSTODY_TYPES = new Set([
@@ -73,6 +77,7 @@ export function applyCustodyMutationPure(
 
   let currentCustody = round2(Number(base.currentCustodyBalance) || 0);
   let currentAdvance = round2(Number(base.currentAdvanceBalance) || 0);
+  let currentReimbursementDue = round2(Number(base.currentReimbursementDueBalance) || 0);
   const activeCustodies = { ...(base.activeCustodies || {}) };
   const activeAdvances = { ...(base.activeAdvances || {}) };
   let history = Array.isArray(base.history) ? [...base.history] : [];
@@ -101,9 +106,25 @@ export function applyCustodyMutationPure(
     ssotUpdate = { id: finalId, data: itemData };
   }
 
-  // 2. Custody Settle (Cash return or Expense bills)
+  // 2. Custody Settle (Cash return or Expense bills, including overspent reimbursements)
   if (type === "custody_settle" || type === "settlement_expense") {
-    currentCustody = Math.max(0, round2(currentCustody - numAmount));
+    const reimbursementMode = String(params.reimbursementMode || "none").trim();
+    const priorForCalc = targetCustodyId ? (activeCustodies[targetCustodyId] || existingSsot || null) : null;
+    const priorRem = priorForCalc
+      ? Math.max(0, round2(Number(priorForCalc.remainingAmount ?? (Number(priorForCalc.originalAmount) || 0) - (Number(priorForCalc.settledAmount) || 0))))
+      : currentCustody;
+    const custodyApplied =
+      type === "settlement_expense" && numAmount > priorRem + 0.005
+        ? Math.max(0, round2(priorRem))
+        : numAmount;
+    const computedOverSpent =
+      type === "settlement_expense" ? Math.max(0, round2(numAmount - custodyApplied)) : 0;
+
+    currentCustody = Math.max(0, round2(currentCustody - custodyApplied));
+
+    if (computedOverSpent > 0.005 && reimbursementMode === "pay_later") {
+      currentReimbursementDue = round2(currentReimbursementDue + computedOverSpent);
+    }
 
     if (targetCustodyId) {
       const prior = activeCustodies[targetCustodyId] || existingSsot || null;
@@ -114,9 +135,9 @@ export function applyCustodyMutationPure(
             type: "custody_issue",
             workerId: cleanWorkerId,
             workerName: workerName || cleanWorkerId,
-            originalAmount: round2(currentCustody + numAmount),
+            originalAmount: round2(currentCustody + custodyApplied),
             settledAmount: 0,
-            remainingAmount: round2(currentCustody + numAmount),
+            remainingAmount: round2(currentCustody + custodyApplied),
             status: "active",
             sourceSafeId: safeId || "",
             issuedAt: nowIso,
@@ -124,9 +145,16 @@ export function applyCustodyMutationPure(
             attachments: [],
             settlements: [],
           };
-      c.settledAmount = round2((Number(c.settledAmount) || 0) + numAmount);
+      c.settledAmount = round2((Number(c.settledAmount) || 0) + custodyApplied);
       c.remainingAmount = Math.max(0, round2((Number(c.originalAmount) || 0) - c.settledAmount));
       c.status = c.remainingAmount <= 0.01 ? "settled" : "partially_settled";
+      if (computedOverSpent > 0.005 && reimbursementMode === "pay_later") {
+        c.reimbursementDueAmount = round2((Number(c.reimbursementDueAmount) || 0) + computedOverSpent);
+        c.reimbursementStatus = "pending";
+      } else if (computedOverSpent > 0.005 && reimbursementMode === "pay_now") {
+        c.reimbursementPaidAmount = round2((Number(c.reimbursementPaidAmount) || 0) + computedOverSpent);
+        c.reimbursementStatus = "paid";
+      }
       const normalizedItems = Array.isArray(items)
         ? items.map((it) => {
             const code = String(it?.accountCode || "").trim() || SUSPENSE_GL_CODE;
@@ -136,6 +164,8 @@ export function applyCustodyMutationPure(
               accountNameAr: String(it?.accountNameAr || (code === SUSPENSE_GL_CODE ? "حساب معلق — بانتظار التوجيه المحاسبي" : code)).trim(),
               subAccountId: it?.subAccountId ? String(it.subAccountId).trim() : null,
               subAccountName: String(it?.subAccountName || "").trim(),
+              costCenterId: String(it?.costCenterId || "").trim(),
+              costCenterName: String(it?.costCenterName || "").trim(),
               glRoutingStatus: code === SUSPENSE_GL_CODE ? "unclassified" : "routed",
             };
           })
@@ -149,6 +179,10 @@ export function applyCustodyMutationPure(
         settlementId: finalId,
         date: nowIso,
         amount: numAmount,
+        custodyApplied,
+        overSpentAmount: computedOverSpent,
+        reimbursementMode: computedOverSpent > 0.005 ? reimbursementMode : "none",
+        reimbursementSourceId: computedOverSpent > 0.005 && reimbursementMode === "pay_now" ? String(params.reimbursementSourceId || "").trim() : "",
         type,
         notes: description || "",
         items: normalizedItems,
@@ -272,6 +306,7 @@ export function applyCustodyMutationPure(
       workerName: workerName || base.workerName || cleanWorkerId,
       currentCustodyBalance: currentCustody,
       currentAdvanceBalance: currentAdvance,
+      currentReimbursementDueBalance: currentReimbursementDue,
       activeCustodies,
       activeAdvances,
       history,
@@ -297,6 +332,15 @@ export const financeApplyCustodySettlementOrDeduction = onCall(
     if (!workerId) {
       throw new HttpsError("invalid-argument", "workerId is required.");
     }
+    const reimbursementMode = String(data.reimbursementMode || "none").trim();
+    const reimbursementSourceId = String(data.reimbursementSourceId || "").trim();
+    const reimbursementBankReleaseMethod = String(data.reimbursementBankReleaseMethod || "cash_withdrawal").trim();
+    const reimbursementChequeNumber = String(data.reimbursementChequeNumber || "").trim();
+    const reimbursementChequeDueDate = String(data.reimbursementChequeDueDate || "").trim();
+    const reimbursementDenoms = data.reimbursementDenominations && typeof data.reimbursementDenominations === "object"
+      ? data.reimbursementDenominations
+      : {};
+
     if (data.type === "settlement_expense") {
       const hasDesc = String(data.description || "").trim().length >= 3;
       const hasItemDesc = Array.isArray(data.items) && data.items.some((it) => String(it?.description || "").trim().length >= 2);
@@ -313,9 +357,13 @@ export const financeApplyCustodySettlementOrDeduction = onCall(
       if (needsSuspense) {
         await ensureSuspenseGlExists(db);
       }
+      if (reimbursementMode === "pay_later") {
+        await ensureEmployeeReimbursementGlExists(db);
+      }
     }
 
     const nowIso = new Date().toISOString();
+    const dateCompact = nowIso.slice(0, 10).replace(/-/g, "");
     const custodyRef = db.collection("custody_ledger").doc(`CUST-${workerId}`);
     const targetSsotId =
       data.type === "custody_settle" || data.type === "settlement_expense"
@@ -329,14 +377,68 @@ export const financeApplyCustodySettlementOrDeduction = onCall(
       ? db.collection("custodies_and_advances").doc(targetSsotId)
       : null;
 
+    const isPayNow = data.type === "settlement_expense" && reimbursementMode === "pay_now" && Boolean(reimbursementSourceId);
+    const isReimbBank = isPayNow && reimbursementSourceId.startsWith("BANK-");
+    const reimbSourceRef = isPayNow
+      ? db.collection(isReimbBank ? "corporate_banks" : "cash_safes").doc(reimbursementSourceId)
+      : null;
+    const reimbBankCounterRef = isReimbBank
+      ? db.collection("system_counters").doc(`bank_tx_${dateCompact}`)
+      : null;
+
     const result = await db.runTransaction(async (tx) => {
-      const custodySnap = await tx.get(custodyRef);
-      const ssotSnap = targetSsotRef ? await tx.get(targetSsotRef) : null;
+      // ALL READS FIRST
+      const [custodySnap, ssotSnap, reimbSourceSnap, reimbBankCounterSnap] = await Promise.all([
+        tx.get(custodyRef),
+        targetSsotRef ? tx.get(targetSsotRef) : Promise.resolve(null),
+        reimbSourceRef ? tx.get(reimbSourceRef) : Promise.resolve(null),
+        reimbBankCounterRef ? tx.get(reimbBankCounterRef) : Promise.resolve(null),
+      ]);
 
       const existingLedger = custodySnap.exists ? custodySnap.data() : null;
       const existingSsot = ssotSnap && ssotSnap.exists ? ssotSnap.data() : null;
 
       const computed = applyCustodyMutationPure(existingLedger, existingSsot, data, nowIso);
+      const ssotData = computed.ssotUpdate?.data || {};
+      const lastSettlement = Array.isArray(ssotData.settlements)
+        ? ssotData.settlements[ssotData.settlements.length - 1]
+        : null;
+      const overSpent = round2(Number(lastSettlement?.overSpentAmount) || 0);
+      const custodyApplied = round2(Number(lastSettlement?.custodyApplied ?? data.amount) || 0);
+
+      if (overSpent > 0.005 && data.type === "settlement_expense") {
+        if (!["pay_now", "pay_later"].includes(reimbursementMode)) {
+          throw new HttpsError(
+            "invalid-argument",
+            "Total expenses exceed the outstanding custody balance. Choose 'pay_now' or 'pay_later'."
+          );
+        }
+        if (reimbursementMode === "pay_now") {
+          if (!reimbursementSourceId || !reimbSourceSnap?.exists) {
+            throw new HttpsError("invalid-argument", "Select a valid Cash Safe or Current Bank account to reimburse the employee.");
+          }
+          const srcData = reimbSourceSnap.data() || {};
+          if (isReimbBank) {
+            if (!isEligibleCustodyBankAccountServer(srcData)) {
+              throw new HttpsError("failed-precondition", "Only active Current bank accounts can reimburse employee custodies.");
+            }
+            if (reimbursementBankReleaseMethod === "cheque" && !reimbursementChequeNumber) {
+              throw new HttpsError("invalid-argument", "Cheque number is required for cheque reimbursement.");
+            }
+          } else {
+            const safeBal = round2(Number(srcData?.balances?.EGP?.currentBalance ?? srcData?.currentBalance ?? 0) || 0);
+            if (safeBal + 0.005 < overSpent) {
+              throw new HttpsError("failed-precondition", `Insufficient safe balance (${safeBal} EGP) for reimbursement (${overSpent} EGP).`);
+            }
+            const denomSum = round2(
+              EGP_DENOMINATIONS.reduce((s, d) => s + d * (Number(reimbursementDenoms[d]) || 0), 0)
+            );
+            if (Math.abs(denomSum - overSpent) > 0.02) {
+              throw new HttpsError("invalid-argument", `Banknote breakdown (${denomSum} EGP) does not match reimbursement amount (${overSpent} EGP).`);
+            }
+          }
+        }
+      }
 
       tx.set(custodyRef, computed.ledger, { merge: true });
 
@@ -347,12 +449,173 @@ export const financeApplyCustodySettlementOrDeduction = onCall(
         tx.set(ssotWriteRef, computed.ssotUpdate.data, { merge: true });
       }
 
+      // Handle immediate reimbursement payout (Safe or Current Bank)
+      let reimbDocId = "";
+      let reimbCreditLine = null;
+      if (overSpent > 0.005 && data.type === "settlement_expense" && reimbursementMode === "pay_later") {
+        reimbCreditLine = {
+          accountCode: EMPLOYEE_REIMBURSEMENT_GL_CODE,
+          accountNameAr: "مستحقات رد عهد للعاملين",
+          nature: "credit",
+          debit: 0,
+          credit: overSpent,
+          subledgerType: "worker",
+          subledgerId: workerId,
+          subledgerName: data.workerName || workerId,
+          notes: `فارق مصروفات عهدة مستحق للموظف (${computed.ssotUpdate?.id || ""})`,
+        };
+      } else if (overSpent > 0.005 && data.type === "settlement_expense" && reimbursementMode === "pay_now") {
+        const srcData = reimbSourceSnap.data() || {};
+        const physicalDate = nowIso.slice(0, 10);
+        const settlementMonth = String(lastSettlement?.accountingMonth || physicalDate.slice(0, 7)).slice(0, 7);
+        const effectiveAccountingDate =
+          lastSettlement?.effectiveAccountingDate || resolveEffectiveAccountingDateServer(physicalDate, settlementMonth);
+
+        if (isReimbBank) {
+          const seqPlan = prepareSequentialCounterFromSnap(
+            reimbBankCounterSnap,
+            reimbBankCounterRef,
+            `BNK-${dateCompact}-`,
+            3
+          );
+          seqPlan.commitCounter(tx);
+          reimbDocId = seqPlan.formattedId;
+          const isCheque = reimbursementBankReleaseMethod === "cheque";
+          const bankTxDoc = {
+            id: reimbDocId,
+            bankAccountId: reimbursementSourceId,
+            bankGroup: srcData.bankGroup || "",
+            bankAccountNameAr: srcData.bankNameAr || srcData.accountLabel || reimbursementSourceId,
+            bankAccountNameEn: srcData.accountLabel || srcData.bankNameEn || reimbursementSourceId,
+            currency: srcData.currency || "EGP",
+            tranxType: isCheque ? "cheque_out" : "cash_withdrawal",
+            tranxTypeLabelAr: isCheque ? "شيك تعويض فارق عهدة" : "سحب نقدي تعويض فارق عهدة",
+            tranxTypeLabelEn: isCheque ? "Cheque (Custody Reimbursement)" : "Cash Withdrawal (Custody Reimbursement)",
+            postingDate: physicalDate,
+            documentDate: physicalDate,
+            chequeDueDate: isCheque ? (reimbursementChequeDueDate || physicalDate) : "",
+            expectedValueDate: isCheque ? (reimbursementChequeDueDate || physicalDate) : physicalDate,
+            valueDate: isCheque ? "" : physicalDate,
+            accountingMonth: settlementMonth,
+            effectiveAccountingDate,
+            status: isCheque ? "not_yet" : "done",
+            debit: 0,
+            credit: overSpent,
+            feeAmount: 0,
+            chequeSerial: isCheque ? reimbursementChequeNumber : "",
+            payeeDisplayName: data.workerName || workerId,
+            refNumber: isCheque ? reimbursementChequeNumber : computed.finalId,
+            description: `تعويض فارق مصروفات عهدة ${computed.ssotUpdate?.id || ""} — ${data.description || ""}`.trim(),
+            counterAccountCode: isCheque ? "2020103" : "1020401",
+            counterAccountNameAr: isCheque ? "أوراق الدفع" : "رد مصروفات عهدة",
+            partnerType: "worker",
+            partnerId: workerId,
+            partnerName: data.workerName || workerId,
+            isDeleted: false,
+            isReversed: false,
+            linkedCustodySsotId: computed.ssotUpdate?.id || "",
+            glHandledByCustodyJe: true,
+            glRoutingStatus: "routed",
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            createdBy: actor.effectiveUserName,
+          };
+          tx.set(db.collection("bank_transactions").doc(reimbDocId), bankTxDoc);
+
+          if (!isCheque) {
+            const bCurr = srcData.currency || "EGP";
+            const prevBal = Number(srcData.currentBalance ?? srcData.openingBalance ?? srcData.balance ?? 0) || 0;
+            const nextBal = round2(prevBal - overSpent);
+            const bPatch = { currentBalance: nextBal, balance: nextBal, updatedAt: nowIso };
+            if (srcData.balances && typeof srcData.balances === "object") {
+              const prevCurr = Number(srcData.balances?.[bCurr]?.currentBalance ?? prevBal) || 0;
+              bPatch[`balances.${bCurr}.currentBalance`] = round2(prevCurr - overSpent);
+            }
+            tx.set(reimbSourceRef, bPatch, { merge: true });
+          }
+
+          reimbCreditLine = {
+            accountCode: isCheque ? "2020103" : "1020102",
+            accountNameAr: isCheque ? "أوراق الدفع" : "النقدية بالبنوك",
+            nature: "credit",
+            debit: 0,
+            credit: overSpent,
+            subledgerType: "bank",
+            subledgerId: reimbursementSourceId,
+            subledgerName: bankTxDoc.bankAccountNameAr,
+            notes: `${bankTxDoc.description} (${reimbDocId})`,
+          };
+        } else {
+          // Physical Cash Safe reimbursement
+          reimbDocId = `VCH-REIMB-${computed.finalId}`;
+          const prevBal = Number(srcData?.balances?.EGP?.currentBalance ?? srcData?.currentBalance ?? 0) || 0;
+          const nextBal = round2(prevBal - overSpent);
+          const prevDenoms = srcData?.balances?.EGP?.denominations || {};
+          const nextDenoms = { ...prevDenoms };
+          for (const d of EGP_DENOMINATIONS) {
+            const delta = Number(reimbursementDenoms[d]) || 0;
+            if (delta !== 0) {
+              nextDenoms[d] = (Number(nextDenoms[d]) || 0) - delta;
+            }
+          }
+          tx.set(
+            reimbSourceRef,
+            {
+              currentBalance: nextBal,
+              balance: nextBal,
+              "balances.EGP.currentBalance": nextBal,
+              "balances.EGP.denominations": nextDenoms,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+          tx.set(db.collection("cash_transactions").doc(reimbDocId), {
+            id: reimbDocId,
+            safeId: reimbursementSourceId,
+            safeNameAr: srcData.nameAr || reimbursementSourceId,
+            type: "custody_reimbursement",
+            typeAr: "تعويض فارق مصروفات عهدة",
+            typeEn: "Custody Overage Reimbursement",
+            direction: "out",
+            amount: overSpent,
+            amountInEGP: overSpent,
+            currency: "EGP",
+            exchangeRate: 1,
+            denominations: reimbursementDenoms,
+            mainAccount: "1020401",
+            mainAccountAr: "العهد",
+            subAccountId: workerId,
+            subAccountName: data.workerName || workerId,
+            description: `تعويض فارق مصروفات عهدة ${computed.ssotUpdate?.id || ""} — ${data.description || ""}`.trim(),
+            linkedCustodySsotId: computed.ssotUpdate?.id || "",
+            glHandledByCustodyJe: true,
+            glRoutingStatus: "routed",
+            isTaxOfficial: false,
+            status: "posted",
+            date: physicalDate,
+            accountingMonth: settlementMonth,
+            effectiveAccountingDate,
+            createdBy: actor.effectiveUserName,
+            createdByUserId: actor.effectiveUserId,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+          reimbCreditLine = {
+            accountCode: "1020101",
+            accountNameAr: "النقدية بالصندوق",
+            nature: "credit",
+            debit: 0,
+            credit: overSpent,
+            subledgerType: "safe",
+            subledgerId: reimbursementSourceId,
+            subledgerName: srcData.nameAr || reimbursementSourceId,
+            notes: `تعويض فارق مصروفات عهدة (${reimbDocId})`,
+          };
+        }
+      }
+
       // Auto-post balanced JE for Custody Expense Settlements (parks unclassified lines in 1020499)
       if (data.type === "settlement_expense" && computed.ssotUpdate) {
-        const ssotData = computed.ssotUpdate.data || {};
-        const lastSettlement = Array.isArray(ssotData.settlements)
-          ? ssotData.settlements[ssotData.settlements.length - 1]
-          : null;
         if (lastSettlement && Array.isArray(lastSettlement.items) && lastSettlement.items.length > 0) {
           const debitLines = lastSettlement.items
             .filter((it) => Number(it.amount) > 0)
@@ -365,6 +628,8 @@ export const financeApplyCustodySettlementOrDeduction = onCall(
               subledgerType: it.subAccountId ? "coa_sub_account" : "other",
               subledgerId: it.subAccountId || "",
               subledgerName: it.subAccountName || "",
+              costCenterId: it.costCenterId || "",
+              costCenterName: it.costCenterName || "",
               notes: it.description || data.description || "",
             }));
           const sumDebits = round2(debitLines.reduce((s, l) => s + l.debit, 0));
@@ -373,12 +638,31 @@ export const financeApplyCustodySettlementOrDeduction = onCall(
             const physicalDate = nowIso.slice(0, 10);
             const settlementMonth = String(lastSettlement.accountingMonth || physicalDate.slice(0, 7)).slice(0, 7);
             const effectiveAccountingDate = lastSettlement.effectiveAccountingDate || resolveEffectiveAccountingDateServer(physicalDate, settlementMonth);
+            const creditLines = [];
+            if (custodyApplied > 0) {
+              creditLines.push({
+                accountCode: "1020401",
+                accountNameAr: "العهد",
+                nature: "credit",
+                debit: 0,
+                credit: custodyApplied,
+                subledgerType: "worker",
+                subledgerId: workerId,
+                subledgerName: data.workerName || workerId,
+                notes: data.description || "",
+              });
+            }
+            if (reimbCreditLine) {
+              creditLines.push(reimbCreditLine);
+            }
+            const sumCredits = round2(creditLines.reduce((s, l) => s + l.credit, 0));
             tx.set(db.collection("journal_entries").doc(jeId), {
               id: jeId,
               entryNumber: jeId,
               sourceDocType: "custody_settlement",
               sourceDocId: computed.ssotUpdate.id,
               settlementId: computed.finalId,
+              reimbursementDocId: reimbDocId || null,
               entryDate: effectiveAccountingDate,
               physicalDate,
               accountingMonth: settlementMonth,
@@ -388,22 +672,9 @@ export const financeApplyCustodySettlementOrDeduction = onCall(
               isTaxOfficial: false,
               glRoutingStatus: lastSettlement.glRoutingStatus || "routed",
               totalDebit: sumDebits,
-              totalCredit: sumDebits,
-              isBalanced: true,
-              lines: [
-                ...debitLines,
-                {
-                  accountCode: "1020401",
-                  accountNameAr: "العهد",
-                  nature: "credit",
-                  debit: 0,
-                  credit: sumDebits,
-                  subledgerType: "worker",
-                  subledgerId: workerId,
-                  subledgerName: data.workerName || workerId,
-                  notes: data.description || "",
-                },
-              ],
+              totalCredit: sumCredits,
+              isBalanced: Math.abs(sumDebits - sumCredits) < 0.02,
+              lines: [...debitLines, ...creditLines],
               createdAt: nowIso,
               updatedAt: nowIso,
               createdBy: actor.effectiveUserName,

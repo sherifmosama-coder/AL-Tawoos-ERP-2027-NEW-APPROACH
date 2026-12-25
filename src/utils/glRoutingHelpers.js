@@ -5,6 +5,33 @@
 
 export const SUSPENSE_GL_CODE = '1020499';
 
+export const EMPLOYEE_REIMBURSEMENT_GL_CODE = '2020305';
+
+export const EMPLOYEE_REIMBURSEMENT_GL_ACCOUNT = {
+  code: EMPLOYEE_REIMBURSEMENT_GL_CODE,
+  nameAr: 'مستحقات رد عهد للعاملين',
+  nameEn: 'Due to Employees — Custody Reimbursements',
+  level: '4',
+  accountType: 'sub',
+  parentCode: '20203',
+  statement: 'balance_sheet',
+  reportCategory: 'current_liability',
+  effect: 'add',
+  nature: 'credit',
+  cashFlowCategory: 'operating',
+  subledgerType: 'worker',
+  isActive: true,
+};
+
+export const DEFAULT_COST_CENTERS = [
+  { id: 'CC-PROD-01', nameAr: 'خط الإنتاج والتصنيع 1', nameEn: 'Line 1' },
+  { id: 'CC-PROD-02', nameAr: 'خط الإنتاج والتصنيع 2', nameEn: 'Line 2' },
+  { id: 'CC-FLEET', nameAr: 'أسطول النقل والسيارات', nameEn: 'Fleet' },
+  { id: 'CC-MAINT', nameAr: 'ورشة الصيانة العامة', nameEn: 'Workshop' },
+  { id: 'CC-ADMIN', nameAr: 'إدارة المصنع والمقر', nameEn: 'Admin' },
+  { id: 'CC-GENERAL', nameAr: 'عام / غير مخصص', nameEn: 'General' },
+];
+
 export const SUSPENSE_GL_ACCOUNT = {
   code: SUSPENSE_GL_CODE,
   nameAr: 'حساب معلق — بانتظار التوجيه المحاسبي',

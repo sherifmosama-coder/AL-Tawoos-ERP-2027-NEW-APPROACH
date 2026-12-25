@@ -1950,6 +1950,12 @@ export async function updateCustodyLedgerAfterVoucher({
   installments = [],
   attachments = [],
   accountingMonth = '',
+  reimbursementMode = 'none',
+  reimbursementSourceId = '',
+  reimbursementDenominations = {},
+  reimbursementBankReleaseMethod = 'cash_withdrawal',
+  reimbursementChequeNumber = '',
+  reimbursementChequeDueDate = '',
   currentUser = null
 }) {
   return callFinanceCallable('financeApplyCustodySettlementOrDeduction', {
@@ -1968,6 +1974,12 @@ export async function updateCustodyLedgerAfterVoucher({
     installments,
     attachments,
     accountingMonth,
+    reimbursementMode,
+    reimbursementSourceId,
+    reimbursementDenominations,
+    reimbursementBankReleaseMethod,
+    reimbursementChequeNumber,
+    reimbursementChequeDueDate,
     currentUser: serializeActorUser(currentUser)
   });
 }

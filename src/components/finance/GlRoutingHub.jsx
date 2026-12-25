@@ -28,6 +28,7 @@ import { PRECONFIGURED_COA } from '../../utils/preconfiguredChartOfAccounts';
 import {
   SUSPENSE_GL_CODE,
   SUSPENSE_GL_ACCOUNT,
+  DEFAULT_COST_CENTERS,
   resolveEffectiveAccountingDate,
   hasPeriodOverride,
 } from '../../utils/glRoutingHelpers';
@@ -66,6 +67,7 @@ export default function GlRoutingHub({
   const [physicalMonthFilter, setPhysicalMonthFilter] = useState('');
   const [accountingMonthFilter, setAccountingMonthFilter] = useState('');
   const [glFilter, setGlFilter] = useState('');
+  const [costCenterFilter, setCostCenterFilter] = useState('');
   const [overrideOnly, setOverrideOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -73,11 +75,13 @@ export default function GlRoutingHub({
   const [bankDocs, setBankDocs] = useState([]);
   const [custodyDocs, setCustodyDocs] = useState([]);
   const [coaDocs, setCoaDocs] = useState([]);
+  const [costCenterDocs, setCostCenterDocs] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [routingRow, setRoutingRow] = useState(null);
   const [targetAccountCode, setTargetAccountCode] = useState('');
   const [targetSubAccountId, setTargetSubAccountId] = useState('');
+  const [targetCostCenterId, setTargetCostCenterId] = useState('');
   const [targetAccountingMonth, setTargetAccountingMonth] = useState('');
   const [routingNotes, setRoutingNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -130,12 +134,22 @@ export default function GlRoutingHub({
       () => markDone('a')
     );
 
+    const unsubCc = onSnapshot(
+      collection(db, 'cost_centers'),
+      (snap) => {
+        if (!mounted) return;
+        setCostCenterDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((c) => !c.isDeleted && c.isActive !== false));
+      },
+      () => {}
+    );
+
     return () => {
       mounted = false;
       unsubCash();
       unsubBank();
       unsubCustody();
       unsubCoa();
+      unsubCc();
     };
   }, []);
 
@@ -162,6 +176,24 @@ export default function GlRoutingHub({
     return m;
   }, [mergedCoa]);
 
+  const costCenterList = useMemo(() => {
+    const map = new Map();
+    for (const cc of DEFAULT_COST_CENTERS) map.set(cc.id, cc);
+    for (const cc of costCenterDocs) {
+      const id = String(cc.id || cc.code || '').trim();
+      if (id) map.set(id, { ...(map.get(id) || {}), ...cc, id });
+    }
+    return Array.from(map.values());
+  }, [costCenterDocs]);
+
+  const costCenterOptions = useMemo(() => {
+    return costCenterList.map((cc) => ({
+      value: cc.id,
+      label: isAr ? (cc.nameAr || cc.nameEn || cc.id) : (cc.nameEn || cc.nameAr || cc.id),
+      searchText: `${cc.id} ${cc.nameAr || ''} ${cc.nameEn || ''}`,
+    }));
+  }, [costCenterList, isAr]);
+
   const coaSelectOptions = useMemo(() => {
     return mergedCoa
       .filter((a) => {
@@ -180,10 +212,10 @@ export default function GlRoutingHub({
   const normalizedRows = useMemo(() => {
     const rows = [];
 
-    // 1. Cash Vouchers (skip reversed/draft & bank-custody rows handled by bank_tx)
+    // 1. Cash Vouchers (skip reversed/draft & bank-custody / custody-reimb rows handled elsewhere)
     for (const tx of cashDocs) {
       if (tx.status === 'reversed' || tx.status === 'cancelled' || tx.status === 'draft' || tx.isDeleted) continue;
-      if (tx.glHandledByBankTx === true) continue;
+      if (tx.glHandledByBankTx === true || tx.glHandledByCustodyJe === true) continue;
       if (tx.type === 'safe_transfer' || tx.type === 'change_exchange') continue;
       const physDate = String(tx.date || tx.createdAt || '').slice(0, 10);
       const acctMonth = String(tx.accountingMonth || physDate.slice(0, 7)).slice(0, 7);
@@ -212,6 +244,8 @@ export default function GlRoutingHub({
           : (acctMeta?.nameEn || tx.mainAccountAr || code),
         subAccountId: tx.subAccountId || '',
         subAccountName: tx.subAccountName || '',
+        costCenterId: tx.costCenterId || '',
+        costCenterName: tx.costCenterName || '',
         glRoutedBy: tx.glRoutedBy || '',
         glRoutedAt: tx.glRoutedAt || '',
         glRoutingNotes: tx.glRoutingNotes || '',
@@ -219,9 +253,10 @@ export default function GlRoutingHub({
       });
     }
 
-    // 2. Bank Transactions (skip deleted, reversed, own-account mirror legs)
+    // 2. Bank Transactions (skip deleted, reversed, own-account mirror legs, custody reimb handled by JE-CSET)
     for (const tx of bankDocs) {
       if (tx.isDeleted || tx.isReversed || tx.status === 'reversed' || tx.linkKind === 'own_mirror') continue;
+      if (tx.glHandledByCustodyJe === true) continue;
       if (tx.toOwnAccountId) continue;
       const physDate = String(tx.valueDate || tx.postingDate || tx.createdAt || '').slice(0, 10);
       const acctMonth = String(tx.accountingMonth || physDate.slice(0, 7)).slice(0, 7);
@@ -251,6 +286,8 @@ export default function GlRoutingHub({
           : (acctMeta?.nameEn || tx.counterAccountNameAr || code),
         subAccountId: tx.partnerId || '',
         subAccountName: tx.partnerName || '',
+        costCenterId: tx.costCenterId || '',
+        costCenterName: tx.costCenterName || '',
         glRoutedBy: tx.glRoutedBy || '',
         glRoutedAt: tx.glRoutedAt || '',
         glRoutingNotes: tx.glRoutingNotes || '',
@@ -291,6 +328,8 @@ export default function GlRoutingHub({
             accountName: isAr ? (acctMeta?.nameAr || code) : (acctMeta?.nameEn || acctMeta?.nameAr || code),
             subAccountId: '',
             subAccountName: '',
+            costCenterId: s.costCenterId || '',
+            costCenterName: s.costCenterName || '',
             glRoutedBy: s.glRoutedBy || '',
             glRoutedAt: s.glRoutedAt || '',
             glRoutingNotes: s.glRoutingNotes || '',
@@ -323,6 +362,8 @@ export default function GlRoutingHub({
                 : (acctMeta?.nameEn || it.accountNameAr || code),
               subAccountId: it.subAccountId || '',
               subAccountName: it.subAccountName || '',
+              costCenterId: it.costCenterId || '',
+              costCenterName: it.costCenterName || '',
               glRoutedBy: s.glRoutedBy || '',
               glRoutedAt: s.glRoutedAt || '',
               glRoutingNotes: s.glRoutingNotes || '',
@@ -354,14 +395,15 @@ export default function GlRoutingHub({
       if (physicalMonthFilter && !r.physicalDate.startsWith(physicalMonthFilter)) return false;
       if (accountingMonthFilter && r.accountingMonth !== accountingMonthFilter) return false;
       if (glFilter && r.accountCode !== glFilter) return false;
+      if (costCenterFilter && r.costCenterId !== costCenterFilter) return false;
       if (overrideOnly && !hasPeriodOverride(r.physicalDate, r.accountingMonth)) return false;
       if (q) {
-        const hay = `${r.reference} ${r.sourceName} ${r.partyName} ${r.statement} ${r.accountCode} ${r.accountName}`.toLowerCase();
+        const hay = `${r.reference} ${r.sourceName} ${r.partyName} ${r.statement} ${r.accountCode} ${r.accountName} ${r.costCenterName || ''} ${r.costCenterId || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [normalizedRows, subView, sourceFilter, physicalMonthFilter, accountingMonthFilter, glFilter, overrideOnly, searchQuery]);
+  }, [normalizedRows, subView, sourceFilter, physicalMonthFilter, accountingMonthFilter, glFilter, costCenterFilter, overrideOnly, searchQuery]);
 
   const selectedAccountDoc = useMemo(
     () => coaByCode.get(String(targetAccountCode || '')) || null,
@@ -382,6 +424,7 @@ export default function GlRoutingHub({
     setRoutingRow(row);
     setTargetAccountCode(row.accountCode === SUSPENSE_GL_CODE ? '' : row.accountCode);
     setTargetSubAccountId(row.subAccountId || '');
+    setTargetCostCenterId(row.costCenterId || '');
     setTargetAccountingMonth(row.accountingMonth || row.physicalDate.slice(0, 7));
     setRoutingNotes(row.glRoutingNotes || '');
   };
@@ -405,6 +448,7 @@ export default function GlRoutingHub({
     }
     const acct = coaByCode.get(targetAccountCode);
     const subOpt = subAccountOptions.find((o) => o.value === targetSubAccountId);
+    const ccObj = costCenterList.find((c) => c.id === targetCostCenterId);
 
     setSaving(true);
     try {
@@ -419,6 +463,8 @@ export default function GlRoutingHub({
         parentAccountCode: acct?.parentCode || null,
         subAccountId: targetSubAccountId || null,
         subAccountName: subOpt?.label || '',
+        costCenterId: targetCostCenterId || '',
+        costCenterName: ccObj ? (isAr ? (ccObj.nameAr || ccObj.nameEn) : (ccObj.nameEn || ccObj.nameAr)) : '',
         accountingMonth: targetAccountingMonth,
         notes: routingNotes.trim(),
         currentUser: {
@@ -570,7 +616,7 @@ export default function GlRoutingHub({
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-7 gap-2.5">
           <div className="relative md:col-span-2">
             <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
             <input
@@ -609,6 +655,19 @@ export default function GlRoutingHub({
             className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white outline-none"
           />
 
+          <select
+            value={costCenterFilter}
+            onChange={(e) => setCostCenterFilter(e.target.value)}
+            className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white outline-none"
+          >
+            <option value="">{isAr ? 'كل مراكز التكلفة' : 'All Cost Centers'}</option>
+            {costCenterList.map((cc) => (
+              <option key={cc.id} value={cc.id}>
+                {isAr ? (cc.nameAr || cc.nameEn) : (cc.nameEn || cc.nameAr)}
+              </option>
+            ))}
+          </select>
+
           <button
             type="button"
             onClick={() => {
@@ -616,6 +675,7 @@ export default function GlRoutingHub({
               setPhysicalMonthFilter('');
               setAccountingMonthFilter('');
               setGlFilter('');
+              setCostCenterFilter('');
               setOverrideOnly(false);
               setSearchQuery('');
             }}
@@ -700,10 +760,15 @@ export default function GlRoutingHub({
                         ) : (
                           <div>
                             <div className="font-semibold text-slate-900">{row.accountName}</div>
-                            <div className="text-[10px] font-mono text-slate-500">
-                              {row.accountCode}
-                              {row.subAccountName ? ` · ${row.subAccountName}` : ''}
-                            </div>
+                        <div className="text-[11px] font-mono text-slate-500">
+                          {row.accountCode}
+                          {row.subAccountName ? ` · ${row.subAccountName}` : ''}
+                        </div>
+                        {row.costCenterId && (
+                          <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-semibold">
+                            {row.costCenterName || row.costCenterId}
+                          </span>
+                        )}
                           </div>
                         )}
                       </td>
@@ -820,6 +885,21 @@ export default function GlRoutingHub({
                     />
                   </div>
                 )}
+
+                {/* Cost Center (1 per transaction / expense line) */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700">
+                    {isAr ? 'مركز التكلفة (Cost Center)' : 'Cost Center'}
+                  </label>
+                  <SearchableSelect
+                    options={costCenterOptions}
+                    value={targetCostCenterId}
+                    onChange={(val) => setTargetCostCenterId(val || '')}
+                    placeholder={isAr ? 'بدون مركز تكلفة (اختياري)...' : 'None / Select Cost Center (optional)...'}
+                    isAr={isAr}
+                    allowWrap
+                  />
+                </div>
 
                 {/* Accounting Month Override */}
                 <div className="space-y-1.5">

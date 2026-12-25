@@ -1098,6 +1098,7 @@ export default function ChartOfAccountsMaster({
         (tx) =>
           tx &&
           tx.glHandledByBankTx !== true &&
+          tx.glHandledByCustodyJe !== true &&
           tx.direction !== 'zero_sum' &&
           tx.type !== 'change_exchange' &&
           tx.status !== 'draft' &&

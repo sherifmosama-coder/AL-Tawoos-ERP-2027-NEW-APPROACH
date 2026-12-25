@@ -376,6 +376,17 @@ export default function CustodiesAdvancesMaster({
   const [custodySettleAttachments, setCustodySettleAttachments] = useState([]);
   const [settleAccountingMonth, setSettleAccountingMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [showSettleGlRouting, setShowSettleGlRouting] = useState(false);
+  // Overspent Custody Reimbursement state
+  const [reimbMode, setReimbMode] = useState('pay_later'); // 'pay_now' | 'pay_later'
+  const [reimbSourceId, setReimbSourceId] = useState(() => (allSafes[0]?.id || 'SAFE-01'));
+  const [reimbBankMethod, setReimbBankMethod] = useState('cash_withdrawal'); // 'cash_withdrawal' | 'cheque'
+  const [reimbChequeNumber, setReimbChequeNumber] = useState('');
+  const [reimbChequeDueDate, setReimbChequeDueDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [reimbDenoms, setReimbDenoms] = useState(() => {
+    const init = {};
+    EGP_DENOMINATIONS.forEach((d) => (init[d] = 0));
+    return init;
+  });
 
   // Multiple Expense Items State for Liquidate Tab
   const [custodyExpenseItems, setCustodyExpenseItems] = useState([
@@ -528,24 +539,55 @@ export default function CustodiesAdvancesMaster({
     issueSafeBal
   ]);
 
-  // 2. Custody Settlement Resolvers
+  // 2. Unified Custody Settlement Resolvers
   const selectedCustodyWorkerRecord = useMemo(() => {
     return custodyRecords.find((r) => r.workerId === custodySettleModal.workerId) || null;
   }, [custodyRecords, custodySettleModal.workerId]);
-  const custodyOutstandingBalance = Number(selectedCustodyWorkerRecord?.currentCustodyBalance) || 0;
+  const selectedTargetCustodyDoc = useMemo(() => {
+    if (!custodySettleModal.targetCustodyId) return null;
+    const workerCusts = selectedCustodyWorkerRecord?.activeCustodies || {};
+    return workerCusts[custodySettleModal.targetCustodyId] || null;
+  }, [selectedCustodyWorkerRecord, custodySettleModal.targetCustodyId]);
+  const custodyOutstandingBalance = selectedTargetCustodyDoc
+    ? Math.max(0, Number(selectedTargetCustodyDoc.remainingAmount) || 0)
+    : Number(selectedCustodyWorkerRecord?.currentCustodyBalance) || 0;
   const isCustodyDestBank = Boolean(custodySettleDestId?.startsWith('BANK-'));
   const countedCustodyBanknotes = useMemo(() => calculateBanknoteTotal(custodySettleDenoms), [custodySettleDenoms]);
-  const numCustodyCashAmount = Number(custodySettleCashAmount) || 0;
-  const isCustodyBanknoteBalanced = isCustodyDestBank || Math.abs(countedCustodyBanknotes - numCustodyCashAmount) < 0.005;
+  const numCustodyCashAmount = Math.max(0, Number(custodySettleCashAmount) || 0);
+  const isCustodyBanknoteBalanced =
+    numCustodyCashAmount <= 0 || isCustodyDestBank || Math.abs(countedCustodyBanknotes - numCustodyCashAmount) < 0.005;
   const selectedCustodyDestSafe = useMemo(() => {
     return allSafes.find((s) => s.id === custodySettleDestId) || allSafes[0];
   }, [allSafes, custodySettleDestId]);
   const custodyDestSafeDenoms = selectedCustodyDestSafe?.balances?.EGP?.denominations || {};
 
-  // Sum of itemized expenses in custody liquidation tab
+  // Sum of itemized expenses in unified custody settlement modal
   const totalCustodyItemizedExpenses = useMemo(() => {
     return custodyExpenseItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
   }, [custodyExpenseItems]);
+
+  // Unified math: diff = outstanding - expenses
+  const settleDiff = useMemo(() => {
+    return Math.round((custodyOutstandingBalance - totalCustodyItemizedExpenses) * 100) / 100;
+  }, [custodyOutstandingBalance, totalCustodyItemizedExpenses]);
+  const surplusCashDue = settleDiff > 0.005 ? settleDiff : 0;
+  const overSpentAmount = settleDiff < -0.005 ? Math.abs(settleDiff) : 0;
+  const effectiveSurplusReturn = surplusCashDue > 0 ? Math.min(numCustodyCashAmount, surplusCashDue) : 0;
+  const closingCustodyPreview = Math.max(
+    0,
+    Math.round((custodyOutstandingBalance - totalCustodyItemizedExpenses - effectiveSurplusReturn) * 100) / 100
+  );
+
+  // Overspent reimbursement resolvers
+  const isReimbBank = Boolean(reimbSourceId?.startsWith('BANK-'));
+  const selectedReimbSafe = useMemo(() => {
+    return allSafes.find((s) => s.id === reimbSourceId) || allSafes[0];
+  }, [allSafes, reimbSourceId]);
+  const reimbSafeDenoms = selectedReimbSafe?.balances?.EGP?.denominations || {};
+  const reimbSafeBal = Number(selectedReimbSafe?.balances?.EGP?.currentBalance) || 0;
+  const countedReimbBanknotes = useMemo(() => calculateBanknoteTotal(reimbDenoms), [reimbDenoms]);
+  const isReimbBanknoteBalanced =
+    overSpentAmount <= 0 || reimbMode !== 'pay_now' || isReimbBank || Math.abs(countedReimbBanknotes - overSpentAmount) < 0.005;
 
   // 3. Advance Settlement Resolvers
   const selectedAdvanceWorkerRecord = useMemo(() => {
@@ -1302,24 +1344,27 @@ export default function CustodiesAdvancesMaster({
       workerId: initialWorkerId,
       targetCustodyId: chosenCustody?.id || ''
     });
-    setCustodySettleCashAmount(initialBal > 0 ? String(initialBal) : '');
+    setCustodySettleCashAmount(method === 'cash_return' && initialBal > 0 ? String(initialBal) : '0');
     setCustodyExpenseItems([
       {
         id: 'exp-1',
         title: '',
-        category: 'maintenance',
-        costCenterId: 'CC-PROD-01',
-        amount: initialBal > 0 ? String(initialBal) : '',
+        amount: method === 'cash_return' ? '' : (initialBal > 0 ? String(initialBal) : ''),
         invoiceNumber: '',
-        vendorName: ''
+        accountCode: '',
+        accountNameAr: ''
       }
     ]);
     setCustodySettleError('');
     setCustodySettleNotes('');
     setCustodySettleAttachments([]);
+    setShowSettleGlRouting(false);
+    setReimbMode('pay_later');
+    setReimbChequeNumber('');
     const init = {};
     EGP_DENOMINATIONS.forEach((d) => (init[d] = 0));
     setCustodySettleDenoms(init);
+    setReimbDenoms({ ...init });
   };
 
   const handleOpenSettleAdvance = (workerId = '', settleType = 'cash', targetAdvanceId = '') => {
@@ -1509,12 +1554,63 @@ export default function CustodiesAdvancesMaster({
     }
   };
 
-  // 2. Submit Custody Settlement (Cash Return OR Multiple Expense Items)
+  // 2. Submit Unified Custody Settlement (Expense Receipts + Surplus Cash Return + Overspent Reimbursement)
   const handleSubmitCustodySettle = async (e) => {
     e.preventDefault();
     if (!custodySettleModal.workerId) {
       setCustodySettleError(isAr ? 'يرجى تحديد صاحب العهدة' : 'Please select custody beneficiary');
       return;
+    }
+
+    const validExpenseItems = custodyExpenseItems
+      .filter((i) => (Number(i.amount) || 0) > 0)
+      .map((i) => {
+        const code = String(i.accountCode || '').trim() || SUSPENSE_GL_CODE;
+        const coaOpt = custodyExpenseCoaOptions.find((o) => o.value === code);
+        return {
+          id: i.id,
+          title: i.title || '',
+          description: i.title || custodySettleNotes || '',
+          invoiceNumber: i.invoiceNumber || '',
+          amount: Number(i.amount) || 0,
+          accountCode: code,
+          accountNameAr: i.accountNameAr || coaOpt?.nameAr || (code === SUSPENSE_GL_CODE ? 'حساب معلق — بانتظار التوجيه المحاسبي' : code),
+        };
+      });
+    const expTotal = Math.round(validExpenseItems.reduce((s, it) => s + it.amount, 0) * 100) / 100;
+    const cashRetAmt = surplusCashDue > 0 ? Math.min(numCustodyCashAmount, surplusCashDue) : 0;
+
+    if (expTotal <= 0 && cashRetAmt <= 0) {
+      setCustodySettleError(isAr ? 'يرجى إدخال بند مصروف واحد على الأقل أو مبلغ نقدي مردود أكبر من الصفر.' : 'Enter at least one expense item or a cash return amount greater than zero.');
+      return;
+    }
+    if (custodySettleNotes.trim().length < 3) {
+      setCustodySettleError(isAr ? 'يرجى إدخال بيان وتفاصيل التسوية العامة (3 أحرف على الأقل).' : 'Please enter a clear General Settlement Statement (at least 3 characters).');
+      return;
+    }
+    if (numCustodyCashAmount > surplusCashDue + 0.005) {
+      setCustodySettleError(isAr ? `النقدية المردودة (${numCustodyCashAmount.toLocaleString()} ج.م) تتجاوز الفائض المتاح (${surplusCashDue.toLocaleString()} ج.م).` : `Returned cash (${numCustodyCashAmount.toLocaleString()} EGP) exceeds surplus due (${surplusCashDue.toLocaleString()} EGP).`);
+      return;
+    }
+    if (cashRetAmt > 0 && !isCustodyDestBank && !isCustodyBanknoteBalanced) {
+      setCustodySettleError(isAr ? 'تفقيط الفئات الورقية للنقدية المردودة غير متطابق مع المبلغ.' : 'Returned cash banknote breakdown does not match amount.');
+      return;
+    }
+    if (overSpentAmount > 0.005 && reimbMode === 'pay_now') {
+      if (isReimbBank && reimbBankMethod === 'cheque' && !reimbChequeNumber.trim()) {
+        setCustodySettleError(isAr ? 'يرجى إدخال رقم الشيك عند تعويض الموظف بشيك بنكي.' : 'Cheque number is required for cheque reimbursement.');
+        return;
+      }
+      if (!isReimbBank) {
+        if (reimbSafeBal + 0.005 < overSpentAmount) {
+          setCustodySettleError(isAr ? `رصيد الخزينة (${reimbSafeBal.toLocaleString()} ج.م) لا يكفي لتعويض فارق المصروفات (${overSpentAmount.toLocaleString()} ج.م).` : `Safe balance (${reimbSafeBal.toLocaleString()} EGP) is insufficient to reimburse ${overSpentAmount.toLocaleString()} EGP.`);
+          return;
+        }
+        if (!isReimbBanknoteBalanced) {
+          setCustodySettleError(isAr ? 'تفقيط الفئات الورقية لتعويض الموظف غير متطابق.' : 'Reimbursement banknote breakdown does not match overage amount.');
+          return;
+        }
+      }
     }
 
     const worker = workersList.find((w) => w.id === custodySettleModal.workerId);
@@ -1524,114 +1620,83 @@ export default function CustodiesAdvancesMaster({
 
     const targetCustodyId = custodySettleModal.targetCustodyId;
     const targetCustody = allActiveCustodies.find((c) => c.id === targetCustodyId);
-    const seq = (targetCustody?.settlements?.length || 0) + 1;
-    const settlementSsotId = targetCustodyId
-      ? generateCustodySettlementId(targetCustodyId, seq)
-      : `STL-CST-${Date.now().toString().slice(-6)}`;
+    const baseSeq = (targetCustody?.settlements?.length || 0) + 1;
 
     setIsSubmittingCustodySettle(true);
     setCustodySettleError('');
 
     try {
-      if (custodySettleModal.method === 'cash_return') {
-        // Mode A: Cash Return to Vault / Bank
-        if (numCustodyCashAmount <= 0) {
-          setCustodySettleError(isAr ? 'يرجى إدخال مبلغ صحيح أكبر من الصفر' : 'Please enter a valid amount');
-          setIsSubmittingCustodySettle(false);
-          return;
-        }
-        if (numCustodyCashAmount > custodyOutstandingBalance) {
-          setCustodySettleError(
-            isAr
-              ? `المبلغ المدخل (${numCustodyCashAmount.toLocaleString()} ج.م) يتجاوز رصيد العهدة الحالي (${custodyOutstandingBalance.toLocaleString()} ج.م)`
-              : `Amount exceeds current custody balance`
-          );
-          setIsSubmittingCustodySettle(false);
-          return;
-        }
-        if (!isCustodyDestBank && !isCustodyBanknoteBalanced) {
-          setCustodySettleError(isAr ? 'تفقيط الفئات الورقية غير متطابق مع المبلغ المردود' : 'Banknote counts do not match returned amount');
-          setIsSubmittingCustodySettle(false);
-          return;
-        }
+      // 1. Submit Expense Receipts Liquidation (with overspent reimbursement if expTotal > outstanding)
+      if (expTotal > 0) {
+        const expSsotId = targetCustodyId
+          ? generateCustodySettlementId(targetCustodyId, baseSeq)
+          : `STL-CST-${Date.now().toString().slice(-6)}`;
+        const cleanReimbDenoms = Object.fromEntries(
+          Object.entries(reimbDenoms).map(([k, v]) => [k, Number(v) || 0])
+        );
+        await updateCustodyLedgerAfterVoucher({
+          workerId: custodySettleModal.workerId,
+          workerName,
+          voucherId: expSsotId,
+          ssotId: expSsotId,
+          targetCustodyId,
+          type: 'settlement_expense',
+          amount: expTotal,
+          description: custodySettleNotes.trim(),
+          accountingMonth: settleAccountingMonth,
+          items: validExpenseItems,
+          attachments: custodySettleAttachments,
+          reimbursementMode: overSpentAmount > 0.005 ? reimbMode : 'none',
+          reimbursementSourceId: overSpentAmount > 0.005 && reimbMode === 'pay_now' ? reimbSourceId : '',
+          reimbursementDenominations: overSpentAmount > 0.005 && reimbMode === 'pay_now' && !isReimbBank ? cleanReimbDenoms : {},
+          reimbursementBankReleaseMethod: isReimbBank ? reimbBankMethod : 'cash_withdrawal',
+          reimbursementChequeNumber: isReimbBank && reimbBankMethod === 'cheque' ? reimbChequeNumber.trim() : '',
+          reimbursementChequeDueDate: isReimbBank && reimbBankMethod === 'cheque' ? reimbChequeDueDate : '',
+          currentUser
+        });
+      }
 
+      // 2. Submit Surplus Cash Return (if surplus cash returned alongside or alone)
+      if (cashRetAmt > 0) {
+        const cashSeq = expTotal > 0 ? baseSeq + 1 : baseSeq;
+        const cashSsotId = targetCustodyId
+          ? generateCustodySettlementId(targetCustodyId, cashSeq)
+          : `STL-CSH-${Date.now().toString().slice(-6)}`;
         const cleanCustodySettleDenoms = Object.fromEntries(
           Object.entries(custodySettleDenoms).map(([k, v]) => [k, Number(v) || 0])
         );
-
         await postCashVoucher({
           safeId: custodySettleDestId,
           type: 'custody_settle',
-          amount: numCustodyCashAmount,
+          amount: cashRetAmt,
           currency: 'EGP',
           denominations: isCustodyDestBank ? {} : cleanCustodySettleDenoms,
           mainAccount: '1020401',
           mainAccountAr: 'عهد العاملين',
           subAccountId: custodySettleModal.workerId,
           subAccountName: workerName,
-          description: custodySettleNotes || (isAr ? `رد نقدية متبقية من العهدة (${targetCustodyId || ''})` : `Custody cash return (${targetCustodyId || ''})`),
-          attachments: custodySettleAttachments,
-          currentUser,
-          customVoucherId: settlementSsotId,
-          ssotId: settlementSsotId,
-          targetCustodyId
-        });
-      } else {
-        // Mode B: Multiple Expense Items Liquidation
-        if (totalCustodyItemizedExpenses <= 0) {
-          setCustodySettleError(isAr ? 'يرجى إدخال مبالغ بنود المصروفات' : 'Please enter valid expense item amounts');
-          setIsSubmittingCustodySettle(false);
-          return;
-        }
-        if (totalCustodyItemizedExpenses > custodyOutstandingBalance) {
-          setCustodySettleError(
-            isAr
-              ? `إجمالي بنود المصروفات (${totalCustodyItemizedExpenses.toLocaleString()} ج.م) يتجاوز رصيد العهدة المعلق (${custodyOutstandingBalance.toLocaleString()} ج.م)`
-              : `Total expenses exceed current custody balance`
-          );
-          setIsSubmittingCustodySettle(false);
-          return;
-        }
-
-        const validExpenseItems = custodyExpenseItems
-          .filter((i) => (Number(i.amount) || 0) > 0)
-          .map((i) => {
-            const code = String(i.accountCode || '').trim() || SUSPENSE_GL_CODE;
-            const coaOpt = custodyExpenseCoaOptions.find((o) => o.value === code);
-            return {
-              ...i,
-              description: i.title || custodySettleNotes || '',
-              accountCode: code,
-              accountNameAr: i.accountNameAr || coaOpt?.nameAr || (code === SUSPENSE_GL_CODE ? 'حساب معلق — بانتظار التوجيه المحاسبي' : code),
-            };
-          });
-
-        if (custodySettleNotes.trim().length < 3 && !validExpenseItems.some((it) => String(it.title || '').trim().length >= 2)) {
-          setCustodySettleError(isAr ? 'يرجى إدخال بيان ووصف مصروفات تسوية العهدة (3 أحرف على الأقل).' : 'Please enter a clear statement for custody expense settlement.');
-          setIsSubmittingCustodySettle(false);
-          return;
-        }
-        
-        await updateCustodyLedgerAfterVoucher({
-          workerId: custodySettleModal.workerId,
-          workerName,
-          voucherId: settlementSsotId,
-          ssotId: settlementSsotId,
-          targetCustodyId,
-          type: 'settlement_expense',
-          amount: totalCustodyItemizedExpenses,
-          description: custodySettleNotes.trim() || (isAr ? `تسوية عهدة مستندية (${validExpenseItems.length} بنود مصروف)` : 'Custody expense bills liquidation'),
+          description: custodySettleNotes.trim(),
           accountingMonth: settleAccountingMonth,
-          items: validExpenseItems,
-          attachments: custodySettleAttachments,
-          currentUser
+          attachments: expTotal > 0 ? [] : custodySettleAttachments,
+          currentUser,
+          customVoucherId: cashSsotId,
+          ssotId: cashSsotId,
+          targetCustodyId
         });
       }
 
-      setCustodySettleModal({ isOpen: false, method: 'cash_return', workerId: '', targetCustodyId: '' });
-      setCustodySettleCashAmount('');
+      setCustodySettleModal({ isOpen: false, method: 'expense_bill', workerId: '', targetCustodyId: '' });
+      setCustodySettleCashAmount('0');
       setCustodySettleNotes('');
       setCustodySettleAttachments([]);
+      setReimbMode('pay_later');
+      setReimbChequeNumber('');
+      setActionAlert({
+        type: 'success',
+        text: isAr
+          ? 'تم اعتماد تسوية العهدة بنجاح وتحديث السجل المحاسبي ✓'
+          : 'Custody settlement completed and posted successfully ✓'
+      });
     } catch (err) {
       setCustodySettleError(err.message || (isAr ? 'فشلت تسوية العهدة' : 'Custody settlement failed'));
     } finally {
@@ -3609,72 +3674,34 @@ export default function CustodiesAdvancesMaster({
       )}
 
       {/* ========================================================================= */}
-      {/* 5. CUSTODY SETTLEMENT MODAL (تسوية عهدة: توريد نقدي أو بنود فواتير متعددة)   */}
+      {/* 5. UNIFIED CUSTODY SETTLEMENT MODAL (Expenses + Surplus Cash + Overspent Reimb) */}
       {/* ========================================================================= */}
       {custodySettleModal.isOpen && createPortal(
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
+          <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden my-auto ${isAr ? "text-right" : "text-left"}`}>
             {/* Header */}
             <div className="bg-gradient-to-r from-amber-600 to-amber-700 px-6 py-4 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <FileCheck className="h-5 w-5 text-white/90" />
                 <div>
-                  <h3
-                    className="text-sm font-extrabold"
-                    title={
-                      isAr
-                        ? 'تسوية العهدة بتوريد نقدية متبقية أو إثبات بنود فواتير ومصروفات تفصيلية'
-                        : 'Liquidate custody via cash return or multiple expense records'
-                    }
-                  >
-                    {isAr ? 'تسوية عهدة نقدية' : 'Settle Custody'}
+                  <h3 className="text-sm font-extrabold">
+                    {isAr ? "تسوية عهدة نقدية شاملة" : "Comprehensive Custody Settlement"}
                   </h3>
+                  <p className="text-[11px] text-amber-100/90">
+                    {isAr ? "تسجيل فواتير المصروفات + الفائض النقدي أو تعويض فارق الصرف الزائد" : "Expense receipts + surplus cash return or overspent employee reimbursement"}
+                  </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setCustodySettleModal({ isOpen: false, method: 'cash_return', workerId: '' })}
+                onClick={() => setCustodySettleModal({ isOpen: false, method: "expense_bill", workerId: "", targetCustodyId: "" })}
                 className="text-white/80 hover:text-white p-1 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* Method Switcher Tabs */}
-            <div className="flex border-b border-slate-200 bg-slate-50 px-6 text-xs font-bold shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setCustodySettleModal((prev) => ({ ...prev, method: 'cash_return' }));
-                  setCustodySettleError('');
-                }}
-                className={`py-3 px-4 border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
-                  custodySettleModal.method === 'cash_return'
-                    ? 'border-amber-600 text-amber-700 bg-white font-black'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <Coins className="h-4 w-4" />
-                <span>{isAr ? '١- توريد نقدية للخزينة / البنك (رد نقدية)' : '1. Return Cash to Vault / Bank'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCustodySettleModal((prev) => ({ ...prev, method: 'expense_bill' }));
-                  setCustodySettleError('');
-                }}
-                className={`py-3 px-4 border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
-                  custodySettleModal.method === 'expense_bill'
-                    ? 'border-amber-600 text-amber-700 bg-white font-black'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <Receipt className="h-4 w-4" />
-                <span>{isAr ? '٢- تسوية بمصروفات وفواتير متعددة (Liquidate Bills)' : '2. Liquidate with Multiple Expense Records'}</span>
-              </button>
-            </div>
-
-            <div className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
+            <div className="p-5 sm:p-6 space-y-5 text-xs overflow-y-auto flex-1">
               {custodySettleError && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-bold flex items-center gap-2">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
@@ -3682,585 +3709,681 @@ export default function CustodiesAdvancesMaster({
                 </div>
               )}
 
-              {/* Beneficiary Selector */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'الموظف / صاحب العهدة *:' : 'Custody Beneficiary *:'}
-                </label>
-                <SearchableSelect
-                  options={custodySettleWorkerOptions}
-                  value={custodySettleModal.workerId}
-                  onChange={(wId) => {
-                    const rec = custodyRecords.find((r) => r.workerId === wId);
-                    setCustodySettleModal((prev) => ({ ...prev, workerId: wId }));
-                    if (rec && Number(rec.currentCustodyBalance) > 0) {
-                      setCustodySettleCashAmount(String(rec.currentCustodyBalance));
-                    }
-                    setCustodySettleError('');
-                  }}
-                  placeholder={isAr ? '-- ابحث واختر صاحب العهدة --' : '-- Search & Select Beneficiary --'}
-                  isAr={isAr}
-                  className="w-full font-bold"
-                />
-              </div>
-
-              {/* Selected Worker Current Custody Badge */}
-              {custodySettleModal.workerId && (
-                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Wallet className="h-4 w-4 text-amber-600" />
-                    <span className="font-bold text-slate-700">
-                      {isAr ? 'رصيد العهدة المعلق حالياً في ذمة الموظف:' : 'Current Outstanding Custody Balance:'}
-                    </span>
-                  </div>
-                  <span className="font-mono font-black text-amber-800 text-sm">
-                    {custodyOutstandingBalance.toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
-                  </span>
-                </div>
-              )}
-
-              {/* Target Custody Selector (SSOT Linkage) */}
-              {custodySettleModal.workerId && (
+              {/* Beneficiary, Target Custody & Subtle SSOT Chip */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'العهدة المستهدفة للتسوية (رقم SSOT):' : 'Target Custody to Settle (SSOT ID):'}
+                    {isAr ? "الموظف / صاحب العهدة *:" : "Custody Beneficiary *:"}
                   </label>
+                  <SearchableSelect
+                    options={custodySettleWorkerOptions}
+                    value={custodySettleModal.workerId}
+                    onChange={(wId) => {
+                      const workerCusts = allActiveCustodies.filter((c) => c.workerId === wId);
+                      const first = workerCusts[0] || null;
+                      setCustodySettleModal((prev) => ({
+                        ...prev,
+                        workerId: wId,
+                        targetCustodyId: first?.id || ""
+                      }));
+                      setCustodySettleCashAmount("0");
+                      setCustodySettleError("");
+                    }}
+                    placeholder={isAr ? "-- ابحث واختر صاحب العهدة --" : "-- Search & Select Beneficiary --"}
+                    isAr={isAr}
+                    className="w-full font-bold"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="font-bold text-slate-700">
+                      {isAr ? "العهدة المستهدفة:" : "Target Custody:"}
+                    </label>
+                    {custodySettleModal.targetCustodyId && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-mono text-[10px] font-bold">
+                        <Hash className="w-2.5 h-2.5 opacity-70" />
+                        {custodySettleModal.targetCustodyId}
+                        <button
+                          type="button"
+                          onClick={() => handleCopyId(custodySettleModal.targetCustodyId)}
+                          className="text-amber-500 hover:text-amber-900 cursor-pointer"
+                          title={isAr ? "نسخ المعرف الموحد" : "Copy SSOT ID"}
+                        >
+                          <Copy className="w-2.5 h-2.5" />
+                        </button>
+                      </span>
+                    )}
+                  </div>
                   <select
-                    value={custodySettleModal.targetCustodyId || ''}
+                    value={custodySettleModal.targetCustodyId || ""}
                     onChange={(e) => {
                       const cId = e.target.value;
                       setCustodySettleModal((prev) => ({ ...prev, targetCustodyId: cId }));
-                      const chosen = allActiveCustodies.find((c) => c.id === cId);
-                      if (chosen) {
-                        const rem = Number(chosen.remainingAmount) || 0;
-                        if (rem > 0) {
-                          setCustodySettleCashAmount(String(rem));
-                          setCustodyExpenseItems((prev) =>
-                            prev.map((it, idx) => (idx === 0 ? { ...it, amount: String(rem) } : it))
-                          );
-                        }
-                      }
-                      setCustodySettleError('');
+                      setCustodySettleCashAmount("0");
+                      setCustodySettleError("");
                     }}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
                   >
-                    <option value="">{isAr ? '-- تسوية عامة على رصيد العهدة --' : '-- General Custody Settlement --'}</option>
+                    <option value="">{isAr ? "-- تسوية عامة على رصيد العهدة --" : "-- General Custody Settlement --"}</option>
                     {allActiveCustodies
                       .filter((c) => c.workerId === custodySettleModal.workerId)
                       .map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.id} — {isAr ? 'المتبقي:' : 'Rem:'} {Number(c.remainingAmount).toLocaleString()} ج.م ({new Date(c.issuedAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US')})
+                          {c.id} — {isAr ? "المتبقي:" : "Rem:"} {Number(c.remainingAmount).toLocaleString()} ج.م ({new Date(c.issuedAt).toLocaleDateString(isAr ? "ar-EG" : "en-US")})
                         </option>
                       ))}
                   </select>
                 </div>
-              )}
+              </div>
 
-              {/* Active Target Custody SSOT Badge */}
-              {custodySettleModal.targetCustodyId && (
-                <div className="p-3 bg-slate-900 text-white rounded-xl flex items-center justify-between text-xs shadow-xs">
-                  <div className="flex items-center gap-2.5">
-                    <div className="h-7 w-7 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
-                      <Hash className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-400 block font-mono">
-                        {isAr ? 'المعرف الرقمي للعهدة الأصلية المستهدفة (SSOT ID):' : 'Target Parent Custody SSOT ID:'}
-                      </span>
-                      <strong className="font-mono text-amber-300 text-xs">{custodySettleModal.targetCustodyId}</strong>
-                    </div>
+              {/* Outstanding Balance Strip */}
+              {custodySettleModal.workerId && (
+                <div className="p-3 bg-amber-50/90 rounded-xl border border-amber-200 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Wallet className="h-4 w-4 text-amber-600" />
+                    <span className="font-bold text-slate-700">
+                      {isAr ? "رصيد العهدة المعلق المطلوب تسويته:" : "Outstanding Custody Balance:"}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyId(custodySettleModal.targetCustodyId)}
-                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg transition cursor-pointer flex items-center gap-1.5 text-[11px] font-mono shrink-0"
-                    title={isAr ? 'نسخ المعرف الموحد' : 'Copy SSOT ID'}
-                  >
-                    <Copy className="h-3 w-3" />
-                    <span>{isAr ? 'نسخ' : 'Copy'}</span>
-                  </button>
+                  <span className="font-mono font-black text-amber-900 text-sm">
+                    {custodyOutstandingBalance.toLocaleString()} {isAr ? "ج.م" : "EGP"}
+                  </span>
                 </div>
               )}
 
-              {/* METHOD A: RETURN CASH */}
-              {custodySettleModal.method === 'cash_return' && (
-                <div className="space-y-4">
-                  {/* Destination Account */}
+              {/* SECTION 1: EXPENSE RECEIPTS (Category & Cost Center moved to #gl_routing) */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'الحساب المستلم للإيداع (خزينة نقدية أو بنك) *:' : 'Destination Vault / Bank *:'}
-                    </label>
-                    <select
-                      value={custodySettleDestId}
-                      onChange={(e) => {
-                        setCustodySettleDestId(e.target.value);
-                        setCustodySettleError('');
-                      }}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
-                    >
-                      <optgroup label={isAr ? 'الخزائن النقدية الفعلية (توريد نقدي)' : 'Physical Cash Vaults'}>
-                        {allSafes.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {isAr ? s.nameAr : (s.nameEn || s.nameAr)} ({s.id}) — {isAr ? 'رصيد:' : 'Bal:'} {(s.balances?.EGP?.currentBalance || 0).toLocaleString()} ج.م
-                          </option>
-                        ))}
-                      </optgroup>
-                      <optgroup label={isAr ? 'الحسابات البنكية المعتمدة (إيداع بنكي مباشر)' : 'Corporate Bank Accounts'}>
-                        {selectableBankAccounts.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
-                          </option>
-                        ))}
-                      </optgroup>
-                    </select>
+                    <h4 className="font-extrabold text-slate-900 text-xs sm:text-sm">
+                      {isAr ? "١. فواتير وبنود المصروفات (اختياري — اتركها صفراً لرد النقدية فقط)" : "1. Expense Receipts (Optional — leave 0 for pure cash return)"}
+                    </h4>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustodyExpenseItems((prev) => [
+                        ...prev,
+                        {
+                          id: `exp-${prev.length + 1}-${Date.now().toString().slice(-4)}`,
+                          title: "",
+                          amount: "",
+                          invoiceNumber: "",
+                          accountCode: "",
+                          accountNameAr: ""
+                        }
+                      ]);
+                    }}
+                    className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-sm"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{isAr ? "إضافة بند +" : "+ Add Item"}</span>
+                  </button>
+                </div>
 
-                  {/* Amount */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">
-                        {isAr ? 'المبلغ المردود (ج.م) *:' : 'Returned Amount (EGP) *:'}
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0.5"
-                        max={custodyOutstandingBalance || undefined}
-                        required
-                        value={custodySettleCashAmount}
-                        onChange={(e) => {
-                          setCustodySettleCashAmount(e.target.value);
-                          setCustodySettleError('');
-                        }}
-                        placeholder="0.00"
-                        className="w-full px-3 py-2 text-base font-black font-mono border border-slate-300 rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none"
-                      />
-                    </div>
-                    <div className="flex flex-col justify-end">
-                      <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-600">
-                        <span className="text-[10px] text-slate-400 block">{isAr ? 'نوع التوريد:' : 'Deposit Channel:'}</span>
-                        <strong className="text-slate-800">
-                          {isCustodyDestBank ? (isAr ? 'إيداع بنكي مباشر' : 'Direct Bank Deposit') : (isAr ? 'توريد فئات ورقية بالخزينة' : 'Physical Vault Cash')}
-                        </strong>
+                <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-start">
+                      <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-3 text-center w-10">#</th>
+                          <th className="py-2.5 px-3 text-start min-w-[180px]">{isAr ? "بيان المصروف *" : "Description *"}</th>
+                          {showSettleGlRouting && (
+                            <th className="py-2.5 px-3 text-start min-w-[200px]">{isAr ? "الحساب المحاسبي (GL)" : "GL Account"}</th>
+                          )}
+                          <th className="py-2.5 px-3 text-start min-w-[110px]">{isAr ? "رقم الفاتورة" : "Invoice #"}</th>
+                          <th className="py-2.5 px-3 text-end min-w-[110px]">{isAr ? "القيمة (ج.م)" : "Amount (EGP)"}</th>
+                          <th className="py-2.5 px-2 text-center w-9"></th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {custodyExpenseItems.map((item, index) => (
+                          <tr key={item.id} className="hover:bg-slate-50/70">
+                            <td className="py-2 px-3 text-center font-mono text-slate-400 font-bold">
+                              {index + 1}
+                            </td>
+                            <td className="py-2 px-3">
+                              <input
+                                type="text"
+                                value={item.title}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setCustodyExpenseItems((prev) =>
+                                    prev.map((r, i) => (i === index ? { ...r, title: val } : r))
+                                  );
+                                }}
+                                placeholder={isAr ? "مثال: شراء سيور وقطع صيانة" : "e.g. Belts & spare parts"}
+                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-amber-500 focus:outline-none"
+                              />
+                            </td>
+                            {showSettleGlRouting && (
+                              <td className="py-2 px-3 min-w-[200px]">
+                                <SearchableSelect
+                                  options={custodyExpenseCoaOptions}
+                                  value={item.accountCode || SUSPENSE_GL_CODE}
+                                  onChange={(val) => {
+                                    const opt = custodyExpenseCoaOptions.find((o) => o.value === val);
+                                    setCustodyExpenseItems((prev) =>
+                                      prev.map((r, i) =>
+                                        i === index
+                                          ? { ...r, accountCode: val, accountNameAr: opt?.nameAr || val }
+                                          : r
+                                      )
+                                    );
+                                  }}
+                                  placeholder={isAr ? "حساب معلق (1020499)" : "Pending (1020499)"}
+                                  isAr={isAr}
+                                  allowWrap
+                                />
+                              </td>
+                            )}
+                            <td className="py-2 px-3">
+                              <input
+                                type="text"
+                                value={item.invoiceNumber || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setCustodyExpenseItems((prev) =>
+                                    prev.map((r, i) => (i === index ? { ...r, invoiceNumber: val } : r))
+                                  );
+                                }}
+                                placeholder="INV-001"
+                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-mono focus:ring-1 focus:ring-amber-500 focus:outline-none"
+                              />
+                            </td>
+                            <td className="py-2 px-3 text-end">
+                              <input
+                                type="number"
+                                step="any"
+                                min="0"
+                                value={item.amount}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setCustodyExpenseItems((prev) =>
+                                    prev.map((r, i) => (i === index ? { ...r, amount: val } : r))
+                                  );
+                                  setCustodySettleError("");
+                                }}
+                                placeholder="0.00"
+                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-mono font-bold text-end focus:ring-1 focus:ring-amber-500 focus:outline-none"
+                              />
+                            </td>
+                            <td className="py-2 px-2 text-center">
+                              {custodyExpenseItems.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setCustodyExpenseItems((prev) => prev.filter((_, i) => i !== index))}
+                                  className="p-1 text-slate-300 hover:text-rose-600 rounded transition cursor-pointer"
+                                  title={isAr ? "حذف البند" : "Remove item"}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="bg-slate-50 border-t border-slate-200 font-bold">
+                        <tr>
+                          <td colSpan={showSettleGlRouting ? 4 : 3} className="py-2.5 px-3 text-start text-slate-600">
+                            {isAr ? "إجمالي فواتير المصروفات:" : "Total Expense Receipts:"}
+                          </td>
+                          <td className="py-2.5 px-3 text-end font-mono font-black text-sm text-slate-900">
+                            {totalCustodyItemizedExpenses.toLocaleString()} {isAr ? "ج.م" : "EGP"}
+                          </td>
+                          <td></td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Collapsed Accounting & Period Routing Accordion */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowSettleGlRouting((v) => !v)}
+                    className="w-full flex items-center justify-between px-3 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <span>
+                      {isAr
+                        ? "التوجيه المحاسبي والفترة (اختياري — الحساب ومركز التكلفة تُدار من شاشة #gl_routing)"
+                        : "Accounting & Period Routing (Optional — GL & Cost Center managed in #gl_routing)"}
+                    </span>
+                    <ChevronDown className={`w-4 h-4 transition ${showSettleGlRouting ? "rotate-180" : ""}`} />
+                  </button>
+                  {showSettleGlRouting && (
+                    <div className="p-3 border-t border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+                      <div>
+                        <label className="block font-bold text-slate-600 mb-1">
+                          {isAr ? "شهر الاستحقاق المحاسبي (P&L):" : "Accounting Month (P&L):"}
+                        </label>
+                        <input
+                          type="month"
+                          value={settleAccountingMonth}
+                          onChange={(e) => setSettleAccountingMonth(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono text-xs"
+                        />
+                      </div>
+                      <div className="flex items-end text-[10px] text-slate-500">
+                        {isAr
+                          ? "تم إظهار عمود الحساب المحاسبي (GL) لكل بند. يتم تعيين مركز التكلفة من #gl_routing."
+                          : "Per-line GL Account column enabled. Assign Cost Center later inside #gl_routing."}
                       </div>
                     </div>
-                  </div>
+                  )}
+                </div>
+              </div>
 
-                  {/* Banknotes Breakdown if Physical Vault */}
-                  {!isCustodyDestBank && (
-                    <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/50 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-extrabold text-slate-800 text-xs">
-                          {isAr ? 'تفقيط الفئات الورقية المردودة للخزينة:' : 'Returned Banknote Counts:'}
+              {/* SECTION 2: SMART CASH DIFFERENCE PANEL */}
+              {custodySettleModal.workerId && (
+                <div className="space-y-3">
+                  {/* Case A: Exact Match */}
+                  {Math.abs(settleDiff) <= 0.005 && (
+                    <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-emerald-800">
+                      <div className="flex items-center gap-2 font-bold">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                        <span>
+                          {isAr
+                            ? "الفواتير تطابق رصيد العهدة بالكامل — لا يلزم أي حركة نقدية إضافية."
+                            : "Fully Liquidated — Expenses match custody balance exactly (no cash movement needed)."}
                         </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Case B: Surplus Cash to Return */}
+                  {surplusCashDue > 0.005 && (
+                    <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Coins className="w-4 h-4 text-blue-700" />
+                          <h4 className="font-black text-blue-950 text-xs sm:text-sm">
+                            {isAr
+                              ? `٢. الفائض النقدي المطلوب رده (حتى ${surplusCashDue.toLocaleString()} ج.م)`
+                              : `2. Return Surplus Cash (up to ${surplusCashDue.toLocaleString()} EGP)`}
+                          </h4>
+                        </div>
                         <button
                           type="button"
-                          onClick={handleAutoFillCustodyReturn}
-                          disabled={numCustodyCashAmount <= 0}
-                          className="flex items-center gap-1 px-2 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-md text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                          onClick={() => setCustodySettleCashAmount(String(surplusCashDue))}
+                          className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer"
                         >
-                          <Wand2 className="h-3 w-3" />
-                          <span>{isAr ? 'توزيع تلقائي' : 'Auto-Fill'}</span>
+                          {isAr ? `رد كامل الفائض (${surplusCashDue.toLocaleString()})` : `Return Full (${surplusCashDue.toLocaleString()})`}
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {EGP_DENOMINATIONS.map((denom) => {
-                          const rawCount = custodySettleDenoms[denom];
-                          const numCount = Number(rawCount) || 0;
-                          const isNegative = typeof rawCount === 'string' && rawCount.startsWith('-') ? true : numCount < 0;
-                          const availInSafe = custodyDestSafeDenoms[denom] || 0;
-                          const isShort = isNegative ? (!isCustodyDestBank && Math.abs(numCount) > availInSafe) : false;
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            {isAr ? "المبلغ المردود الآن (اتركه 0 لإبقاء المتبقي مفتوحاً):" : "Amount Returned Now (leave 0 to keep remaining open):"}
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            max={surplusCashDue}
+                            value={custodySettleCashAmount}
+                            onChange={(e) => {
+                              setCustodySettleCashAmount(e.target.value);
+                              setCustodySettleError("");
+                            }}
+                            placeholder="0.00"
+                            className="w-full px-3 py-2 text-sm font-black font-mono border border-blue-200 bg-white rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            {isAr ? "الحساب المستلم (خزينة أو حساب بنكي جاري):" : "Destination Safe or Current Bank:"}
+                          </label>
+                          <select
+                            value={custodySettleDestId}
+                            onChange={(e) => {
+                              setCustodySettleDestId(e.target.value);
+                              setCustodySettleError("");
+                            }}
+                            className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white"
+                          >
+                            <optgroup label={isAr ? "الخزائن النقدية الفعلية" : "Physical Cash Vaults"}>
+                              {allSafes.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {isAr ? s.nameAr : (s.nameEn || s.nameAr)} ({s.id}) — {(s.balances?.EGP?.currentBalance || 0).toLocaleString()} ج.م
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label={isAr ? "الحسابات البنكية الجارية المعتمدة فقط" : "Eligible Current Bank Accounts"}>
+                              {selectableBankAccounts.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
+                                </option>
+                              ))}
+                            </optgroup>
+                          </select>
+                        </div>
+                      </div>
 
-                          return (
-                            <div
-                              key={denom}
-                              className={`p-2 rounded-xl border text-center transition relative flex flex-col justify-between ${
-                                isShort
-                                  ? 'bg-rose-50 border-rose-300 ring-1 ring-rose-400'
-                                  : isNegative
-                                  ? 'bg-amber-50/80 border-amber-300 ring-1 ring-amber-400/50'
-                                  : 'bg-white border-slate-200'
-                              }`}
+                      {effectiveSurplusReturn > 0 && !isCustodyDestBank && (
+                        <div className="border border-blue-200/80 rounded-xl p-3 bg-white space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-slate-800 text-[11px]">
+                              {isAr ? "تفقيط الفئات الورقية المردودة:" : "Returned Banknote Counts:"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleAutoFillCustodyReturn}
+                              className="flex items-center gap-1 px-2 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-md text-[11px] font-bold cursor-pointer"
                             >
-                              <div className="flex items-center justify-between text-[11px] mb-1">
-                                <span className="font-extrabold text-slate-800">{denom} {isAr ? 'ج.م' : 'EGP'}</span>
+                              <Wand2 className="h-3 w-3" />
+                              <span>{isAr ? "توزيع تلقائي" : "Auto-Fill"}</span>
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {EGP_DENOMINATIONS.map((denom) => {
+                              const rawCount = custodySettleDenoms[denom];
+                              const numCount = Number(rawCount) || 0;
+                              return (
+                                <div key={denom} className="p-2 rounded-xl border border-slate-200 bg-slate-50/60 text-center">
+                                  <div className="text-[11px] font-extrabold text-slate-800 mb-1">{denom} {isAr ? "ج.م" : "EGP"}</div>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={rawCount === 0 ? "" : rawCount}
+                                    onChange={(e) => handleCustodySettleDenomChange(denom, e.target.value)}
+                                    placeholder="0"
+                                    className="w-full text-center font-mono font-black text-xs border border-slate-200 rounded-lg py-1 bg-white"
+                                  />
+                                  <div className="text-[10px] text-slate-500 font-mono mt-0.5">{(numCount * denom).toLocaleString()}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <div className={`p-1.5 rounded-lg border text-center text-[11px] font-bold ${isCustodyBanknoteBalanced ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-rose-50 border-rose-200 text-rose-800"}`}>
+                            {isCustodyBanknoteBalanced
+                              ? (isAr ? `متطابق (${countedCustodyBanknotes.toLocaleString()} ج.م) ✓` : `Matched (${countedCustodyBanknotes.toLocaleString()} EGP) ✓`)
+                              : (isAr ? `فارق: ${Math.abs(effectiveSurplusReturn - countedCustodyBanknotes).toLocaleString()} ج.م` : `Variance: ${Math.abs(effectiveSurplusReturn - countedCustodyBanknotes).toLocaleString()} EGP`)}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Case C: Overspent Custody (Expenses > Outstanding) */}
+                  {overSpentAmount > 0.005 && (
+                    <div className="rounded-2xl border-2 border-indigo-300 bg-indigo-50/60 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <AlertCircle className="w-5 h-5 text-indigo-700" />
+                          <div>
+                            <h4 className="font-black text-indigo-950 text-xs sm:text-sm">
+                              {isAr
+                                ? `٢. مصروفات تتجاوز العهدة — مستحق للموظف: ${overSpentAmount.toLocaleString()} ج.م`
+                                : `2. Expenses Exceed Custody — Reimburse Employee: ${overSpentAmount.toLocaleString()} EGP`}
+                            </h4>
+                            <p className="text-[11px] text-indigo-800/80">
+                              {isAr ? "تُقفل العهدة الأصلية وتُسجّل الزيادة كتعويض فوري أو مستحق مؤجل." : "Closes the original custody and tracks the extra amount as immediate payout or payable."}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setReimbMode("pay_now")}
+                          className={`px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                            reimbMode === "pay_now"
+                              ? "bg-indigo-700 text-white border-indigo-700 shadow-sm"
+                              : "bg-white text-slate-700 border-slate-200 hover:border-indigo-300"
+                          }`}
+                        >
+                          {isAr ? "صرف التعويض الآن (خزينة / بنك)" : "Reimburse Now (Safe / Bank)"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReimbMode("pay_later")}
+                          className={`px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                            reimbMode === "pay_later"
+                              ? "bg-amber-600 text-white border-amber-600 shadow-sm"
+                              : "bg-white text-slate-700 border-slate-200 hover:border-amber-300"
+                          }`}
+                        >
+                          {isAr ? "سداد لاحقاً (مستحق للموظف 2020305)" : "Pay Later (Due to Employee 2020305)"}
+                        </button>
+                      </div>
+
+                      {reimbMode === "pay_now" && (
+                        <div className="space-y-3 pt-1">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                              {isAr ? "مصدر صرف التعويض (خزينة أو حساب بنكي جاري) *:" : "Reimbursement Source (Safe or Current Bank) *:"}
+                            </label>
+                            <select
+                              value={reimbSourceId}
+                              onChange={(e) => {
+                                setReimbSourceId(e.target.value);
+                                setCustodySettleError("");
+                              }}
+                              className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white"
+                            >
+                              <optgroup label={isAr ? "الخزائن النقدية الفعلية" : "Physical Cash Vaults"}>
+                                {allSafes.map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {isAr ? s.nameAr : (s.nameEn || s.nameAr)} ({s.id}) — {(s.balances?.EGP?.currentBalance || 0).toLocaleString()} ج.م
+                                  </option>
+                                ))}
+                              </optgroup>
+                              <optgroup label={isAr ? "الحسابات البنكية الجارية المعتمدة فقط" : "Eligible Current Bank Accounts"}>
+                                {selectableBankAccounts.map((b) => (
+                                  <option key={b.id} value={b.id}>
+                                    {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
+                                  </option>
+                                ))}
+                              </optgroup>
+                            </select>
+                          </div>
+
+                          {isReimbBank ? (
+                            <div className="p-3 bg-white border border-indigo-200 rounded-xl space-y-2">
+                              <div className="grid grid-cols-2 gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => handleToggleCustodySettleSign(denom)}
-                                  title={isAr ? 'تبديل الإشارة (+ أو - فكة مرتدة)' : 'Toggle sign (+ or - change)'}
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-black cursor-pointer transition ${
-                                    isNegative ? 'bg-amber-500 text-white shadow-xs' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                                  }`}
+                                  onClick={() => setReimbBankMethod("cash_withdrawal")}
+                                  className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${reimbBankMethod === "cash_withdrawal" ? "bg-blue-700 text-white border-blue-700" : "bg-slate-50 text-slate-700 border-slate-200"}`}
                                 >
-                                  {isNegative ? '-' : '+'}
+                                  {isAr ? "سحب نقدي مباشر (منفذ)" : "Cash Withdrawal (Done)"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setReimbBankMethod("cheque")}
+                                  className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${reimbBankMethod === "cheque" ? "bg-amber-600 text-white border-amber-600" : "bg-slate-50 text-slate-700 border-slate-200"}`}
+                                >
+                                  {isAr ? "شيك صادر (معلق)" : "Outgoing Cheque (Not Yet)"}
                                 </button>
                               </div>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                value={rawCount === 0 ? '' : rawCount}
-                                onChange={(e) => handleCustodySettleDenomChange(denom, e.target.value)}
-                                placeholder="0"
-                                className={`w-full text-center font-mono font-black text-xs border rounded-lg py-1 my-1 focus:outline-none transition ${
-                                  isNegative
-                                    ? 'border-amber-300 bg-amber-50 text-amber-900 focus:ring-1 focus:ring-amber-500'
-                                    : 'border-slate-200 bg-white text-slate-900 focus:ring-1 focus:ring-slate-900'
-                                }`}
-                              />
-                              <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5 font-mono">
-                                <span>{isNegative ? `${isAr ? 'فكة متاحة:' : 'Avail chg:'} ${availInSafe}` : (isAr ? 'مستلم' : 'Inflow')}</span>
-                                <span className={`font-bold ${isNegative ? 'text-amber-800' : 'text-slate-600'}`}>
-                                  {(numCount * denom).toLocaleString()}
+                              {reimbBankMethod === "cheque" && (
+                                <div className="grid grid-cols-2 gap-2">
+                                  <input
+                                    type="text"
+                                    value={reimbChequeNumber}
+                                    onChange={(e) => setReimbChequeNumber(e.target.value)}
+                                    placeholder={isAr ? "رقم الشيك *" : "Cheque # *"}
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono text-xs"
+                                  />
+                                  <input
+                                    type="date"
+                                    value={reimbChequeDueDate}
+                                    onChange={(e) => setReimbChequeDueDate(e.target.value)}
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono text-xs"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="border border-indigo-200 rounded-xl p-3 bg-white space-y-2.5">
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-slate-800 text-[11px]">
+                                  {isAr ? "تفقيط الفئات الورقية للتعويض:" : "Reimbursement Banknote Counts:"}
                                 </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    let rem = Math.round(overSpentAmount);
+                                    const next = {};
+                                    EGP_DENOMINATIONS.forEach((d) => (next[d] = 0));
+                                    for (const d of EGP_DENOMINATIONS) {
+                                      const avail = reimbSafeDenoms[d] || 0;
+                                      const take = Math.min(Math.floor(rem / d), avail);
+                                      if (take > 0) {
+                                        next[d] = take;
+                                        rem -= take * d;
+                                      }
+                                    }
+                                    setReimbDenoms(next);
+                                  }}
+                                  className="flex items-center gap-1 px-2 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-md text-[11px] font-bold cursor-pointer"
+                                >
+                                  <Wand2 className="h-3 w-3" />
+                                  <span>{isAr ? "توزيع تلقائي" : "Auto-Fill"}</span>
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                {EGP_DENOMINATIONS.map((denom) => {
+                                  const rawCount = reimbDenoms[denom];
+                                  const numCount = Number(rawCount) || 0;
+                                  return (
+                                    <div key={denom} className="p-2 rounded-xl border border-slate-200 bg-slate-50/60 text-center">
+                                      <div className="text-[11px] font-extrabold text-slate-800 mb-1">{denom} {isAr ? "ج.م" : "EGP"}</div>
+                                      <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        value={rawCount === 0 ? "" : rawCount}
+                                        onChange={(e) => {
+                                          const v = e.target.value.replace(/[^0-9]/g, "");
+                                          setReimbDenoms((p) => ({ ...p, [denom]: v === "" ? 0 : Number(v) }));
+                                        }}
+                                        placeholder="0"
+                                        className="w-full text-center font-mono font-black text-xs border border-slate-200 rounded-lg py-1 bg-white"
+                                      />
+                                      <div className="text-[10px] text-slate-400 font-mono mt-0.5">{isAr ? "متاح:" : "Av:"} {reimbSafeDenoms[denom] || 0}</div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              <div className={`p-1.5 rounded-lg border text-center text-[11px] font-bold ${isReimbBanknoteBalanced ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-rose-50 border-rose-200 text-rose-800"}`}>
+                                {isReimbBanknoteBalanced
+                                  ? (isAr ? `متطابق (${countedReimbBanknotes.toLocaleString()} ج.م) ✓` : `Matched (${countedReimbBanknotes.toLocaleString()} EGP) ✓`)
+                                  : (isAr ? `فارق: ${Math.abs(overSpentAmount - countedReimbBanknotes).toLocaleString()} ج.م` : `Variance: ${Math.abs(overSpentAmount - countedReimbBanknotes).toLocaleString()} EGP`)}
                               </div>
                             </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className={`p-2 rounded-lg border text-center text-xs font-bold ${
-                        isCustodyBanknoteBalanced ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'
-                      }`}>
-                        {isCustodyBanknoteBalanced
-                          ? (isAr ? `الفئات متطابقة تماماً (${countedCustodyBanknotes.toLocaleString()} ج.م) ✓` : `Banknotes match total amount (${countedCustodyBanknotes.toLocaleString()} EGP) ✓`)
-                          : (isAr ? `فارق في العد: ${Math.abs(numCustodyCashAmount - countedCustodyBanknotes).toLocaleString()} ج.م` : `Variance: ${Math.abs(numCustodyCashAmount - countedCustodyBanknotes).toLocaleString()} EGP`)}
-                      </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               )}
 
-              {/* METHOD B: MULTIPLE EXPENSE ITEMS */}
-              {custodySettleModal.method === 'expense_bill' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-extrabold text-slate-800 text-xs sm:text-sm">
-                        {isAr ? 'جدول بنود المصروفات والفواتير المؤيدة للعهدة:' : 'Itemized Custody Expense Records:'}
-                      </h4>
-                      <p className="text-[11px] text-slate-500">
-                        {isAr ? 'يمكنك إدراج عدة فواتير ومصروفات تفصيلية لتسوية العهدة بالكامل أو جزئياً' : 'Add multiple expense items to liquidate the custody'}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustodyExpenseItems((prev) => [
-                          ...prev,
-                          {
-                            id: `exp-${prev.length + 1}-${Date.now().toString().slice(-4)}`,
-                            title: '',
-                            category: 'maintenance',
-                            costCenterId: 'CC-PROD-01',
-                            amount: '',
-                            invoiceNumber: '',
-                            vendorName: ''
-                          }
-                        ]);
-                      }}
-                      className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-sm"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'إضافة بند مصروف +' : '+ Add Item'}</span>
-                    </button>
-                  </div>
-
-                  {/* Multiple Expense Rows Table */}
-                  <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs text-start">
-                        <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-                          <tr>
-                            <th className="py-2.5 px-3 text-center w-10">#</th>
-                            <th className="py-2.5 px-3 text-start min-w-[140px]">{isAr ? 'بيان المصروف *' : 'Description *'}</th>
-                            <th className="py-2.5 px-3 text-start min-w-[130px]">
-                              {showSettleGlRouting
-                                ? (isAr ? 'الحساب المحاسبي (GL)' : 'GL Account')
-                                : (isAr ? 'التصنيف المحاسبي' : 'Category')}
-                            </th>
-                            <th className="py-2.5 px-3 text-start min-w-[110px]">{isAr ? 'مركز التكلفة' : 'Cost Center'}</th>
-                            <th className="py-2.5 px-3 text-start min-w-[90px]">{isAr ? 'رقم الفاتورة' : 'Invoice #'}</th>
-                            <th className="py-2.5 px-3 text-end min-w-[90px]">{isAr ? 'القيمة (ج.م) *' : 'Amount (EGP) *'}</th>
-                            <th className="py-2.5 px-2 text-center w-8"></th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 bg-white">
-                          {custodyExpenseItems.map((item, index) => (
-                            <tr key={item.id} className="hover:bg-slate-50/70">
-                              <td className="py-2 px-3 text-center font-mono text-slate-400 font-bold">
-                                {index + 1}
-                              </td>
-                              <td className="py-2 px-3">
-                                <input
-                                  type="text"
-                                  required
-                                  value={item.title}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    setCustodyExpenseItems((prev) =>
-                                      prev.map((r, i) => (i === index ? { ...r, title: val } : r))
-                                    );
-                                  }}
-                                  placeholder={isAr ? 'مثال: شراء سيور وقطع صيانة' : 'e.g. Belts & spare parts'}
-                                  className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                                />
-                              </td>
-                              <td className="py-2 px-3 min-w-[180px]">
-                                {showSettleGlRouting ? (
-                                  <SearchableSelect
-                                    options={custodyExpenseCoaOptions}
-                                    value={item.accountCode || SUSPENSE_GL_CODE}
-                                    onChange={(val) => {
-                                      const opt = custodyExpenseCoaOptions.find((o) => o.value === val);
-                                      setCustodyExpenseItems((prev) =>
-                                        prev.map((r, i) =>
-                                          i === index
-                                            ? { ...r, accountCode: val, accountNameAr: opt?.nameAr || val }
-                                            : r
-                                        )
-                                      );
-                                    }}
-                                    placeholder={isAr ? 'حساب معلق (1020499)' : 'Pending (1020499)'}
-                                    isAr={isAr}
-                                    allowWrap
-                                  />
-                                ) : (
-                                  <select
-                                    value={item.category}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setCustodyExpenseItems((prev) =>
-                                        prev.map((r, i) => (i === index ? { ...r, category: val } : r))
-                                      );
-                                    }}
-                                    className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                                  >
-                                    {CUSTODY_EXPENSE_CATEGORIES.map((c) => (
-                                      <option key={c.id} value={c.id}>
-                                        {isAr ? c.nameAr : c.nameEn}
-                                      </option>
-                                    ))}
-                                  </select>
-                                )}
-                              </td>
-                              <td className="py-2 px-3">
-                                <select
-                                  value={item.costCenterId}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    setCustodyExpenseItems((prev) =>
-                                      prev.map((r, i) => (i === index ? { ...r, costCenterId: val } : r))
-                                    );
-                                  }}
-                                  className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                                >
-                                  {COST_CENTERS_LIST.map((cc) => (
-                                    <option key={cc.id} value={cc.id}>
-                                      {isAr ? cc.nameAr : cc.nameEn}
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="py-2 px-3">
-                                <input
-                                  type="text"
-                                  value={item.invoiceNumber}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    setCustodyExpenseItems((prev) =>
-                                      prev.map((r, i) => (i === index ? { ...r, invoiceNumber: val } : r))
-                                    );
-                                  }}
-                                  placeholder="INV-001"
-                                  className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs font-mono focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                                />
-                              </td>
-                              <td className="py-2 px-3 text-end">
-                                <input
-                                  type="number"
-                                  step="any"
-                                  min="0.1"
-                                  required
-                                  value={item.amount}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    setCustodyExpenseItems((prev) =>
-                                      prev.map((r, i) => (i === index ? { ...r, amount: val } : r))
-                                    );
-                                    setCustodySettleError('');
-                                  }}
-                                  placeholder="0.00"
-                                  className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs font-mono font-bold text-end focus:ring-1 focus:ring-amber-500 focus:outline-none"
-                                />
-                              </td>
-                              <td className="py-2 px-2 text-center">
-                                {custodyExpenseItems.length > 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setCustodyExpenseItems((prev) => prev.filter((_, i) => i !== index));
-                                    }}
-                                    className="p-1 text-slate-300 hover:text-rose-600 rounded transition cursor-pointer"
-                                    title={isAr ? 'حذف البند' : 'Remove item'}
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot className="bg-slate-50 border-t-2 border-slate-200 font-bold">
-                          <tr>
-                            <td colSpan={5} className="py-3 px-4 text-start font-bold text-slate-700">
-                              <div className="flex items-center justify-between">
-                                <span>{isAr ? 'إجمالي بنود المصروفات المسواة:' : 'Total Itemized Liquidation:'}</span>
-                                <span className="text-xs text-slate-500 font-normal">
-                                  {isAr ? 'رصيد العهدة المعلق:' : 'Outstanding Custody:'} {custodyOutstandingBalance.toLocaleString()} ج.م
-                                </span>
-                              </div>
-                            </td>
-                            <td className="py-3 px-3 text-end font-mono font-black text-sm text-emerald-800">
-                              {totalCustodyItemizedExpenses.toLocaleString()} ج.م
-                            </td>
-                            <td></td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                  </div>
-
-                  {/* Collapsed Accounting & Period Routing Bar */}
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setShowSettleGlRouting((v) => !v)}
-                      className="w-full flex items-center justify-between px-3 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                    >
-                      <span>
-                        {isAr
-                          ? 'التوجيه المحاسبي والفترة (اختياري — يُرحّل تلقائياً إلى 1020499 للمحاسبين)'
-                          : 'Accounting & Period Routing (Optional — defaults to 1020499 Pending GL)'}
-                      </span>
-                      <ChevronDown className={`w-4 h-4 transition ${showSettleGlRouting ? 'rotate-180' : ''}`} />
-                    </button>
-                    {showSettleGlRouting && (
-                      <div className="p-3 border-t border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
-                        <div>
-                          <label className="block font-bold text-slate-600 mb-1">
-                            {isAr ? 'شهر الاستحقاق المحاسبي (P&L):' : 'Accounting Month (P&L):'}
-                          </label>
-                          <input
-                            type="month"
-                            value={settleAccountingMonth}
-                            onChange={(e) => setSettleAccountingMonth(e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono text-xs"
-                          />
-                        </div>
-                        <div className="flex items-end text-[10px] text-slate-500">
-                          {isAr
-                            ? 'تم تفعيل عمود الحساب المحاسبي (GL) لكل بند في الجدول أدناه.'
-                            : 'Per-line GL Account selector is now enabled in the table below.'}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Summary Bar */}
-                  <div className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-between ${
-                    totalCustodyItemizedExpenses > custodyOutstandingBalance
-                      ? 'bg-rose-50 border-rose-200 text-rose-800'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  }`}>
-                    <span>
-                      {totalCustodyItemizedExpenses > custodyOutstandingBalance
-                        ? (isAr ? `تنبيه: إجمالي الفواتير يتجاوز رصيد العهدة بفارق ${(totalCustodyItemizedExpenses - custodyOutstandingBalance).toLocaleString()} ج.م` : 'Expenses exceed custody balance')
-                        : (isAr ? `الرصيد المتبقي بالعهدة بعد التسوية: ${(custodyOutstandingBalance - totalCustodyItemizedExpenses).toLocaleString()} ج.م` : `Remaining custody: ${(custodyOutstandingBalance - totalCustodyItemizedExpenses).toLocaleString()} EGP`)}
-                    </span>
-                    <span className="font-mono">
-                      {totalCustodyItemizedExpenses <= custodyOutstandingBalance ? '✓ مسموح بالاعتماد' : '✕ غير مسموح'}
-                    </span>
-                  </div>
+              {/* SECTION 3: MANDATORY STATEMENT & RECEIPTS */}
+              <div className="space-y-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isAr ? "٣. بيان وتفاصيل التسوية العامة (إلزامي) *:" : "3. General Settlement Statement (Mandatory) *:"}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={custodySettleNotes}
+                    onChange={(e) => setCustodySettleNotes(e.target.value)}
+                    placeholder={isAr ? "مثال: تسوية فواتير صيانة + توريد الباقي نقداً" : "e.g. Maintenance bills liquidation + surplus return"}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none"
+                  />
                 </div>
-              )}
 
-              {/* Notes (Mandatory Statement) */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'بيان وتفاصيل التسوية العامة (إلزامي) *:' : 'General Settlement Statement & Purpose (Mandatory) *:'}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={custodySettleNotes}
-                  onChange={(e) => setCustodySettleNotes(e.target.value)}
-                  placeholder={custodySettleModal.method === 'cash_return' ? (isAr ? 'مثال: توريد فائض العهدة بعد انتهاء الصيانة' : 'e.g. Return surplus custody') : (isAr ? 'مثال: تسوية فواتير صيانة وعمليات شهر أكتوبر' : 'e.g. October maintenance bills liquidation')}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none"
-                />
-              </div>
-
-              {/* Attachments */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'الفواتير الضريبية وإيصالات الصرف المؤيدة:' : 'Tax Invoices & Expense Receipts:'}
-                </label>
-                <SplitUploadQrButton
-                  isAr={isAr}
-                  variant="amber"
-                  multiple
-                  accept="image/*,application/pdf"
-                  label={isAr ? 'إرفاق صور وفواتير ضريبية' : 'Attach Invoices & Receipts'}
-                  sessionLabel={isAr ? 'فواتير تسوية العهدة' : 'Custody Settlement Invoices'}
-                  currentUser={currentUser}
-                  onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } }, setCustodySettleAttachments)}
-                  className="w-full"
-                />
-                {custodySettleAttachments.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-2">
-                    {custodySettleAttachments.map((a, i) => (
-                      <div key={i} className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 text-amber-900 rounded-lg text-[11px] font-bold border border-amber-200">
-                        <Paperclip className="h-3 w-3 text-amber-600 shrink-0" />
-                        <span className="truncate max-w-[160px]">{a.name || `مستند ${i + 1}`}</span>
-                        <button
-                          type="button"
-                          onClick={() => setCustodySettleAttachments((prev) => prev.filter((_, idx) => idx !== i))}
-                          className="text-amber-400 hover:text-rose-600 p-0.5 cursor-pointer transition"
-                          title={isAr ? 'إزالة الملف' : 'Remove file'}
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isAr ? "الفواتير الضريبية وإيصالات الصرف المؤيدة:" : "Tax Invoices & Expense Receipts:"}
+                  </label>
+                  <SplitUploadQrButton
+                    isAr={isAr}
+                    variant="amber"
+                    multiple
+                    accept="image/*,application/pdf"
+                    label={isAr ? "إرفاق صور وفواتير ضريبية" : "Attach Invoices & Receipts"}
+                    sessionLabel={isAr ? "فواتير تسوية العهدة" : "Custody Settlement Invoices"}
+                    currentUser={currentUser}
+                    onFilesSelect={(files) => handleFileUpload({ target: { files, value: "" } }, setCustodySettleAttachments)}
+                    className="w-full"
+                  />
+                  {custodySettleAttachments.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-2">
+                      {custodySettleAttachments.map((a, i) => (
+                        <div key={i} className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 text-amber-900 rounded-lg text-[11px] font-bold border border-amber-200">
+                          <Paperclip className="h-3 w-3 text-amber-600 shrink-0" />
+                          <span className="truncate max-w-[160px]">{a.name || `مستند ${i + 1}`}</span>
+                          <button
+                            type="button"
+                            onClick={() => setCustodySettleAttachments((prev) => prev.filter((_, idx) => idx !== i))}
+                            className="text-amber-400 hover:text-rose-600 p-0.5 cursor-pointer transition"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* Actions */}
-            <div className="flex items-center justify-end gap-2 p-4 border-t border-slate-200 bg-slate-50 shrink-0">
-              <button
-                type="button"
-                onClick={() => setCustodySettleModal({ isOpen: false, method: 'cash_return', workerId: '' })}
-                className="px-4 py-2 font-bold text-slate-600 hover:bg-slate-200 rounded-xl cursor-pointer"
-              >
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                onClick={handleSubmitCustodySettle}
-                disabled={
-                  isSubmittingCustodySettle ||
-                  (custodySettleModal.method === 'cash_return' && !isCustodyDestBank && !isCustodyBanknoteBalanced) ||
-                  (custodySettleModal.method === 'expense_bill' && totalCustodyItemizedExpenses > custodyOutstandingBalance)
-                }
-                className="px-5 py-2 bg-amber-600 hover:bg-amber-500 font-bold rounded-xl text-white shadow-md cursor-pointer disabled:opacity-50"
-              >
-                {isSubmittingCustodySettle
-                  ? (isAr ? 'جاري التسوية...' : 'Processing...')
-                  : (isAr ? 'اعتماد تسوية العهدة' : 'Confirm Custody Settlement')}
-              </button>
+            {/* Live Reconciliation Footer */}
+            <div className="p-4 border-t border-slate-200 bg-slate-50 shrink-0 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-slate-600">
+                <span>{isAr ? "العهدة:" : "Outstanding:"} <strong className="font-mono text-slate-900">{custodyOutstandingBalance.toLocaleString()}</strong></span>
+                <span className="text-slate-300">·</span>
+                <span>{isAr ? "فواتير:" : "Expenses:"} <strong className="font-mono text-slate-900">{totalCustodyItemizedExpenses.toLocaleString()}</strong></span>
+                {effectiveSurplusReturn > 0 && (
+                  <>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-blue-700">{isAr ? "رد نقدي:" : "Cash Return:"} <strong className="font-mono">{effectiveSurplusReturn.toLocaleString()}</strong></span>
+                  </>
+                )}
+                {overSpentAmount > 0.005 && (
+                  <>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-indigo-700">{isAr ? "مستحق للموظف:" : "Reimbursement:"} <strong className="font-mono">{overSpentAmount.toLocaleString()}</strong></span>
+                  </>
+                )}
+                <span className="text-slate-300">·</span>
+                <span className={closingCustodyPreview <= 0.01 ? "text-emerald-700" : "text-amber-800"}>
+                  {isAr ? "المتبقي:" : "Closing:"} <strong className="font-mono">{closingCustodyPreview.toLocaleString()} {isAr ? "ج.م" : "EGP"}</strong>
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCustodySettleModal({ isOpen: false, method: "expense_bill", workerId: "", targetCustodyId: "" })}
+                  className="px-4 py-2 font-bold text-slate-600 hover:bg-slate-200 rounded-xl cursor-pointer"
+                >
+                  {isAr ? "إلغاء" : "Cancel"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSubmitCustodySettle}
+                  disabled={
+                    isSubmittingCustodySettle ||
+                    (totalCustodyItemizedExpenses <= 0 && effectiveSurplusReturn <= 0) ||
+                    (effectiveSurplusReturn > 0 && !isCustodyDestBank && !isCustodyBanknoteBalanced) ||
+                    (overSpentAmount > 0.005 && reimbMode === "pay_now" && !isReimbBank && !isReimbBanknoteBalanced)
+                  }
+                  className="px-5 py-2 bg-amber-600 hover:bg-amber-500 font-bold rounded-xl text-white shadow-md cursor-pointer disabled:opacity-50"
+                >
+                  {isSubmittingCustodySettle
+                    ? (isAr ? "جاري التسوية..." : "Processing...")
+                    : (isAr ? "اعتماد تسوية العهدة" : "Confirm Custody Settlement")}
+                </button>
+              </div>
             </div>
           </div>
         </div>,
@@ -4436,29 +4559,21 @@ export default function CustodiesAdvancesMaster({
                 </div>
               )}
 
-              {/* Active Target Advance SSOT Badge */}
+              {/* Active Target Advance Subtle SSOT Chip */}
               {advanceSettleModal.targetAdvanceId && (
-                <div className="p-3 bg-slate-900 text-white rounded-xl flex items-center justify-between text-xs shadow-xs">
-                  <div className="flex items-center gap-2.5">
-                    <div className="h-7 w-7 rounded-lg bg-purple-500/20 border border-purple-500/40 flex items-center justify-center text-purple-400 shrink-0">
-                      <Hash className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-400 block font-mono">
-                        {isAr ? 'المعرف الرقمي للسلفة الأصلية المستهدفة (SSOT ID):' : 'Target Parent Advance SSOT ID:'}
-                      </span>
-                      <strong className="font-mono text-purple-300 text-xs">{advanceSettleModal.targetAdvanceId}</strong>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyId(advanceSettleModal.targetAdvanceId)}
-                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg transition cursor-pointer flex items-center gap-1.5 text-[11px] font-mono shrink-0"
-                    title={isAr ? 'نسخ المعرف الموحد' : 'Copy SSOT ID'}
-                  >
-                    <Copy className="h-3 w-3" />
-                    <span>{isAr ? 'نسخ' : 'Copy'}</span>
-                  </button>
+                <div className="flex items-center gap-2 -mt-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200 font-mono text-[11px] font-bold">
+                    <Hash className="w-3 h-3 opacity-70" />
+                    {advanceSettleModal.targetAdvanceId}
+                    <button
+                      type="button"
+                      onClick={() => handleCopyId(advanceSettleModal.targetAdvanceId)}
+                      className="ms-0.5 text-purple-500 hover:text-purple-900 cursor-pointer"
+                      title={isAr ? 'نسخ المعرف الموحد' : 'Copy SSOT ID'}
+                    >
+                      <Copy className="w-3 h-3" />
+                    </button>
+                  </span>
                 </div>
               )}
 

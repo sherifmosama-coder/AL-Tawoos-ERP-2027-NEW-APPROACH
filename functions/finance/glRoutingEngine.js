@@ -19,6 +19,38 @@ import { buildBankJournalEntryPayload } from "./bankTransactionHelpers.js";
 
 export const SUSPENSE_GL_CODE = "1020499";
 
+export const EMPLOYEE_REIMBURSEMENT_GL_CODE = "2020305";
+
+export const EMPLOYEE_REIMBURSEMENT_GL_DOC = {
+  id: EMPLOYEE_REIMBURSEMENT_GL_CODE,
+  code: EMPLOYEE_REIMBURSEMENT_GL_CODE,
+  nameAr: "مستحقات رد عهد للعاملين",
+  nameEn: "Due to Employees — Custody Reimbursements",
+  level: "4",
+  accountType: "sub",
+  type: "sub",
+  parentCode: "20203",
+  statement: "balance_sheet",
+  reportCategory: "current_liability",
+  statementEffect: "add",
+  nature: "credit",
+  cashFlowCategory: "operating",
+  subType: "worker",
+  isActive: true,
+  isSystemProtected: true,
+};
+
+export async function ensureEmployeeReimbursementGlExists(db) {
+  const ref = db.collection("chart_of_accounts").doc(EMPLOYEE_REIMBURSEMENT_GL_CODE);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    await ref.set(
+      { ...EMPLOYEE_REIMBURSEMENT_GL_DOC, createdAt: new Date().toISOString() },
+      { merge: true }
+    );
+  }
+}
+
 export const SUSPENSE_GL_DOC = {
   id: SUSPENSE_GL_CODE,
   code: SUSPENSE_GL_CODE,
@@ -109,6 +141,8 @@ export const financeRouteTransactionGl = onCall(
     const targetParentCode = String(data.parentAccountCode || "").trim() || null;
     const subAccountId = String(data.subAccountId || "").trim() || null;
     const subAccountName = String(data.subAccountName || "").trim();
+    const costCenterId = String(data.costCenterId || "").trim() || "";
+    const costCenterName = String(data.costCenterName || "").trim() || "";
     const accountingMonth = String(data.accountingMonth || "").trim().slice(0, 7);
     const routingNotes = String(data.notes || "").trim();
 
@@ -167,6 +201,8 @@ export const financeRouteTransactionGl = onCall(
           mainAccountAr: targetAccountNameAr,
           subAccountId,
           subAccountName,
+          costCenterId,
+          costCenterName,
           accountingMonth: nextMonth,
           effectiveAccountingDate,
           glRoutingStatus: nextStatus,
@@ -188,12 +224,14 @@ export const financeRouteTransactionGl = onCall(
           before: {
             mainAccount: prev.mainAccount || "",
             subAccountId: prev.subAccountId || null,
+            costCenterId: prev.costCenterId || "",
             accountingMonth: prevMonth,
             effectiveAccountingDate: prev.effectiveAccountingDate || physicalDate,
           },
           after: {
             mainAccount: targetAccountCode,
             subAccountId,
+            costCenterId,
             accountingMonth: nextMonth,
             effectiveAccountingDate,
           },
@@ -235,6 +273,8 @@ export const financeRouteTransactionGl = onCall(
           counterAccountNameAr: targetAccountNameAr,
           subAccountId,
           subAccountName,
+          costCenterId,
+          costCenterName,
           accountingMonth: nextMonth,
           effectiveAccountingDate,
           glRoutingStatus: nextStatus,
@@ -249,6 +289,8 @@ export const financeRouteTransactionGl = onCall(
           counterAccountNameAr: nextTxDoc.counterAccountNameAr,
           subAccountId: nextTxDoc.subAccountId,
           subAccountName: nextTxDoc.subAccountName,
+          costCenterId: nextTxDoc.costCenterId,
+          costCenterName: nextTxDoc.costCenterName,
           accountingMonth: nextTxDoc.accountingMonth,
           effectiveAccountingDate: nextTxDoc.effectiveAccountingDate,
           glRoutingStatus: nextTxDoc.glRoutingStatus,
@@ -263,7 +305,7 @@ export const financeRouteTransactionGl = onCall(
         if (jeSnap.exists || prev.status === "done") {
           const accountDoc = bankSnap?.exists ? { id: bankSnap.id, ...bankSnap.data() } : {};
           const accountingLinks = accLinksSnap.exists ? accLinksSnap.data() || {} : {};
-          const mode = prev.status === "done" ? "cleared" : "transit";
+          const mode = prev.status === "done" ? "cleared" : "notes_transit";
           const rebuilt = buildBankJournalEntryPayload({
             txDoc: nextTxDoc,
             accountDoc,
@@ -276,6 +318,8 @@ export const financeRouteTransactionGl = onCall(
             rebuilt.entryDate = effectiveAccountingDate;
             rebuilt.physicalDate = physicalDate;
             rebuilt.accountingMonth = nextMonth;
+            rebuilt.costCenterId = costCenterId;
+            rebuilt.costCenterName = costCenterName;
             rebuilt.glRoutingStatus = nextStatus;
             tx.set(jeRef, rebuilt, { merge: false });
           }
@@ -290,11 +334,13 @@ export const financeRouteTransactionGl = onCall(
           summary: `Routed bank tx ${docId}: ${prev.counterAccountCode || SUSPENSE_GL_CODE} -> ${targetAccountCode} (${nextMonth})`,
           before: {
             counterAccountCode: prev.counterAccountCode || "",
+            costCenterId: prev.costCenterId || "",
             accountingMonth: prevMonth,
             effectiveAccountingDate: prev.effectiveAccountingDate || physicalDate,
           },
           after: {
             counterAccountCode: targetAccountCode,
+            costCenterId,
             accountingMonth: nextMonth,
             effectiveAccountingDate,
           },
@@ -349,6 +395,8 @@ export const financeRouteTransactionGl = onCall(
             accountNameAr: targetAccountNameAr,
             subAccountId,
             subAccountName,
+            costCenterId,
+            costCenterName,
             glRoutingStatus: nextStatus,
           };
         } else {
@@ -359,6 +407,8 @@ export const financeRouteTransactionGl = onCall(
               accountNameAr: targetAccountNameAr,
               subAccountId,
               subAccountName,
+              costCenterId,
+              costCenterName,
               glRoutingStatus: nextStatus,
             };
           });
@@ -370,6 +420,10 @@ export const financeRouteTransactionGl = onCall(
       );
       targetSettlement.items = items;
       targetSettlement.accountCode = items.length === 1 ? targetAccountCode : targetSettlement.accountCode || targetAccountCode;
+      if (items.length === 0 || lineIndex === null) {
+        targetSettlement.costCenterId = costCenterId;
+        targetSettlement.costCenterName = costCenterName;
+      }
       targetSettlement.accountingMonth = nextMonth;
       targetSettlement.effectiveAccountingDate = effectiveAccountingDate;
       targetSettlement.glRoutingStatus = anyUnclassified ? "unclassified" : "routed";
@@ -383,12 +437,12 @@ export const financeRouteTransactionGl = onCall(
         updatedAt: nowIso,
       });
 
-      // Rebuild balanced JE-CSET-{settlementId}
+      // Rebuild balanced JE-CSET-{settlementId} preserving any overspent credit lines
       const totalAmt = round2(Number(targetSettlement.amount) || 0);
       if (totalAmt > 0 && (jeSnap.exists || items.length > 0)) {
         const debitLines = (items.length > 0
           ? items
-          : [{ description: targetSettlement.notes || "Custody expense", amount: totalAmt, accountCode: targetAccountCode, accountNameAr: targetAccountNameAr, subAccountId, subAccountName }]
+          : [{ description: targetSettlement.notes || "Custody expense", amount: totalAmt, accountCode: targetAccountCode, accountNameAr: targetAccountNameAr, subAccountId, subAccountName, costCenterId, costCenterName }]
         )
           .filter((it) => Number(it.amount) > 0)
           .map((it) => ({
@@ -400,10 +454,31 @@ export const financeRouteTransactionGl = onCall(
             subledgerType: it.subAccountId ? "coa_sub_account" : "other",
             subledgerId: it.subAccountId || "",
             subledgerName: it.subAccountName || "",
+            costCenterId: it.costCenterId || "",
+            costCenterName: it.costCenterName || "",
             notes: it.description || targetSettlement.notes || "",
           }));
         const sumDebits = round2(debitLines.reduce((s, l) => s + l.debit, 0));
         if (sumDebits > 0) {
+          const priorJeLines = jeSnap.exists && Array.isArray(jeSnap.data()?.lines) ? jeSnap.data().lines : [];
+          const priorCreditLines = priorJeLines.filter((l) => Number(l.credit) > 0);
+          const creditSum = round2(priorCreditLines.reduce((s, l) => s + (Number(l.credit) || 0), 0));
+          const creditLines =
+            priorCreditLines.length > 0 && Math.abs(creditSum - sumDebits) < 0.02
+              ? priorCreditLines
+              : [
+                  {
+                    accountCode: "1020401",
+                    accountNameAr: "العهد",
+                    nature: "credit",
+                    debit: 0,
+                    credit: sumDebits,
+                    subledgerType: "worker",
+                    subledgerId: ssot.workerId || "",
+                    subledgerName: ssot.workerName || "",
+                    notes: targetSettlement.notes || "",
+                  },
+                ];
           tx.set(jeRef, {
             id: jeId,
             entryNumber: jeId,
@@ -421,20 +496,7 @@ export const financeRouteTransactionGl = onCall(
             totalDebit: sumDebits,
             totalCredit: sumDebits,
             isBalanced: true,
-            lines: [
-              ...debitLines,
-              {
-                accountCode: "1020401",
-                accountNameAr: "العهد",
-                nature: "credit",
-                debit: 0,
-                credit: sumDebits,
-                subledgerType: "worker",
-                subledgerId: ssot.workerId || "",
-                subledgerName: ssot.workerName || "",
-                notes: targetSettlement.notes || "",
-              },
-            ],
+            lines: [...debitLines, ...creditLines],
             updatedAt: nowIso,
             updatedBy: actor.effectiveUserName,
             createdAt: jeSnap.exists ? jeSnap.data()?.createdAt || nowIso : nowIso,
@@ -450,7 +512,7 @@ export const financeRouteTransactionGl = onCall(
         actor,
         summary: `Routed custody settlement ${settlementId} on ${docId} -> ${targetAccountCode} (${nextMonth})`,
         before: { items: prevItemsSummary, accountingMonth: prevMonth },
-        after: { targetAccountCode, lineIndex, accountingMonth: nextMonth, effectiveAccountingDate },
+        after: { targetAccountCode, costCenterId, lineIndex, accountingMonth: nextMonth, effectiveAccountingDate },
       });
     });
 
