@@ -143,7 +143,29 @@ export default function CustodiesAdvancesMaster({
   const [masterRegisterTypeFilter, setMasterRegisterTypeFilter] = useState('all'); // 'all' | 'custody' | 'advance'
   const [masterRegisterStatusFilter, setMasterRegisterStatusFilter] = useState('all'); // 'all' | 'active' | 'partially_settled' | 'settled'
   const [activeMenuRecordId, setActiveMenuRecordId] = useState(null);
+  const [activeMenuAnchor, setActiveMenuAnchor] = useState(null);
   const [activePrintDocument, setActivePrintDocument] = useState(null);
+
+  const closeRecordMenu = () => {
+    setActiveMenuRecordId(null);
+    setActiveMenuAnchor(null);
+  };
+
+  useEffect(() => {
+    if (!activeMenuRecordId) return undefined;
+    const handleKey = (e) => {
+      if (e.key === 'Escape') closeRecordMenu();
+    };
+    const handleScrollOrResize = () => closeRecordMenu();
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('resize', handleScrollOrResize);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('resize', handleScrollOrResize);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+    };
+  }, [activeMenuRecordId]);
 
   // Live Drafts Collection Subscription
   const [draftsList, setDraftsList] = useState([]);
@@ -2211,7 +2233,23 @@ export default function CustodiesAdvancesMaster({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setActiveMenuRecordId(activeMenuRecordId === r.id ? null : r.id);
+                                      if (activeMenuRecordId === r.id) {
+                                        closeRecordMenu();
+                                      } else {
+                                        const rect = e.currentTarget.getBoundingClientRect();
+                                        const menuW = 240;
+                                        const estH = 260;
+                                        const openUp = rect.bottom + estH > window.innerHeight - 16 && rect.top > estH;
+                                        const rawLeft = isAr ? rect.left : rect.right - menuW;
+                                        const clampedLeft = Math.max(8, Math.min(rawLeft, window.innerWidth - menuW - 8));
+                                        setActiveMenuAnchor({
+                                          left: clampedLeft,
+                                          ...(openUp
+                                            ? { bottom: Math.max(8, window.innerHeight - rect.top + 4) }
+                                            : { top: Math.max(8, rect.bottom + 4) }),
+                                        });
+                                        setActiveMenuRecordId(r.id);
+                                      }
                                     }}
                                     className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
                                     title={isAr ? 'إجراءات السجل' : 'Record actions'}
@@ -2219,25 +2257,33 @@ export default function CustodiesAdvancesMaster({
                                     <MoreVertical className="h-4 w-4" />
                                   </button>
 
-                                  {activeMenuRecordId === r.id && (
+                                  {activeMenuRecordId === r.id && activeMenuAnchor && createPortal(
                                     <>
                                       <div
-                                        className="fixed inset-0 z-40"
-                                        onClick={() => setActiveMenuRecordId(null)}
+                                        className="fixed inset-0 z-[105]"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          closeRecordMenu();
+                                        }}
                                       />
                                       <div
-                                        className={`absolute z-50 ${isAr ? 'left-0' : 'right-0'} ${
-                                          idx > filteredAllRecords.length - 4 && filteredAllRecords.length > 3
-                                            ? 'bottom-full mb-1'
-                                            : 'top-full mt-1'
-                                        } w-60 bg-white rounded-xl shadow-xl border border-slate-200 py-1 text-xs divide-y divide-slate-100 animate-in fade-in-50 zoom-in-95`}
+                                        style={{
+                                          position: 'fixed',
+                                          width: 240,
+                                          left: activeMenuAnchor.left,
+                                          ...(activeMenuAnchor.bottom !== undefined
+                                            ? { bottom: activeMenuAnchor.bottom }
+                                            : { top: activeMenuAnchor.top }),
+                                        }}
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="z-[110] bg-white rounded-xl shadow-2xl border border-slate-200 py-1 text-xs divide-y divide-slate-100 animate-in fade-in-50 zoom-in-95"
                                       >
                                         <div className="py-1">
                                           {/* 1. Print A4 acknowledgment slip */}
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            setActiveMenuRecordId(null);
+                                            closeRecordMenu();
                                             handlePrintRecord(r);
                                           }}
                                           className="w-full text-start px-3 py-2 text-slate-700 hover:bg-slate-100 flex items-center gap-2 font-bold cursor-pointer"
@@ -2251,7 +2297,7 @@ export default function CustodiesAdvancesMaster({
                                           <button
                                             type="button"
                                             onClick={() => {
-                                              setActiveMenuRecordId(null);
+                                              closeRecordMenu();
                                               handleOpenSettleCustody(r.workerId, 'expense_bill', r.id);
                                             }}
                                             className="w-full text-start px-3 py-2 text-amber-700 hover:bg-amber-50 flex items-center gap-2 font-bold cursor-pointer"
@@ -2266,7 +2312,7 @@ export default function CustodiesAdvancesMaster({
                                           <button
                                             type="button"
                                             onClick={() => {
-                                              setActiveMenuRecordId(null);
+                                              closeRecordMenu();
                                               handleOpenSettleAdvance(r.workerId, 'cash', r.id);
                                             }}
                                             className="w-full text-start px-3 py-2 text-purple-700 hover:bg-purple-50 flex items-center gap-2 font-bold cursor-pointer"
@@ -2280,7 +2326,7 @@ export default function CustodiesAdvancesMaster({
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            setActiveMenuRecordId(null);
+                                            closeRecordMenu();
                                             setEditModal({ isOpen: true, item: r });
                                           }}
                                           className="w-full text-start px-3 py-2 text-slate-700 hover:bg-slate-100 flex items-center gap-2 font-bold cursor-pointer"
@@ -2295,7 +2341,7 @@ export default function CustodiesAdvancesMaster({
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            setActiveMenuRecordId(null);
+                                            closeRecordMenu();
                                             const workerRec = custodyRecords.find((w) => w.workerId === r.workerId);
                                             if (workerRec) setSelectedRecord(workerRec);
                                           }}
@@ -2309,7 +2355,7 @@ export default function CustodiesAdvancesMaster({
                                         <button
                                           type="button"
                                           onClick={(e) => {
-                                            setActiveMenuRecordId(null);
+                                            closeRecordMenu();
                                             handleCopyId(e, r.id);
                                           }}
                                           className="w-full text-start px-3 py-2 text-slate-600 hover:bg-slate-100 flex items-center gap-2 cursor-pointer font-mono"
@@ -2319,8 +2365,9 @@ export default function CustodiesAdvancesMaster({
                                         </button>
                                       </div>
                                     </div>
-                                  </>
-                                )}
+                                    </>,
+                                    document.body
+                                  )}
                               </div>
                               </div>
                             </td>
