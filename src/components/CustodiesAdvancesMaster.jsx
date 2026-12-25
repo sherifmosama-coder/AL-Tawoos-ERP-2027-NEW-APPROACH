@@ -572,6 +572,11 @@ export default function CustodiesAdvancesMaster({
   }, [custodyOutstandingBalance, totalCustodyItemizedExpenses]);
   const surplusCashDue = settleDiff > 0.005 ? settleDiff : 0;
   const overSpentAmount = settleDiff < -0.005 ? Math.abs(settleDiff) : 0;
+  useEffect(() => {
+    if (custodySettleModal.isOpen && surplusCashDue <= 0.005 && Number(custodySettleCashAmount) > 0) {
+      setCustodySettleCashAmount('0');
+    }
+  }, [custodySettleModal.isOpen, surplusCashDue, custodySettleCashAmount]);
   const effectiveSurplusReturn = surplusCashDue > 0 ? Math.min(numCustodyCashAmount, surplusCashDue) : 0;
   const closingCustodyPreview = Math.max(
     0,
@@ -1588,7 +1593,7 @@ export default function CustodiesAdvancesMaster({
       setCustodySettleError(isAr ? 'يرجى إدخال بيان وتفاصيل التسوية العامة (3 أحرف على الأقل).' : 'Please enter a clear General Settlement Statement (at least 3 characters).');
       return;
     }
-    if (numCustodyCashAmount > surplusCashDue + 0.005) {
+    if (surplusCashDue > 0.005 && numCustodyCashAmount > surplusCashDue + 0.005) {
       setCustodySettleError(isAr ? `النقدية المردودة (${numCustodyCashAmount.toLocaleString()} ج.م) تتجاوز الفائض المتاح (${surplusCashDue.toLocaleString()} ج.م).` : `Returned cash (${numCustodyCashAmount.toLocaleString()} EGP) exceeds surplus due (${surplusCashDue.toLocaleString()} EGP).`);
       return;
     }

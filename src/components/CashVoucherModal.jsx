@@ -170,8 +170,8 @@ export default function CashVoucherModal({
     return accountingLinks?.customerAdvancesAccount?.primaryCode || accountingLinks?.customerAdvancesAccount?.code || '2020205';
   }, [accountingLinks]);
 
-  // Two-Tier Accounting state
-  const [mainAccount, setMainAccount] = useState(() => (isOutflow ? '1020407' : '2020205'));
+  // Two-Tier Accounting state (generic disbursement starts collapsed on 1020499 Pending GL)
+  const [mainAccount, setMainAccount] = useState(() => (initialType === 'collection' ? '2020205' : SUSPENSE_GL_CODE));
   const [subAccountId, setSubAccountId] = useState('');
   const [subAccountName, setSubAccountName] = useState('');
   const [targetSafeId, setTargetSafeId] = useState('');
@@ -220,13 +220,17 @@ export default function CashVoucherModal({
   // Sync when initialType changes or default accounts resolve
   useEffect(() => {
     setSelectedPreparedBatchId('');
+    setShowGlRouting(false);
     if (initialType === 'collection') {
       setVoucherType('collection');
       setClientCollectionMode('advance');
       setMainAccount(defaultClientAdvanceAccount);
-    } else {
+    } else if (initialType === 'supplier_payment') {
       setVoucherType('disbursement');
       setMainAccount(defaultSupplierAdvanceAccount);
+    } else {
+      setVoucherType('disbursement');
+      setMainAccount(SUSPENSE_GL_CODE);
     }
   }, [initialType, defaultClientAdvanceAccount, defaultSupplierAdvanceAccount]);
 

@@ -221,4 +221,7 @@ test('gl_routing is registered in LandingPage, TopNavbar, App and supports inlin
   const cf = fs.readFileSync('src/utils/cashFlowHelpers.js', 'utf8');
   assert.ok(cf.includes('glHandledByBankTx === true'));
   assert.ok(cf.includes('glHandledByCustodyJe === true'));
+  assert.ok(glEngine.includes('s?.settlementId || s?.id || s?.voucherId'));
+  const custodies = fs.readFileSync('src/components/CustodiesAdvancesMaster.jsx', 'utf8');
+  assert.ok(custodies.includes('surplusCashDue > 0.005 && numCustodyCashAmount > surplusCashDue + 0.005'));
 });

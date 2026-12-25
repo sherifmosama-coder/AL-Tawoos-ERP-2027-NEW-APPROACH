@@ -396,7 +396,7 @@ export const financeRouteTransactionGl = onCall(
       const ssot = ssotSnap.data() || {};
       const settlements = Array.isArray(ssot.settlements) ? [...ssot.settlements] : [];
       const idx = settlements.findIndex(
-        (s) => String(s?.id || s?.voucherId || "") === settlementId
+        (s) => String(s?.settlementId || s?.id || s?.voucherId || "") === settlementId
       );
       if (idx === -1) {
         throw new HttpsError("not-found", `Settlement ${settlementId} not found on ${docId}.`);
