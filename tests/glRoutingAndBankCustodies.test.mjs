@@ -217,4 +217,8 @@ test('gl_routing is registered in LandingPage, TopNavbar, App and supports inlin
   assert.ok(glHub.includes('glRoutingHistory'));
   assert.ok(glHub.includes('handleInlineSave'));
   assert.ok(glHub.includes('text-rose-600'));
+  assert.ok(glHub.includes('isUnlinkedLegacyBankTx'));
+  const cf = fs.readFileSync('src/utils/cashFlowHelpers.js', 'utf8');
+  assert.ok(cf.includes('glHandledByBankTx === true'));
+  assert.ok(cf.includes('glHandledByCustodyJe === true'));
 });

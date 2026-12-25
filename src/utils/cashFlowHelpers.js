@@ -74,6 +74,8 @@ export function computeUnifiedCashFlow({
 
   const isSkippedCashTx = (tx) => (
     Boolean(tx?.resolvedLegs?.isTransfer)
+    || tx?.glHandledByBankTx === true
+    || tx?.glHandledByCustodyJe === true
     || tx?.direction === 'zero_sum'
     || tx?.type === 'change_exchange'
   );

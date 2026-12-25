@@ -338,9 +338,15 @@ export default function GlRoutingHub({
       const acctMeta = coaByCode.get(code);
       const rawAmt = Number(tx.amountInEGP ?? tx.amount) || 0;
       const signedAmount = (tx.direction || 'out') === 'out' ? -Math.abs(rawAmt) : Math.abs(rawAmt);
+      const isBankSource = Boolean(
+        tx.isBank || String(tx.safeId || '').startsWith('BANK-') || tx.bankAccountId
+      );
+      const isUnlinkedLegacyBankTx = isBankSource && !tx.linkedBankTxId;
       rows.push({
         rowKey: `cash:${tx.id}`,
         sourceType: 'cash_voucher',
+        isBankSource,
+        isUnlinkedLegacyBankTx,
         docId: tx.id,
         settlementId: '',
         lineIndex: null,
@@ -506,7 +512,15 @@ export default function GlRoutingHub({
     const q = searchQuery.trim().toLowerCase();
     return normalizedRows.filter((r) => {
       if (subView === 'pending' && !r.isPending) return false;
-      if (sourceFilter !== 'all' && r.sourceType !== sourceFilter) return false;
+      if (sourceFilter !== 'all') {
+        if (sourceFilter === 'bank_tx') {
+          if (r.sourceType !== 'bank_tx' && !r.isBankSource) return false;
+        } else if (sourceFilter === 'cash_voucher') {
+          if (r.sourceType !== 'cash_voucher' || r.isBankSource) return false;
+        } else if (r.sourceType !== sourceFilter) {
+          return false;
+        }
+      }
       if (physicalMonthFilter && !r.physicalDate.startsWith(physicalMonthFilter)) return false;
       if (accountingMonthFilter && r.accountingMonth !== accountingMonthFilter) return false;
       if (glFilter && r.accountCode !== glFilter) return false;
@@ -665,8 +679,8 @@ export default function GlRoutingHub({
     return resolveEffectiveAccountingDate(routingRow.physicalDate, targetAccountingMonth);
   }, [routingRow, targetAccountingMonth]);
 
-  const sourceBadge = (sourceType) => {
-    if (sourceType === 'bank_tx') {
+  const sourceBadge = (sourceType, isBankSource = false) => {
+    if (sourceType === 'bank_tx' || isBankSource) {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
           <Landmark className="w-3 h-3" />
@@ -925,7 +939,20 @@ export default function GlRoutingHub({
                           {row.statement || (isAr ? '— بدون بيان —' : '— No statement —')}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          {sourceBadge(row.sourceType)}
+                          {sourceBadge(row.sourceType, row.isBankSource)}
+                          {row.isUnlinkedLegacyBankTx && (
+                            <span
+                              title={
+                                isAr
+                                  ? 'حركة بنكية قديمة سُجلت قبل ربط سجل البنك تلقائياً — غير مدرجة في سجل الحركات البنكية'
+                                  : 'Legacy bank-sourced voucher created before automatic Bank Ledger sync — missing bank_transactions row'
+                              }
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-300"
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              {isAr ? 'غير مرتبط بسجل البنك' : 'Unlinked Bank Tx'}
+                            </span>
+                          )}
                           <span className="text-[10px] font-mono text-slate-500">{row.reference}</span>
                         </div>
                         <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1">
@@ -1218,7 +1245,7 @@ export default function GlRoutingHub({
               <form onSubmit={handleSaveModalRouting} className="p-6 space-y-5">
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    {sourceBadge(routingRow.sourceType)}
+                    {sourceBadge(routingRow.sourceType, routingRow.isBankSource)}
                     <span className={`text-sm font-black tabular-nums ${routingRow.amount < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
                       {routingRow.amount < 0 ? '-' : '+'}{formatMoney(routingRow.amount)} {routingRow.currency}
                     </span>
