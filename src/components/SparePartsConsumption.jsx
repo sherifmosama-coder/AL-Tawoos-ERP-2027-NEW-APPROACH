@@ -429,7 +429,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
         <PeacockLoader
           fullScreen
           size="xl"
-          text={isAr ? 'جاري تسجيل إذن الصرف وتحديث كارت الصنف وسجل الحركات...' : 'Recording consumption and updating stock ledger...'}
+          text={isAr ? 'جاري تسجيل الصرف...' : 'Recording issue...'}
         />
       )}
 
@@ -447,15 +447,19 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
             <button
               type="button"
               onClick={handleOpenCreateModal}
+              title={isAr ? 'تسجيل إذن صرف واستهلاك جديد' : 'New Consumption Voucher'}
               className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="h-4 w-4" />
-              <span>{isAr ? 'تسجيل إذن صرف واستهلاك جديد' : 'New Consumption Voucher'}</span>
+              <span>{isAr ? 'إذن صرف جديد' : 'New Issue'}</span>
             </button>
           ) : (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+            <div
+              title={isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium"
+            >
               <Lock className="h-3.5 w-3.5" />
-              <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+              <span>{isAr ? 'للقراءة فقط' : 'Read-Only'}</span>
             </div>
           )}
         </div>
@@ -466,7 +470,8 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
               <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
-                placeholder={isAr ? 'بحث برقم الإذن، اسم قطعة الغيار، البيان...' : 'Search voucher #, part name, notes...'}
+                placeholder={isAr ? 'بحث بالإذن، الصنف، البيان...' : 'Search #, part, notes...'}
+                title={isAr ? 'بحث برقم الإذن، اسم قطعة الغيار، البيان...' : 'Search voucher #, part name, notes...'}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
@@ -483,9 +488,9 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
             <tr className="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-200">
               <th className="p-3 text-center w-10"></th>
               <th className="p-3 text-start">{isAr ? 'رقم الإذن' : 'Voucher #'}</th>
-              <th className="p-3 text-start">{isAr ? 'المسؤول عن التسجيل' : 'Issued By'}</th>
-              <th className="p-3 text-center">{isAr ? 'عدد البنود المنصرفة' : 'Items Count'}</th>
-              <th className="p-3 text-start">{isAr ? 'بيان الصرف والملاحظات' : 'Summary Notes'}</th>
+              <th className="p-3 text-start" title={isAr ? 'المسؤول عن التسجيل' : 'Issued By'}>{isAr ? 'بواسطة' : 'Issued By'}</th>
+              <th className="p-3 text-center" title={isAr ? 'عدد البنود المنصرفة' : 'Items Count'}>{isAr ? 'عدد البنود' : 'Items'}</th>
+              <th className="p-3 text-start" title={isAr ? 'بيان الصرف والملاحظات' : 'Summary Notes'}>{isAr ? 'البيان' : 'Notes'}</th>
               <th className="p-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
               <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
             </tr>
@@ -495,13 +500,17 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
             {loading ? (
               <tr>
                 <td colSpan={7} className="p-12 text-center">
-                  <PeacockLoader size="lg" text={isAr ? 'جاري تحميل سجلات الاستهلاك...' : 'Loading Consumption Vouchers...'} />
+                  <PeacockLoader size="lg" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
                 </td>
               </tr>
             ) : filteredIssues.length === 0 ? (
               <tr>
-                <td colSpan={7} className="p-8 text-center text-slate-400">
-                  {isAr ? 'لا توجد أذون صرف مسجلة مطابقة للبحث.' : 'No consumption records found.'}
+                <td
+                  colSpan={7}
+                  className="p-8 text-center text-slate-400"
+                  title={isAr ? 'لا توجد أذون صرف مسجلة مطابقة للبحث.' : 'No consumption records found.'}
+                >
+                  {isAr ? 'لا توجد أذون صرف.' : 'No issues found.'}
                 </td>
               </tr>
             ) : (
@@ -546,13 +555,19 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
 
                       <td className="p-3 align-top">
                         {isCancelled ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
-                            <span>{isAr ? 'ملغي ومردود' : 'Cancelled'}</span>
+                          <span
+                            title={isAr ? 'ملغي ومردود للمخزن' : 'Cancelled & Reverted'}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200"
+                          >
+                            <span>{isAr ? 'ملغي' : 'Cancelled'}</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          <span
+                            title={isAr ? 'منصرف ومعتمد' : 'Issued & Approved'}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                          >
                             <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                            <span>{isAr ? 'منصرف ومعتمد' : 'Issued'}</span>
+                            <span>{isAr ? 'منصرف' : 'Issued'}</span>
                           </span>
                         )}
                       </td>
@@ -577,9 +592,12 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                         <td colSpan={7} className="p-4 ps-12 pe-6">
                           <div className="bg-white border border-blue-200 rounded-2xl p-4 shadow-2xs space-y-3">
                             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                              <span className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                              <span
+                                className="text-xs font-bold text-blue-950 flex items-center gap-1.5"
+                                title={isAr ? `تفاصيل البنود المنصرفة بالإذن (${issue.id})` : `Issued Items Breakdown (${issue.id})`}
+                              >
                                 <Wrench className="h-4 w-4 text-blue-600" />
-                                <span>{isAr ? `تفاصيل البنود المنصرفة بالإذن (${issue.id}):` : `Issued Items Breakdown (${issue.id}):`}</span>
+                                <span>{isAr ? `البنود المنصرفة (${issue.id})` : `Issued Items (${issue.id})`}</span>
                               </span>
                             </div>
 
@@ -587,11 +605,11 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                               <table className="w-full text-start text-xs border-collapse">
                                 <thead>
                                   <tr className="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-200">
-                                    <th className="p-2.5 text-start">{isAr ? 'تاريخ الصرف' : 'Date'}</th>
-                                    <th className="p-2.5 text-start">{isAr ? 'كود واسم قطعة الغيار (X)' : 'Part Name'}</th>
-                                    <th className="p-2.5 text-start">{isAr ? 'المستودع المصدر' : 'Source Warehouse'}</th>
-                                    <th className="p-2.5 text-end">{isAr ? 'الكمية المنصرفة' : 'Issued Qty'}</th>
-                                    <th className="p-2.5 text-start">{isAr ? 'البيان وملاحظات الصرف' : 'Notes'}</th>
+                                    <th className="p-2.5 text-start" title={isAr ? 'تاريخ الصرف' : 'Issue Date'}>{isAr ? 'تاريخ الصرف' : 'Date'}</th>
+                                    <th className="p-2.5 text-start" title={isAr ? 'كود واسم قطعة الغيار (X)' : 'Part Code & Name (Flag X)'}>{isAr ? 'قطعة الغيار' : 'Part'}</th>
+                                    <th className="p-2.5 text-start" title={isAr ? 'المستودع المصدر' : 'Source Warehouse'}>{isAr ? 'المستودع' : 'Warehouse'}</th>
+                                    <th className="p-2.5 text-end" title={isAr ? 'الكمية المنصرفة' : 'Issued Qty'}>{isAr ? 'الكمية' : 'Qty'}</th>
+                                    <th className="p-2.5 text-start" title={isAr ? 'البيان وملاحظات الصرف' : 'Notes & Remarks'}>{isAr ? 'البيان' : 'Notes'}</th>
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
@@ -659,11 +677,11 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                     className="font-extrabold text-sm text-slate-900"
                     title={
                       isAr
-                        ? 'يتم خصم الكميات المنصرفة فورياً من أرصدة المخازن وسجل الحركات (Kardex)'
-                        : 'Quantities will be deducted from warehouse usable stock and logged in Kardex'
+                        ? 'إذن صرف قطع غيار ومستهلكات — يتم خصم الكميات المنصرفة فورياً من أرصدة المخازن وسجل الحركات (Kardex)'
+                        : 'Spare Parts Consumption Voucher — Quantities will be deducted from warehouse usable stock and logged in Kardex'
                     }
                   >
-                    {isAr ? 'إذن صرف قطع غيار ومستهلكات' : 'Spare Parts Consumption Voucher'}
+                    {isAr ? 'إذن صرف قطع غيار' : 'Spare Parts Issue'}
                   </h3>
                 </div>
               </div>
@@ -697,7 +715,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                             {idx + 1}
                           </span>
                           <span className="font-bold text-slate-900 text-xs">
-                            {itemObj?.nameAr || (isAr ? `وعاء الصرف (${idx + 1})` : `Consumption Container (${idx + 1})`)}
+                            {itemObj?.nameAr || (isAr ? `بند (${idx + 1})` : `Line #${idx + 1}`)}
                           </span>
                         </div>
 
@@ -706,7 +724,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                             type="button"
                             onClick={() => handleRemoveContainer(idx)}
                             className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'حذف هذا الوعاء' : 'Remove Container'}
+                            title={isAr ? 'حذف هذا البند' : 'Remove Line'}
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -715,8 +733,11 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
 
                       {/* ROW 1: * Issuance Date field (pre-fill with today) */}
                       <div>
-                        <label className="block font-bold text-slate-700 mb-1">
-                          {isAr ? '١- تاريخ الصرف *' : '1. Issuance Date *'}
+                        <label
+                          className="block font-bold text-slate-700 mb-1"
+                          title={isAr ? 'تاريخ الصرف الفعلي من المخزن' : 'Issuance Date'}
+                        >
+                          {isAr ? 'تاريخ الصرف *' : 'Issue Date *'}
                         </label>
                         <input
                           type="date"
@@ -731,8 +752,11 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                       <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/60 w-full">
                         {/* Item Name (50%) */}
                         <div className="min-w-0">
-                          <label className="block font-bold text-slate-700 mb-1 truncate">
-                            {isAr ? '٢- اسم قطعة الغيار / المستهلك (Flag X) *' : '2. Item Name (Flag X) *'}
+                          <label
+                            className="block font-bold text-slate-700 mb-1 truncate"
+                            title={isAr ? 'اسم قطعة الغيار / المستهلك (Flag X)' : 'Item Name / Consumable (Flag X)'}
+                          >
+                            {isAr ? 'قطعة الغيار *' : 'Spare Part *'}
                           </label>
                           <SearchableSelect
                             required
@@ -743,24 +767,27 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                               label: xItem.nameAr,
                               sublabel: xItem.code,
                             }))}
-                            placeholder={isAr ? '-- اختر قطعة الغيار / المستهلك --' : '-- Select X-Item --'}
+                            placeholder={isAr ? 'اختر الصنف...' : 'Select part...'}
                             isAr={isAr}
                           />
                         </div>
 
                         {/* Item Variance Name (50%) */}
                         <div className="min-w-0">
-                          <label className="block font-bold text-slate-700 mb-1 truncate">
-                            {isAr ? 'تنوع الصنف / المورد (Item Variance) *' : 'Item Variance / Vendor *'}
+                          <label
+                            className="block font-bold text-slate-700 mb-1 truncate"
+                            title={isAr ? 'تنوع الصنف / المورد المعتمد (Item Variance)' : 'Item Variance / Approved Vendor'}
+                          >
+                            {isAr ? 'تنوع الصنف *' : 'Variant *'}
                           </label>
                           <VariantComboBox
                             variations={variationsList}
                             value={line.variantCode}
                             disabled={!line.itemId || variationsList.length <= 1}
                             onChange={(val) => handleLineFieldChange(idx, 'variantCode', val)}
-                            placeholder={!line.itemId ? (isAr ? '-- حدد الصنف أولاً --' : '-- Select Item First --') : (isAr ? '-- اختر التنوع المعتمد --' : '-- Select Variance --')}
+                            placeholder={!line.itemId ? (isAr ? 'حدد الصنف أولاً' : 'Select part first') : (isAr ? 'اختر التنوع...' : 'Select variant...')}
                             allowGeneric={variationsList.length === 0}
-                            genericLabel={isAr ? 'صنف عام بدون تنوعات' : 'Generic Item'}
+                            genericLabel={isAr ? 'صنف عام' : 'Generic'}
                             returnKey="variantCode"
                             isAr={isAr}
                             size="sm"
@@ -772,8 +799,11 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                       <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/60 items-end w-full">
                         {/* Warehouse Name (50%) */}
                         <div className="min-w-0">
-                          <label className="block font-bold text-slate-700 mb-1 truncate">
-                            {isAr ? '٣- اسم المستودع المنصرف منه *' : '3. Source Warehouse *'}
+                          <label
+                            className="block font-bold text-slate-700 mb-1 truncate"
+                            title={isAr ? 'اسم المستودع المنصرف منه' : 'Source Warehouse'}
+                          >
+                            {isAr ? 'المستودع *' : 'Warehouse *'}
                           </label>
                           <select
                             required
@@ -791,8 +821,11 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
 
                         {/* Read-only Stock Quantity in Selected WH / Stock in All Warehouses (50%) */}
                         <div className="min-w-0">
-                          <label className="block font-bold text-slate-500 mb-1 truncate">
-                            {isAr ? 'الرصيد المتاح (المخزن المختار / الإجمالي):' : 'Stock (Selected WH / Total):'}
+                          <label
+                            className="block font-bold text-slate-500 mb-1 truncate"
+                            title={isAr ? 'الرصيد المتاح (المخزن المختار / الإجمالي في كل المخازن)' : 'Available Stock (Selected WH / Total Across All Warehouses)'}
+                          >
+                            {isAr ? 'الرصيد المتاح' : 'Available Stock'}
                           </label>
                           <div className="p-2 bg-slate-100 border border-slate-300 rounded-xl flex items-center justify-between font-mono font-bold text-xs text-slate-900 min-h-[38px]">
                             <span className="text-blue-900 truncate">
@@ -809,8 +842,11 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                       <div className="grid grid-cols-4 gap-3 pt-2 border-t border-slate-200/60 items-end w-full">
                         {/* 25% Prominent Quantity Needed Field (col-span-1 of 4) */}
                         <div className="col-span-1 min-w-0">
-                          <label className="block font-extrabold text-blue-900 mb-1 truncate">
-                            {isAr ? `٤- الكمية (${stockSummary.unit}) *` : `4. Qty (${stockSummary.unit}) *`}
+                          <label
+                            className="block font-extrabold text-blue-900 mb-1 truncate"
+                            title={isAr ? `الكمية المنصرفة (${stockSummary.unit})` : `Issued Quantity (${stockSummary.unit})`}
+                          >
+                            {isAr ? `الكمية (${stockSummary.unit}) *` : `Qty (${stockSummary.unit}) *`}
                           </label>
                           <input
                             type="number"
@@ -826,13 +862,17 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
 
                         {/* 75% Notes Field (col-span-3 of 4) */}
                         <div className="col-span-3 min-w-0">
-                          <label className="block font-bold text-slate-700 mb-1 truncate">
-                            {isAr ? 'البيان والملاحظات (المستلم، الماكينة، ولأي غرض) *' : 'Notes (Recipient, Machine & Purpose) *'}
+                          <label
+                            className="block font-bold text-slate-700 mb-1 truncate"
+                            title={isAr ? 'البيان والملاحظات (المستلم، الماكينة، ولأي غرض)' : 'Notes (Recipient, Machine & Purpose)'}
+                          >
+                            {isAr ? 'البيان *' : 'Notes *'}
                           </label>
                           <input
                             type="text"
                             required
-                            placeholder={isAr ? 'اكتب هنا: اسم المستلم، الماكينة المستفيدة، ولأي غرض تم الصرف...' : 'Recipient name, target machine, and maintenance purpose...'}
+                            placeholder={isAr ? 'المستلم، الماكينة، الغرض...' : 'Recipient, machine, purpose...'}
+                            title={isAr ? 'اكتب هنا: اسم المستلم، الماكينة المستفيدة، ولأي غرض تم الصرف' : 'Recipient name, target machine, and maintenance purpose'}
                             value={line.notes}
                             onChange={(e) => handleLineFieldChange(idx, 'notes', e.target.value)}
                             className="w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-white text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none placeholder:text-slate-400 placeholder:italic"
@@ -849,10 +889,11 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                 <button
                   type="button"
                   onClick={handleAddContainer}
+                  title={isAr ? 'إضافة وعاء صنف آخر' : 'Add Another Item Container'}
                   className="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border-2 border-dashed border-blue-300 rounded-2xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
                 >
                   <PlusCircle className="h-4 w-4" />
-                  <span>{isAr ? 'إضافة وعاء صنف آخر (Add Item)' : 'Add Another Item Container'}</span>
+                  <span>{isAr ? 'إضافة بند' : 'Add Item'}</span>
                 </button>
               </div>
 
@@ -869,10 +910,11 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                 <button
                   type="submit"
                   disabled={isSaving}
+                  title={isAr ? 'تأكيد الصرف وخصم الرصيد' : 'Confirm Consumption & Deduct Stock'}
                   className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>{isAr ? 'تأكيد الصرف وخصم الرصيد' : 'Confirm Consumption & Deduct Stock'}</span>
+                  <span>{isAr ? 'تأكيد الصرف' : 'Confirm Issue'}</span>
                 </button>
               </div>
             </form>

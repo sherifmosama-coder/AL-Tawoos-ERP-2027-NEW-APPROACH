@@ -1315,10 +1315,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 />
                 <button
                   onClick={handleOpenCreateModal}
+                  title={isAr ? 'إذن تحويل مخزني جديد (TRN)' : 'New Transfer Order (TRN)'}
                   className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs shadow-xs transition cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>{isAr ? 'إذن تحويل مخزني جديد (TRN)' : 'New Transfer Order (TRN)'}</span>
+                  <span>{isAr ? 'تحويل جديد' : 'New Transfer'}</span>
                 </button>
               </div>
             </div>
@@ -1329,7 +1330,8 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                   <input
                     type="text"
-                    placeholder={isAr ? 'بحث برقم الإذن، أمر التشغيل، أو الصنف...' : 'Search TRN #, PO Ref, Item...'}
+                    title={isAr ? 'بحث برقم الإذن، أمر التشغيل، أو الصنف' : 'Search TRN #, PO Ref, or Item'}
+                    placeholder={isAr ? 'بحث بالإذن أو الصنف...' : 'Search TRN or item...'}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
@@ -1340,14 +1342,15 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   <select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value)}
+                    title={isAr ? 'تصفية حسب حالة اعتماد التحويل' : 'Filter by transfer verification status'}
                     className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
                   >
-                    <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-                    <option value="pending_admin_verification">{isAr ? '🟣 معلق (بانتظار اعتماد المسؤول العام)' : 'Pending Admin (Custom Date)'}</option>
-                    <option value="pending_custodian_verification">{isAr ? '🟡 بانتظار اعتماد مسؤول المستودع' : 'Pending Custodian'}</option>
-                    <option value="completed">{isAr ? '🟢 مكتمل ومستلم' : 'Completed'}</option>
-                    <option value="reversed">{isAr ? '🟣 ملغي ومسترجع إدارياً (Reversed)' : 'Reversed (Admin)'}</option>
-                    <option value="rejected">{isAr ? '🔴 مرفوض' : 'Rejected'}</option>
+                    <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+                    <option value="pending_admin_verification" title={isAr ? 'معلق (بانتظار اعتماد المسؤول العام - تاريخ مخصص)' : 'Pending Admin (Custom Date)'}>{isAr ? 'اعتماد الإدارة' : 'Pending Admin'}</option>
+                    <option value="pending_custodian_verification" title={isAr ? 'بانتظار اعتماد مسؤول المستودع' : 'Pending Custodian Verification'}>{isAr ? 'اعتماد الأمين' : 'Pending Custodian'}</option>
+                    <option value="completed" title={isAr ? 'مكتمل ومستلم' : 'Completed & Received'}>{isAr ? 'مكتمل' : 'Completed'}</option>
+                    <option value="reversed" title={isAr ? 'ملغي ومسترجع إدارياً (Reversed)' : 'Reversed (Admin)'}>{isAr ? 'معكوس' : 'Reversed'}</option>
+                    <option value="rejected" title={isAr ? 'مرفوض' : 'Rejected'}>{isAr ? 'مرفوض' : 'Rejected'}</option>
                   </select>
                 </div>
 
@@ -1355,9 +1358,10 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   <select
                     value={sourceWhFilter}
                     onChange={(e) => setSourceWhFilter(e.target.value)}
+                    title={isAr ? 'من: جميع المخازن' : 'From: All Warehouses'}
                     className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
                   >
-                    <option value="all">{isAr ? 'من: جميع المخازن' : 'From: All Warehouses'}</option>
+                    <option value="all">{isAr ? 'من: الكل' : 'From: All'}</option>
                     {warehouses.map((w) => (
                       <option key={w.id || w.code} value={w.id || w.code}>
                         {w.code ? `${w.code} - ` : ''}{isAr ? w.nameAr : w.nameEn || w.nameAr}
@@ -1370,9 +1374,10 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   <select
                     value={targetWhFilter}
                     onChange={(e) => setTargetWhFilter(e.target.value)}
+                    title={isAr ? 'إلى: جميع المخازن' : 'To: All Warehouses'}
                     className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
                   >
-                    <option value="all">{isAr ? 'إلى: جميع المخازن' : 'To: All Warehouses'}</option>
+                    <option value="all">{isAr ? 'إلى: الكل' : 'To: All'}</option>
                     {warehouses.map((w) => (
                       <option key={w.id || w.code} value={w.id || w.code}>
                         {w.code ? `${w.code} - ` : ''}{isAr ? w.nameAr : w.nameEn || w.nameAr}
@@ -1391,11 +1396,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
         <table className="w-full text-start border-collapse text-xs">
           <thead>
             <tr className="bg-slate-100/80 text-slate-700 font-bold border-b border-slate-200">
-              <th className="p-3 text-start">{isAr ? 'رقم الإذن والتاريخ' : 'TRN # & Date'}</th>
-              <th className="p-3 text-start">{isAr ? 'مسار التحويل (من ← إلى)' : 'Route (From ➔ To)'}</th>
-              <th className="p-3 text-start">{isAr ? 'البنود المحولة' : 'Transferred Items'}</th>
-              <th className="p-3 text-start">{isAr ? 'المسؤول والمحرر' : 'Handler'}</th>
-              <th className="p-3 text-start">{isAr ? 'حالة الاعتماد والعهدة' : 'Custody & Status'}</th>
+              <th className="p-3 text-start" title={isAr ? 'رقم الإذن والتاريخ' : 'TRN # & Date'}>{isAr ? 'الإذن والتاريخ' : 'TRN & Date'}</th>
+              <th className="p-3 text-start" title={isAr ? 'مسار التحويل (من ← إلى)' : 'Route (From → To)'}>{isAr ? 'المسار' : 'Route'}</th>
+              <th className="p-3 text-start" title={isAr ? 'البنود المحولة' : 'Transferred Items'}>{isAr ? 'البنود' : 'Items'}</th>
+              <th className="p-3 text-start" title={isAr ? 'المسؤول والمحرر' : 'Issued By & Handler'}>{isAr ? 'المحرر' : 'Handler'}</th>
+              <th className="p-3 text-start" title={isAr ? 'حالة الاعتماد والعهدة' : 'Custody & Status'}>{isAr ? 'الحالة' : 'Status'}</th>
               <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
             </tr>
           </thead>
@@ -1403,13 +1408,13 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
             {loading ? (
               <tr>
                 <td colSpan={6} className="p-12 text-center">
-                  <PeacockLoader size="lg" text={isAr ? 'جاري تحميل سجل التحويلات المخزنية...' : 'Loading Stock Transfers...'} />
+                  <PeacockLoader size="lg" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
                 </td>
               </tr>
             ) : filteredTransfers.length === 0 ? (
               <tr>
-                <td colSpan={6} className="p-8 text-center text-slate-400">
-                  {isAr ? 'لا توجد أذون تحويل مطابقة للبحث المحدد.' : 'No stock transfers found.'}
+                <td colSpan={6} className="p-8 text-center text-slate-400" title={isAr ? 'لا توجد أذون تحويل مطابقة للبحث المحدد.' : 'No stock transfers found matching your filters.'}>
+                  {isAr ? 'لا توجد تحويلات' : 'No transfers found'}
                 </td>
               </tr>
             ) : (
@@ -1520,16 +1525,22 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
                     <td className="p-3 align-top">
                       {isPendingAdmin && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-purple-50 text-purple-900 border border-purple-300 animate-pulse">
+                        <span
+                          title={isAr ? 'معلق: بانتظار اعتماد المسؤول العام' : 'Pending Admin Verification'}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-purple-50 text-purple-900 border border-purple-300 animate-pulse"
+                        >
                           <ShieldAlert className="h-3 w-3 text-purple-700" />
-                          <span>{isAr ? 'معلق: بانتظار اعتماد المسؤول العام' : 'Pending Admin Verification'}</span>
+                          <span>{isAr ? 'اعتماد الإدارة' : 'Pending Admin'}</span>
                         </span>
                       )}
                       {isPendingCustodian && (
                         <div>
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-900 border border-amber-300 animate-pulse">
+                          <span
+                            title={isAr ? 'بانتظار اعتماد أمين العهدة' : 'Awaiting Custodian Verification'}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-900 border border-amber-300 animate-pulse"
+                          >
                             <Clock className="h-3 w-3 text-amber-600" />
-                            <span>{isAr ? 'بانتظار اعتماد أمين العهدة' : 'Awaiting Custodian'}</span>
+                            <span>{isAr ? 'اعتماد الأمين' : 'Pending Custodian'}</span>
                           </span>
                           {trn.requiredVerifierId && (
                             <span className="text-[10px] text-slate-500 block mt-1 font-semibold">
@@ -1539,16 +1550,22 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                         </div>
                       )}
                       {isCompleted && !isReversed && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-300">
+                        <span
+                          title={isAr ? 'مكتمل ومستلم' : 'Completed & Received'}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-300"
+                        >
                           <CheckCircle2 className="h-3 w-3" />
-                          <span>{isAr ? 'مكتمل ومستلم' : 'Completed'}</span>
+                          <span>{isAr ? 'مكتمل' : 'Completed'}</span>
                         </span>
                       )}
                       {isReversed && (
                         <div>
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-purple-50 text-purple-800 border border-purple-300">
+                          <span
+                            title={isAr ? 'ملغي ومسترجع إدارياً' : 'Reversed (Admin)'}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-purple-50 text-purple-800 border border-purple-300"
+                          >
                             <RotateCcw className="h-3 w-3 text-purple-600" />
-                            <span>{isAr ? 'ملغي ومسترجع إدارياً' : 'Reversed (Admin)'}</span>
+                            <span>{isAr ? 'معكوس' : 'Reversed'}</span>
                           </span>
                           {trn.reversalReason && (
                             <span className="text-[10px] text-purple-700 block mt-1 font-medium truncate max-w-xs" title={trn.reversalReason}>
@@ -1588,6 +1605,10 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                               key: 'verify',
                               label:
                                 isGeneralAdmin && trn.requiredVerifierId && currentUserId !== trn.requiredVerifierId
+                                  ? (isAr ? 'اعتماد إداري' : 'Admin Approve')
+                                  : (isAr ? 'اعتماد' : 'Verify'),
+                              title:
+                                isGeneralAdmin && trn.requiredVerifierId && currentUserId !== trn.requiredVerifierId
                                   ? (isAr ? 'اعتماد كمسؤول عام (تجاوز)' : 'Admin Override Verification')
                                   : (isAr ? 'اعتماد واستلام التحويل' : 'Verify Transfer'),
                               icon: CheckCircle2,
@@ -1597,7 +1618,8 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                             },
                             {
                               key: 'reject',
-                              label: isAr ? 'رفض التحويل' : 'Reject Transfer',
+                              label: isAr ? 'رفض' : 'Reject',
+                              title: isAr ? 'رفض التحويل' : 'Reject Transfer',
                               icon: XCircle,
                               tone: 'danger',
                               hidden: !(canVerifyThisTrn && (isPendingAdmin || isPendingCustodian)),
@@ -1608,7 +1630,8 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                             },
                             {
                               key: 'view',
-                              label: isAr ? 'معاينة الإذن' : 'View Slip',
+                              label: isAr ? 'معاينة' : 'View',
+                              title: isAr ? 'معاينة الإذن' : 'View Slip',
                               icon: Eye,
                               tone: 'primary',
                               dividerBefore: Boolean(canVerifyThisTrn && (isPendingAdmin || isPendingCustodian)),
@@ -1616,19 +1639,22 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                             },
                             {
                               key: 'audit',
-                              label: isAr ? 'سجل التدقيق والاعتمادات' : 'Audit Trail',
+                              label: isAr ? 'سجل التدقيق' : 'Audit Trail',
+                              title: isAr ? 'سجل التدقيق والاعتمادات' : 'Audit Trail & Approvals',
                               icon: History,
                               onClick: () => setAuditData(trn),
                             },
                             {
                               key: 'print',
-                              label: isAr ? 'طباعة إذن التحويل' : 'Print Voucher',
+                              label: isAr ? 'طباعة' : 'Print',
+                              title: isAr ? 'طباعة إذن التحويل' : 'Print Transfer Voucher',
                               icon: Printer,
                               onClick: () => handleTriggerPrint(trn),
                             },
                             {
                               key: 'reverse',
-                              label: isAr ? 'إلغاء وعكس التحويل إدارياً' : 'Admin Reversal',
+                              label: isAr ? 'عكس التحويل' : 'Reverse',
+                              title: isAr ? 'إلغاء وعكس التحويل إدارياً' : 'Admin Reversal',
                               icon: ShieldAlert,
                               tone: 'purple',
                               dividerBefore: true,
@@ -1661,11 +1687,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                     className="text-sm font-extrabold text-slate-900"
                     title={
                       isAr
-                        ? 'نقل الخامات ومستلزمات الإنتاج مع التحقق من عهدة المستودعات'
-                        : 'Inter-warehouse movement with designated custodian verification'
+                        ? 'تحويل مخزني جديد (TRN) — نقل الخامات ومستلزمات الإنتاج مع التحقق من عهدة المستودعات'
+                        : 'New Stock Transfer (TRN) — Inter-warehouse movement with designated custodian verification'
                     }
                   >
-                    {isAr ? 'تحويل مخزني جديد (TRN)' : 'New Stock Transfer (TRN)'}
+                    {isAr ? 'تحويل جديد' : 'New Transfer'}
                   </h3>
                 </div>
               </div>
@@ -1683,8 +1709,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 {/* Source WH Card */}
                 <div className="md:col-span-5 space-y-1.5">
                   <div className="flex justify-between items-center">
-                    <label className="block text-[11px] font-bold text-slate-700">
-                      {isAr ? 'المخزن المنصرف منه (المصدر): *' : 'Source Warehouse: *'}
+                    <label
+                      className="block text-[11px] font-bold text-slate-700"
+                      title={isAr ? 'المخزن المنصرف منه (المصدر)' : 'Source Warehouse'}
+                    >
+                      {isAr ? 'المخزن المصدر *' : 'Source WH *'}
                     </label>
                     {sourceCustodianId && (
                       <span className="text-[10px] text-slate-500 font-semibold flex items-center gap-1">
@@ -1730,8 +1759,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 {/* Target WH Card */}
                 <div className="md:col-span-5 space-y-1.5">
                   <div className="flex justify-between items-center">
-                    <label className="block text-[11px] font-bold text-slate-700">
-                      {isAr ? 'المخزن المحول إليه (الوجهة): *' : 'Destination Warehouse: *'}
+                    <label
+                      className="block text-[11px] font-bold text-slate-700"
+                      title={isAr ? 'المخزن المحول إليه (الوجهة)' : 'Destination Warehouse'}
+                    >
+                      {isAr ? 'المخزن الوجهة *' : 'Target WH *'}
                     </label>
                     {targetCustodianId && (
                       <span className="text-[10px] text-slate-500 font-semibold flex items-center gap-1">
@@ -1770,8 +1802,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
               {/* Transfer Date Input */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'تاريخ التحويل / الصرف:' : 'Transfer Date:'}
+                <label
+                  className="block text-[11px] font-bold text-slate-700 mb-1"
+                  title={isAr ? 'تاريخ التحويل / الصرف' : 'Transfer / Issue Date'}
+                >
+                  {isAr ? 'تاريخ التحويل' : 'Transfer Date'}
                 </label>
                 <input
                   type="date"
@@ -1784,16 +1819,21 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
               {/* Non-Today Date Verification Notice */}
               {isDateDifferentFromToday && (
-                <div className="p-3.5 bg-purple-50 rounded-2xl border-2 border-purple-300 flex items-start gap-3 text-xs text-purple-950 animate-in fade-in">
-                  <ShieldAlert className="h-5 w-5 text-purple-700 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-extrabold block text-purple-900 text-xs mb-0.5">
-                      {isAr ? 'تنبيه: تاريخ التحويل يختلف عن تاريخ اليوم' : 'Notice: Custom Transfer Date Detected'}
+                <div
+                  title={
+                    isAr
+                      ? `نظراً لأن تاريخ التحويل المحدد (${transferDate}) يختلف عن تاريخ اليوم (${todayIso})، سيتم تعليق الإذن ووضعه في حالة "بانتظار اعتماد المسؤول العام" (General Admin Approval) حصراً.`
+                      : `Because the transfer date (${transferDate}) differs from today (${todayIso}), this document will be placed on hold under "Pending General Admin Verification" exclusively.`
+                  }
+                  className="p-3 bg-purple-50 rounded-2xl border-2 border-purple-300 flex items-center gap-2.5 text-xs text-purple-950 animate-in fade-in"
+                >
+                  <ShieldAlert className="h-4 w-4 text-purple-700 shrink-0" />
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-extrabold text-purple-900">
+                      {isAr ? 'تاريخ مخصص — اعتماد الإدارة' : 'Custom Date — Admin Approval'}
                     </span>
-                    <span className="leading-relaxed">
-                      {isAr
-                        ? `نظراً لأن تاريخ التحويل المحدد (${transferDate}) يختلف عن تاريخ اليوم (${todayIso})، سيتم تعليق الإذن ووضعه في حالة "بانتظار اعتماد المسؤول العام" (General Admin Approval) حصراً.`
-                        : `Because the transfer date (${transferDate}) differs from today (${todayIso}), this document will be placed on hold under "Pending General Admin Verification" exclusively.`}
+                    <span className="text-[11px] text-purple-800 font-mono">
+                      ({transferDate} ≠ {todayIso})
                     </span>
                   </div>
                 </div>
@@ -1801,34 +1841,38 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
               {/* Custodian Verification Notice (if date is today and verifier is required) */}
               {!isDateDifferentFromToday && previewVerifierId && !isGeneralAdmin && (
-                <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900 animate-in fade-in">
-                  <UserCheck className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-bold block">
-                      {isAr ? `يتطلب اعتماد أمين العهدة (${previewVerifierRoleDesc}):` : 'Custodian Verification Required:'}
-                    </span>
-                    <span>
-                      {isAr
-                        ? `سينتقل هذا الإذن إلى حالة "بانتظار اعتماد: ${getUserName(previewVerifierId)}" لفحص وعد الكميات قبل تفعيل نقل الرصيد المخزني.`
-                        : `This transfer will require verification by ${getUserName(previewVerifierId)} before updating live balances.`}
-                    </span>
-                  </div>
+                <div
+                  title={
+                    isAr
+                      ? `يتطلب اعتماد أمين العهدة (${previewVerifierRoleDesc}): سينتقل هذا الإذن إلى حالة "بانتظار اعتماد: ${getUserName(previewVerifierId)}" لفحص وعد الكميات قبل تفعيل نقل الرصيد المخزني.`
+                      : `Custodian Verification Required: This transfer will require verification by ${getUserName(previewVerifierId)} before updating live balances.`
+                  }
+                  className="p-2.5 bg-amber-50 rounded-2xl border border-amber-200 flex items-center gap-2 text-xs text-amber-900 animate-in fade-in"
+                >
+                  <UserCheck className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span className="font-bold">
+                    {isAr ? 'اعتماد الأمين:' : 'Custodian:'} {getUserName(previewVerifierId)}
+                  </span>
                 </div>
               )}
 
               {/* Line Items Table */}
               <div className="space-y-2">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs font-extrabold text-slate-900">
-                    {isAr ? 'الأصناف والخامات المحولة:' : 'Transfer Items & Quantities:'}
+                  <span
+                    className="text-xs font-extrabold text-slate-900"
+                    title={isAr ? 'الأصناف والخامات المحولة' : 'Transfer Items & Quantities'}
+                  >
+                    {isAr ? 'الأصناف المحولة' : 'Transfer Items'}
                   </span>
                   <button
                     type="button"
                     onClick={handleAddLine}
+                    title={isAr ? 'إضافة خامة / صنف' : 'Add Material / Item'}
                     className="inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'إضافة خامة / صنف' : 'Add Item'}</span>
+                    <span>{isAr ? 'إضافة صنف' : 'Add Item'}</span>
                   </button>
                 </div>
 
@@ -1847,8 +1891,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           {/* Item Master Select */}
                           <div>
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                              {isAr ? 'الخامة / الصنف: *' : 'Item: *'}
+                            <label
+                              className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                              title={isAr ? 'الخامة / الصنف' : 'Raw Material / Item'}
+                            >
+                              {isAr ? 'الصنف *' : 'Item *'}
                             </label>
                             <SearchableSelect
                               value={line.itemId}
@@ -1860,7 +1907,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                                   label: item.nameAr,
                                   sublabel: item.code || item.id,
                                 }))}
-                              placeholder={isAr ? '-- اختر الخامة --' : '-- Select Item --'}
+                              placeholder={isAr ? 'اختر الصنف...' : 'Select item...'}
                               isAr={isAr}
                               required
                             />
@@ -1868,15 +1915,18 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
                           {/* Variation Select (Explicit selection mandatory) */}
                           <div>
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                              {isAr ? 'التنوع والمواصفة: *' : 'Variant / Specs: *'}
+                            <label
+                              className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                              title={isAr ? 'التنوع والمواصفة' : 'Variant / Specifications'}
+                            >
+                              {isAr ? 'التنوع *' : 'Variant *'}
                             </label>
                             <VariantComboBox
                               variations={variations}
                               value={line.variantCode}
                               disabled={!line.itemId}
                               onChange={(val) => handleVariantSelect(idx, val)}
-                              placeholder={isAr ? '-- اختر التنوع والمواصفة --' : '-- Select Variant --'}
+                              placeholder={isAr ? 'اختر التنوع...' : 'Select variant...'}
                               returnKey="variantCode"
                               isAr={isAr}
                               size="sm"
@@ -1887,8 +1937,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                           {/* Source Available Stock Badge with Origin Indicator */}
                           <div className="flex flex-col justify-center">
                             <div className="flex items-center justify-between gap-1">
-                              <span className="text-[10px] font-bold text-slate-500">
-                                {isAr ? 'الرصيد المتاح في مخزن الصرف:' : 'Available in Source WH:'}
+                              <span
+                                className="text-[10px] font-bold text-slate-500"
+                                title={isAr ? 'الرصيد المتاح في مخزن الصرف' : 'Available Stock in Source Warehouse'}
+                              >
+                                {isAr ? 'الرصيد المتاح' : 'Available Stock'}
                               </span>
                               {line.variantCode && (
                                 <StockOriginBadge source={stockOriginSource} isAr={isAr} />
@@ -1903,8 +1956,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                         {/* Quantities & Lot Grid (12-Col Responsive: Qty Small, Qty Large, Lot FIFO, Trash) */}
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1 border-t border-slate-200/60 items-end">
                           <div className="sm:col-span-3">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                              {isAr ? `الكمية بالوحدة الصغرى (${line.smallUnit}): *` : `Qty (${line.smallUnit}): *`}
+                            <label
+                              className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                              title={isAr ? `الكمية بالوحدة الصغرى (${line.smallUnit})` : `Quantity in small unit (${line.smallUnit})`}
+                            >
+                              {isAr ? `الكمية (${line.smallUnit}) *` : `Qty (${line.smallUnit}) *`}
                             </label>
                             <input
                               type="number"
@@ -1919,8 +1975,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                           </div>
 
                           <div className="sm:col-span-3">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                              {isAr ? `الكمية بالوحدة الكبرى (${line.largeUnitName}):` : `Large Unit Qty:`}
+                            <label
+                              className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                              title={isAr ? `الكمية بالوحدة الكبرى (${line.largeUnitName})` : `Quantity in large unit (${line.largeUnitName})`}
+                            >
+                              {isAr ? `كبرى (${line.largeUnitName})` : 'Large Qty'}
                             </label>
                             <input
                               type="number"
@@ -1935,11 +1994,17 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
                           {/* Lot Number Dropdown with FIFO Auto-Suggestion */}
                           <div className="sm:col-span-5">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5 flex items-center justify-between">
-                              <span>{isAr ? 'رقم اللوط / التشغيلة (FIFO):' : 'Lot Number (FIFO):'}</span>
+                            <label
+                              className="block text-[10px] font-bold text-slate-600 mb-0.5 flex items-center justify-between"
+                              title={isAr ? 'رقم اللوط / التشغيلة (اقتراح تلقائي FIFO)' : 'Lot / Batch Number (FIFO auto-pick)'}
+                            >
+                              <span>{isAr ? 'رقم اللوط' : 'Lot #'}</span>
                               {activeLots.length > 0 && line.lotNumber === activeLots[0].lotNumber && (
-                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/70 px-1.5 py-0.2 rounded">
-                                  {isAr ? '✓ اقتراح FIFO' : '✓ FIFO Pick'}
+                                <span
+                                  title={isAr ? 'اقتراح FIFO تلقائي (الأقدم أولاً)' : 'Suggested FIFO pick (oldest first)'}
+                                  className="text-[10px] font-bold text-emerald-700 bg-emerald-100/70 px-1.5 py-0.2 rounded"
+                                >
+                                  FIFO
                                 </span>
                               )}
                             </label>
@@ -1949,10 +2014,10 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                               onChange={(e) => handleLotSelect(idx, e.target.value)}
                               className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-mono text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none disabled:opacity-50"
                             >
-                              <option value="">{isAr ? '-- اختر رقم اللوط --' : '-- Select Lot --'}</option>
+                              <option value="">{isAr ? 'اختر اللوط' : 'Select Lot'}</option>
                               {activeLots.map((l, lIdx) => (
                                 <option key={l.lotNumber} value={l.lotNumber}>
-                                  {lIdx === 0 ? '⭐ FIFO: ' : ''}{formatLotLabel(l, isAr)}
+                                  {lIdx === 0 ? 'FIFO: ' : ''}{formatLotLabel(l, isAr)}
                                 </option>
                               ))}
                             </select>
@@ -1977,40 +2042,46 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-1.5">
                                 <Tag className="h-3.5 w-3.5 text-indigo-700 shrink-0" />
-                                <span className="font-bold text-indigo-950">
-                                  {isAr ? 'بيانات اللوط (Metadata):' : 'Lot Metadata:'}
+                                <span
+                                  className="font-bold text-indigo-950"
+                                  title={isAr ? 'بيانات اللوط (Metadata)' : 'Lot Metadata'}
+                                >
+                                  {isAr ? 'بيانات اللوط' : 'Lot Details'}
                                 </span>
                                 <span className="font-mono font-extrabold text-indigo-700 bg-white px-1.5 py-0.5 rounded border border-indigo-200">
                                   {line.lotNumber}
                                 </span>
                               </div>
-                              <span className="font-mono font-bold text-slate-700">
-                                {isAr ? 'تكلفة الوحدة الواردة:' : 'Inward Cost:'} <strong className="text-emerald-700">{line.unitPrice || 0} {line.currency || 'EGP'}</strong>
+                              <span
+                                className="font-mono font-bold text-slate-700"
+                                title={isAr ? 'تكلفة الوحدة الواردة' : 'Inward Unit Cost'}
+                              >
+                                {isAr ? 'التكلفة:' : 'Unit Cost:'} <strong className="text-emerald-700">{line.unitPrice || 0} {line.currency || 'EGP'}</strong>
                               </span>
                             </div>
 
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px] text-slate-600 pt-1 border-t border-indigo-100">
                               {line.supplierName && (
                                 <div>
-                                  <span className="text-slate-400 block">{isAr ? 'المورد:' : 'Supplier:'}</span>
+                                  <span className="text-slate-400 block">{isAr ? 'المورد' : 'Supplier'}</span>
                                   <span className="font-semibold text-slate-800 truncate block">{line.supplierName}</span>
                                 </div>
                               )}
                               {line.receivedDate && (
                                 <div>
-                                  <span className="text-slate-400 block">{isAr ? 'تاريخ الورود:' : 'Inward Date:'}</span>
+                                  <span className="text-slate-400 block" title={isAr ? 'تاريخ الورود' : 'Inward Date'}>{isAr ? 'الورود' : 'Received'}</span>
                                   <span className="font-mono font-semibold text-slate-800">{line.receivedDate}</span>
                                 </div>
                               )}
                               {line.supplierBatchNo && (
                                 <div>
-                                  <span className="text-slate-400 block">{isAr ? 'تشغيلة المورد:' : 'Supplier Batch:'}</span>
+                                  <span className="text-slate-400 block" title={isAr ? 'تشغيلة المورد' : 'Supplier Batch'}>{isAr ? 'التشغيلة' : 'Batch'}</span>
                                   <span className="font-mono font-semibold text-slate-800">{line.supplierBatchNo}</span>
                                 </div>
                               )}
                               {line.expiryDate && (
                                 <div>
-                                  <span className="text-slate-400 block">{isAr ? 'الصلاحية:' : 'Expiry:'}</span>
+                                  <span className="text-slate-400 block">{isAr ? 'الصلاحية' : 'Expiry'}</span>
                                   <span className="font-mono font-semibold text-slate-800">{line.expiryDate}</span>
                                 </div>
                               )}
@@ -2026,12 +2097,15 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
               {/* Production Order Ref & Remarks */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'رقم أمر التشغيل / أمر الإنتاج (إن وجد):' : 'Production Order Reference:'}
+                  <label
+                    className="block text-[11px] font-bold text-slate-700 mb-1"
+                    title={isAr ? 'رقم أمر التشغيل / أمر الإنتاج (إن وجد)' : 'Production / Work Order Reference (if any)'}
+                  >
+                    {isAr ? 'أمر التشغيل' : 'Work Order Ref'}
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. MO-202608-01"
+                    placeholder="MO-202608-01"
                     value={productionOrderRef}
                     onChange={(e) => setProductionOrderRef(e.target.value)}
                     className="w-full p-2 bg-white border border-slate-300 rounded-xl font-mono text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
@@ -2039,12 +2113,16 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'ملاحظات وتوجيهات النقل:' : 'Transfer Remarks & Notes:'}
+                  <label
+                    className="block text-[11px] font-bold text-slate-700 mb-1"
+                    title={isAr ? 'ملاحظات وتوجيهات النقل' : 'Transfer Remarks & Notes'}
+                  >
+                    {isAr ? 'ملاحظات' : 'Notes'}
                   </label>
                   <input
                     type="text"
-                    placeholder={isAr ? 'ملاحظات تسليم الوردية أو أمر الصرف...' : 'Handover remarks...'}
+                    title={isAr ? 'ملاحظات تسليم الوردية أو أمر الصرف' : 'Handover or issue remarks'}
+                    placeholder={isAr ? 'ملاحظات النقل...' : 'Remarks...'}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
@@ -2065,10 +2143,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 <button
                   type="submit"
                   disabled={isSavingTransfer}
+                  title={isAr ? 'حفظ وتأكيد إذن التحويل' : 'Submit Transfer Order'}
                   className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>{isAr ? 'حفظ وتأكيد إذن التحويل' : 'Submit Transfer Order'}</span>
+                  <span>{isAr ? 'حفظ التحويل' : 'Submit'}</span>
                 </button>
               </div>
             </form>
@@ -2085,28 +2164,49 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 <CheckCircle2 className="h-6 w-6" />
               </div>
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">
+                <h3
+                  className="text-sm font-extrabold text-slate-900"
+                  title={
+                    verifyModalTransfer.status === 'pending_admin_verification'
+                      ? (isAr ? 'اعتماد المسؤول العام للتحويل (تاريخ مخصص)' : 'General Admin Transfer Approval (Custom Date)')
+                      : (isAr ? 'اعتماد واستلام التحويل المخزني' : 'Verify & Complete Stock Transfer')
+                  }
+                >
                   {verifyModalTransfer.status === 'pending_admin_verification'
-                    ? (isAr ? 'اعتماد المسؤول العام للتحويل (تاريخ مخصص)' : 'General Admin Transfer Approval')
-                    : (isAr ? 'اعتماد واستلام التحويل المخزني' : 'Verify & Complete Transfer')}
+                    ? (isAr ? 'اعتماد الإدارة' : 'Admin Approve')
+                    : (isAr ? 'اعتماد التحويل' : 'Verify Transfer')}
                 </h3>
                 <span className="text-xs text-slate-500 font-mono">{verifyModalTransfer.id}</span>
               </div>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p
+              className="text-xs text-slate-600 leading-relaxed"
+              title={
+                isAr
+                  ? `هل قمت بفحص ومطابقة بيانات التحويل من "${getWarehouseName(verifyModalTransfer.sourceWarehouse)}" إلى "${getWarehouseName(verifyModalTransfer.targetWarehouse)}"، وتأكيد تفعيل حركة المخزن؟`
+                  : `Have you verified the transfer details from ${getWarehouseName(verifyModalTransfer.sourceWarehouse)} to ${getWarehouseName(verifyModalTransfer.targetWarehouse)}?`
+              }
+            >
               {isAr
-                ? `هل قمت بفحص ومطابقة بيانات التحويل من "${getWarehouseName(verifyModalTransfer.sourceWarehouse)}" إلى "${getWarehouseName(verifyModalTransfer.targetWarehouse)}"، وتأكيد تفعيل حركة المخزن؟`
-                : `Have you verified the transfer details from ${getWarehouseName(verifyModalTransfer.sourceWarehouse)} to ${getWarehouseName(verifyModalTransfer.targetWarehouse)}?`}
+                ? `تأكيد التحويل: ${getWarehouseName(verifyModalTransfer.sourceWarehouse)} ← ${getWarehouseName(verifyModalTransfer.targetWarehouse)}`
+                : `Confirm transfer: ${getWarehouseName(verifyModalTransfer.sourceWarehouse)} → ${getWarehouseName(verifyModalTransfer.targetWarehouse)}`}
             </p>
 
             {isGeneralAdmin && verifyModalTransfer.requiredVerifierId && currentUserId !== verifyModalTransfer.requiredVerifierId && (
-              <div className="p-2.5 bg-indigo-50 rounded-xl border border-indigo-200 text-xs text-indigo-900 font-semibold flex items-center gap-1.5">
+              <div
+                title={
+                  isAr
+                    ? `إجراء اعتماد استثنائي بصلاحية المسؤول العام نيابة عن (${getUserName(verifyModalTransfer.requiredVerifierId)})`
+                    : `General Admin Override: Approving on behalf of ${getUserName(verifyModalTransfer.requiredVerifierId)}`
+                }
+                className="p-2.5 bg-indigo-50 rounded-xl border border-indigo-200 text-xs text-indigo-900 font-semibold flex items-center gap-1.5"
+              >
                 <ShieldCheck className="h-4 w-4 text-indigo-600 shrink-0" />
                 <span>
                   {isAr
-                    ? `إجراء اعتماد استثنائي بصلاحية المسؤول العام نيابة عن (${getUserName(verifyModalTransfer.requiredVerifierId)})`
-                    : `General Admin Override: Approving on behalf of ${getUserName(verifyModalTransfer.requiredVerifierId)}`}
+                    ? `تجاوز إداري (${getUserName(verifyModalTransfer.requiredVerifierId)})`
+                    : `Admin Override (${getUserName(verifyModalTransfer.requiredVerifierId)})`}
                 </span>
               </div>
             )}
@@ -2139,10 +2239,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
               <button
                 type="button"
                 onClick={handleVerifyTransfer}
+                title={isAr ? 'تأكيد الاعتماد ونقل الرصيد' : 'Confirm Verification & Complete'}
                 className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5"
               >
                 <CheckCircle2 className="h-4 w-4" />
-                <span>{isAr ? 'تأكيد الاعتماد ونقل الرصيد' : 'Confirm & Complete'}</span>
+                <span>{isAr ? 'تأكيد الاعتماد' : 'Confirm'}</span>
               </button>
             </div>
           </div>
@@ -2158,20 +2259,27 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 <XCircle className="h-6 w-6" />
               </div>
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">
-                  {isAr ? 'رفض طلب التحويل المخزني' : 'Reject Stock Transfer'}
+                <h3
+                  className="text-sm font-extrabold text-slate-900"
+                  title={isAr ? 'رفض طلب التحويل المخزني' : 'Reject Stock Transfer Request'}
+                >
+                  {isAr ? 'رفض التحويل' : 'Reject Transfer'}
                 </h3>
                 <span className="text-xs text-slate-500 font-mono">{rejectModalTransfer.id}</span>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                {isAr ? 'سبب الرفض (إلزامي): *' : 'Reason for Rejection: *'}
+              <label
+                className="block text-xs font-bold text-slate-700 mb-1"
+                title={isAr ? 'سبب الرفض (إلزامي)' : 'Reason for Rejection (Mandatory)'}
+              >
+                {isAr ? 'سبب الرفض *' : 'Rejection Reason *'}
               </label>
               <textarea
                 rows={3}
-                placeholder={isAr ? 'مثال: وجود عجز في الكمية، تلف أثناء النقل، مواصفة غير مطابقة...' : 'e.g. Quantity discrepancy, damaged in transit...'}
+                title={isAr ? 'مثال: وجود عجز في الكمية، تلف أثناء النقل، مواصفة غير مطابقة' : 'e.g. Quantity discrepancy, damaged in transit'}
+                placeholder={isAr ? 'اكتب سبب الرفض...' : 'Enter reason...'}
                 value={rejectionReason}
                 onChange={(e) => setRejectionReason(e.target.value)}
                 className="w-full p-2 bg-white border border-rose-300 rounded-xl text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-rose-500 focus:outline-none"
@@ -2191,9 +2299,10 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 type="button"
                 disabled={!rejectionReason.trim()}
                 onClick={handleRejectTransfer}
+                title={isAr ? 'تأكيد رفض طلب التحويل' : 'Confirm Transfer Rejection'}
                 className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-50"
               >
-                {isAr ? 'تأكيد الرفض' : 'Confirm Rejection'}
+                {isAr ? 'تأكيد الرفض' : 'Confirm Reject'}
               </button>
             </div>
           </div>
@@ -2207,7 +2316,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                  <span>{isAr ? 'تفاصيل إذن التحويل' : 'Transfer Details'}</span>
+                  <span>{isAr ? 'تفاصيل التحويل' : 'Transfer Details'}</span>
                   <span className="font-mono text-indigo-700 font-extrabold">{viewingTransfer.id}</span>
                 </h3>
                 <span className="text-xs text-slate-500">{viewingTransfer.transferDate}</span>
@@ -2230,19 +2339,19 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
             <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs">
               <div>
-                <span className="text-slate-400 block">{isAr ? 'المخزن المصدر:' : 'Source WH:'}</span>
+                <span className="text-slate-400 block" title={isAr ? 'المخزن المصدر' : 'Source Warehouse'}>{isAr ? 'المصدر' : 'Source WH'}</span>
                 <span className="font-bold text-slate-900">{getWarehouseName(viewingTransfer.sourceWarehouse)}</span>
               </div>
               <div>
-                <span className="text-slate-400 block">{isAr ? 'المخزن المستلم:' : 'Target WH:'}</span>
+                <span className="text-slate-400 block" title={isAr ? 'المخزن المستلم' : 'Target Warehouse'}>{isAr ? 'الوجهة' : 'Target WH'}</span>
                 <span className="font-bold text-slate-900">{getWarehouseName(viewingTransfer.targetWarehouse)}</span>
               </div>
               <div>
-                <span className="text-slate-400 block">{isAr ? 'المسؤول / محرر الإذن:' : 'Issued By:'}</span>
+                <span className="text-slate-400 block" title={isAr ? 'المسؤول / محرر الإذن' : 'Issued By'}>{isAr ? 'المحرر' : 'Issued By'}</span>
                 <span className="font-bold text-slate-900">{viewingTransfer.issuedBy}</span>
               </div>
               <div>
-                <span className="text-slate-400 block">{isAr ? 'أمر التشغيل / الإنتاج:' : 'Production Order:'}</span>
+                <span className="text-slate-400 block" title={isAr ? 'أمر التشغيل / الإنتاج' : 'Production Order'}>{isAr ? 'أمر التشغيل' : 'Work Order'}</span>
                 <span className="font-mono font-bold text-slate-900">{viewingTransfer.productionOrderRef || '-'}</span>
               </div>
             </div>
@@ -2252,9 +2361,9 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 <thead>
                   <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
                     <th className="p-2 text-start">#</th>
-                    <th className="p-2 text-start">{isAr ? 'الصنف والتنوع' : 'Item & Variant'}</th>
-                    <th className="p-2 text-center">{isAr ? 'الكمية المحولة' : 'Transferred Qty'}</th>
-                    <th className="p-2 text-start">{isAr ? 'رقم اللوط / التشغيلة' : 'Lot / Batch #'}</th>
+                    <th className="p-2 text-start" title={isAr ? 'الصنف والتنوع' : 'Item & Variant'}>{isAr ? 'الصنف' : 'Item'}</th>
+                    <th className="p-2 text-center" title={isAr ? 'الكمية المحولة' : 'Transferred Qty'}>{isAr ? 'الكمية' : 'Qty'}</th>
+                    <th className="p-2 text-start" title={isAr ? 'رقم اللوط / التشغيلة' : 'Lot / Batch #'}>{isAr ? 'رقم اللوط' : 'Lot #'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -2297,9 +2406,12 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
         <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+              <h3
+                className="text-sm font-extrabold text-slate-900 flex items-center gap-2"
+                title={isAr ? 'سجل التدقيق والحركات' : 'Audit Trail & History'}
+              >
                 <History className="h-4 w-4 text-indigo-600" />
-                <span>{isAr ? 'سجل التدقيق والحركات' : 'Audit Trail'}</span>
+                <span>{isAr ? 'سجل التدقيق' : 'Audit Trail'}</span>
                 <span className="font-mono text-indigo-700 font-extrabold">{auditData.id}</span>
               </h3>
               <button onClick={() => setAuditData(null)} className="text-slate-400 hover:text-slate-700">
@@ -2489,11 +2601,17 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   <ShieldAlert className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm sm:text-base text-slate-900">
-                    {isAr ? 'إجراء محظور - وجود حركات لاحقة مرتبطة بالتحويل' : 'Action Blocked - Downstream Dependencies'}
+                  <h3
+                    className="font-extrabold text-sm sm:text-base text-slate-900"
+                    title={isAr ? 'إجراء محظور - وجود حركات لاحقة مرتبطة بالتحويل' : 'Action Blocked - Downstream Dependencies'}
+                  >
+                    {isAr ? 'إجراء محظور' : 'Action Blocked'}
                   </h3>
-                  <span className="text-[11px] text-rose-600 font-bold">
-                    {isAr ? 'قاعدة الأسبقية الصارمة (Strict Dependency Blocker - LIFO)' : 'Strict LIFO Cascade Policy Active'}
+                  <span
+                    className="text-[11px] text-rose-600 font-bold"
+                    title={isAr ? 'قاعدة الأسبقية الصارمة (Strict Dependency Blocker - LIFO)' : 'Strict LIFO Cascade Policy Active'}
+                  >
+                    {isAr ? 'تسلسل LIFO الإلزامي' : 'Strict LIFO Policy'}
                   </span>
                 </div>
               </div>
@@ -2512,16 +2630,19 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
             {/* Visual Cascade Tree */}
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
-              <div className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+              <div
+                className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5"
+                title={isAr ? 'مسار الارتباط المخزني التابع' : 'Downstream Dependency Chain'}
+              >
                 <GitBranch className="h-4 w-4 text-indigo-600" />
-                <span>{isAr ? 'مسار الارتباط المخزني التابع:' : 'Downstream Dependency Chain:'}</span>
+                <span>{isAr ? 'الحركات التابعة' : 'Dependencies'}</span>
               </div>
 
               <div className="space-y-1.5 text-xs font-mono">
                 {/* Transfer Level */}
                 <div className="flex items-center gap-2 p-2 bg-white rounded-xl border border-slate-200 shadow-2xs">
                   <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded text-[10px] font-bold">
-                    {isAr ? 'إذن تحويل' : 'Transfer'}
+                    {isAr ? 'تحويل' : 'Transfer'}
                   </span>
                   <span className="font-bold text-slate-900">{adminDependencyModal.transfer.id}</span>
                   <span className="text-slate-500 font-sans">
@@ -2534,7 +2655,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   <CornerDownRight className="h-3.5 w-3.5" />
                   <div className="flex-1 flex items-center gap-2 p-2 bg-white rounded-xl border border-slate-200 text-slate-600 shadow-2xs">
                     <span className="px-1.5 py-0.5 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded text-[10px] font-bold font-sans">
-                      {isAr ? 'مخزن الاستلام' : 'Target Warehouse'}
+                      {isAr ? 'الوجهة' : 'Target WH'}
                     </span>
                     <span className="font-sans text-xs font-bold text-slate-800">{getWarehouseName(adminDependencyModal.transfer.targetWarehouse)}</span>
                   </div>
@@ -2566,15 +2687,22 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                               }));
                               setAdminDependencyModal({ open: false, transfer: null, blockers: [], details: '' });
                             }}
+                            title={
+                              b.navTab === 'liquid_tanks'
+                                ? (isAr ? 'الانتقال لتانكات الخلط' : 'Go to Liquid Tanks')
+                                : b.navTab === 'work_orders'
+                                ? (isAr ? `الانتقال لأمر تشغيل #${b.orderNumber || ''}` : `Go to Work Order #${b.orderNumber || ''}`)
+                                : (isAr ? 'الانتقال للتحويلات' : 'Go to Transfers')
+                            }
                             className="px-2.5 py-1 bg-white hover:bg-rose-100 text-rose-900 border border-rose-300 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
                           >
                             <ExternalLink className="h-3 w-3" />
                             <span>
                               {b.navTab === 'liquid_tanks'
-                                ? (isAr ? 'الانتقال لتانكات الخلط' : 'Go to Liquid Tanks')
+                                ? (isAr ? 'فتح التانكات' : 'Open Tanks')
                                 : b.navTab === 'work_orders'
-                                ? (isAr ? `الانتقال لأمر تشغيل #${b.orderNumber || ''}` : `Go to Work Order #${b.orderNumber || ''}`)
-                                : (isAr ? 'الانتقال للتحويلات' : 'Go to Transfers')}
+                                ? (isAr ? `أمر #${b.orderNumber || ''}` : `WO #${b.orderNumber || ''}`)
+                                : (isAr ? 'التحويلات' : 'Transfers')}
                             </span>
                           </button>
                         </div>
@@ -2589,9 +2717,10 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
               <button
                 type="button"
                 onClick={() => setAdminDependencyModal({ open: false, transfer: null, blockers: [], details: '' })}
+                title={isAr ? 'فهمت، إغلاق النافذة' : 'Understood, Close'}
                 className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
               >
-                {isAr ? 'فهمت، إغلاق النافذة' : 'Understood, Close'}
+                {isAr ? 'إغلاق' : 'Close'}
               </button>
             </div>
           </div>
@@ -2608,11 +2737,17 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   <RotateCcw className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm sm:text-base text-slate-900">
-                    {isAr ? 'تأكيد إلغاء التحويل واسترجاع الرصيد المخزني' : 'Confirm Admin Transfer Reversal'}
+                  <h3
+                    className="font-extrabold text-sm sm:text-base text-slate-900"
+                    title={isAr ? 'تأكيد إلغاء التحويل واسترجاع الرصيد المخزني' : 'Confirm Admin Transfer Reversal'}
+                  >
+                    {isAr ? 'تأكيد عكس التحويل' : 'Confirm Reversal'}
                   </h3>
-                  <span className="text-[11px] text-purple-700 font-bold">
-                    {isAr ? 'إعادة الخامات لمخزن الصرف وخصمها من المستلم' : 'Rollback Stock to Source Warehouse'}
+                  <span
+                    className="text-[11px] text-purple-700 font-bold"
+                    title={isAr ? 'إعادة الخامات لمخزن الصرف وخصمها من المستلم' : 'Rollback Stock to Source Warehouse'}
+                  >
+                    {isAr ? 'استرجاع للمصدر' : 'Rollback to Source'}
                   </span>
                 </div>
               </div>
@@ -2641,8 +2776,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
             {/* Lines To Rollback */}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-bold text-slate-700 flex items-center justify-between">
-                <span>{isAr ? 'البنود المسترجعة إلى مخزن الصرف:' : 'Items Returned to Source Warehouse:'}</span>
+              <div
+                className="text-[11px] font-bold text-slate-700 flex items-center justify-between"
+                title={isAr ? 'البنود المسترجعة إلى مخزن الصرف' : 'Items Returned to Source Warehouse'}
+              >
+                <span>{isAr ? 'البنود المسترجعة' : 'Items to Rollback'}</span>
                 <span className="font-mono text-purple-700 text-[10px]">
                   ({adminReversalModal.linesToRollback.length} {isAr ? 'بنود' : 'items'})
                 </span>
@@ -2664,15 +2802,19 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
             {/* Mandatory Reason */}
             <div className="space-y-1.5">
-              <label className="block font-bold text-slate-700 text-xs">
-                {isAr ? 'سبب الإلغاء الإداري (إلزامي للتوثيق المالي - 5 أحرف على الأقل) *' : 'Reversal Justification Reason (Mandatory - min 5 chars) *'}
+              <label
+                className="block font-bold text-slate-700 text-xs"
+                title={isAr ? 'سبب الإلغاء الإداري (إلزامي للتوثيق المالي - 5 أحرف على الأقل)' : 'Reversal Justification Reason (Mandatory - min 5 chars)'}
+              >
+                {isAr ? 'سبب العكس *' : 'Reason *'}
               </label>
               <textarea
                 required
                 rows={2}
                 value={adminReversalModal.reason}
                 onChange={(e) => setAdminReversalModal((prev) => ({ ...prev, reason: e.target.value }))}
-                placeholder={isAr ? 'اكتب سبب إلغاء التحويل بدقة، مثال: إذن مكرر، خطأ في اختيار المخزن، إلخ...' : 'Enter clear justification reason...'}
+                title={isAr ? 'اكتب سبب إلغاء التحويل بدقة، مثال: إذن مكرر، خطأ في اختيار المخزن' : 'Enter clear justification reason (min 5 chars)'}
+                placeholder={isAr ? 'سبب العكس (5 أحرف فأكثر)...' : 'Reason (min 5 chars)...'}
                 className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 text-xs focus:ring-2 focus:ring-purple-500 font-medium placeholder-slate-400"
               />
             </div>
@@ -2692,10 +2834,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 type="button"
                 disabled={adminReversalModal.isSubmitting || !adminReversalModal.reason || adminReversalModal.reason.trim().length < 5}
                 onClick={handleExecuteAdminTransferReversal}
+                title={isAr ? 'تأكيد الإلغاء واسترجاع الرصيد' : 'Confirm Reversal & Rollback Stock'}
                 className="px-5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>{adminReversalModal.isSubmitting ? (isAr ? 'جاري التنفيذ...' : 'Processing...') : (isAr ? 'تأكيد الإلغاء واسترجاع الرصيد' : 'Confirm Reversal')}</span>
+                <span>{adminReversalModal.isSubmitting ? (isAr ? 'جاري التنفيذ...' : 'Processing...') : (isAr ? 'تأكيد العكس' : 'Confirm Reversal')}</span>
               </button>
             </div>
           </div>

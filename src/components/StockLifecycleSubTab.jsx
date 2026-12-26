@@ -252,7 +252,7 @@ export default function StockLifecycleSubTab({
           id: `OB-${item.code}-${v.suffix}`,
           refCode: `OB-${item.code}-${v.suffix}`,
           type: 'OB',
-          typeLabel: isAr ? 'رصيد افتتاحي (OB)' : 'Opening Balance (OB)',
+          typeLabel: isAr ? 'افتتاحي (OB)' : 'Opening (OB)',
           badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
           date: v.openingProdDate || item.createdAt?.split?.('T')?.[0] || '2026-01-01',
           time: '00:00:00',
@@ -319,7 +319,7 @@ export default function StockLifecycleSubTab({
         });
 
         let tag = 'GRN';
-        let label = isAr ? 'توريد واستلام (GRN)' : 'Vendor Receipt (GRN)';
+        let label = isAr ? 'توريد (GRN)' : 'Receipt (GRN)';
         let badge = 'bg-emerald-50 text-emerald-800 border-emerald-200';
         let sourceName = grn.supplierName || (isAr ? 'مورد معتمد' : 'Vendor');
         let targetName = getWhName(whKey);
@@ -328,7 +328,7 @@ export default function StockLifecycleSubTab({
 
         if (isReconciliation) {
           tag = 'ADJ';
-          label = isAr ? 'تسوية جرد فعلي (ADJ)' : 'Stock Count Adj (ADJ)';
+          label = isAr ? 'تسوية (ADJ)' : 'Adjustment (ADJ)';
           badge = 'bg-purple-50 text-purple-800 border-purple-200';
           deltaQty = rawQty; // can be positive or negative
           usableDelta = isUsable ? rawQty : 0;
@@ -336,7 +336,7 @@ export default function StockLifecycleSubTab({
           targetName = rawQty >= 0 ? getWhName(whKey) : (isAr ? 'عجز تسوية جرد' : 'Count Deficit');
         } else if (isReturn) {
           tag = 'RTN';
-          label = isAr ? 'مرتجع مورد (RTN)' : 'Supplier Return (RTN)';
+          label = isAr ? 'مرتجع (RTN)' : 'Return (RTN)';
           badge = 'bg-rose-50 text-rose-800 border-rose-200';
           deltaQty = -qtyAbs;
           usableDelta = isUsable ? -qtyAbs : 0;
@@ -427,8 +427,8 @@ export default function StockLifecycleSubTab({
           refCode: trn.id,
           type: isPipe ? 'PIPE' : 'TRN',
           typeLabel: isPipe
-            ? (isAr ? 'ضخ ورفع عبر الأنابيب (PIPE)' : 'Pipeline Liquid (PIPE)')
-            : (isAr ? 'تحويل مخزني داخلي (TRN)' : 'Internal Transfer (TRN)'),
+            ? (isAr ? 'ضخ (PIPE)' : 'Pipeline (PIPE)')
+            : (isAr ? 'تحويل (TRN)' : 'Transfer (TRN)'),
           badgeClass: isPipe
             ? 'bg-sky-50 text-sky-800 border-sky-200'
             : 'bg-indigo-50 text-indigo-800 border-indigo-200',
@@ -499,7 +499,7 @@ export default function StockLifecycleSubTab({
           id: `${trans.id}-PROD`,
           refCode: tankRef,
           type: 'PRD-INT',
-          typeLabel: isAr ? 'إنتاج خامة وسيطة بالتانك (PRD-INT)' : 'Intermediate Tank Prep (PRD-INT)',
+          typeLabel: isAr ? 'تحضير تانك (PRD-INT)' : 'Tank Prep (PRD-INT)',
           badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
           date: timeInfo.date,
           time: timeInfo.time,
@@ -558,8 +558,8 @@ export default function StockLifecycleSubTab({
           refCode: isWorkOrder ? woRefCode : (trans.tankNumber ? `TANK-#${trans.tankNumber}` : trans.id),
           type: isWorkOrder ? 'WO' : 'PRD-INT',
           typeLabel: isWorkOrder
-            ? (isAr ? 'صرف استهلاك تشغيل (WO)' : 'Work Order Issue (WO)')
-            : (isAr ? 'استهلاك خامات تحضير تانك (BOM)' : 'Tank Component Consumption (BOM)'),
+            ? (isAr ? 'أمر تشغيل (WO)' : 'Work Order (WO)')
+            : (isAr ? 'استهلاك تانك (BOM)' : 'Tank BOM'),
           badgeClass: isWorkOrder
             ? 'bg-amber-50 text-amber-900 border-amber-200'
             : 'bg-blue-50 text-blue-900 border-blue-200',
@@ -620,7 +620,7 @@ export default function StockLifecycleSubTab({
         id: `X-${issue.id}`,
         refCode: issue.id,
         type: 'X',
-        typeLabel: isAr ? 'صرف صيانة وإهلاك (X)' : 'Spare Parts Issue (X)',
+        typeLabel: isAr ? 'قطع غيار (X)' : 'Spare Parts (X)',
         badgeClass: 'bg-orange-50 text-orange-900 border-orange-200',
         date: timeInfo.date,
         time: timeInfo.time,
@@ -1033,16 +1033,16 @@ export default function StockLifecycleSubTab({
       {/* ===================================================================== */}
       <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 print:hidden">
         {/* KPI 1: Inflow */}
-        <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-2xs flex items-center justify-between">
+        <div
+          className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-2xs flex items-center justify-between"
+          title={isAr ? 'إجمالي الوارد بالفترة (توريدات وتحويلات داخلة)' : 'Total Period Inflow (Receipts & in-transfers)'}
+        >
           <div>
             <span className="text-[11px] font-bold text-slate-500 block mb-0.5">
-              {isAr ? 'إجمالي الوارد بالفترة (+):' : 'Total Period Inflow (+):'}
+              {isAr ? 'الوارد (+)' : 'In (+)'}
             </span>
             <span className="text-base sm:text-lg font-mono font-black text-emerald-700 block">
               +{kpiStats.totalInward.toLocaleString()}
-            </span>
-            <span className="text-[10px] text-slate-400">
-              {isAr ? 'توريدات وتحويلات داخلة' : 'Receipts & in-transfers'}
             </span>
           </div>
           <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100">
@@ -1051,16 +1051,16 @@ export default function StockLifecycleSubTab({
         </div>
 
         {/* KPI 2: Outflow */}
-        <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-2xs flex items-center justify-between">
+        <div
+          className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-2xs flex items-center justify-between"
+          title={isAr ? 'إجمالي المنصرف بالفترة (صرف إنتاج، مرتجع، وتحويلات)' : 'Total Period Outflow (Production, returns & out)'}
+        >
           <div>
             <span className="text-[11px] font-bold text-slate-500 block mb-0.5">
-              {isAr ? 'إجمالي المنصرف بالفترة (-):' : 'Total Period Outflow (-):'}
+              {isAr ? 'المنصرف (-)' : 'Out (-)'}
             </span>
             <span className="text-base sm:text-lg font-mono font-black text-rose-700 block">
               -{kpiStats.totalOutward.toLocaleString()}
-            </span>
-            <span className="text-[10px] text-slate-400">
-              {isAr ? 'صرف إنتاج، مرتجع، وتحويلات' : 'Production, returns & out'}
             </span>
           </div>
           <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl border border-rose-100">
@@ -1069,10 +1069,13 @@ export default function StockLifecycleSubTab({
         </div>
 
         {/* KPI 3: Net Period Change */}
-        <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-2xs flex items-center justify-between">
+        <div
+          className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-2xs flex items-center justify-between"
+          title={isAr ? 'صافي التغير المخزني خلال الفترة' : 'Net Inventory Delta'}
+        >
           <div>
             <span className="text-[11px] font-bold text-slate-500 block mb-0.5">
-              {isAr ? 'صافي التغير المخزني:' : 'Net Inventory Delta:'}
+              {isAr ? 'صافي التغير' : 'Net Change'}
             </span>
             <span
               className={`text-base sm:text-lg font-mono font-black block ${
@@ -1082,7 +1085,7 @@ export default function StockLifecycleSubTab({
               {kpiStats.netPeriodChange >= 0 ? `+${kpiStats.netPeriodChange.toLocaleString()}` : kpiStats.netPeriodChange.toLocaleString()}
             </span>
             <span className="text-[10px] text-slate-400">
-              {kpiStats.rowCount} {isAr ? 'حركة مسجلة' : 'movements'}
+              {isAr ? `عدد الحركات: ${kpiStats.rowCount}` : `Movements: ${kpiStats.rowCount}`}
             </span>
           </div>
           <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl border border-indigo-100">
@@ -1091,12 +1094,17 @@ export default function StockLifecycleSubTab({
         </div>
 
         {/* KPI 4: Financial Valuation or Scrap */}
-        <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-2xs flex items-center justify-between">
+        <div
+          className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-2xs flex items-center justify-between"
+          title={canViewTotals
+            ? (isAr ? 'قيمة الحركات والهالك المحول خلال الفترة' : 'Volume Valuation & Scrap Inflow Value')
+            : (isAr ? 'إجمالي عدد الحركات المؤثرة' : 'Total Impacted Movements')}
+        >
           <div>
             <span className="text-[11px] font-bold text-slate-500 block mb-0.5">
               {canViewTotals
-                ? (isAr ? 'قيمة الحركات / الهالك المحول:' : 'Volume Valuation / Scrap:')
-                : (isAr ? 'إجمالي الحركات المؤثرة:' : 'Total Impacted Movements:')}
+                ? (isAr ? 'قيمة الحركات' : 'Tx Value')
+                : (isAr ? 'عدد الحركات' : 'Movements')}
             </span>
             {canViewTotals ? (
               <>
@@ -1105,13 +1113,13 @@ export default function StockLifecycleSubTab({
                 </span>
                 {kpiStats.totalScrapInwardValue > 0 && (
                   <span className="text-[10px] font-mono font-bold text-rose-600 block">
-                    {isAr ? 'منها هالك:' : 'Scrap:'} {kpiStats.totalScrapInwardValue.toLocaleString()} EGP
+                    {isAr ? 'هالك:' : 'Scrap:'} {kpiStats.totalScrapInwardValue.toLocaleString()} EGP
                   </span>
                 )}
               </>
             ) : (
               <span className="text-base font-mono font-bold text-slate-800">
-                {kpiStats.rowCount} {isAr ? 'سجل' : 'records'}
+                {kpiStats.rowCount}
               </span>
             )}
           </div>
@@ -1140,8 +1148,11 @@ export default function StockLifecycleSubTab({
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3.5 print:hidden">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold text-slate-700">
-                  {isAr ? 'سجل حركات دورة حياة المخزون' : 'Inventory Lifecycle Ledger'}
+                <span
+                  className="text-xs font-extrabold text-slate-700"
+                  title={isAr ? 'سجل حركات دورة حياة المخزون' : 'Inventory Lifecycle Ledger'}
+                >
+                  {isAr ? 'سجل حركة المخزون' : 'Stock Ledger'}
                 </span>
                 {lcFilterCount > 0 && (
                   <button
@@ -1194,7 +1205,8 @@ export default function StockLifecycleSubTab({
                     type="text"
                     value={tableSearchQuery}
                     onChange={(e) => setTableSearchQuery(e.target.value)}
-                    placeholder={isAr ? 'بحث برقم المستند، الصنف، اللوط...' : 'Search doc#, item, lot...'}
+                    placeholder={isAr ? 'بحث...' : 'Search...'}
+                    title={isAr ? 'بحث برقم المستند، الصنف، اللوط' : 'Search doc#, item, lot'}
                     className="w-full ps-9 pe-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 focus:bg-white transition"
                   />
                 </div>
@@ -1204,7 +1216,7 @@ export default function StockLifecycleSubTab({
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
               <PackageCheck className="h-3.5 w-3.5 text-emerald-600" />
-              <span>{isAr ? 'الخامة / الصنف:' : 'Raw Material:'}</span>
+              <span>{isAr ? 'الصنف' : 'Item'}</span>
             </label>
             <SearchableSelect
               value={selectedItemCode === 'all' ? '' : selectedItemCode}
@@ -1214,7 +1226,7 @@ export default function StockLifecycleSubTab({
                 label: item.nameAr,
                 sublabel: item.code,
               }))}
-              placeholder={isAr ? '-- كافة الخامات والمواد (الكل) --' : '-- All Materials --'}
+              placeholder={isAr ? 'كل الخامات' : 'All Items'}
               isAr={isAr}
             />
           </div>
@@ -1223,7 +1235,7 @@ export default function StockLifecycleSubTab({
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
               <Tag className="h-3.5 w-3.5 text-indigo-600" />
-              <span>{isAr ? 'التنوع المعتمد (Variant):' : 'Variant / Spec:'}</span>
+              <span>{isAr ? 'التنوع' : 'Variant'}</span>
             </label>
             <select
               value={selectedVariantCode}
@@ -1231,7 +1243,7 @@ export default function StockLifecycleSubTab({
               disabled={selectedItemCode === 'all'}
               className="w-full p-2 border border-slate-300 rounded-xl text-xs font-medium bg-slate-50 focus:bg-white focus:border-indigo-500 focus:outline-none transition disabled:opacity-50"
             >
-              <option value="all">{isAr ? '-- كافة التنوعات --' : '-- All Variants --'}</option>
+              <option value="all">{isAr ? 'كل التنوعات' : 'All Variants'}</option>
               {availableVariants.map((v) => (
                 <option key={v.code} value={v.code}>
                   [{v.suffix || v.code}] {v.supplierName || ''} {v.specs ? `(${v.specs})` : ''}
@@ -1244,14 +1256,14 @@ export default function StockLifecycleSubTab({
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
               <Boxes className="h-3.5 w-3.5 text-purple-600" />
-              <span>{isAr ? 'رقم التشغيلة / اللوط (LOT):' : 'LOT / Batch Number:'}</span>
+              <span>{isAr ? 'رقم اللوط' : 'Lot #'}</span>
             </label>
             <select
               value={selectedLotNumber}
               onChange={(e) => setSelectedLotNumber(e.target.value)}
               className="w-full p-2 border border-slate-300 rounded-xl text-xs font-mono font-medium bg-slate-50 focus:bg-white focus:border-indigo-500 focus:outline-none transition"
             >
-              <option value="all">{isAr ? '-- كافة اللوطات والتشغيلات --' : '-- All Batches / Lots --'}</option>
+              <option value="all">{isAr ? 'كل اللوطات' : 'All Lots'}</option>
               {uniqueLotsList.map((lot) => (
                 <option key={lot} value={lot}>
                   {lot}
@@ -1262,19 +1274,22 @@ export default function StockLifecycleSubTab({
 
           {/* 4. Warehouse Perspective Selector */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
+            <label
+              className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1"
+              title={isAr ? 'المستودع (منظور العرض)' : 'Warehouse Perspective'}
+            >
               <Warehouse className="h-3.5 w-3.5 text-cyan-600" />
-              <span>{isAr ? 'المستودع (منظور العرض):' : 'Warehouse Perspective:'}</span>
+              <span>{isAr ? 'المستودع' : 'Warehouse'}</span>
             </label>
             <select
               value={selectedWarehouse}
               onChange={(e) => setSelectedWarehouse(e.target.value)}
               className="w-full p-2 border border-slate-300 rounded-xl text-xs font-bold bg-slate-50 focus:bg-white focus:border-indigo-500 focus:outline-none transition"
             >
-              <option value="all">{isAr ? '🌐 كافة المستودعات (عرض مجمع شامل)' : '🌐 All Warehouses (Consolidated)'}</option>
+              <option value="all">{isAr ? 'كل المستودعات' : 'All Warehouses'}</option>
               {warehouses.map((w) => (
                 <option key={w.code || w.id} value={w.code || w.id}>
-                  {w.nameAr} [{w.code || w.id}] {w.classification === 'scrap' ? (isAr ? '⚠️ (هالك)' : '(Scrap)') : ''}
+                  {w.nameAr} [{w.code || w.id}] {w.classification === 'scrap' ? (isAr ? '(هالك)' : '(Scrap)') : ''}
                 </option>
               ))}
             </select>
@@ -1287,7 +1302,7 @@ export default function StockLifecycleSubTab({
           <div className="md:col-span-4 flex items-center gap-2">
             <div className="flex-1">
               <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                {isAr ? 'من تاريخ:' : 'From Date:'}
+                {isAr ? 'من' : 'From'}
               </label>
               <input
                 type="date"
@@ -1299,7 +1314,7 @@ export default function StockLifecycleSubTab({
             <span className="text-slate-400 pt-4">➔</span>
             <div className="flex-1">
               <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                {isAr ? 'إلى تاريخ:' : 'To Date:'}
+                {isAr ? 'إلى' : 'To'}
               </label>
               <input
                 type="date"
@@ -1314,9 +1329,9 @@ export default function StockLifecycleSubTab({
           <div className="md:col-span-3 flex flex-wrap items-center gap-1 pb-0.5">
             {[
               { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
-              { id: '7days', labelAr: '٧ أيام', labelEn: '7 Days' },
-              { id: 'month', labelAr: 'الشهر الحالي', labelEn: 'This Month' },
-              { id: '30days', labelAr: '٣٠ يوم', labelEn: '30 Days' },
+              { id: '7days', labelAr: '7 أيام', labelEn: '7d' },
+              { id: 'month', labelAr: 'الشهر', labelEn: 'Month' },
+              { id: '30days', labelAr: '30 يوم', labelEn: '30d' },
               { id: 'all', labelAr: 'الكل', labelEn: 'All' },
             ].map((p) => (
               <button
@@ -1332,15 +1347,18 @@ export default function StockLifecycleSubTab({
 
           {/* User / Actor Filter */}
           <div className="md:col-span-3">
-            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-              {isAr ? 'المسؤول / من قام بالحركة:' : 'User (Actor / Verifier):'}
+            <label
+              className="block text-[10px] font-bold text-slate-600 mb-0.5"
+              title={isAr ? 'المسؤول / من قام بالحركة' : 'User (Actor / Verifier)'}
+            >
+              {isAr ? 'المسؤول' : 'User'}
             </label>
             <select
               value={selectedUser}
               onChange={(e) => setSelectedUser(e.target.value)}
               className="w-full p-1.5 border border-slate-300 rounded-xl text-xs bg-slate-50 focus:bg-white focus:border-indigo-500 focus:outline-none"
             >
-              <option value="all">{isAr ? '-- كافة المستخدمين --' : '-- All Users --'}</option>
+              <option value="all">{isAr ? 'كل المستخدمين' : 'All Users'}</option>
               {activeActorsList.map((u) => (
                 <option key={u.val} value={u.val}>
                   {u.label}
@@ -1367,19 +1385,19 @@ export default function StockLifecycleSubTab({
           {/* Quick Movement Type Chips */}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-bold text-slate-500 me-1">
-              <span>{isAr ? 'نوع الحركة:' : 'Type:'}</span>
+              <span>{isAr ? 'النوع' : 'Type'}</span>
             </span>
             {[
               { id: 'all', labelAr: 'الكل', labelEn: 'All' },
-              { id: 'GRN', labelAr: 'توريد (GRN)', labelEn: 'Receipt (GRN)' },
-              { id: 'TRN', labelAr: 'تحويل (TRN)', labelEn: 'Transfer (TRN)' },
-              { id: 'PIPE', labelAr: 'ضخ أنابيب (PIPE)', labelEn: 'Pipeline (PIPE)' },
-              { id: 'PRD-INT', labelAr: 'تحضير تانك (PRD-INT)', labelEn: 'Tank Prep (PRD-INT)' },
-              { id: 'WO', labelAr: 'تشغيل وإنتاج (WO)', labelEn: 'Work Order (WO)' },
-              { id: 'ADJ', labelAr: 'تسوية جرد (ADJ)', labelEn: 'Count Adj (ADJ)' },
-              { id: 'RTN', labelAr: 'مرتجع مورد (RTN)', labelEn: 'Return (RTN)' },
-              { id: 'OB', labelAr: 'رصيد افتتاحي (OB)', labelEn: 'Opening (OB)' },
-              { id: 'X', labelAr: 'قطع غيار (X)', labelEn: 'Spares (X)' },
+              { id: 'GRN', labelAr: 'توريد (GRN)', labelEn: 'GRN' },
+              { id: 'TRN', labelAr: 'تحويل (TRN)', labelEn: 'TRN' },
+              { id: 'PIPE', labelAr: 'ضخ (PIPE)', labelEn: 'PIPE' },
+              { id: 'PRD-INT', labelAr: 'تحضير تانك (PRD-INT)', labelEn: 'PRD-INT' },
+              { id: 'WO', labelAr: 'تشغيل (WO)', labelEn: 'WO' },
+              { id: 'ADJ', labelAr: 'تسوية (ADJ)', labelEn: 'ADJ' },
+              { id: 'RTN', labelAr: 'مرتجع (RTN)', labelEn: 'RTN' },
+              { id: 'OB', labelAr: 'افتتاحي (OB)', labelEn: 'OB' },
+              { id: 'X', labelAr: 'قطع غيار (X)', labelEn: 'X' },
             ].map((chip) => (
               <button
                 key={chip.id}
@@ -1403,35 +1421,44 @@ export default function StockLifecycleSubTab({
       })()}
 
       {/* Mode Perspective Indicator Banner */}
-      <div className="p-3 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs bg-indigo-50/70 border-indigo-200 text-indigo-950">
+      <div
+        className="p-3 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs bg-indigo-50/70 border-indigo-200 text-indigo-950"
+        title={
+          selectedWarehouse === 'all'
+            ? (isAr
+                ? 'وضع العرض الشامل (All Warehouses Mode): يتم استعراض عمودين لكل مستودع نشط (حركة الرصيد + الرصيد التراكمي)، بالإضافة إلى تقدم الرصيد الصالح الموحد وقيمته المالية ومتابعة عوادم الهالك.'
+                : 'Global Consolidated Mode: Displaying 2 columns per warehouse (Δ Movement + Progressive Balance), combined usable stock progression with financial valuation, and scrap material tracking.')
+            : (isAr
+                ? `منظور المستودع المحدد (${getWhName(selectedWarehouse)}): يتم احتساب الوارد والمنصرف والرصيد التراكمي خصيصاً من وجهة نظر هذا المستودع، مع توضيح الطرف المقابل لكل حركة.`
+                : `Single Warehouse View (${getWhName(selectedWarehouse)}): Showing Inwards, Outwards, Counterpart entity, and running balance specifically from this warehouse perspective.`)
+        }
+      >
         <div className="flex items-center gap-2 font-bold">
           <Info className="h-4 w-4 text-indigo-600 shrink-0" />
           {selectedWarehouse === 'all' ? (
             <span>
-              {isAr
-                ? '🌐 وضع العرض الشامل (All Warehouses Mode): يتم استعراض عمودين لكل مستودع نشط (حركة الرصيد + الرصيد التراكمي)، بالإضافة إلى تقدم الرصيد الصالح الموحد وقيمته المالية ومتابعة عوادم الهالك.'
-                : '🌐 Global Consolidated Mode: Displaying 2 columns per warehouse (Δ Movement + Progressive Balance), combined usable stock progression with financial valuation, and scrap material tracking.'}
+              {isAr ? 'العرض الشامل لجميع المستودعات' : 'All Warehouses View'}
             </span>
           ) : (
             <span>
               {isAr
-                ? `🏢 منظور المستودع المحدد (${getWhName(selectedWarehouse)}): يتم احتساب الوارد والمنصرف والرصيد التراكمي خصيصاً من وجهة نظر هذا المستودع، مع توضيح الطرف المقابل لكل حركة.`
-                : `🏢 Single Warehouse View (${getWhName(selectedWarehouse)}): Showing Inwards, Outwards, Counterpart entity, and running balance specifically from this warehouse perspective.`}
+                ? `منظور مستودع: ${getWhName(selectedWarehouse)}`
+                : `Warehouse: ${getWhName(selectedWarehouse)}`}
             </span>
           )}
         </div>
         <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
           <span className="font-sans font-bold bg-indigo-100 text-indigo-900 text-[11px] px-2.5 py-0.5 rounded-full border border-indigo-200">
             {selectedLotNumber !== 'all'
-              ? (isAr ? `🎯 رصيد تشغيلة (LOT): ${selectedLotNumber}` : `🎯 LOT Balance: ${selectedLotNumber}`)
+              ? (isAr ? `لوط: ${selectedLotNumber}` : `Lot: ${selectedLotNumber}`)
               : selectedVariantCode !== 'all'
-              ? (isAr ? `🏷️ رصيد تنوع: ${selectedVariantCode}` : `🏷️ Variant Balance: ${selectedVariantCode}`)
+              ? (isAr ? `تنوع: ${selectedVariantCode}` : `Variant: ${selectedVariantCode}`)
               : selectedItemCode !== 'all'
-              ? (isAr ? `📦 رصيد صنف: ${selectedItemCode}` : `📦 Material Balance: ${selectedItemCode}`)
-              : (isAr ? '📦 أرصدة مستقلة لكل خامة' : '📦 Separate balance per material')}
+              ? (isAr ? `صنف: ${selectedItemCode}` : `Item: ${selectedItemCode}`)
+              : (isAr ? 'حسب الصنف' : 'Per Item')}
           </span>
           <span className="font-mono font-bold bg-white px-2 py-0.5 rounded border border-indigo-200">
-            {filteredTransactions.length} {isAr ? 'حركة مطابقة' : 'records'}
+            {filteredTransactions.length} {isAr ? 'حركة' : 'rows'}
           </span>
         </div>
       </div>
@@ -1445,19 +1472,19 @@ export default function StockLifecycleSubTab({
             {/* Top Header Row */}
             <tr className="bg-slate-100 text-slate-700 font-extrabold border-b border-slate-200 select-none">
               <th className="p-2.5 text-center w-8" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>#</th>
-              <th className="p-2.5 text-start min-w-[95px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'التاريخ والوقت' : 'Date & Time'}</th>
-              <th className="p-2.5 text-center min-w-[100px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'نوع الحركة' : 'Type'}</th>
-              <th className="p-2.5 text-center min-w-[125px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'رقم المستند' : 'Ref Code'}</th>
-              <th className="p-2.5 text-start min-w-[160px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'الخامة والتنوع' : 'Material & Variant'}</th>
-              <th className="p-2.5 text-center min-w-[110px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'رقم التشغيلة (LOT)' : 'LOT / Batch'}</th>
+              <th className="p-2.5 text-start min-w-[95px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1} title={isAr ? 'التاريخ والوقت' : 'Date & Time'}>{isAr ? 'التاريخ' : 'Date'}</th>
+              <th className="p-2.5 text-center min-w-[100px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'النوع' : 'Type'}</th>
+              <th className="p-2.5 text-center min-w-[125px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'المستند' : 'Document'}</th>
+              <th className="p-2.5 text-start min-w-[160px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1} title={isAr ? 'الخامة والتنوع' : 'Material & Variant'}>{isAr ? 'الصنف' : 'Item'}</th>
+              <th className="p-2.5 text-center min-w-[110px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1} title={isAr ? 'رقم التشغيلة (LOT)' : 'LOT / Batch Number'}>{isAr ? 'اللوط' : 'Lot'}</th>
 
               {/* MODE 1: SINGLE WAREHOUSE COLUMNS */}
               {selectedWarehouse !== 'all' ? (
                 <>
-                  <th className="p-2.5 text-start min-w-[150px]">{isAr ? 'المصدر / الوجهة (الطرف الآخر)' : 'Counterpart Entity'}</th>
-                  <th className="p-2.5 text-center min-w-[95px] text-emerald-700 bg-emerald-50/50">{isAr ? 'وارد (+)' : 'Inward (+)'}</th>
-                  <th className="p-2.5 text-center min-w-[95px] text-rose-700 bg-rose-50/50">{isAr ? 'منصرف (-)' : 'Outward (-)'}</th>
-                  <th className="p-2.5 text-center min-w-[110px] text-indigo-900 bg-indigo-50/60">{isAr ? 'رصيد المستودع' : 'WH Balance'}</th>
+                  <th className="p-2.5 text-start min-w-[150px]" title={isAr ? 'المصدر / الوجهة (الطرف الآخر)' : 'Counterpart Entity'}>{isAr ? 'الطرف المقابل' : 'Counterpart'}</th>
+                  <th className="p-2.5 text-center min-w-[95px] text-emerald-700 bg-emerald-50/50">{isAr ? 'الوارد (+)' : 'In (+)'}</th>
+                  <th className="p-2.5 text-center min-w-[95px] text-rose-700 bg-rose-50/50">{isAr ? 'المنصرف (-)' : 'Out (-)'}</th>
+                  <th className="p-2.5 text-center min-w-[110px] text-indigo-900 bg-indigo-50/60" title={isAr ? 'رصيد المستودع التراكمي' : 'Running Warehouse Balance'}>{isAr ? 'الرصيد' : 'Balance'}</th>
                 </>
               ) : (
                 /* MODE 2: MULTI-WAREHOUSE 2-COLUMN HEADER GROUPS */
@@ -1471,7 +1498,7 @@ export default function StockLifecycleSubTab({
                   >
                     <div className="flex items-center justify-center gap-1 truncate px-1">
                       <span className="truncate">{w.nameAr}</span>
-                      {w.isScrap && <span className="text-[10px] text-rose-600 font-bold">⚠️ (هالك)</span>}
+                      {w.isScrap && <span className="text-[10px] text-rose-600 font-bold">({isAr ? 'هالك' : 'Scrap'})</span>}
                     </div>
                   </th>
                 ))
@@ -1480,20 +1507,28 @@ export default function StockLifecycleSubTab({
               {/* MODE 2: GLOBAL USABLE TOTAL COLUMNS */}
               {selectedWarehouse === 'all' && (
                 <>
-                  <th colSpan={canViewTotals ? 3 : 2} className="p-2 text-center border-s-2 border-indigo-300 bg-indigo-100/70 text-indigo-950 font-black">
-                    {isAr ? 'إجمالي الرصيد الصالح الموحد' : 'Global Combined Usable Stock'}
+                  <th
+                    colSpan={canViewTotals ? 3 : 2}
+                    className="p-2 text-center border-s-2 border-indigo-300 bg-indigo-100/70 text-indigo-950 font-black"
+                    title={isAr ? 'إجمالي الرصيد الصالح الموحد (باستثناء المخازن غير الصالحة)' : 'Global Combined Usable Stock'}
+                  >
+                    {isAr ? 'الرصيد الصالح' : 'Usable Stock'}
                   </th>
-                  <th className="p-2.5 text-center min-w-[105px] border-s border-rose-200 bg-rose-100/60 text-rose-950 font-bold" rowSpan={2}>
-                    {isAr ? 'قيمة الهالك المحول' : 'Scrap Inflow Value'}
+                  <th
+                    className="p-2.5 text-center min-w-[105px] border-s border-rose-200 bg-rose-100/60 text-rose-950 font-bold"
+                    rowSpan={2}
+                    title={isAr ? 'قيمة الهالك المحول خلال الحركة' : 'Scrap Inflow Value'}
+                  >
+                    {isAr ? 'قيمة الهالك' : 'Scrap Value'}
                   </th>
                 </>
               )}
 
               {canViewPrices && (
-                <th className="p-2.5 text-center min-w-[85px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'سعر الوحدة' : 'Unit Cost'}</th>
+                <th className="p-2.5 text-center min-w-[85px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'السعر' : 'Unit Cost'}</th>
               )}
-              <th className="p-2.5 text-start min-w-[110px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'المسؤول' : 'Actor'}</th>
-              <th className="p-2.5 text-start min-w-[140px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'البيان' : 'Notes'}</th>
+              <th className="p-2.5 text-start min-w-[110px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'المسؤول' : 'User'}</th>
+              <th className="p-2.5 text-start min-w-[140px]" rowSpan={selectedWarehouse === 'all' ? 2 : 1}>{isAr ? 'ملاحظات' : 'Notes'}</th>
             </tr>
 
             {/* Sub-Header Row for Mode 2: Δ and Balance under each warehouse */}
@@ -1502,10 +1537,10 @@ export default function StockLifecycleSubTab({
                 {activeWarehousesForColumns.map((w) => (
                   <React.Fragment key={w.key}>
                     <th className="p-1.5 text-center min-w-[65px] border-s border-slate-200 bg-slate-50 text-slate-700">
-                      {isAr ? 'حركة' : 'Δ Move'}
+                      {isAr ? 'حركة' : 'Δ'}
                     </th>
                     <th className="p-1.5 text-center min-w-[75px] bg-slate-100/60 font-mono text-slate-900">
-                      {isAr ? 'رصيد' : 'Balance'}
+                      {isAr ? 'رصيد' : 'Bal'}
                     </th>
                   </React.Fragment>
                 ))}
@@ -1515,11 +1550,11 @@ export default function StockLifecycleSubTab({
                   {isAr ? 'صافي Δ' : 'Net Δ'}
                 </th>
                 <th className="p-1.5 text-center min-w-[85px] bg-indigo-50/80 font-mono text-indigo-950 font-black">
-                  {isAr ? 'الرصيد' : 'Balance'}
+                  {isAr ? 'الرصيد' : 'Bal'}
                 </th>
                 {canViewTotals && (
                   <th className="p-1.5 text-center min-w-[95px] bg-indigo-100/60 font-mono text-indigo-900 font-black">
-                    {isAr ? 'القيمة (ج.م)' : 'Valuation'}
+                    {isAr ? 'القيمة' : 'Value'}
                   </th>
                 )}
               </tr>
@@ -1535,8 +1570,11 @@ export default function StockLifecycleSubTab({
                   {isAr ? 'ما قبل الفترة' : 'Pre-Period'}
                 </td>
                 <td className="p-2 text-center">
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300">
-                    {isAr ? 'رصيد مرحل أول الفترة' : 'Carried Opening'}
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300"
+                    title={isAr ? 'رصيد مرحل أول الفترة' : 'Carried Opening Balance'}
+                  >
+                    {isAr ? 'رصيد مرحل' : 'Carried'}
                   </span>
                 </td>
                 <td className="p-2 text-center font-mono text-slate-400">—</td>
@@ -1826,8 +1864,11 @@ export default function StockLifecycleSubTab({
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-base font-black text-slate-900">
-                      {isAr ? 'تفاصيل وحيثيات حركة المخزون:' : 'Stock Movement Traceability Dossier:'}
+                    <span
+                      className="text-base font-black text-slate-900"
+                      title={isAr ? 'تفاصيل وحيثيات حركة المخزون' : 'Stock Movement Traceability Dossier'}
+                    >
+                      {isAr ? 'تفاصيل الحركة' : 'Movement Details'}
                     </span>
                     <span className="font-mono font-black text-sm bg-indigo-600 text-white px-2.5 py-0.5 rounded-lg shadow-2xs">
                       #{selectedMovementDetail.refCode}
@@ -1856,14 +1897,17 @@ export default function StockLifecycleSubTab({
             <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
               {/* 1. VISUAL FLOW / GENEALOGY BREADCRUMB */}
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-                <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-2">
-                  {isAr ? 'مسار وتدفق حركة المادة (Movement Genealogy Path):' : 'Material Flow Path:'}
+                <span
+                  className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-2"
+                  title={isAr ? 'مسار وتدفق حركة المادة' : 'Movement Genealogy Path'}
+                >
+                  {isAr ? 'مسار الحركة' : 'Flow Path'}
                 </span>
 
                 <div className="flex items-center justify-between gap-2 overflow-x-auto text-xs font-bold">
                   {/* Step 1: Origin */}
                   <div className="p-2.5 bg-white border border-slate-200 rounded-xl shadow-2xs text-center min-w-[120px]">
-                    <span className="text-[10px] text-slate-400 block font-normal">{isAr ? 'المصدر / الطرف المنشئ' : 'Origin'}</span>
+                    <span className="text-[10px] text-slate-400 block font-normal">{isAr ? 'المصدر' : 'Source'}</span>
                     <span className="text-slate-900 block truncate font-bold">{selectedMovementDetail.sourceName}</span>
                   </div>
 
@@ -1879,7 +1923,7 @@ export default function StockLifecycleSubTab({
 
                   {/* Step 3: Destination */}
                   <div className="p-2.5 bg-white border border-slate-200 rounded-xl shadow-2xs text-center min-w-[120px]">
-                    <span className="text-[10px] text-slate-400 block font-normal">{isAr ? 'المستقر / المستودع المستهدف' : 'Destination'}</span>
+                    <span className="text-[10px] text-slate-400 block font-normal">{isAr ? 'الوجهة' : 'Destination'}</span>
                     <span className="text-slate-900 block truncate font-bold">{selectedMovementDetail.targetName}</span>
                   </div>
                 </div>
@@ -1888,21 +1932,21 @@ export default function StockLifecycleSubTab({
               {/* 2. ITEM & BATCH ATTRIBUTES */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 bg-white border border-slate-200 rounded-2xl">
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'كود واسم الخامة:' : 'Item Master:'}</span>
+                  <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'الصنف' : 'Item'}</span>
                   <span className="text-xs font-bold text-slate-900 block">{selectedMovementDetail.itemNameAr}</span>
                   <span className="font-mono text-[10px] text-slate-500">[{selectedMovementDetail.itemId}]</span>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'التنوع المعتمد:' : 'Variant Code:'}</span>
+                  <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'التنوع' : 'Variant'}</span>
                   <span className="font-mono text-xs font-bold text-indigo-700 block">{selectedMovementDetail.variantCode}</span>
                   <span className="text-[10px] text-slate-500">{selectedMovementDetail.variantSpecs || '—'}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'رقم اللوط (LOT):' : 'Batch / Lot #:'}</span>
+                  <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'اللوط' : 'Lot'}</span>
                   <span className="font-mono text-xs font-black text-purple-900 block">{selectedMovementDetail.lotNumber}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'الكمية المنقولة:' : 'Quantity Moved:'}</span>
+                  <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'الكمية' : 'Qty'}</span>
                   <span className="font-mono text-xs font-black text-slate-900 block">
                     {selectedMovementDetail.rawQty.toLocaleString()} {selectedMovementDetail.smallUnit}
                   </span>
@@ -1920,8 +1964,11 @@ export default function StockLifecycleSubTab({
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Factory className="h-5 w-5 text-amber-700" />
-                      <h4 className="text-xs font-black text-amber-950">
-                        {isAr ? 'بيانات أمر التشغيل والإنتاج المرتبط (Work Order Dossier):' : 'Linked Work Order Dossier:'}
+                      <h4
+                        className="text-xs font-black text-amber-950"
+                        title={isAr ? 'بيانات أمر التشغيل والإنتاج المرتبط' : 'Linked Work Order Dossier'}
+                      >
+                        {isAr ? 'أمر التشغيل المرتبط' : 'Work Order'}
                       </h4>
                     </div>
                     {linkedWorkOrderObj?.status && (
@@ -1935,20 +1982,20 @@ export default function StockLifecycleSubTab({
                     <div className="space-y-3 text-xs">
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white p-3 rounded-xl border border-amber-200">
                         <div>
-                          <span className="text-[10px] text-slate-400 block">{isAr ? 'المنتج التام المستهدف:' : 'Target Product:'}</span>
+                          <span className="text-[10px] text-slate-400 block">{isAr ? 'المنتج التام' : 'Product'}</span>
                           <span className="font-bold text-slate-900 text-xs block">{linkedWorkOrderObj.productNameAr || linkedWorkOrderObj.productName || '—'}</span>
                           <span className="font-mono text-[10px] text-slate-500">[{linkedWorkOrderObj.targetProductCode || linkedWorkOrderObj.productCode}]</span>
                         </div>
                         <div>
-                          <span className="text-[10px] text-slate-400 block">{isAr ? 'خط وصالة الإنتاج:' : 'Line / Hall:'}</span>
+                          <span className="text-[10px] text-slate-400 block">{isAr ? 'الخط' : 'Line'}</span>
                           <span className="font-bold text-slate-800 text-xs block">{linkedWorkOrderObj.lineName || linkedWorkOrderObj.productionLine || 'الخط الرئيسي'}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] text-slate-400 block">{isAr ? 'مسؤول / مهندس الوردية:' : 'Supervisor:'}</span>
+                          <span className="text-[10px] text-slate-400 block">{isAr ? 'المشرف' : 'Supervisor'}</span>
                           <span className="font-bold text-slate-800 text-xs block">{linkedWorkOrderObj.createdBy || linkedWorkOrderObj.manager || selectedMovementDetail.actor}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] text-slate-400 block">{isAr ? 'تاريخ الإنتاج:' : 'Production Date:'}</span>
+                          <span className="text-[10px] text-slate-400 block">{isAr ? 'التاريخ' : 'Date'}</span>
                           <span className="font-mono font-bold text-slate-800 text-xs block">{linkedWorkOrderObj.orderDate || linkedWorkOrderObj.date || selectedMovementDetail.date}</span>
                         </div>
                       </div>
@@ -1956,9 +2003,12 @@ export default function StockLifecycleSubTab({
                       {/* Pallets Produced Section */}
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
-                          <span className="text-[11px] font-extrabold text-amber-950 flex items-center gap-1">
+                          <span
+                            className="text-[11px] font-extrabold text-amber-950 flex items-center gap-1"
+                            title={isAr ? 'البالتات المنتجة في هذا الأمر' : 'Pallets Produced in this Work Order'}
+                          >
                             <Boxes className="h-3.5 w-3.5 text-amber-700" />
-                            <span>{isAr ? 'البالتات المنتجة في هذا الأمر (Pallets Produced):' : 'Pallets Produced:'}</span>
+                            <span>{isAr ? 'البالتات المنتجة' : 'Produced Pallets'}</span>
                           </span>
                           <span className="text-[10px] font-mono font-bold text-amber-800">
                             {(linkedWorkOrderObj.pallets || []).length} {isAr ? 'بالتة' : 'pallets'}
@@ -2017,8 +2067,11 @@ export default function StockLifecycleSubTab({
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <FlaskConical className="h-5 w-5 text-blue-700" />
-                      <h4 className="text-xs font-black text-blue-950">
-                        {isAr ? 'بيانات تشغيلة تحضير التانك الوسيط (Tank Prep Dossier):' : 'Intermediate Tank Prep Dossier:'}
+                      <h4
+                        className="text-xs font-black text-blue-950"
+                        title={isAr ? 'بيانات تشغيلة تحضير التانك الوسيط' : 'Intermediate Tank Prep Dossier'}
+                      >
+                        {isAr ? 'تحضير التانك' : 'Tank Prep'}
                       </h4>
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-900 border border-blue-200">
@@ -2029,16 +2082,16 @@ export default function StockLifecycleSubTab({
                   <div className="p-3 bg-white rounded-xl border border-blue-100 space-y-2 text-xs">
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       <div>
-                        <span className="text-[10px] text-slate-400 block">{isAr ? 'الخامة / الصنف:' : 'Item:'}</span>
+                        <span className="text-[10px] text-slate-400 block">{isAr ? 'الصنف' : 'Item'}</span>
                         <span className="font-bold text-slate-900 block">{selectedMovementDetail.itemNameAr}</span>
                         <span className="font-mono text-[10px] text-slate-500">[{selectedMovementDetail.itemId}]</span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 block">{isAr ? 'رقم التشغيلة / التانك:' : 'Tank Lot #:'}</span>
+                        <span className="text-[10px] text-slate-400 block">{isAr ? 'رقم اللوط' : 'Tank Lot'}</span>
                         <span className="font-mono font-bold text-blue-900 block">{selectedMovementDetail.lotNumber}</span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 block">{isAr ? 'المسؤول / المشرف:' : 'Operator:'}</span>
+                        <span className="text-[10px] text-slate-400 block">{isAr ? 'المسؤول' : 'Operator'}</span>
                         <span className="font-bold text-slate-800 block">{selectedMovementDetail.actor}</span>
                       </div>
                     </div>
@@ -2051,19 +2104,21 @@ export default function StockLifecycleSubTab({
                 <div className="p-4 bg-emerald-50/50 border border-emerald-200 rounded-2xl space-y-2">
                   <div className="flex items-center gap-2 text-emerald-950 font-black text-xs">
                     <Building2 className="h-4 w-4 text-emerald-700" />
-                    <span>{isAr ? 'بيانات إذن الاستلام والفحص والتوريد (GRN Dossier):' : 'Goods Receipt Dossier:'}</span>
+                    <span title={isAr ? 'بيانات إذن الاستلام والفحص والتوريد (GRN)' : 'Goods Receipt Dossier'}>
+                      {isAr ? 'إذن الاستلام' : 'Goods Receipt'}
+                    </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-white p-3 rounded-xl border border-emerald-200 text-xs">
                     <div>
-                      <span className="text-[10px] text-slate-400 block">{isAr ? 'المورد المعتمد:' : 'Supplier:'}</span>
+                      <span className="text-[10px] text-slate-400 block">{isAr ? 'المورد' : 'Supplier'}</span>
                       <span className="font-bold text-slate-900 block">{selectedMovementDetail.sourceName}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 block">{isAr ? 'أمين المخزن المستلم:' : 'Receiver:'}</span>
+                      <span className="text-[10px] text-slate-400 block">{isAr ? 'المستلم' : 'Receiver'}</span>
                       <span className="font-bold text-slate-800 block">{selectedMovementDetail.actor}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 block">{isAr ? 'مستودع الاستلام المستهدف:' : 'Target WH:'}</span>
+                      <span className="text-[10px] text-slate-400 block">{isAr ? 'المستودع' : 'Warehouse'}</span>
                       <span className="font-bold text-emerald-800 block">{selectedMovementDetail.targetName}</span>
                     </div>
                   </div>
@@ -2075,23 +2130,25 @@ export default function StockLifecycleSubTab({
                 <div className="p-4 bg-indigo-50/50 border border-indigo-200 rounded-2xl space-y-2">
                   <div className="flex items-center gap-2 text-indigo-950 font-black text-xs">
                     <ArrowLeftRight className="h-4 w-4 text-indigo-700" />
-                    <span>{isAr ? 'حيثيات التحويل المخزني الداخلي:' : 'Internal Transfer Dossier:'}</span>
+                    <span title={isAr ? 'حيثيات التحويل المخزني الداخلي' : 'Internal Transfer Dossier'}>
+                      {isAr ? 'تفاصيل التحويل' : 'Transfer Details'}
+                    </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white p-3 rounded-xl border border-indigo-200 text-xs">
                     <div>
-                      <span className="text-[10px] text-slate-400 block">{isAr ? 'من مستودع:' : 'From WH:'}</span>
+                      <span className="text-[10px] text-slate-400 block">{isAr ? 'من' : 'From'}</span>
                       <span className="font-bold text-slate-900 block">{selectedMovementDetail.sourceName}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 block">{isAr ? 'إلى مستودع:' : 'To WH:'}</span>
+                      <span className="text-[10px] text-slate-400 block">{isAr ? 'إلى' : 'To'}</span>
                       <span className="font-bold text-indigo-800 block">{selectedMovementDetail.targetName}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 block">{isAr ? 'مسؤول الصرف:' : 'Dispatcher:'}</span>
+                      <span className="text-[10px] text-slate-400 block">{isAr ? 'المسؤول' : 'Dispatcher'}</span>
                       <span className="font-bold text-slate-800 block">{selectedMovementDetail.actor}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 block">{isAr ? 'معتمد الاستلام:' : 'Receiver:'}</span>
+                      <span className="text-[10px] text-slate-400 block">{isAr ? 'المستلم' : 'Receiver'}</span>
                       <span className="font-bold text-slate-800 block">{selectedMovementDetail.verifier || '—'}</span>
                     </div>
                   </div>
@@ -2100,7 +2157,7 @@ export default function StockLifecycleSubTab({
 
               {/* 6. AUDIT NOTES */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
-                <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'الملاحظات والبيان الإداري:' : 'Notes & Remarks:'}</span>
+                <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'الملاحظات' : 'Notes'}</span>
                 <p className="text-slate-700 font-medium">{selectedMovementDetail.notes || (isAr ? 'لا توجد ملاحظات إضافية مسجلة.' : 'No additional notes.')}</p>
               </div>
             </div>

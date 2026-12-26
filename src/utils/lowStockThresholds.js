@@ -62,7 +62,7 @@ export const LOW_STOCK_LEVELS = {
   out_of_stock: {
     id: 'out_of_stock',
     rank: 4,
-    labelAr: 'نفذ من المخزون',
+    labelAr: 'نفذ',
     labelEn: 'Out of Stock',
     shortAr: 'نفذ',
     shortEn: 'Out',

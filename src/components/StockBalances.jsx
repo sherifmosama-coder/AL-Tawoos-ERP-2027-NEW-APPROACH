@@ -356,7 +356,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
           time: '00:00:00',
           timestamp: 1,
           type: 'OB',
-          typeLabel: isAr ? 'رصيد افتتاحي أولي (OB)' : 'Opening Balance (OB)',
+          typeLabel: isAr ? 'افتتاحي (OB)' : 'Opening (OB)',
           badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
           docId: `OB-${item.code}-${v.suffix}`,
           lotNumber: obLot,
@@ -400,16 +400,16 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
           const qtyAbs = Math.abs(rawQty);
 
           let tag = 'GRN';
-          let label = isAr ? 'توريد واستلام (GRN)' : 'Vendor Receipt (GRN)';
+          let label = isAr ? 'توريد (GRN)' : 'Receipt (GRN)';
           let badge = 'bg-emerald-50 text-emerald-800 border-emerald-200';
 
           if (isReconciliation) {
             tag = 'ADJ';
-            label = isAr ? 'تسوية جرد فعلي (ADJ)' : 'Stock Count Adj (ADJ)';
+            label = isAr ? 'تسوية (ADJ)' : 'Adjustment (ADJ)';
             badge = 'bg-purple-50 text-purple-800 border-purple-200';
           } else if (isReturn) {
             tag = 'RTN';
-            label = isAr ? 'مرتجع مورد (RTN)' : 'Supplier Return (RTN)';
+            label = isAr ? 'مرتجع (RTN)' : 'Return (RTN)';
             badge = 'bg-rose-50 text-rose-800 border-rose-200';
           }
 
@@ -465,8 +465,8 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             timestamp: timeInfo.timestamp,
             type: isPipe ? 'PIPE' : 'TRN',
             typeLabel: isPipe
-              ? (isAr ? 'ضخ ورفع عبر الأنابيب (PIPE)' : 'Pipeline Liquid (PIPE)')
-              : (isAr ? 'تحويل مخزني داخلي (TRN)' : 'Internal Transfer (TRN)'),
+              ? (isAr ? 'ضخ (PIPE)' : 'Pipeline (PIPE)')
+              : (isAr ? 'تحويل (TRN)' : 'Transfer (TRN)'),
             badgeClass: isPipe
               ? 'bg-sky-50 text-sky-800 border-sky-200'
               : 'bg-indigo-50 text-indigo-800 border-indigo-200',
@@ -504,7 +504,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
           time: timeInfo.time,
           timestamp: timeInfo.timestamp,
           type: 'PRD-INT',
-          typeLabel: isAr ? 'إنتاج خامة وسيطة بالتانك (PRD-INT)' : 'Intermediate Tank Prep (PRD-INT)',
+          typeLabel: isAr ? 'تحضير تانك (PRD-INT)' : 'Tank Prep (PRD-INT)',
           badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
           docId: trans.id,
           lotNumber: trans.lotNumber,
@@ -538,8 +538,8 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             timestamp: timeInfo.timestamp,
             type: isWorkOrder ? 'ISS' : 'PRD-INT',
             typeLabel: isWorkOrder
-              ? (isAr ? `صرف خامات تشغيل (${trans.orderNumber || 'MO'})` : `WO Packaging Issue (${trans.orderNumber || 'MO'})`)
-              : (isAr ? 'استهلاك خامات تحضير تانك (BOM)' : 'Tank Component Consumption (BOM)'),
+              ? (isAr ? `صرف تشغيل (${trans.orderNumber || 'MO'})` : `WO Issue (${trans.orderNumber || 'MO'})`)
+              : (isAr ? 'استهلاك تانك (BOM)' : 'Tank BOM'),
             badgeClass: isWorkOrder
               ? 'bg-amber-50 text-amber-900 border-amber-300'
               : 'bg-blue-50 text-blue-900 border-blue-200',
@@ -578,7 +578,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             time: timeInfo.time,
             timestamp: timeInfo.timestamp,
             type: 'XISS',
-            typeLabel: isAr ? 'صرف قطع غيار ومستهلكات (XISS)' : 'Spare Parts Issue (XISS)',
+            typeLabel: isAr ? 'قطع غيار (XISS)' : 'Spare Parts (XISS)',
             badgeClass: 'bg-fuchsia-50 text-fuchsia-900 border-fuchsia-300',
             docId: xiss.id,
             lotNumber: line.lotNumber || 'X-CONSUME',
@@ -648,26 +648,26 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
   // Human-readable labels for transaction types
   const getTransactionTypeLabel = (type) => {
     const mapAr = {
-      'GRN': 'استلام وتوريد (GRN)',
-      'RTN': 'مرتجع بضاعة (RTN)',
-      'TRN': 'تحويل مخزني داخلي (TRN)',
-      'PIPE': 'ضخ وتداول سوائل (PIPE)',
-      'PRD-INT': 'إنتاج وسيط بالتانك (PRD-INT)',
-      'ISS': 'صرف خامات تشغيل (ISS)',
-      'XISS': 'صرف قطع غيار ومستهلكات (XISS)',
-      'ADJ': 'تسوية جردية وفروقات (ADJ)',
-      'OB': 'رصيد افتتاحي أولي (OB)',
+      'GRN': 'توريد (GRN)',
+      'RTN': 'مرتجع (RTN)',
+      'TRN': 'تحويل (TRN)',
+      'PIPE': 'ضخ (PIPE)',
+      'PRD-INT': 'تحضير تانك (PRD-INT)',
+      'ISS': 'صرف تشغيل (ISS)',
+      'XISS': 'قطع غيار (XISS)',
+      'ADJ': 'تسوية (ADJ)',
+      'OB': 'افتتاحي (OB)',
     };
     const mapEn = {
-      'GRN': 'Goods Receipt (GRN)',
-      'RTN': 'Goods Return (RTN)',
-      'TRN': 'Internal Transfer (TRN)',
-      'PIPE': 'Pipeline Liquid (PIPE)',
-      'PRD-INT': 'Tank Intermediate (PRD-INT)',
-      'ISS': 'Work Order Packaging (ISS)',
-      'XISS': 'Spare Parts Issue (XISS)',
-      'ADJ': 'Reconciliation Adjustment (ADJ)',
-      'OB': 'Opening Balance (OB)',
+      'GRN': 'Receipt (GRN)',
+      'RTN': 'Return (RTN)',
+      'TRN': 'Transfer (TRN)',
+      'PIPE': 'Pipeline (PIPE)',
+      'PRD-INT': 'Tank Prep (PRD-INT)',
+      'ISS': 'WO Issue (ISS)',
+      'XISS': 'Spare Parts (XISS)',
+      'ADJ': 'Adjustment (ADJ)',
+      'OB': 'Opening (OB)',
     };
     return (isAr ? mapAr[type] : mapEn[type]) || type;
   };
@@ -906,27 +906,27 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             {
               id: 'consolidated',
               icon: Layers,
-              label: isAr ? 'عرض مجمع للأصناف' : 'Consolidated SKUs',
+              label: isAr ? 'ملخص الأصناف' : 'SKU Summary',
             },
             {
               id: 'warehouse',
               icon: Warehouse,
-              label: isAr ? 'مصفوفة حسب المستودع' : 'Warehouse Matrix',
+              label: isAr ? 'حسب المستودع' : 'By Warehouse',
             },
             {
               id: 'lots',
               icon: Tag,
-              label: isAr ? 'سجل اللوطات والتشغيلات' : 'Active Lots (FIFO)',
+              label: isAr ? 'اللوطات النشطة' : 'Active Lots',
             },
             {
               id: 'lifecycle',
               icon: History,
-              label: isAr ? 'دورة حياة وسجل حركة الخامة' : 'Material Lifecycle & Ledger',
+              label: isAr ? 'سجل الحركة' : 'Stock Ledger',
             },
             {
               id: 'thresholds',
               icon: AlertTriangle,
-              label: isAr ? 'حدود المخزون والتنبيهات' : 'Min Stock & Alerts',
+              label: isAr ? 'حدود التنبيه' : 'Stock Thresholds',
             },
           ]}
         />
@@ -940,10 +940,13 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
           <div className={`grid grid-cols-1 sm:grid-cols-2 ${canViewTotals ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3`}>
             {/* KPI 1: Total Valuation (Only Rendered if User is Permitted) */}
             {canViewTotals && (
-              <div className="p-4 bg-white border border-slate-200/90 rounded-2xl shadow-2xs flex items-center justify-between">
+              <div
+                className="p-4 bg-white border border-slate-200/90 rounded-2xl shadow-2xs flex items-center justify-between"
+                title={isAr ? 'إجمالي قيمة المخزون (تقييم FIFO)' : 'Total Inventory Valuation (FIFO)'}
+              >
                 <div>
                   <span className="text-[11px] font-bold text-slate-500 block mb-0.5">
-                    {isAr ? 'إجمالي قيمة المخزون (تقييم FIFO):' : 'Total Inventory Valuation (FIFO):'}
+                    {isAr ? 'قيمة المخزون' : 'Stock Value'}
                   </span>
                   <span className="text-lg font-mono font-extrabold text-emerald-700 block">
                     {`${kpiSummary.totalValuation.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP`}
@@ -956,13 +959,16 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             )}
 
             {/* KPI 2: Active SKUs */}
-            <div className="p-4 bg-white border border-slate-200/90 rounded-2xl shadow-2xs flex items-center justify-between">
+            <div
+              className="p-4 bg-white border border-slate-200/90 rounded-2xl shadow-2xs flex items-center justify-between"
+              title={isAr ? 'الأصناف والتنوعات المتاحة بالمخزن' : 'Active SKUs & Variants in Stock'}
+            >
               <div>
                 <span className="text-[11px] font-bold text-slate-500 block mb-0.5">
-                  {isAr ? 'الأصناف والتنوعات المتاحة:' : 'Active SKUs & Variants:'}
+                  {isAr ? 'الأصناف النشطة' : 'Active SKUs'}
                 </span>
                 <span className="text-lg font-mono font-extrabold text-slate-900 block">
-                  {kpiSummary.activeSkusCount} {isAr ? 'تنوع متاح' : 'Active SKUs'}
+                  {kpiSummary.activeSkusCount} {isAr ? 'تنوع' : 'SKUs'}
                 </span>
               </div>
               <div className="p-3 bg-indigo-50 text-indigo-600 rounded-2xl border border-indigo-100">
@@ -971,13 +977,16 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             </div>
 
             {/* KPI 3: Low Stock Alerts */}
-            <div className="p-4 bg-white border border-slate-200/90 rounded-2xl shadow-2xs flex items-center justify-between">
+            <div
+              className="p-4 bg-white border border-slate-200/90 rounded-2xl shadow-2xs flex items-center justify-between"
+              title={isAr ? 'تنبيهات حد الطلب والأمان للأصناف بحاجة للشراء' : 'Reorder Threshold Alerts'}
+            >
               <div>
                 <span className="text-[11px] font-bold text-slate-500 block mb-0.5">
-                  {isAr ? 'تنبيهات حد الطلب والأمان:' : 'Reorder Threshold Alerts:'}
+                  {isAr ? 'تنبيهات النقص' : 'Low Stock Alerts'}
                 </span>
                 <span className={`text-lg font-mono font-extrabold block ${kpiSummary.lowStockCount > 0 ? 'text-amber-600' : 'text-slate-900'}`}>
-                  {kpiSummary.lowStockCount} {isAr ? 'أصناف بحاجة للشراء' : 'Low Stock'}
+                  {kpiSummary.lowStockCount} {isAr ? 'صنف' : 'Low'}
                 </span>
               </div>
               <div className={`p-3 rounded-2xl border ${kpiSummary.lowStockCount > 0 ? 'bg-amber-50 text-amber-600 border-amber-200' : 'bg-slate-50 text-slate-400 border-slate-200'}`}>
@@ -986,13 +995,16 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             </div>
 
             {/* KPI 4: Active Inward Lots */}
-            <div className="p-4 bg-white border border-slate-200/90 rounded-2xl shadow-2xs flex items-center justify-between">
+            <div
+              className="p-4 bg-white border border-slate-200/90 rounded-2xl shadow-2xs flex items-center justify-between"
+              title={isAr ? 'تشغيلات ولوطات المخزن النشطة (FIFO)' : 'Active Inward Lots (FIFO)'}
+            >
               <div>
                 <span className="text-[11px] font-bold text-slate-500 block mb-0.5">
-                  {isAr ? 'تشغيلات ولوطات المخزن النشطة:' : 'Active Inward Lots (FIFO):'}
+                  {isAr ? 'اللوطات النشطة' : 'Active Lots'}
                 </span>
                 <span className="text-lg font-mono font-extrabold text-purple-700 block">
-                  {kpiSummary.activeLotsCount} {isAr ? 'لوط نشط' : 'Active Lots'}
+                  {kpiSummary.activeLotsCount} {isAr ? 'لوط' : 'Lots'}
                 </span>
               </div>
               <div className="p-3 bg-purple-50 text-purple-600 rounded-2xl border border-purple-100">
@@ -1013,8 +1025,11 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             return (
               <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5 shadow-2xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-slate-700">
-                    {isAr ? 'أرصدة الخامات ومستلزمات الإنتاج' : 'Raw Materials Stock Balances'}
+                  <span
+                    className="text-xs font-extrabold text-slate-700"
+                    title={isAr ? 'أرصدة الخامات ومستلزمات الإنتاج' : 'Raw Materials Stock Balances'}
+                  >
+                    {isAr ? 'أرصدة الخامات' : 'Raw Materials'}
                   </span>
                   <div className="flex items-center gap-2 ms-auto">
                     {stockFilterCount > 0 && (
@@ -1047,7 +1062,8 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                       <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                       <input
                         type="text"
-                        placeholder={isAr ? 'بحث بكود الخامة، الاسم، اللوط، أو المورد...' : 'Search item, code, lot, supplier...'}
+                        placeholder={isAr ? 'بحث...' : 'Search...'}
+                        title={isAr ? 'بحث بكود الخامة، الاسم، اللوط، أو المورد' : 'Search item, code, lot, or supplier'}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
@@ -1060,7 +1076,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                         onChange={(e) => setSelectedWarehouseFilter(e.target.value)}
                         className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
                       >
-                        <option value="all">{isAr ? '📍 جميع المستودعات' : '📍 All Warehouses'}</option>
+                        <option value="all">{isAr ? 'كل المستودعات' : 'All Warehouses'}</option>
                         {warehouses.map((w) => (
                           <option key={w.id || w.code} value={w.id || w.code}>
                             {w.code ? `${w.code} - ` : ''}{isAr ? w.nameAr : w.nameEn || w.nameAr}
@@ -1073,9 +1089,10 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                       <select
                         value={categoryFilter}
                         onChange={(e) => setCategoryFilter(e.target.value)}
+                        title={isAr ? `جميع تصنيفات الخامات (${categories.length} مجموعات)` : `All ${categories.length} Categories`}
                         className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
                       >
-                        <option value="all">{isAr ? `📂 جميع تصنيفات الخامات (${categories.length} مجموعات)` : `📂 All ${categories.length} Categories`}</option>
+                        <option value="all">{isAr ? 'جميع الفئات' : 'All Categories'}</option>
                         {categories.map((cat) => (
                           <option key={cat.id} value={cat.id}>
                             {isAr ? cat.nameAr : cat.nameEn || cat.nameAr} ({cat.base} Series)
@@ -1090,10 +1107,10 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                         onChange={(e) => setStockStatusFilter(e.target.value)}
                         className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
                       >
-                        <option value="all">{isAr ? '⚡ جميع حالات الرصيد' : '⚡ All Stock States'}</option>
-                        <option value="in_stock">{isAr ? '🟢 متوفر بالمخزن فقط' : 'In Stock Only'}</option>
-                        <option value="low_stock">{isAr ? '⚠️ واصل لحد الطلب (منخفض)' : 'Low Stock Alert'}</option>
-                        <option value="out_of_stock">{isAr ? '⚪ منتهي الرصيد (صفر)' : 'Out of Stock'}</option>
+                        <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+                        <option value="in_stock">{isAr ? 'متوفر' : 'In Stock'}</option>
+                        <option value="low_stock">{isAr ? 'مخزون منخفض' : 'Low Stock'}</option>
+                        <option value="out_of_stock">{isAr ? 'نفذ' : 'Out of Stock'}</option>
                       </select>
                     </div>
                   </div>
@@ -1123,12 +1140,12 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
           <table className="w-full text-start border-collapse text-xs">
             <thead>
               <tr className="bg-slate-100/80 text-slate-700 font-bold border-b border-slate-200">
-                <th className="p-3 text-start">{isAr ? 'كود الصنف والخامة' : 'Item Code & Name'}</th>
-                <th className="p-3 text-start">{isAr ? 'التنوعات والمواصفات' : 'Variants & Specs'}</th>
-                <th className="p-3 text-start">{isAr ? 'توزيع الأرصدة بالمستودعات' : 'Multi-Warehouse Distribution'}</th>
-                <th className="p-3 text-center">{isAr ? 'إجمالي الرصيد' : 'Total Company Stock'}</th>
-                {canViewPrices && <th className="p-3 text-end">{isAr ? 'القيمة الإجمالية (FIFO)' : 'Valuation (EGP)'}</th>}
-                <th className="p-3 text-center">{isAr ? 'سجل الحركة' : 'Kardex'}</th>
+                <th className="p-3 text-start" title={isAr ? 'كود الصنف والخامة' : 'Item Code & Name'}>{isAr ? 'الصنف' : 'Item'}</th>
+                <th className="p-3 text-start" title={isAr ? 'التنوعات والمواصفات' : 'Variants & Specs'}>{isAr ? 'التنوع' : 'Variant'}</th>
+                <th className="p-3 text-start" title={isAr ? 'توزيع الأرصدة بالمستودعات' : 'Multi-Warehouse Distribution'}>{isAr ? 'المستودعات' : 'Warehouses'}</th>
+                <th className="p-3 text-center" title={isAr ? 'إجمالي الرصيد المتاح' : 'Total Company Stock'}>{isAr ? 'الإجمالي' : 'Total'}</th>
+                {canViewPrices && <th className="p-3 text-end" title={isAr ? 'القيمة الإجمالية (تقييم FIFO - جنيه مصري)' : 'FIFO Valuation (EGP)'}>{isAr ? 'القيمة' : 'Value'}</th>}
+                <th className="p-3 text-center" title={isAr ? 'سجل حركة الصنف (Kardex)' : 'Stock Card (Kardex)'}>{isAr ? 'كارت الحركة' : 'Kardex'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1159,9 +1176,9 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                         const varRowActions = [
                           {
                             id: 'kardex',
-                            label: 'عرض كارت حركة الصنف',
-                            labelAr: 'عرض كارت حركة الصنف',
-                            labelEn: 'View Stock Card (Kardex)',
+                            label: 'كارت الحركة',
+                            labelAr: 'كارت الحركة',
+                            labelEn: 'Kardex',
                             icon: History,
                             onClick: () =>
                               setKardexTarget({
@@ -1344,12 +1361,12 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
 
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-xs">
                     <div>
-                      <span className="text-[10px] text-slate-400 block">{isAr ? 'الكمية الكلية:' : 'Total Qty:'}</span>
+                      <span className="text-[10px] text-slate-400 block">{isAr ? 'الكمية' : 'Qty'}</span>
                       <span className="font-mono font-extrabold text-slate-900">{summary.totalQty.toLocaleString()}</span>
                     </div>
                     {canViewPrices && (
                       <div className="text-end">
-                        <span className="text-[10px] text-slate-400 block">{isAr ? 'قيمة المخزن:' : 'Valuation:'}</span>
+                        <span className="text-[10px] text-slate-400 block">{isAr ? 'القيمة' : 'Value'}</span>
                         <span className="font-mono font-extrabold text-emerald-700">
                           {summary.totalValue.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} EGP
                         </span>
@@ -1366,10 +1383,12 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex justify-between items-center text-xs">
               <span className="font-extrabold text-slate-900 flex items-center gap-2">
                 <Warehouse className="h-4 w-4 text-indigo-600" />
-                <span>
-                  {isAr
-                    ? `الأصناف واللوطات المحفوظة في: ${getWarehouseName(selectedWarehouseFilter)}`
-                    : `Stock & Lots in: ${getWarehouseName(selectedWarehouseFilter)}`}
+                <span
+                  title={isAr ? `الأصناف واللوطات المحفوظة في: ${getWarehouseName(selectedWarehouseFilter)}` : `Stock & Lots in: ${getWarehouseName(selectedWarehouseFilter)}`}
+                >
+                  {selectedWarehouseFilter === 'all'
+                    ? (isAr ? 'كل المستودعات' : 'All Warehouses')
+                    : getWarehouseName(selectedWarehouseFilter)}
                 </span>
               </span>
             </div>
@@ -1377,13 +1396,13 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             <table className="w-full text-start border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-                  <th className="p-2.5 text-start">{isAr ? 'رقم اللوط (FIFO)' : 'Lot Number'}</th>
-                  <th className="p-2.5 text-start">{isAr ? 'الصنف والتنوع' : 'Item & Variant'}</th>
-                  <th className="p-2.5 text-center">{isAr ? 'الرصيد المتاح' : 'Available Qty'}</th>
-                  {canViewPrices && <th className="p-2.5 text-end">{isAr ? 'سعر الوحدة' : 'Unit Cost'}</th>}
-                  {canViewPrices && <th className="p-2.5 text-end">{isAr ? 'إجمالي القيمة' : 'Total Value'}</th>}
-                  <th className="p-2.5 text-start">{isAr ? 'المورد وتاريخ الورود' : 'Supplier & Inward Date'}</th>
-                  <th className="p-2.5 text-center">{isAr ? 'سجل الحركة' : 'Kardex'}</th>
+                  <th className="p-2.5 text-start" title={isAr ? 'رقم اللوط (FIFO)' : 'Lot Number (FIFO)'}>{isAr ? 'اللوط' : 'Lot'}</th>
+                  <th className="p-2.5 text-start" title={isAr ? 'الصنف والتنوع' : 'Item & Variant'}>{isAr ? 'الصنف' : 'Item'}</th>
+                  <th className="p-2.5 text-center" title={isAr ? 'الرصيد المتاح' : 'Available Qty'}>{isAr ? 'الرصيد' : 'Available'}</th>
+                  {canViewPrices && <th className="p-2.5 text-end" title={isAr ? 'سعر الوحدة' : 'Unit Cost'}>{isAr ? 'السعر' : 'Unit Cost'}</th>}
+                  {canViewPrices && <th className="p-2.5 text-end" title={isAr ? 'إجمالي القيمة' : 'Total Value'}>{isAr ? 'القيمة' : 'Value'}</th>}
+                  <th className="p-2.5 text-start" title={isAr ? 'المورد وتاريخ الورود' : 'Supplier & Inward Date'}>{isAr ? 'المورد والورود' : 'Supplier'}</th>
+                  <th className="p-2.5 text-center" title={isAr ? 'كارت حركة اللوط (Kardex)' : 'Lot Kardex'}>{isAr ? 'كارت الحركة' : 'Kardex'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1460,14 +1479,14 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
           <table className="w-full text-start border-collapse text-xs">
             <thead>
               <tr className="bg-slate-100/80 text-slate-700 font-bold border-b border-slate-200">
-                <th className="p-3 text-start">{isAr ? 'رقم اللوط (FIFO)' : 'Lot Number (FIFO)'}</th>
-                <th className="p-3 text-start">{isAr ? 'الصنف والتنوع' : 'Item & Variant'}</th>
-                <th className="p-3 text-start">{isAr ? 'المستودع المحفوظ به' : 'Warehouse Location'}</th>
-                <th className="p-3 text-center">{isAr ? 'الرصيد المتاح' : 'Available Qty'}</th>
-                {canViewPrices && <th className="p-3 text-end">{isAr ? 'سعر الوحدة' : 'Unit Cost'}</th>}
-                {canViewPrices && <th className="p-3 text-end">{isAr ? 'إجمالي القيمة' : 'Total Valuation'}</th>}
-                <th className="p-3 text-start">{isAr ? 'المورد وتاريخ الورود' : 'Supplier & Inward Date'}</th>
-                <th className="p-3 text-center">{isAr ? 'سجل الحركة' : 'Kardex'}</th>
+                <th className="p-3 text-start" title={isAr ? 'رقم اللوط (FIFO)' : 'Lot Number (FIFO)'}>{isAr ? 'اللوط' : 'Lot'}</th>
+                <th className="p-3 text-start" title={isAr ? 'الصنف والتنوع' : 'Item & Variant'}>{isAr ? 'الصنف' : 'Item'}</th>
+                <th className="p-3 text-start" title={isAr ? 'المستودع المحفوظ به' : 'Warehouse Location'}>{isAr ? 'المستودع' : 'Warehouse'}</th>
+                <th className="p-3 text-center" title={isAr ? 'الرصيد المتاح' : 'Available Qty'}>{isAr ? 'الرصيد' : 'Available'}</th>
+                {canViewPrices && <th className="p-3 text-end" title={isAr ? 'سعر الوحدة' : 'Unit Cost'}>{isAr ? 'السعر' : 'Unit Cost'}</th>}
+                {canViewPrices && <th className="p-3 text-end" title={isAr ? 'إجمالي القيمة' : 'Total Valuation'}>{isAr ? 'القيمة' : 'Value'}</th>}
+                <th className="p-3 text-start" title={isAr ? 'المورد وتاريخ الورود' : 'Supplier & Inward Date'}>{isAr ? 'المورد والورود' : 'Supplier'}</th>
+                <th className="p-3 text-center" title={isAr ? 'كارت حركة اللوط (Kardex)' : 'Lot Kardex'}>{isAr ? 'كارت الحركة' : 'Kardex'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1612,8 +1631,11 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="font-extrabold text-sm sm:text-base text-white">
-                      {isAr ? 'كارت حركة ومتابعة الصنف المخزني' : 'Stock Kardex Ledger'}
+                    <h3
+                      className="font-extrabold text-sm sm:text-base text-white"
+                      title={isAr ? 'كارت حركة ومتابعة الصنف المخزني' : 'Stock Kardex Ledger'}
+                    >
+                      {isAr ? 'كارت الصنف' : 'Stock Card'}
                     </h3>
                     <span className="text-[11px] font-mono text-slate-300 bg-slate-800 px-2.5 py-0.5 rounded-lg border border-slate-700">
                       {kardexTarget.variantCode || kardexTarget.itemId}
@@ -1634,8 +1656,11 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                         {isAr ? 'لوط:' : 'Lot:'} {kardexTarget.lotNumber}
                       </span>
                     ) : (
-                      <span className="bg-slate-700 text-slate-300 px-2 py-0.5 rounded-md text-[11px]">
-                        {isAr ? 'مجمع كافة اللوطات' : 'All Lots Consolidated'}
+                      <span
+                        className="bg-slate-700 text-slate-300 px-2 py-0.5 rounded-md text-[11px]"
+                        title={isAr ? 'مجمع كافة اللوطات' : 'All Lots Consolidated'}
+                      >
+                        {isAr ? 'كل اللوطات' : 'All Lots'}
                       </span>
                     )}
                   </div>
@@ -1655,7 +1680,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     }`}
                   >
                     <Boxes className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'سجل الحركات' : 'Ledger Table'}</span>
+                    <span>{isAr ? 'سجل الحركات' : 'Ledger'}</span>
                   </button>
                   <button
                     type="button"
@@ -1679,7 +1704,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                   title={isAr ? 'طباعة كارت حركة الصنف' : 'Print Kardex Slip'}
                 >
                   <Printer className="h-4 w-4" />
-                  <span>{isPrintingKardex ? (isAr ? 'جاري التحضير...' : 'Printing...') : (isAr ? 'طباعة الكارت' : 'Print Slip')}</span>
+                  <span>{isPrintingKardex ? (isAr ? 'جاري التحضير...' : 'Printing...') : (isAr ? 'طباعة' : 'Print')}</span>
                 </button>
 
                 <button
@@ -1704,8 +1729,9 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                   type="button"
                   onClick={() => setKardexViewTab('preview')}
                   className="underline hover:text-emerald-950 font-bold cursor-pointer"
+                  title={isAr ? 'عرض المعاينة الطباعية المعتمدة' : 'View Print Preview'}
                 >
-                  {isAr ? 'عرض المعاينة الطباعية المعتمدة' : 'View Print Preview'}
+                  {isAr ? 'معاينة الطباعة' : 'Print Preview'}
                 </button>
               </div>
             )}
@@ -1757,7 +1783,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                         title={isAr ? 'إلغاء كافة الفلاتر' : 'Reset All Filters'}
                       >
                         <RotateCcw className="h-3 w-3" />
-                        <span>{isAr ? 'إلغاء الفلاتر' : 'Reset'}</span>
+                        <span>{isAr ? 'مسح الفلاتر' : 'Reset'}</span>
                       </button>
                     </div>
                   )}
@@ -1773,8 +1799,9 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                         ? 'bg-indigo-600 text-white shadow-2xs'
                         : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
                     }`}
+                    title={isAr ? 'كافة الفترات' : 'All Time'}
                   >
-                    {isAr ? 'كافة الفترات' : 'All Time'}
+                    {isAr ? 'الكل' : 'All'}
                   </button>
                   <button
                     type="button"
@@ -1801,7 +1828,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
                       <label className="text-slate-500 text-[10px] font-bold block mb-1 flex items-center gap-1">
                         <Calendar className="h-3 w-3 text-indigo-500" />
-                        <span>{isAr ? 'من تاريخ:' : 'From Date:'}</span>
+                        <span>{isAr ? 'من' : 'From'}</span>
                       </label>
                       <input
                         type="date"
@@ -1815,7 +1842,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
                       <label className="text-slate-500 text-[10px] font-bold block mb-1 flex items-center gap-1">
                         <Calendar className="h-3 w-3 text-indigo-500" />
-                        <span>{isAr ? 'إلى تاريخ:' : 'To Date:'}</span>
+                        <span>{isAr ? 'إلى' : 'To'}</span>
                       </label>
                       <input
                         type="date"
@@ -1829,14 +1856,14 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
                       <label className="text-slate-500 text-[10px] font-bold block mb-1 flex items-center gap-1">
                         <Warehouse className="h-3 w-3 text-amber-500" />
-                        <span>{isAr ? 'المستودع / المسار:' : 'Warehouse / Route:'}</span>
+                        <span>{isAr ? 'المستودع' : 'Warehouse'}</span>
                       </label>
                       <select
                         value={kardexWarehouseFilter}
                         onChange={(e) => setKardexWarehouseFilter(e.target.value)}
                         className="w-full bg-transparent border-0 p-0 text-slate-800 text-xs font-semibold focus:ring-0 focus:outline-none cursor-pointer"
                       >
-                        <option value="all">{isAr ? 'كافة المستودعات والمسارات' : 'All Warehouses'}</option>
+                        <option value="all">{isAr ? 'كل المستودعات' : 'All Warehouses'}</option>
                         {kardexFilterOptions.warehouses.map((wh, idx) => (
                           <option key={idx} value={wh}>{wh}</option>
                         ))}
@@ -1847,14 +1874,14 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
                       <label className="text-slate-500 text-[10px] font-bold block mb-1 flex items-center gap-1">
                         <Tag className="h-3 w-3 text-blue-500" />
-                        <span>{isAr ? 'نوع الحركة المخزنية:' : 'Transaction Type:'}</span>
+                        <span>{isAr ? 'نوع الحركة' : 'Type'}</span>
                       </label>
                       <select
                         value={kardexTypeFilter}
                         onChange={(e) => setKardexTypeFilter(e.target.value)}
                         className="w-full bg-transparent border-0 p-0 text-slate-800 text-xs font-semibold focus:ring-0 focus:outline-none cursor-pointer"
                       >
-                        <option value="all">{isAr ? 'كافة أنواع الحركات' : 'All Transaction Types'}</option>
+                        <option value="all">{isAr ? 'كل الحركات' : 'All Types'}</option>
                         {kardexFilterOptions.types.map((type, idx) => (
                           <option key={idx} value={type}>{getTransactionTypeLabel(type)}</option>
                         ))}
@@ -1865,14 +1892,14 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
                       <label className="text-slate-500 text-[10px] font-bold block mb-1 flex items-center gap-1">
                         <User className="h-3 w-3 text-emerald-500" />
-                        <span>{isAr ? 'المستخدم / القائم بالحركة:' : 'User / Operator:'}</span>
+                        <span>{isAr ? 'المسؤول' : 'User'}</span>
                       </label>
                       <select
                         value={kardexUserFilter}
                         onChange={(e) => setKardexUserFilter(e.target.value)}
                         className="w-full bg-transparent border-0 p-0 text-slate-800 text-xs font-semibold focus:ring-0 focus:outline-none cursor-pointer"
                       >
-                        <option value="all">{isAr ? 'كافة المستخدمين' : 'All Users'}</option>
+                        <option value="all">{isAr ? 'كل المستخدمين' : 'All Users'}</option>
                         {kardexFilterOptions.actors.map((actor, idx) => (
                           <option key={idx} value={actor}>{actor}</option>
                         ))}
@@ -1919,16 +1946,18 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                         type="button"
                         onClick={handleResetKardexFilters}
                         className="px-3 py-1 bg-white hover:bg-rose-50 text-rose-700 rounded-lg text-xs font-bold border border-rose-200 transition cursor-pointer flex items-center gap-1"
+                        title={isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
                       >
                         <RotateCcw className="h-3 w-3" />
-                        <span>{isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}</span>
+                        <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setIsKardexFilterOpen(false)}
                         className="px-3.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition cursor-pointer"
+                        title={isAr ? 'طي وإخفاء الفلاتر' : 'Collapse Filters'}
                       >
-                        {isAr ? 'طي وإخفاء الفلاتر' : 'Collapse Filter'}
+                        {isAr ? 'إخفاء' : 'Hide'}
                       </button>
                     </div>
                   </div>
@@ -1938,26 +1967,38 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
 
             {/* Financial & Quantitative Summary Ribbon */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 sm:px-4 bg-slate-100/40 border-b border-slate-200 text-xs">
-              <div className="bg-white p-2.5 rounded-xl border border-slate-200 text-center shadow-2xs">
-                <span className="text-[10px] text-slate-500 block font-bold">{isAr ? 'رصيد أول الفترة' : 'Opening Balance'}</span>
+              <div
+                className="bg-white p-2.5 rounded-xl border border-slate-200 text-center shadow-2xs"
+                title={isAr ? 'رصيد أول الفترة' : 'Opening Balance'}
+              >
+                <span className="text-[10px] text-slate-500 block font-bold">{isAr ? 'رصيد البداية' : 'Opening'}</span>
                 <span className="text-xs sm:text-sm font-black font-mono text-slate-800 mt-0.5 block">
                   {periodOpeningBalance.toLocaleString()} {kardexTarget.smallUnit}
                 </span>
               </div>
-              <div className="bg-white p-2.5 rounded-xl border border-emerald-200 text-center shadow-2xs">
-                <span className="text-[10px] text-emerald-700 block font-bold">{isAr ? 'إجمالي الوارد (+)' : 'Total In (+)'}</span>
+              <div
+                className="bg-white p-2.5 rounded-xl border border-emerald-200 text-center shadow-2xs"
+                title={isAr ? 'إجمالي الوارد خلال الفترة (+)' : 'Total In (+)'}
+              >
+                <span className="text-[10px] text-emerald-700 block font-bold">{isAr ? 'الوارد (+)' : 'In (+)'}</span>
                 <span className="text-xs sm:text-sm font-black font-mono text-emerald-700 mt-0.5 block">
                   +{periodTotalIn.toLocaleString()} {kardexTarget.smallUnit}
                 </span>
               </div>
-              <div className="bg-white p-2.5 rounded-xl border border-rose-200 text-center shadow-2xs">
-                <span className="text-[10px] text-rose-700 block font-bold">{isAr ? 'إجمالي المنصرف (-)' : 'Total Out (-)'}</span>
+              <div
+                className="bg-white p-2.5 rounded-xl border border-rose-200 text-center shadow-2xs"
+                title={isAr ? 'إجمالي المنصرف خلال الفترة (-)' : 'Total Out (-)'}
+              >
+                <span className="text-[10px] text-rose-700 block font-bold">{isAr ? 'المنصرف (-)' : 'Out (-)'}</span>
                 <span className="text-xs sm:text-sm font-black font-mono text-rose-700 mt-0.5 block">
                   -{periodTotalOut.toLocaleString()} {kardexTarget.smallUnit}
                 </span>
               </div>
-              <div className="bg-indigo-50/80 p-2.5 rounded-xl border border-indigo-200 text-center shadow-2xs">
-                <span className="text-[10px] text-indigo-900 block font-bold">{isAr ? 'رصيد نهاية الفترة' : 'Closing Balance'}</span>
+              <div
+                className="bg-indigo-50/80 p-2.5 rounded-xl border border-indigo-200 text-center shadow-2xs"
+                title={isAr ? 'رصيد نهاية الفترة' : 'Closing Balance'}
+              >
+                <span className="text-[10px] text-indigo-900 block font-bold">{isAr ? 'الرصيد الختامي' : 'Closing'}</span>
                 <span className="text-xs sm:text-sm font-black font-mono text-indigo-900 mt-0.5 block">
                   {periodClosingBalance.toLocaleString()} {kardexTarget.smallUnit}
                 </span>
@@ -1973,14 +2014,14 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     <thead>
                       <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 text-start sticky top-0 z-10 shadow-2xs">
                         <th className="p-2.5 text-center w-12 font-mono text-slate-500">#</th>
-                        <th className="p-2.5 text-start">{isAr ? 'التاريخ والوقت' : 'Date & Time'}</th>
-                        <th className="p-2.5 text-start">{isAr ? 'نوع وسند الحركة' : 'Type & Doc ID'}</th>
-                        <th className="p-2.5 text-start">{isAr ? 'المستودع / المسار' : 'Warehouse / Route'}</th>
+                        <th className="p-2.5 text-start" title={isAr ? 'التاريخ والوقت' : 'Date & Time'}>{isAr ? 'التاريخ' : 'Date'}</th>
+                        <th className="p-2.5 text-start" title={isAr ? 'نوع وسند الحركة' : 'Type & Doc ID'}>{isAr ? 'المستند' : 'Document'}</th>
+                        <th className="p-2.5 text-start" title={isAr ? 'المستودع / المسار' : 'Warehouse / Route'}>{isAr ? 'المستودع' : 'Warehouse'}</th>
                         <th className="p-2.5 text-start">{isAr ? 'اللوط' : 'Lot'}</th>
-                        <th className="p-2.5 text-center text-emerald-700">{isAr ? 'وارد (+)' : 'In (+)'}</th>
-                        <th className="p-2.5 text-center text-rose-700">{isAr ? 'منصرف (-)' : 'Out (-)'}</th>
+                        <th className="p-2.5 text-center text-emerald-700">{isAr ? 'الوارد (+)' : 'In (+)'}</th>
+                        <th className="p-2.5 text-center text-rose-700">{isAr ? 'المنصرف (-)' : 'Out (-)'}</th>
                         <th className="p-2.5 text-center font-extrabold text-indigo-900 bg-indigo-50/70">{isAr ? 'الرصيد' : 'Balance'}</th>
-                        <th className="p-2.5 text-start">{isAr ? 'القائم بالحركة / الملاحظات' : 'Actor / Audit Notes'}</th>
+                        <th className="p-2.5 text-start" title={isAr ? 'القائم بالحركة / الملاحظات' : 'Actor / Audit Notes'}>{isAr ? 'المسؤول والملاحظات' : 'User & Notes'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1994,7 +2035,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                           </td>
                           <td className="p-2.5 align-top">
                             <span className="inline-block px-2 py-0.5 rounded-lg text-[10px] font-extrabold font-mono border bg-indigo-50 text-indigo-800 border-indigo-200">
-                              {isAr ? 'رصيد أول المدة' : 'OPENING'}
+                              {isAr ? 'رصيد البداية' : 'OPENING'}
                             </span>
                           </td>
                           <td className="p-2.5 align-top">
@@ -2027,8 +2068,9 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                                 type="button"
                                 onClick={handleResetKardexFilters}
                                 className="px-3 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl text-xs font-bold border border-indigo-200 transition cursor-pointer"
+                                title={isAr ? 'إلغاء كافة الفلاتر وتوسيع النطاق' : 'Clear Filters & Show All'}
                               >
-                                {isAr ? 'إلغاء كافة الفلاتر وتوسيع النطاق' : 'Clear Filters & Show All'}
+                                {isAr ? 'مسح الفلاتر' : 'Clear Filters'}
                               </button>
                             )}
                           </td>
@@ -2124,16 +2166,19 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                   <div className="w-full bg-indigo-50 border border-indigo-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2 text-indigo-900 font-bold">
                       <FileText className="h-4 w-4 text-indigo-600" />
-                      <span>{isAr ? 'المعاينة الطباعية المعتمدة لكارت حركة الصنف (Stock Kardex Slip) جاهزة للطباعة والتصدير' : 'Official Kardex Slip Printable Report Preview'}</span>
+                      <span title={isAr ? 'المعاينة الطباعية المعتمدة لكارت حركة الصنف جاهزة للطباعة والتصدير' : 'Official Kardex Slip Printable Report Preview'}>
+                        {isAr ? 'معاينة الطباعة' : 'Print Preview'}
+                      </span>
                     </div>
                     <button
                       type="button"
                       onClick={handlePrintKardex}
                       disabled={isPrintingKardex}
                       className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+                      title={isAr ? 'أمر بالطباعة الآن' : 'Print Document Now'}
                     >
                       <Printer className="h-4 w-4" />
-                      <span>{isAr ? 'أمر بالطباعة الآن' : 'Print Document Now'}</span>
+                      <span>{isAr ? 'طباعة' : 'Print'}</span>
                     </button>
                   </div>
 
@@ -2353,7 +2398,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             {/* Modal Footer */}
             <div className="p-3.5 sm:px-5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="text-slate-500 flex items-center gap-2">
-                <span className="font-bold text-slate-700">{isAr ? 'عدد الحركات المعروضة:' : 'Movements Count:'}</span>
+                <span className="font-bold text-slate-700">{isAr ? 'الحركات:' : 'Rows:'}</span>
                 <span className="font-mono font-bold text-indigo-700">{filteredKardexLedger.length}</span>
                 {activeFilterCount > 0 && (
                   <span className="text-[11px] text-amber-700 font-bold bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
@@ -2368,18 +2413,20 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     type="button"
                     onClick={() => setKardexViewTab('preview')}
                     className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                    title={isAr ? 'معاينة كارت الطباعة' : 'Print Preview'}
                   >
                     <Eye className="h-4 w-4 text-indigo-600" />
-                    <span>{isAr ? 'معاينة كارت الطباعة' : 'Print Preview'}</span>
+                    <span>{isAr ? 'معاينة الطباعة' : 'Print Preview'}</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setKardexViewTab('ledger')}
                     className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                    title={isAr ? 'العودة لسجل الحركات' : 'Back to Ledger'}
                   >
                     <Boxes className="h-4 w-4 text-indigo-600" />
-                    <span>{isAr ? 'العودة لسجل الحركات' : 'Back to Ledger'}</span>
+                    <span>{isAr ? 'سجل الحركات' : 'Ledger'}</span>
                   </button>
                 )}
 
@@ -2388,9 +2435,10 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                   onClick={handlePrintKardex}
                   disabled={isPrintingKardex}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+                  title={isAr ? 'طباعة كارت الحركة' : 'Print Kardex'}
                 >
                   <Printer className="h-4 w-4" />
-                  <span>{isPrintingKardex ? (isAr ? 'جاري الطباعة...' : 'Printing...') : (isAr ? 'طباعة كارت الحركة' : 'Print Kardex')}</span>
+                  <span>{isPrintingKardex ? (isAr ? 'جاري الطباعة...' : 'Printing...') : (isAr ? 'طباعة' : 'Print')}</span>
                 </button>
 
                 <button

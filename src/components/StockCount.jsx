@@ -1230,28 +1230,40 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     switch (status) {
       case 'pending':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
+          <span
+            title={isAr ? 'بانتظار بدء الجرد' : 'Awaiting start of count'}
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-300"
+          >
             <Clock className="h-3 w-3 text-slate-500" />
-            <span>{isAr ? 'معلق (بانتظار البدء)' : 'Pending'}</span>
+            <span>{isAr ? 'معلق' : 'Pending'}</span>
           </span>
         );
       case 'in-process':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-300 animate-pulse">
+          <span
+            title={isAr ? 'جاري التنفيذ (تحت الجرد)' : 'Count currently in progress'}
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-300 animate-pulse"
+          >
             <Boxes className="h-3 w-3 text-amber-600" />
-            <span>{isAr ? 'جاري التنفيذ (تحت الجرد)' : 'In-Process'}</span>
+            <span>{isAr ? 'قيد التنفيذ' : 'In-Process'}</span>
           </span>
         );
       case 'submitted':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-300">
+          <span
+            title={isAr ? 'تم التسليم (بانتظار الاعتماد)' : 'Submitted and awaiting approval'}
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-300"
+          >
             <Send className="h-3 w-3 text-indigo-600" />
-            <span>{isAr ? 'تم التسليم (بانتظار الاعتماد)' : 'Submitted'}</span>
+            <span>{isAr ? 'مُسلّم' : 'Submitted'}</span>
           </span>
         );
       case 'under-review':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 text-purple-800 border border-purple-300">
+          <span
+            title={isAr ? `قيد الاعتماد (${approvedCount}/${totalCount})` : `Under review (${approvedCount}/${totalCount})`}
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 text-purple-800 border border-purple-300"
+          >
             <ShieldCheck className="h-3 w-3 text-purple-600" />
             <span>{isAr ? `قيد الاعتماد (${approvedCount}/${totalCount})` : `Under Review (${approvedCount}/${totalCount})`}</span>
           </span>
@@ -1259,9 +1271,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       case 'done':
       case 'completed':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
+          <span
+            title={isAr ? 'مكتمل ومعتمد بالكامل' : 'Fully completed and approved'}
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300"
+          >
             <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-            <span>{isAr ? 'مكتمل ومعتمد بالكامل' : 'Done'}</span>
+            <span>{isAr ? 'مكتمل' : 'Done'}</span>
           </span>
         );
       default:
@@ -1298,16 +1313,17 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
           title={isAr ? 'إجراء تسوية فورية على مستوى التنوع ورقم اللوط بمستودع محدد' : 'Apply Direct Stock Adjustment on Variant & Lot'}
         >
           <Sliders className="h-4 w-4" />
-          <span>{isAr ? 'تسوية مخزنية مباشرة (Direct Adjustment)' : 'Direct Stock Adjustment'}</span>
+          <span>{isAr ? 'تسوية مباشرة' : 'Direct Adjustment'}</span>
         </button>
 
         <button
           type="button"
           onClick={handleOpenCreateSession}
+          title={isAr ? 'بدء دورة جرد جديدة وتحديد النطاق' : 'Start a new stock count session and define scope'}
           className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="h-4 w-4" />
-          <span>{isAr ? 'بدء دورة جرد جديدة (Define Scope)' : 'Start New Stock Count'}</span>
+          <span>{isAr ? 'دورة جرد جديدة' : 'New Stock Count'}</span>
         </button>
       </div>
 
@@ -1315,21 +1331,24 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       {!activeSession && (
         <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-xs bg-white min-h-[350px]">
           <div className="p-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center text-xs">
-            <span className="font-extrabold text-slate-800 flex items-center gap-2">
+            <span
+              className="font-extrabold text-slate-800 flex items-center gap-2"
+              title={isAr ? 'سجل دورات الجرد والتسويات المخزنية' : 'Stock Count Sessions History'}
+            >
               <History className="h-4 w-4 text-indigo-600" />
-              <span>{isAr ? 'سجل دورات الجرد والتسويات المخزنية' : 'Stock Count Sessions History'}</span>
+              <span>{isAr ? 'دورات الجرد' : 'Count Sessions'}</span>
             </span>
           </div>
 
           <table className="w-full text-start border-collapse text-xs">
             <thead>
               <tr className="bg-slate-100/80 text-slate-700 font-bold border-b border-slate-200">
-                <th className="p-3 text-start">{isAr ? 'رقم دورة الجرد' : 'Session ID'}</th>
+                <th className="p-3 text-start" title={isAr ? 'رقم دورة الجرد' : 'Stock Count Session ID'}>{isAr ? 'رقم الدورة' : 'Session ID'}</th>
                 <th className="p-3 text-start">{isAr ? 'التاريخ والمنسق' : 'Date & Auditor'}</th>
-                <th className="p-3 text-start">{isAr ? 'نطاق الجرد (Scope)' : 'Scope'}</th>
-                <th className="p-3 text-center">{isAr ? 'حالة الملفات' : 'Files Status'}</th>
+                <th className="p-3 text-start" title={isAr ? 'نطاق الجرد' : 'Count Scope'}>{isAr ? 'النطاق' : 'Scope'}</th>
+                <th className="p-3 text-center" title={isAr ? 'حالة ملفات Excel والطباعة' : 'Excel & Print Sheet Status'}>{isAr ? 'الملفات' : 'Files'}</th>
                 <th className="p-3 text-center">{isAr ? 'المرفقات' : 'Proof'}</th>
-                <th className="p-3 text-center">{isAr ? 'حالة الجرد' : 'Status'}</th>
+                <th className="p-3 text-center" title={isAr ? 'حالة الجرد' : 'Session Status'}>{isAr ? 'الحالة' : 'Status'}</th>
                 <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
               </tr>
             </thead>
@@ -1337,13 +1356,13 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               {loading ? (
                 <tr>
                   <td colSpan={7} className="p-12 text-center">
-                    <PeacockLoader size="lg" text={isAr ? 'جاري قراءة سجلات الجرد...' : 'Loading Stock Counts...'} />
+                    <PeacockLoader size="lg" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
                   </td>
                 </tr>
               ) : sessions.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="p-8 text-center text-slate-400">
-                    {isAr ? 'لا توجد دورات جرد مسجلة' : 'No stock count sessions'}
+                    {isAr ? 'لا توجد دورات جرد' : 'No count sessions'}
                   </td>
                 </tr>
               ) : (
@@ -1371,8 +1390,8 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                               </span>
                             )}
                           </div>
-                          <span className="text-[10px] text-slate-500 block">
-                            {sess.lines?.length || 0} {isAr ? 'لوط مدرج بالجرد' : 'Lots in Scope'}
+                          <span className="text-[10px] text-slate-500 block" title={isAr ? 'لوط مدرج بالجرد' : 'Lots in Scope'}>
+                            {sess.lines?.length || 0} {isAr ? 'لوط' : 'Lots'}
                           </span>
                         </div>
                       </td>
@@ -1427,21 +1446,21 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                             items={[
                               {
                                 key: 'open',
-                                label: isAr ? 'فتح الجرد' : 'Open Session',
+                                label: isAr ? 'فتح' : 'Open',
                                 icon: Eye,
                                 tone: 'primary',
                                 onClick: () => setActiveSession(sess),
                               },
                               {
                                 key: 'audit',
-                                label: isAr ? 'سجل تدقيق دورة الجرد' : 'Session Audit Trail',
+                                label: isAr ? 'سجل التدقيق' : 'Audit Trail',
                                 icon: History,
                                 tone: 'info',
                                 onClick: () => setShowSessionAuditModal(sess),
                               },
                               {
                                 key: 'export',
-                                label: isAr ? 'تصدير شيت Excel' : 'Download XLSX',
+                                label: isAr ? 'تصدير Excel' : 'Export XLSX',
                                 icon: FileSpreadsheet,
                                 tone: 'success',
                                 onClick: () => handleExportMultiTabXlsx(sess),
@@ -1481,8 +1500,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   <h3 className="font-mono font-extrabold text-base text-indigo-900">{activeSession.id}</h3>
                   {renderStatusBadge(activeSession.status, activeSession.lines)}
                 </div>
-                <span className="text-xs text-slate-500 font-medium">
-                  {isAr ? `تاريخ اللقطة: ${activeSession.sessionDate} • المنسق: ${activeSession.createdBy}` : `Date: ${activeSession.sessionDate} • By: ${activeSession.createdBy}`}
+                <span
+                  className="text-xs text-slate-500 font-medium"
+                  title={isAr ? `تاريخ اللقطة: ${activeSession.sessionDate} • المنسق: ${activeSession.createdBy}` : `Snapshot Date: ${activeSession.sessionDate} • Auditor: ${activeSession.createdBy}`}
+                >
+                  {activeSession.sessionDate} • {activeSession.createdBy}
                 </span>
               </div>
             </div>
@@ -1504,17 +1526,21 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               <button
                 type="button"
                 onClick={() => handleExportMultiTabXlsx(activeSession)}
+                title={isAr ? 'تصدير شيت الجرد (XLSX)' : 'Export multi-tab count sheet (XLSX)'}
                 className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <FileSpreadsheet className="h-4 w-4" />
-                <span>{isAr ? 'تصدير شيت الجرد (XLSX)' : 'Export XLSX'}</span>
+                <span>{isAr ? 'تصدير Excel' : 'Export XLSX'}</span>
               </button>
 
               {/* Import Filled XLSX Button */}
               {activeSession.status !== 'done' && (
-                <label className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer">
+                <label
+                  title={isAr ? 'استيراد شيت الجرد المعبأ (Excel)' : 'Import filled count sheet (XLSX)'}
+                  className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                >
                   <FileUp className="h-4 w-4" />
-                  <span>{isAr ? 'استيراد شيت الجرد المعبأ' : 'Import Filled XLSX'}</span>
+                  <span>{isAr ? 'استيراد Excel' : 'Import XLSX'}</span>
                   <input
                     type="file"
                     accept=".xlsx, .xls"
@@ -1528,20 +1554,22 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               <button
                 type="button"
                 onClick={() => handleOpenPrint(activeSession)}
+                title={isAr ? 'طباعة استمارة الجرد الرسمية' : 'Print official count sheet'}
                 className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Printer className="h-4 w-4" />
-                <span>{isAr ? 'طباعة استمارة الجرد' : 'Print Form'}</span>
+                <span>{isAr ? 'طباعة' : 'Print'}</span>
               </button>
 
               {/* Scanned Proof / Attachments */}
               <button
                 type="button"
                 onClick={() => setShowAttachmentModal(activeSession)}
+                title={isAr ? 'المرفقات الممسوحة وأوراق الجرد' : 'Scanned proof and count sheets'}
                 className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition border border-slate-300 flex items-center gap-1.5 cursor-pointer"
               >
                 <Paperclip className="h-4 w-4 text-indigo-600" />
-                <span>{isAr ? 'المرفقات الممسوحة' : 'Scanned Proof'} ({activeSession.attachments?.length || 0})</span>
+                <span>{isAr ? 'المرفقات' : 'Attachments'} ({activeSession.attachments?.length || 0})</span>
               </button>
 
               {/* Finalize / Submit Findings Button */}
@@ -1549,10 +1577,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                 <button
                   type="button"
                   onClick={() => handleSubmitFindings(activeSession)}
+                  title={isAr ? 'تسليم نتائج الجرد للاعتماد النهائي' : 'Submit count findings for final approval'}
                   className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Send className="h-4 w-4" />
-                  <span>{isAr ? 'تسليم نتائج الجرد للاعتماد' : 'Submit Findings'}</span>
+                  <span>{isAr ? 'تسليم للاعتماد' : 'Submit Count'}</span>
                 </button>
               )}
 
@@ -1562,10 +1591,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   type="button"
                   disabled={selectedLineIndices.length === 0 || isProcessingApproval}
                   onClick={() => handleApproveReconciliationLines(activeSession, selectedLineIndices)}
+                  title={isAr ? 'اعتماد البنود المحددة وترحيل الفروقات' : 'Approve selected lines and post variances'}
                   className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <ShieldCheck className="h-4 w-4" />
-                  <span>{isAr ? `اعتماد البنود المحددة (${selectedLineIndices.length})` : `Approve Selected (${selectedLineIndices.length})`}</span>
+                  <span>{isAr ? `اعتماد المحدد (${selectedLineIndices.length})` : `Approve (${selectedLineIndices.length})`}</span>
                 </button>
               )}
             </div>
@@ -1574,13 +1604,18 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
           {/* Filter Bar inside Active Session */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs">
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 mb-1">{isAr ? 'تصفية حسب المستودع:' : 'Filter Warehouse:'}</label>
+              <label
+                className="block text-[10px] font-bold text-slate-500 mb-1"
+                title={isAr ? 'تصفية حسب المستودع' : 'Filter by Warehouse'}
+              >
+                {isAr ? 'المستودع' : 'Warehouse'}
+              </label>
               <select
                 value={warehouseFilter}
                 onChange={(e) => setWarehouseFilter(e.target.value)}
                 className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800"
               >
-                <option value="all">{isAr ? '📍 جميع المستودعات المشمولة' : 'All Target Warehouses'}</option>
+                <option value="all">{isAr ? 'كل المستودعات' : 'All Warehouses'}</option>
                 {activeSession.targetWarehouses?.map((wId) => (
                   <option key={wId} value={wId}>{getWarehouseName(wId)}</option>
                 ))}
@@ -1588,18 +1623,23 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 mb-1">{isAr ? 'تصفية الفروقات والتطابق:' : 'Filter Variances:'}</label>
+              <label
+                className="block text-[10px] font-bold text-slate-500 mb-1"
+                title={isAr ? 'تصفية الفروقات والتطابق' : 'Filter Variances and Matches'}
+              >
+                {isAr ? 'الفروقات' : 'Variances'}
+              </label>
               <select
                 value={varianceFilter}
                 onChange={(e) => setVarianceFilter(e.target.value)}
                 className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800"
               >
-                <option value="all">{isAr ? '🔍 جميع البنود واللوطات' : 'All Lines'}</option>
-                <option value="uncounted">{isAr ? '⏳ بنود لم يتم إدخال نتائجها بعد' : 'Uncounted Items'}</option>
-                <option value="variance_only">{isAr ? '⚠️ الفروقات فقط (زيادة أو عجز)' : 'Variances Only'}</option>
-                <option value="surplus">{isAr ? '🟢 زيادة في الجرد (+)' : 'Surplus (+)'}</option>
-                <option value="deficit">{isAr ? '🔴 عجز في الجرد (-)' : 'Deficit (-)'}</option>
-                <option value="matched">{isAr ? '⚪ مطابقة تماماً (صفر فرق)' : 'Matched (0 Diff)'}</option>
+                <option value="all">{isAr ? 'كل البنود' : 'All Lines'}</option>
+                <option value="uncounted">{isAr ? 'غير مجرود' : 'Uncounted'}</option>
+                <option value="variance_only">{isAr ? 'الفروقات فقط' : 'Variances Only'}</option>
+                <option value="surplus">{isAr ? 'زيادة (+)' : 'Surplus (+)'}</option>
+                <option value="deficit">{isAr ? 'عجز (-)' : 'Deficit (-)'}</option>
+                <option value="matched">{isAr ? 'مطابق' : 'Matched'}</option>
               </select>
             </div>
 
@@ -1613,9 +1653,10 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       .filter((i) => i !== null);
                     setSelectedLineIndices(pendingIndices);
                   }}
+                  title={isAr ? 'تحديد كافة البنود الجاهزة للاعتماد' : 'Select All Ready Lines'}
                   className="w-full sm:w-auto px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 rounded-xl font-bold text-xs transition cursor-pointer"
                 >
-                  {isAr ? 'تحديد كافة البنود الجاهزة للاعتماد' : 'Select All Ready Lines'}
+                  {isAr ? 'تحديد الجاهز' : 'Select Ready'}
                 </button>
               </div>
             )}
@@ -1627,13 +1668,13 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               <thead>
                 <tr className="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-200">
                   {isGeneralAdmin && activeSession.status !== 'done' && <th className="p-3 text-center w-10">#</th>}
-                  <th className="p-3 text-start">{isAr ? 'المستودع والتصنيف' : 'Warehouse & Cat'}</th>
-                  <th className="p-3 text-start">{isAr ? 'الخامة ورقم اللوط (FIFO)' : 'Item, Variant & Lot #'}</th>
+                  <th className="p-3 text-start" title={isAr ? 'المستودع والتصنيف' : 'Warehouse & Category'}>{isAr ? 'المستودع' : 'Warehouse'}</th>
+                  <th className="p-3 text-start" title={isAr ? 'الخامة ورقم اللوط (FIFO)' : 'Item, Variant & Lot #'}>{isAr ? 'الصنف واللوط' : 'Item & Lot'}</th>
                   <th className="p-3 text-center bg-slate-50">{isAr ? 'الرصيد الدفتري' : 'Book Qty'}</th>
-                  <th className="p-3 text-center bg-indigo-50/50">{isAr ? 'الجرد الفعلي' : 'Actual Found'}</th>
-                  <th className="p-3 text-center">{isAr ? 'فارق الجرد' : 'Variance'}</th>
-                  {canViewPrices && <th className="p-3 text-end">{isAr ? 'الأثر المالي' : 'Financial Impact'}</th>}
-                  <th className="p-3 text-center">{isAr ? 'الحالة والاعتماد' : 'Status & Approval'}</th>
+                  <th className="p-3 text-center bg-indigo-50/50" title={isAr ? 'الجرد الفعلي المحصور' : 'Actual Found'}>{isAr ? 'الجرد الفعلي' : 'Actual Qty'}</th>
+                  <th className="p-3 text-center" title={isAr ? 'فارق الجرد' : 'Variance'}>{isAr ? 'الفارق' : 'Variance'}</th>
+                  {canViewPrices && <th className="p-3 text-end" title={isAr ? 'الأثر المالي للفارق' : 'Financial Impact'}>{isAr ? 'الأثر المالي' : 'Impact'}</th>}
+                  <th className="p-3 text-center" title={isAr ? 'الحالة والاعتماد' : 'Status & Approval'}>{isAr ? 'الحالة' : 'Status'}</th>
                   <th className="p-3 text-center">{isAr ? 'إجراء' : 'Action'}</th>
                 </tr>
               </thead>
@@ -1641,7 +1682,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                 {filteredSessionLines.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="p-8 text-center text-slate-400">
-                      {isAr ? 'لا توجد بنود مطابقة للفلاتر المحددة.' : 'No lines match selected filter.'}
+                      {isAr ? 'لا توجد بنود مطابقة' : 'No matching lines'}
                     </td>
                   </tr>
                 ) : (
@@ -1708,7 +1749,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                         {/* Actual Found Qty (Unbiased) */}
                         <td className="p-3 align-top text-center font-mono font-extrabold text-indigo-950 bg-indigo-50/30">
                           {isUncounted ? (
-                            <span className="text-slate-400 font-normal italic">{isAr ? 'لم يحدد بعد' : 'Not entered'}</span>
+                            <span
+                              className="text-slate-400 font-normal italic"
+                              title={isAr ? 'لم يتم إدخال الكمية الفعلية بعد' : 'Actual count not entered yet'}
+                            >
+                              {isAr ? 'غير محدد' : 'Unset'}
+                            </span>
                           ) : (
                             <>
                               <div>{formatQuantity(line.actualSmallQty, line.allowFractions)} {line.smallUnit}</div>
@@ -1775,10 +1821,18 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                               <span className="text-[10px] text-slate-400 block font-mono mt-0.5">{line.approvedBy}</span>
                             </div>
                           ) : isUncounted ? (
-                            <span className="text-slate-400 text-xs">{isAr ? 'قيد الحصر' : 'Pending Count'}</span>
+                            <span
+                              className="text-slate-400 text-xs"
+                              title={isAr ? 'بانتظار الجرد الفعلي' : 'Pending Count'}
+                            >
+                              {isAr ? 'غير محدد' : 'Pending'}
+                            </span>
                           ) : (
-                            <span className="text-amber-700 font-bold text-xs bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                              {isAr ? 'جاهز للاعتماد' : 'Ready for Review'}
+                            <span
+                              className="text-amber-700 font-bold text-xs bg-amber-50 px-2 py-0.5 rounded border border-amber-200"
+                              title={isAr ? 'جاهز للاعتماد' : 'Ready for Review'}
+                            >
+                              {isAr ? 'جاهز' : 'Ready'}
                             </span>
                           )}
                         </td>
@@ -1856,7 +1910,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                         : 'Sequential Filter Tree: Warehouses ➔ Categories ➔ Items ➔ Variants ➔ Lots'
                     }
                   >
-                    {isAr ? 'تحديد نطاق دورة الجرد' : 'Configure Stock Count Scope'}
+                    {isAr ? 'نطاق الجرد' : 'Count Scope'}
                   </h3>
                 </div>
               </div>
@@ -1870,16 +1924,19 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               {/* STEP 1: TARGET WAREHOUSES */}
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <span
+                    className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                    title={isAr ? 'اختيار المستودعات المستهدفة بالجرد' : 'Target Warehouses'}
+                  >
                     <Warehouse className="h-4 w-4 text-indigo-600" />
-                    <span>{isAr ? '١. اختيار المستودعات المستهدفة بالجرد:' : '1. Target Warehouses:'}</span>
+                    <span>{isAr ? '١. المستودعات' : '1. Warehouses'}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setScopeWarehouses(scopeWarehouses.includes('all') ? [] : ['all'])}
                     className="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer"
                   >
-                    {scopeWarehouses.includes('all') ? (isAr ? 'إلغاء تحديد الكل' : 'Deselect All') : (isAr ? 'تحديد كافة المستودعات' : 'Select All')}
+                    {scopeWarehouses.includes('all') ? (isAr ? 'إلغاء الكل' : 'Deselect All') : (isAr ? 'تحديد الكل' : 'Select All')}
                   </button>
                 </div>
 
@@ -1891,7 +1948,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       onChange={() => setScopeWarehouses(scopeWarehouses.includes('all') ? [] : ['all'])}
                       className="rounded text-indigo-600"
                     />
-                    <span>{isAr ? '🌐 كافة المستودعات (All)' : 'All Warehouses'}</span>
+                    <span>{isAr ? 'كل المستودعات' : 'All Warehouses'}</span>
                   </label>
                   {warehouses.map((wh) => {
                     const id = wh.id || wh.code;
@@ -1918,22 +1975,28 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               {/* STEP 2: CATEGORIES (Cascaded from Warehouses) */}
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <span
+                    className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                    title={isAr ? 'تصنيفات الخامات المتاحة بالمستودعات المختارة' : 'Categories in Selected Warehouses'}
+                  >
                     <Layers className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? '٢. تصنيفات الخامات المتاحة بالمستودعات المختارة:' : '2. Categories in Selected WH:'}</span>
+                    <span>{isAr ? '٢. التصنيفات' : '2. Categories'}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setScopeCategories(scopeCategories.includes('all') ? [] : ['all'])}
                     className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
                   >
-                    {scopeCategories.includes('all') ? (isAr ? 'إلغاء تحديد الكل' : 'Deselect All') : (isAr ? 'تحديد كافة التصنيفات' : 'Select All')}
+                    {scopeCategories.includes('all') ? (isAr ? 'إلغاء الكل' : 'Deselect All') : (isAr ? 'تحديد الكل' : 'Select All')}
                   </button>
                 </div>
 
                 {availableCategoriesInScope.length === 0 ? (
-                  <div className="p-3 text-center text-slate-400 bg-white rounded-xl border border-dashed border-slate-200">
-                    {isAr ? 'لا توجد تصنيفات بها أرصدة نشطة في المستودعات المحددة.' : 'No active categories in selected warehouses.'}
+                  <div
+                    className="p-3 text-center text-slate-400 bg-white rounded-xl border border-dashed border-slate-200"
+                    title={isAr ? 'لا توجد تصنيفات بها أرصدة نشطة في المستودعات المحددة.' : 'No active categories in selected warehouses.'}
+                  >
+                    {isAr ? 'لا توجد تصنيفات نشطة' : 'No active categories'}
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -1944,7 +2007,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                         onChange={() => setScopeCategories(scopeCategories.includes('all') ? [] : ['all'])}
                         className="rounded text-emerald-600"
                       />
-                      <span>{isAr ? '📂 كافة التصنيفات' : 'All Categories'}</span>
+                      <span>{isAr ? 'كل التصنيفات' : 'All Categories'}</span>
                     </label>
                     {availableCategoriesInScope.map((cat) => {
                       const id = String(cat.id);
@@ -1972,16 +2035,19 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               {/* STEP 3: ITEMS & MATERIALS (Cascaded from Categories & Warehouses) */}
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <span
+                    className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                    title={isAr ? 'الخامات والأصناف المتاحة' : 'Items & Raw Materials'}
+                  >
                     <Boxes className="h-4 w-4 text-indigo-600" />
-                    <span>{isAr ? '٣. الخامات والأصناف المتاحة:' : '3. Items & Raw Materials:'}</span>
+                    <span>{isAr ? '٣. الأصناف' : '3. Items'}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setScopeItems(scopeItems.includes('all') ? [] : ['all'])}
                     className="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer"
                   >
-                    {scopeItems.includes('all') ? (isAr ? 'إلغاء تحديد الكل' : 'Deselect All') : (isAr ? 'تحديد كافة الأصناف' : 'Select All')}
+                    {scopeItems.includes('all') ? (isAr ? 'إلغاء الكل' : 'Deselect All') : (isAr ? 'تحديد الكل' : 'Select All')}
                   </button>
                 </div>
 
@@ -1992,7 +2058,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                     type="text"
                     value={itemSearchQuery}
                     onChange={(e) => setItemSearchQuery(e.target.value)}
-                    placeholder={isAr ? 'ابحث عن صنف بالاسم أو الكود...' : 'Search item name or code...'}
+                    placeholder={isAr ? 'بحث بالاسم أو الكود...' : 'Search item...'}
                     className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
                   />
                 </div>
@@ -2005,7 +2071,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       onChange={() => setScopeItems(scopeItems.includes('all') ? [] : ['all'])}
                       className="rounded text-indigo-600"
                     />
-                    <span>{isAr ? '📦 كافة الخامات المتاحة' : 'All Materials'}</span>
+                    <span>{isAr ? 'كل الأصناف' : 'All Items'}</span>
                   </label>
                   {availableItemsInScope
                     .filter((item) => {
@@ -2040,16 +2106,19 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               {/* STEP 4: VARIATIONS & PACKAGING (Cascaded from Items) */}
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <span
+                    className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                    title={isAr ? 'تنوعات الخامات ومواصفات التعبئة' : 'Item Variants & Packaging'}
+                  >
                     <Tag className="h-4 w-4 text-indigo-600" />
-                    <span>{isAr ? '٤. تنوعات الخامات ومواصفات التعبئة:' : '4. Item Variants & Packaging:'}</span>
+                    <span>{isAr ? '٤. التنوعات' : '4. Variants'}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setScopeVariants(scopeVariants.includes('all') ? [] : ['all'])}
                     className="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer"
                   >
-                    {scopeVariants.includes('all') ? (isAr ? 'إلغاء تحديد الكل' : 'Deselect All') : (isAr ? 'تحديد كافة التنوعات' : 'Select All')}
+                    {scopeVariants.includes('all') ? (isAr ? 'إلغاء الكل' : 'Deselect All') : (isAr ? 'تحديد الكل' : 'Select All')}
                   </button>
                 </div>
 
@@ -2061,7 +2130,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       onChange={() => setScopeVariants(scopeVariants.includes('all') ? [] : ['all'])}
                       className="rounded text-indigo-600"
                     />
-                    <span>{isAr ? '🏷️ كافة تنوعات الخامات' : 'All Variations'}</span>
+                    <span>{isAr ? 'كل التنوعات' : 'All Variants'}</span>
                   </label>
                   {availableVariantsInScope.map((v) => {
                     const isChecked = scopeVariants.includes('all') || scopeVariants.includes(v.key);
@@ -2092,16 +2161,19 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               {/* STEP 5: SPECIFIC LOTS & BATCHES (Cascaded from Variants) */}
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <span
+                    className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                    title={isAr ? 'أرقام التشغيلات واللوطات (FIFO Lots)' : 'Specific FIFO Lots'}
+                  >
                     <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? '٥. أرقام التشغيلات واللوطات (FIFO Lots):' : '5. Specific FIFO Lots:'}</span>
+                    <span>{isAr ? '٥. اللوطات' : '5. Lots'}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setScopeLots(scopeLots.includes('all') ? [] : ['all'])}
                     className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
                   >
-                    {scopeLots.includes('all') ? (isAr ? 'إلغاء تحديد الكل' : 'Deselect All') : (isAr ? 'تحديد كافة اللوطات' : 'Select All')}
+                    {scopeLots.includes('all') ? (isAr ? 'إلغاء الكل' : 'Deselect All') : (isAr ? 'تحديد الكل' : 'Select All')}
                   </button>
                 </div>
 
@@ -2112,7 +2184,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                     type="text"
                     value={lotSearchQuery}
                     onChange={(e) => setLotSearchQuery(e.target.value)}
-                    placeholder={isAr ? 'ابحث برقم اللوط...' : 'Search by Lot Number...'}
+                    placeholder={isAr ? 'بحث برقم اللوط...' : 'Search lot #...'}
                     className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
                   />
                 </div>
@@ -2125,7 +2197,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       onChange={() => setScopeLots(scopeLots.includes('all') ? [] : ['all'])}
                       className="rounded text-emerald-600"
                     />
-                    <span>{isAr ? '🎯 كافة اللوطات المتاحة' : 'All Available Lots'}</span>
+                    <span>{isAr ? 'كل اللوطات' : 'All Lots'}</span>
                   </label>
                   {availableLotsInScope
                     .filter((lot) => {
@@ -2156,35 +2228,36 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               </div>
 
               {/* LIVE SCOPE MATCHING SUMMARY BANNER */}
-              <div className="p-3.5 bg-gradient-to-r from-indigo-50 to-emerald-50 border border-indigo-200 rounded-2xl flex items-center justify-between">
+              <div
+                className="p-3.5 bg-gradient-to-r from-indigo-50 to-emerald-50 border border-indigo-200 rounded-2xl flex items-center justify-between"
+                title={isAr ? 'سيتم توليد شيتات Excel مستقلة لكل مستودع مشمول بالنطاق' : 'Dedicated worksheet will be generated for each warehouse in scope'}
+              >
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-5 w-5 text-indigo-600" />
-                  <div>
-                    <span className="font-extrabold text-xs text-slate-900 block">
-                      {isAr ? 'ملخص نطاق دورة الجرد المستهدفة:' : 'Target Scope Summary:'}
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-medium">
-                      {isAr ? 'سيتم توليد شيتات Excel مستقلة لكل مستودع مشمول بالنطاق' : 'Dedicated worksheet will be generated for each warehouse in scope'}
-                    </span>
-                  </div>
+                  <span className="font-extrabold text-xs text-slate-900 block">
+                    {isAr ? 'ملخص النطاق' : 'Scope Summary'}
+                  </span>
                 </div>
                 <div className="text-end">
                   <span className="font-mono font-extrabold text-base text-indigo-800 bg-white px-3 py-1 rounded-xl border border-indigo-200 shadow-2xs">
-                    {finalMatchingLots.length} {isAr ? 'لوط / بند' : 'Lots in Scope'}
+                    {isAr ? `${finalMatchingLots.length} لوط` : `${finalMatchingLots.length} Lots`}
                   </span>
                 </div>
               </div>
 
               {/* Notes Textarea */}
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
-                  {isAr ? 'ملاحظات وتوجيهات دورة الجرد:' : 'Session Remarks:'}
+                <label
+                  className="block text-xs font-bold text-slate-800 mb-1"
+                  title={isAr ? 'ملاحظات وتوجيهات دورة الجرد' : 'Session Remarks'}
+                >
+                  {isAr ? 'ملاحظات' : 'Notes'}
                 </label>
                 <textarea
                   rows="2"
                   value={sessionNotes}
                   onChange={(e) => setSessionNotes(e.target.value)}
-                  placeholder={isAr ? 'مثال: جرد ربع سنوي فعلي لكافة مستودعات الخامات والتعبئة' : 'e.g. Q3 Physical Stocktake'}
+                  placeholder={isAr ? 'ملاحظات الدورة...' : 'Count remarks...'}
                   className="w-full p-2 border border-slate-300 rounded-xl font-medium"
                 />
               </div>
@@ -2201,10 +2274,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                 <button
                   type="submit"
                   disabled={finalMatchingLots.length === 0}
+                  title={isAr ? 'تأكيد وقفل النطاق وبدء دورة الجرد' : 'Lock scope and start stock count'}
                   className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
                 >
                   <Sparkles className="h-4 w-4" />
-                  <span>{isAr ? 'تأكيد وقفل النطاق (Proceed)' : 'Lock Scope & Proceed'}</span>
+                  <span>{isAr ? 'بدء الجرد' : 'Start Count'}</span>
                 </button>
               </div>
             </form>
@@ -2219,8 +2293,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Edit3 className="h-5 w-5 text-indigo-600" />
-                <h3 className="font-extrabold text-sm text-slate-900">
-                  {isAr ? 'إدخال نتائج الجرد الفعلي' : 'Enter Actual Count Findings'}
+                <h3
+                  className="font-extrabold text-sm text-slate-900"
+                  title={isAr ? 'إدخال نتائج الجرد الفعلي' : 'Enter Actual Count Findings'}
+                >
+                  {isAr ? 'تسجيل الجرد' : 'Enter Count'}
                 </h3>
               </div>
               <button onClick={() => setShowEditLineModal(null)} className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer">
@@ -2235,7 +2312,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   {showEditLineModal.line.variantCode} • Lot: {showEditLineModal.line.lotNumber}
                 </div>
                 <div className="text-[11px] font-bold text-slate-700 pt-1 border-t border-slate-200 flex justify-between">
-                  <span>{isAr ? 'الرصيد الدفتري الحالي:' : 'Book Expected:'}</span>
+                  <span>{isAr ? 'الرصيد الدفتري' : 'Book Qty'}</span>
                   <span className="font-mono text-indigo-700">{showEditLineModal.line.bookSmallQty?.toLocaleString()} {showEditLineModal.line.smallUnit}</span>
                 </div>
               </div>
@@ -2249,8 +2326,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   <>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                          {isAr ? `الفعلي بالوحدة الكبرى (${showEditLineModal.line.largeUnitName}):` : `Found Large Units:`}
+                        <label
+                          className="block text-[10px] font-bold text-slate-700 mb-0.5"
+                          title={isAr ? 'الكمية الفعلية بالوحدة الكبرى' : 'Found Large Units'}
+                        >
+                          {isAr ? `الفعلي (${showEditLineModal.line.largeUnitName})` : `Actual (${showEditLineModal.line.largeUnitName})`}
                         </label>
                         <input
                           type="number"
@@ -2278,8 +2358,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       </div>
 
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                          {isAr ? `المتبقي فرط (${showEditLineModal.line.smallUnit}):` : `Remaining Loose Small:`}
+                        <label
+                          className="block text-[10px] font-bold text-slate-700 mb-0.5"
+                          title={isAr ? 'المتبقي فرط بالوحدة الصغرى' : 'Remaining Loose Small'}
+                        >
+                          {isAr ? `فرط (${showEditLineModal.line.smallUnit})` : `Loose (${showEditLineModal.line.smallUnit})`}
                         </label>
                         <input
                           type="number"
@@ -2308,8 +2391,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                     </div>
 
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                        {isAr ? `إجمالي الفعلي بالوحدة الصغرى (${showEditLineModal.line.smallUnit}): *` : `Total Found (${showEditLineModal.line.smallUnit}): *`}
+                      <label
+                        className="block text-[10px] font-bold text-slate-700 mb-0.5"
+                        title={isAr ? 'إجمالي الفعلي بالوحدة الصغرى' : 'Total Found in Small Unit'}
+                      >
+                        {isAr ? `الإجمالي (${showEditLineModal.line.smallUnit}) *` : `Total (${showEditLineModal.line.smallUnit}) *`}
                       </label>
                       <input
                         type="number"
@@ -2368,8 +2454,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               <div className="flex items-center gap-2">
                 <Paperclip className="h-5 w-5 text-indigo-600" />
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    {isAr ? 'أوراق واستمارات الجرد الممسوحة يدوياً' : 'Handwritten Count Attachments'}
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={isAr ? 'أوراق واستمارات الجرد الممسوحة يدوياً' : 'Handwritten Count Attachments'}
+                  >
+                    {isAr ? 'مرفقات الجرد' : 'Attachments'}
                   </h3>
                   <span className="text-[10px] text-slate-400 font-mono">{showAttachmentModal.id}</span>
                 </div>
@@ -2385,8 +2474,8 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                 variant="primary"
                 multiple
                 accept="image/*,application/pdf"
-                label={isAr ? 'رفع صور أوراق الجرد / PDF' : 'Upload Count Sheets / PDF'}
-                sessionLabel={isAr ? 'أوراق الجرد الموقعة' : 'Signed Stock Count Sheets'}
+                label={isAr ? 'رفع المرفقات' : 'Upload Files'}
+                sessionLabel={isAr ? 'أوراق الجرد' : 'Count Sheets'}
                 currentUser={currentUser}
                 onFilesSelect={(files) => handleUploadAttachment({ target: { files, value: '' } }, showAttachmentModal)}
                 className="min-w-[230px]"
@@ -2397,7 +2486,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
             <div className="space-y-2 max-h-60 overflow-y-auto text-xs">
               {showAttachmentModal.attachments?.length === 0 ? (
                 <div className="p-6 text-center text-slate-400">
-                  {isAr ? 'لم يتم إرفاق أي مستندات أو صور بعد.' : 'No attachments uploaded yet.'}
+                  {isAr ? 'لا توجد مرفقات' : 'No attachments'}
                 </div>
               ) : (
                 showAttachmentModal.attachments?.map((att) => (
@@ -2452,16 +2541,22 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
             <div className="flex justify-between items-center border-b border-slate-200 pb-3 print:hidden">
               <div className="flex items-center gap-2">
                 <Printer className="h-5 w-5 text-indigo-600" />
-                <h3 className="font-extrabold text-sm text-slate-900">{isAr ? 'استمارة جرد المخزون الفعلي الرسمية' : 'Official Physical Stock Count Sheet'}</h3>
+                <h3
+                  className="font-extrabold text-sm text-slate-900"
+                  title={isAr ? 'استمارة جرد المخزون الفعلي الرسمية' : 'Official Physical Stock Count Sheet'}
+                >
+                  {isAr ? 'استمارة الجرد' : 'Count Sheet'}
+                </h3>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => window.print()}
+                  title={isAr ? 'طباعة استمارة الجرد' : 'Print Form'}
                   className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="h-4 w-4" />
-                  <span>{isAr ? 'طباعة الاستمارة' : 'Print Form'}</span>
+                  <span>{isAr ? 'طباعة' : 'Print'}</span>
                 </button>
                 <button onClick={() => setPrintSessionData(null)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl">
                   <X className="h-5 w-5" />
@@ -2560,8 +2655,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   <History className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900">
-                    {isAr ? 'سجل التدقيق والعمليات لدورة الجرد (Session Audit Trail)' : 'Stock Count Session Audit Trail'}
+                  <h3
+                    className="font-extrabold text-base text-slate-900"
+                    title={isAr ? 'سجل التدقيق والعمليات لدورة الجرد' : 'Stock Count Session Audit Trail'}
+                  >
+                    {isAr ? 'سجل التدقيق' : 'Audit Trail'}
                   </h3>
                   <span className="text-xs font-mono text-indigo-700 font-bold">
                     {showSessionAuditModal.id} • {showSessionAuditModal.sessionDate}
@@ -2580,7 +2678,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
             <div className="flex-1 overflow-y-auto space-y-3 p-1 text-xs">
               {(!showSessionAuditModal.auditLogs || showSessionAuditModal.auditLogs.length === 0) ? (
                 <div className="p-8 text-center text-slate-400">
-                  {isAr ? 'لا توجد سجلات تدقيق إضافية.' : 'No audit records logged yet.'}
+                  {isAr ? 'لا توجد سجلات' : 'No audit logs'}
                 </div>
               ) : (
                 [...showSessionAuditModal.auditLogs].reverse().map((log, lIdx) => (
@@ -2600,7 +2698,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                     <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1 border-t border-slate-200/60">
                       <span className="flex items-center gap-1">
-                        <span className="font-semibold text-slate-500">{isAr ? 'المسؤول المنفذ:' : 'Actor:'}</span>
+                        <span className="font-semibold text-slate-500">{isAr ? 'المنفذ:' : 'By:'}</span>
                         <span className="font-bold text-slate-800">{log.user}</span>
                       </span>
 
@@ -2614,7 +2712,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                             </span>
                           )}
                           {log.details.approvedCount && (
-                            <span className="font-bold text-emerald-700">({log.details.approvedCount} {isAr ? 'بنود معتمدة' : 'approved'})</span>
+                            <span className="font-bold text-emerald-700">({log.details.approvedCount} {isAr ? 'معتمد' : 'approved'})</span>
                           )}
                           {log.details.fileNames && <span>({log.details.fileNames})</span>}
                         </div>
@@ -2650,8 +2748,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   <History className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    {isAr ? 'سجل وتاريخ تعديلات اللوط (Row Audit Trail)' : 'Lot Count Change History'}
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={isAr ? 'سجل وتاريخ تعديلات اللوط' : 'Lot Count Change History'}
+                  >
+                    {isAr ? 'سجل اللوط' : 'Lot History'}
                   </h3>
                   <span className="text-[10px] font-mono text-indigo-700 font-bold block">
                     {showLineHistoryModal.line.itemNameAr} • Lot: {showLineHistoryModal.line.lotNumber}
@@ -2679,11 +2780,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                 </span>
               </div>
               <div>
-                <span className="text-[10px] text-slate-400 block">{isAr ? 'الفعلي الحالي' : 'Current Found'}</span>
+                <span className="text-[10px] text-slate-400 block">{isAr ? 'الفعلي' : 'Actual'}</span>
                 <span className="font-mono font-extrabold text-indigo-700 text-[11px]">
                   {showLineHistoryModal.line.actualSmallQty !== null && showLineHistoryModal.line.actualSmallQty !== undefined
                     ? `${Number(showLineHistoryModal.line.actualSmallQty).toLocaleString()} ${showLineHistoryModal.line.smallUnit}`
-                    : (isAr ? 'لم يحدد' : 'None')}
+                    : (isAr ? 'غير محدد' : 'Unset')}
                 </span>
               </div>
             </div>
@@ -2692,7 +2793,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
             <div className="flex-1 overflow-y-auto space-y-2.5 p-1 text-xs">
               {(!showLineHistoryModal.line.history || showLineHistoryModal.line.history.length === 0) ? (
                 <div className="p-8 text-center text-slate-400">
-                  {isAr ? 'لم يتم تسجيل أي تعديلات على هذا البند حتى الآن.' : 'No count changes logged yet for this row.'}
+                  {isAr ? 'لا توجد تعديلات' : 'No changes logged'}
                 </div>
               ) : (
                 [...showLineHistoryModal.line.history].reverse().map((entry, idx) => {
@@ -2713,8 +2814,8 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                           </span>
                           <span className="font-bold text-slate-800">
                             {entry.source === 'xlsx_import' 
-                              ? (isAr ? 'استيراد من Excel' : 'Excel Import') 
-                              : (isAr ? 'إدخال يدوي في التطبيق' : 'Manual In-App Edit')}
+                              ? (isAr ? 'استيراد Excel' : 'Excel Import') 
+                              : (isAr ? 'تعديل يدوي' : 'Manual Edit')}
                           </span>
                         </div>
 
@@ -2834,12 +2935,16 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                     <Sliders className="h-5 w-5" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold text-sm text-slate-900">
-                      {isAr ? 'تسوية مخزنية مباشرة (Direct Stock Adjustment)' : 'Direct Inventory Adjustment'}
+                    <h3
+                      className="font-extrabold text-sm text-slate-900"
+                      title={
+                        isAr
+                          ? 'تسوية فورية على مستوى التنوع واللوط مع خيار التأثير المالي على المورد'
+                          : 'Adjust specific variant & lot with optional supplier balance impact'
+                      }
+                    >
+                      {isAr ? 'تسوية مباشرة' : 'Direct Adjustment'}
                     </h3>
-                    <span className="text-[11px] text-slate-500">
-                      {isAr ? 'تسوية فورية على مستوى التنوع واللوط مع خيار التأثير المالي على المورد' : 'Adjust specific variant & lot with optional supplier balance impact'}
-                    </span>
                   </div>
                 </div>
                 <button
@@ -2857,8 +2962,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     {/* Warehouse */}
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                        {isAr ? 'المستودع المستهدف: *' : 'Target Warehouse: *'}
+                      <label
+                        className="block text-[10px] font-bold text-slate-700 mb-1"
+                        title={isAr ? 'المستودع المستهدف' : 'Target Warehouse'}
+                      >
+                        {isAr ? 'المستودع *' : 'Warehouse *'}
                       </label>
                       <select
                         value={warehouseId}
@@ -2887,8 +2995,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                     {/* Item Master */}
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                        {isAr ? 'الخامة / الصنف: *' : 'Raw Material: *'}
+                      <label
+                        className="block text-[10px] font-bold text-slate-700 mb-1"
+                        title={isAr ? 'الخامة / الصنف' : 'Raw Material / Item'}
+                      >
+                        {isAr ? 'الصنف *' : 'Item *'}
                       </label>
                       <SearchableSelect
                         value={itemId}
@@ -2918,7 +3029,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                           label: item.nameAr,
                           sublabel: item.code,
                         }))}
-                        placeholder={isAr ? '-- اختر الخامة --' : '-- Select Item --'}
+                        placeholder={isAr ? 'اختر الصنف...' : 'Select Item...'}
                         isAr={isAr}
                         required
                       />
@@ -2926,8 +3037,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                     {/* Variant */}
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                        {isAr ? 'تنوع الخامة والمواصفة: *' : 'Variation & Specs: *'}
+                      <label
+                        className="block text-[10px] font-bold text-slate-700 mb-1"
+                        title={isAr ? 'تنوع الخامة والمواصفة' : 'Variation & Specs'}
+                      >
+                        {isAr ? 'التنوع *' : 'Variant *'}
                       </label>
                       <VariantComboBox
                         variations={variations}
@@ -2961,9 +3075,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                 {/* 2. Lot Mode Toggle (Existing Lot vs New Lot) */}
                 <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <span
+                      className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                      title={isAr ? 'تحديد رقم التشغيلة واللوط (LOT Target)' : 'Target Lot Configuration'}
+                    >
                       <Tag className="h-4 w-4 text-indigo-600" />
-                      <span>{isAr ? '٢. تحديد رقم التشغيلة واللوط (LOT Target):' : '2. Target Lot Configuration:'}</span>
+                      <span>{isAr ? '٢. اللوط' : '2. Lot'}</span>
                     </span>
 
                     <div className="flex items-center bg-white p-1 rounded-xl border border-slate-200 text-xs font-bold">
@@ -2982,7 +3099,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                           lotMode === 'existing' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        {isAr ? 'لوط مسجل بالمستودع' : 'Existing Lot'}
+                        {isAr ? 'لوط حالي' : 'Existing Lot'}
                       </button>
                       <button
                         type="button"
@@ -3001,15 +3118,18 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                           lotMode === 'new' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        {isAr ? '+ إنشاء لوط جديد (فائض)' : '+ Create New Lot'}
+                        {isAr ? '+ لوط جديد' : '+ New Lot'}
                       </button>
                     </div>
                   </div>
 
                   {lotMode === 'existing' ? (
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                        {isAr ? 'اختر اللوط المراد تعديل رصيده: *' : 'Select Lot to Adjust: *'}
+                      <label
+                        className="block text-[10px] font-bold text-slate-700 mb-1"
+                        title={isAr ? 'اختر اللوط المراد تعديل رصيده' : 'Select Lot to Adjust'}
+                      >
+                        {isAr ? 'اللوط *' : 'Lot *'}
                       </label>
                       <select
                         value={selectedLotNumber}
@@ -3038,7 +3158,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                         className="w-full p-2 border border-slate-300 rounded-xl bg-white font-mono font-bold text-slate-900 text-xs focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100"
                         required
                       >
-                        <option value="">{variantCode ? (isAr ? '-- اختر رقم اللوط --' : '-- Select Lot --') : (isAr ? '-- حدد التنوع أولاً --' : '-- Select Variant First --')}</option>
+                        <option value="">{variantCode ? (isAr ? 'اختر اللوط...' : 'Select Lot...') : (isAr ? 'اختر التنوع أولاً' : 'Select Variant First')}</option>
                         {activeLotsForSelection.map((lot) => (
                           <option key={lot.lotNumber} value={lot.lotNumber}>
                             {formatLotLabel(lot, isAr)}
@@ -3048,7 +3168,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                       {selectedLotNumber && (
                         <div className="p-2.5 bg-indigo-50/70 border border-indigo-200 rounded-xl flex items-center justify-between text-[11px] mt-2 font-mono">
-                          <span className="font-bold text-indigo-950">{isAr ? 'الرصيد الدفتري الحالي للوط:' : 'Current Book Balance:'}</span>
+                          <span className="font-bold text-indigo-950">{isAr ? 'الرصيد الدفتري' : 'Book Balance'}</span>
                           <span className="font-extrabold text-indigo-800 bg-white px-2 py-0.5 rounded border border-indigo-200">
                             {Number(bookSmallQty).toLocaleString()} {selectedVariant.smallUnit || selectedItem?.smallUnit || 'قطعة'}
                           </span>
@@ -3060,8 +3180,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                     <div className="space-y-2.5">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
-                          <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                            {isAr ? 'رقم اللوط الجديد (تلقائي أو مخصص): *' : 'New Lot # (Auto or Custom): *'}
+                          <label
+                            className="block text-[10px] font-bold text-slate-700 mb-0.5"
+                            title={isAr ? 'رقم اللوط الجديد (تلقائي أو مخصص)' : 'New Lot # (Auto or Custom)'}
+                          >
+                            {isAr ? 'رقم اللوط *' : 'Lot # *'}
                           </label>
                           <input
                             type="text"
@@ -3073,8 +3196,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                            {isAr ? 'تكلفة شراء الوحدة (EGP) *: ' : 'Unit Cost (EGP) *: '}
+                          <label
+                            className="block text-[10px] font-bold text-slate-700 mb-0.5"
+                            title={isAr ? 'تكلفة شراء الوحدة (EGP)' : 'Unit Cost (EGP)'}
+                          >
+                            {isAr ? 'تكلفة الوحدة *' : 'Unit Cost *'}
                           </label>
                           <input
                             type="number"
@@ -3091,8 +3217,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                            {isAr ? 'تشغيلة المورد (اختياري):' : 'Supplier Batch #:'}
+                          <label
+                            className="block text-[10px] font-bold text-slate-500 mb-0.5"
+                            title={isAr ? 'تشغيلة المورد (اختياري)' : 'Supplier Batch # (Optional)'}
+                          >
+                            {isAr ? 'تشغيلة المورد' : 'Supplier Batch'}
                           </label>
                           <input
                             type="text"
@@ -3133,14 +3262,17 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                 {/* 3. Actual Count & Live Variance Calculation */}
                 <div className="p-3.5 bg-emerald-50/50 border border-emerald-200 rounded-2xl space-y-2.5">
-                  <span className="font-extrabold text-emerald-950 block">
-                    {isAr ? '٣. الرصيد الفعلي بعد الجرد والتسوية:' : '3. Actual Reconciled Balance:'}
+                  <span
+                    className="font-extrabold text-emerald-950 block"
+                    title={isAr ? 'الرصيد الفعلي بعد الجرد والتسوية' : 'Actual Reconciled Balance'}
+                  >
+                    {isAr ? '٣. الرصيد الفعلي' : '3. Actual Balance'}
                   </span>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
                       <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                        {isAr ? `الفعلي بالكرتونة (${selectedVariant.largeUnitName || selectedItem?.largeUnitName || 'كرتونة'}):` : `Large Units:`}
+                        {isAr ? `الفعلي (${selectedVariant.largeUnitName || selectedItem?.largeUnitName || 'كرتونة'})` : `Actual (${selectedVariant.largeUnitName || selectedItem?.largeUnitName || 'Large'})`}
                       </label>
                       <input
                         type="number"
@@ -3166,7 +3298,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                     <div>
                       <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                        {isAr ? `المتبقي فرط (${selectedVariant.smallUnit || selectedItem?.smallUnit || 'قطعة'}):` : `Loose Small:`}
+                        {isAr ? `فرط (${selectedVariant.smallUnit || selectedItem?.smallUnit || 'قطعة'})` : `Loose (${selectedVariant.smallUnit || selectedItem?.smallUnit || 'Unit'})`}
                       </label>
                       <input
                         type="number"
@@ -3192,7 +3324,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                     <div>
                       <label className="block text-[10px] font-extrabold text-emerald-950 mb-0.5">
-                        {isAr ? `إجمالي الفعلي (${selectedVariant.smallUnit || selectedItem?.smallUnit || 'قطعة'}): *` : `Total Found: *`}
+                        {isAr ? `الإجمالي (${selectedVariant.smallUnit || selectedItem?.smallUnit || 'قطعة'}) *` : `Total (${selectedVariant.smallUnit || selectedItem?.smallUnit || 'Unit'}) *`}
                       </label>
                       <input
                         type="number"
@@ -3228,8 +3360,8 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                         ? 'bg-rose-100 text-rose-950 border-rose-300'
                         : 'bg-slate-100 text-slate-700 border-slate-200'
                     }`}>
-                      <span>
-                        {isAr ? 'فارق التسوية (الفعلي - الدفتري):' : 'Reconciliation Variance:'}{' '}
+                      <span title={isAr ? 'فارق التسوية (الفعلي - الدفتري)' : 'Reconciliation Variance (Actual - Book)'}>
+                        {isAr ? 'فارق التسوية' : 'Variance'}:{' '}
                         <b className="text-sm">{varianceDelta > 0 ? `+${varianceDelta.toLocaleString()}` : varianceDelta.toLocaleString()} {selectedVariant.smallUnit || selectedItem?.smallUnit || 'قطعة'}</b>
                       </span>
                       {canViewPrices && (
@@ -3260,18 +3392,18 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       />
                       <span className="flex items-center gap-1.5">
                         <CreditCard className="h-4 w-4 text-indigo-600" />
-                        <span>{isAr ? 'تأثير مالي على حساب المورد' : 'Affect Supplier Balance'}</span>
+                        <span>{isAr ? 'تأثير على المورد' : 'Affect Supplier'}</span>
                       </span>
                     </label>
 
                     <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded border bg-white text-slate-700">
-                      {affectSupplierBalance ? (isAr ? 'مفعل' : 'Enabled') : (isAr ? 'تسوية داخلية' : 'Internal Only')}
+                      {affectSupplierBalance ? (isAr ? 'مفعل' : 'Enabled') : (isAr ? 'داخلية' : 'Internal')}
                     </span>
                   </div>
 
                   {affectSupplierBalance && (() => {
                     const activeSupplierId = supplierId || selectedVariant.supplierId || '';
-                    const activeSupplierName = supplierName || selectedVariant.supplierName || suppliersList.find((s) => s.id === activeSupplierId)?.name || (isAr ? 'مورد غير مسجل' : 'Unknown');
+                    const activeSupplierName = supplierName || selectedVariant.supplierName || suppliersList.find((s) => s.id === activeSupplierId)?.name || (isAr ? 'غير مسجل' : 'Unknown');
 
                     return (
                       <div className="pt-2 border-t border-slate-200 space-y-2">
@@ -3280,8 +3412,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                           <div className="flex items-center gap-2">
                             <Building2 className="h-4 w-4 text-indigo-600 shrink-0" />
                             <div>
-                              <span className="text-[10px] text-slate-400 block font-medium">
-                                {isAr ? 'المورد المرتبط تلقائياً بالتنوع / اللوط المحدد:' : 'Auto-Detected Linked Supplier:'}
+                              <span
+                                className="text-[10px] text-slate-400 block font-medium"
+                                title={isAr ? 'المورد المرتبط تلقائياً بالتنوع / اللوط المحدد' : 'Auto-Detected Linked Supplier'}
+                              >
+                                {isAr ? 'المورد المرتبط' : 'Linked Supplier'}
                               </span>
                               <span className="font-bold text-slate-900 text-xs">
                                 {activeSupplierName} {activeSupplierId ? `(${activeSupplierId})` : ''}
@@ -3289,16 +3424,22 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                             </div>
                           </div>
                           {activeSupplierId && (
-                            <span className="text-[10px] font-mono font-bold px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md">
-                              ✓ {isAr ? 'تم الربط التلقائي' : 'Linked'}
+                            <span
+                              title={isAr ? 'تم الربط التلقائي' : 'Auto-linked'}
+                              className="text-[10px] font-mono font-bold px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md"
+                            >
+                              {isAr ? 'مرتبط' : 'Linked'}
                             </span>
                           )}
                         </div>
 
                         {/* Dropdown Selector */}
                         <div>
-                          <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                            {isAr ? 'أو اختر مورد آخر للتأثير على حسابه (تجاوز):' : 'Or select different supplier (Override):'}
+                          <label
+                            className="block text-[10px] font-bold text-slate-600 mb-1"
+                            title={isAr ? 'أو اختر مورد آخر للتأثير على حسابه (تجاوز)' : 'Or select different supplier (Override)'}
+                          >
+                            {isAr ? 'تغيير المورد' : 'Change Supplier'}
                           </label>
                           <select
                             value={activeSupplierId}
@@ -3309,7 +3450,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                             }}
                             className="w-full p-2 border border-slate-300 rounded-xl bg-white font-bold text-xs focus:ring-2 focus:ring-indigo-500"
                           >
-                            <option value="">{isAr ? '-- اختر المورد المعتمد --' : '-- Select Supplier --'}</option>
+                            <option value="">{isAr ? 'اختر المورد...' : 'Select Supplier...'}</option>
                             {suppliersList.map((sup) => (
                               <option key={sup.id} value={sup.id}>
                                 {sup.name} ({sup.id})
@@ -3324,13 +3465,16 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                 {/* 5. Justification / Reason */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'سبب ومبرر التسوية المخزنية (إلزامي): *' : 'Adjustment Reason & Justification: *'}
+                  <label
+                    className="block text-[10px] font-bold text-slate-700 mb-1"
+                    title={isAr ? 'سبب ومبرر التسوية المخزنية (إلزامي)' : 'Adjustment Reason & Justification (Required)'}
+                  >
+                    {isAr ? 'سبب التسوية *' : 'Reason *'}
                   </label>
                   <textarea
                     rows={2}
                     required
-                    placeholder={isAr ? 'مثال: تسوية رصيد بعد جرد موضعي، عجز ناتج عن كسر، فائض بونص غير مسجل...' : 'e.g. Local audit finding, breakage write-off...'}
+                    placeholder={isAr ? 'سبب التسوية...' : 'Adjustment reason...'}
                     value={reason}
                     onChange={(e) => setDirectAdjForm((prev) => ({ ...prev, reason: e.target.value }))}
                     className="w-full p-2 border border-slate-300 rounded-xl bg-white text-xs"
@@ -3350,10 +3494,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   <button
                     type="submit"
                     disabled={isSavingDirectAdj}
+                    title={isAr ? 'تأكيد وتنفيذ التسوية الفورية' : 'Confirm & Post Adjustment'}
                     className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    <span>{isAr ? 'تأكيد وتنفيذ التسوية الفورية' : 'Confirm & Post Adjustment'}</span>
+                    <span>{isAr ? 'تنفيذ التسوية' : 'Post Adjustment'}</span>
                   </button>
                 </div>
               </form>

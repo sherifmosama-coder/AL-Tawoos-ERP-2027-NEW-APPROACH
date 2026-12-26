@@ -1032,12 +1032,12 @@ export default function App() {
       { id: 'system_config', labelAr: 'إعدادات وتهيئة النظام', labelEn: 'System Configuration', icon: Settings, moduleKey: 'system_config' },
     ],
     purchases: [
-      { id: 'orders', labelAr: 'أوامر الشراء (PO)', labelEn: 'Purchase Orders', icon: ShoppingCart, moduleKey: 'purchase_orders' },
-      { id: 'receipts', labelAr: 'إذن استلام خامات (GRN)', labelEn: 'Goods Receipt', icon: ArrowDownLeft, moduleKey: 'goods_receipts' },
-      { id: 'transfers', labelAr: 'تحويلات المخازن (TRN)', labelEn: 'Stock Transfers', icon: ArrowLeftRight, moduleKey: 'transfers' },
+      { id: 'orders', labelAr: 'أوامر الشراء', labelEn: 'Purchase Orders', icon: ShoppingCart, moduleKey: 'purchase_orders' },
+      { id: 'receipts', labelAr: 'استلام الخامات', labelEn: 'Goods Receipt', icon: ArrowDownLeft, moduleKey: 'goods_receipts' },
+      { id: 'transfers', labelAr: 'تحويلات المخازن', labelEn: 'Stock Transfers', icon: ArrowLeftRight, moduleKey: 'transfers' },
       { id: 'stock', labelAr: 'أرصدة المخازن', labelEn: 'Stock Balances', icon: Boxes, moduleKey: 'stock' },
-      { id: 'stock_count', labelAr: 'الجرد والتسوية', labelEn: 'Stock Count', icon: ClipboardCheck, moduleKey: 'stock_count' },
-      { id: 'spare_parts', labelAr: 'صرف قطع الغيار والمستهلكات (X)', labelEn: 'Spare Parts Issue', icon: Wrench, moduleKey: 'spare_parts_issue' },
+      { id: 'stock_count', labelAr: 'الجرد', labelEn: 'Stock Count', icon: ClipboardCheck, moduleKey: 'stock_count' },
+      { id: 'spare_parts', labelAr: 'صرف قطع الغيار', labelEn: 'Spare Parts Issue', icon: Wrench, moduleKey: 'spare_parts_issue' },
     ],
     production: [
       { id: 'work_orders', labelAr: 'أوامر التشغيل والإنتاج', labelEn: 'Work Orders', icon: Factory, moduleKey: 'work_orders' },

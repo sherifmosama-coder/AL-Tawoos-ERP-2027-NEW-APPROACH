@@ -939,7 +939,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
     if (activeGrns.length > 0 || hasReceivedQuantities) {
       const grnIds = activeGrns.map((g) => g.id).join(', ') || (isAr ? 'أذون استلام مسجلة' : 'Recorded Goods Receipts');
       showAlert({
-        title: isAr ? 'تعذر إلغاء أمر الشراء لوجود أذون استلام نشطة' : 'Cannot Cancel PO: Active Goods Receipts Found',
+        title: isAr ? 'تعذر الإلغاء' : 'Cannot Cancel PO',
         message: isAr
           ? `لا يمكن إلغاء أمر الشراء (${po.id}) لوجود (${activeGrns.length}) إذن استلام بضاعة نشط مرتبط به (${grnIds}). وفق مبدأ الأسبقية الصارمة (LIFO)، يجب إلغاء أو عكس أذون الاستلام أولاً من شاشة أذون الاستلام.`
           : `Cannot cancel Purchase Order (${po.id}) because there are (${activeGrns.length}) active Goods Receipt(s) linked to it (${grnIds}). Following strict LIFO policy, you must first reverse the Goods Receipts in the Goods Receipts screen.`,
@@ -958,7 +958,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
     }
 
     const confirmed = await showConfirm({
-      title: isAr ? 'تأكيد إلغاء أمر الشراء' : 'Confirm Cancel PO',
+      title: isAr ? 'إلغاء أمر الشراء' : 'Cancel PO',
       message: isAr 
         ? `هل أنت متأكد من إلغاء أمر الشراء (${po.id})؟ سيتم تحويل حالته إلى "ملغي" مع حفظه في السجل التاريخي.` 
         : `Are you sure you want to cancel PO (${po.id})? It will be marked as Cancelled in the audit trail.`,
@@ -1031,7 +1031,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
     }
 
     const confirmed = await showConfirm({
-      title: isAr ? 'تحذير: الحذف النهائي لأمر الشراء' : 'Permanent Deletion Warning',
+      title: isAr ? 'تأكيد الحذف النهائي' : 'Confirm Permanent Delete',
       message: isAr 
         ? `⚠️ تحذير: هل أنت متأكد من الحذف النهائي لأمر الشراء (${poId}) من قاعدة البيانات السحابية؟ لا يمكن التراجع عن هذا الإجراء.` 
         : `⚠️ Warning: Permanently delete PO (${poId}) from the cloud database? This cannot be undone.`,
@@ -1115,9 +1115,12 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
         );
       case 'approved':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-300">
+          <span
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-300"
+            title={isAr ? 'معتمد للتوريد' : 'Approved for delivery'}
+          >
             <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-            {isAr ? 'معتمد للتوريد' : 'Approved'}
+            {isAr ? 'معتمد' : 'Approved'}
           </span>
         );
       case 'partially_delivered':
@@ -1129,9 +1132,12 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
         );
       case 'delivered':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 text-purple-800 border border-purple-300">
+          <span
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 text-purple-800 border border-purple-300"
+            title={isAr ? 'تم التوريد بالكامل' : 'Fully delivered'}
+          >
             <CheckCircle2 className="h-3 w-3 text-purple-600" />
-            {isAr ? 'تم التوريد بالكامل' : 'Delivered'}
+            {isAr ? 'تم التوريد' : 'Delivered'}
           </span>
         );
       case 'cancelled':
@@ -1165,7 +1171,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
         <PeacockLoader
           fullScreen
           size="xl"
-          text={isAr ? 'جاري معالجة وحفظ أمر الشراء سحابياً...' : 'Processing and Saving Purchase Order...'}
+          text={isAr ? 'جاري الحفظ...' : 'Saving PO...'}
         />
       )}
 
@@ -1236,10 +1242,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                 <button
                   type="button"
                   onClick={handleOpenCreate}
+                  title={isAr ? 'إنشاء أمر شراء جديد (PO)' : 'Create Purchase Order'}
                   className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>{isAr ? 'إنشاء أمر شراء جديد (PO)' : 'Create Purchase Order'}</span>
+                  <span>{isAr ? 'أمر شراء جديد' : 'New PO'}</span>
                 </button>
               </div>
             </div>
@@ -1250,7 +1257,8 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                   <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
                   <input
                     type="text"
-                    placeholder={isAr ? 'بحث برقم أمر الشراء، المورد، أو الخامة...' : 'Search PO ID, supplier, or material...'}
+                    placeholder={isAr ? 'بحث بالكود، المورد، الصنف...' : 'Search PO, supplier, item...'}
+                    title={isAr ? 'بحث برقم أمر الشراء، المورد، أو الخامة' : 'Search by PO ID, supplier, or material'}
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
@@ -1260,13 +1268,14 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
+                  title={isAr ? 'تصفية حسب حالة أمر الشراء' : 'Filter by PO status'}
                   className="p-2 border border-slate-300 rounded-xl text-xs bg-white text-slate-700 font-medium"
                 >
                   <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
                   <option value="draft">{isAr ? 'مسودة' : 'Draft'}</option>
                   <option value="pending">{isAr ? 'معلق للاعتماد' : 'Pending Approval'}</option>
                   <option value="pending_adjustments">{isAr ? 'مطلوب تعديلات' : 'Adjustments Required'}</option>
-                  <option value="approved">{isAr ? 'معتمد للتوريد' : 'Approved'}</option>
+                  <option value="approved">{isAr ? 'معتمد' : 'Approved'}</option>
                   <option value="partially_delivered">{isAr ? 'مستلم جزئياً' : 'Partially Delivered'}</option>
                   <option value="delivered">{isAr ? 'تم التوريد' : 'Delivered'}</option>
                   <option value="cancelled">{isAr ? 'ملغي' : 'Cancelled'}</option>
@@ -1282,12 +1291,12 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
         <table className="w-full text-start border-collapse text-sm">
           <thead>
             <tr className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200 text-xs">
-              <th className="p-3 text-start">{isAr ? 'رقم أمر الشراء والإصدار' : 'PO ID & Version'}</th>
-              <th className="p-3 text-start">{isAr ? 'المورد المعتمد' : 'Supplier'}</th>
-              <th className="p-3 text-start">{isAr ? 'أصناف الخامات المطلوبة' : 'Order Lines (SKU & Qty)'}</th>
-              <th className="p-3 text-start">{isAr ? 'تاريخ التوريد المستهدف' : 'Target Delivery'}</th>
-              <th className="p-3 text-start">{isAr ? 'القيمة الإجمالية' : 'Total Net Payable'}</th>
-              <th className="p-3 text-start">{isAr ? 'الحالة والطباعة' : 'Status & Print'}</th>
+              <th className="p-3 text-start" title={isAr ? 'رقم أمر الشراء والإصدار' : 'PO ID & Version'}>{isAr ? 'رقم الأمر' : 'PO #'}</th>
+              <th className="p-3 text-start" title={isAr ? 'المورد المعتمد' : 'Approved Supplier'}>{isAr ? 'المورد' : 'Supplier'}</th>
+              <th className="p-3 text-start" title={isAr ? 'أصناف الخامات المطلوبة' : 'Order Lines (SKU & Qty)'}>{isAr ? 'الأصناف' : 'Items'}</th>
+              <th className="p-3 text-start" title={isAr ? 'تاريخ التوريد المستهدف' : 'Target Delivery Date'}>{isAr ? 'تاريخ التوريد' : 'Delivery Date'}</th>
+              <th className="p-3 text-start" title={isAr ? 'القيمة الإجمالية المستحقة' : 'Total Net Payable'}>{isAr ? 'الإجمالي' : 'Net Total'}</th>
+              <th className="p-3 text-start" title={isAr ? 'الحالة وحالة الطباعة' : 'Status & Print Status'}>{isAr ? 'الحالة' : 'Status'}</th>
               <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
             </tr>
           </thead>
@@ -1295,7 +1304,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
             {loading ? (
               <tr>
                 <td colSpan={7} className="p-12 text-center">
-                  <PeacockLoader size="lg" text={isAr ? 'جاري تحميل أوامر الشراء...' : 'Loading Purchase Orders...'} />
+                  <PeacockLoader size="lg" text={isAr ? 'جاري التحميل...' : 'Loading POs...'} />
                 </td>
               </tr>
             ) : filteredOrders.length === 0 ? (
@@ -1316,9 +1325,10 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                   ...(po.status === 'pending' ? [
                     {
                       id: 'review_approve',
-                      label: 'معاينة واعتماد أمر الشراء',
-                      labelAr: 'معاينة واعتماد أمر الشراء',
-                      labelEn: 'Review & Approve PO',
+                      label: 'مراجعة واعتماد',
+                      labelAr: 'مراجعة واعتماد',
+                      labelEn: 'Review & Approve',
+                      title: isAr ? 'معاينة واعتماد أمر الشراء' : 'Review & Approve PO',
                       icon: Eye,
                       onClick: () => handleOpenApprovalReview(po)
                     }
@@ -1326,27 +1336,30 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                   ...(canEdit ? [
                     {
                       id: 'edit',
-                      label: 'تعديل شامل لأمر الشراء (+1.0)',
-                      labelAr: 'تعديل شامل لأمر الشراء (+1.0)',
-                      labelEn: 'Standard Full Edit (+1.0)',
+                      label: 'تعديل',
+                      labelAr: 'تعديل',
+                      labelEn: 'Edit',
+                      title: isAr ? 'تعديل شامل لأمر الشراء (+1.0)' : 'Standard Full Edit (+1.0)',
                       icon: Edit3,
                       onClick: () => handleOpenStandardEdit(po)
                     }
                   ] : []),
                   {
                     id: 'audit',
-                    label: 'سجل التعديلات والاعتمادات',
-                    labelAr: 'سجل التعديلات والاعتمادات',
-                    labelEn: 'View Audit Trail',
+                    label: 'سجل التدقيق',
+                    labelAr: 'سجل التدقيق',
+                    labelEn: 'Audit Trail',
+                    title: isAr ? 'سجل التعديلات والاعتمادات' : 'View Audit Trail',
                     icon: History,
                     onClick: () => setAuditPoData(po)
                   },
                   ...(isApproved && po.status !== 'cancelled' ? [
                     {
                       id: 'print',
-                      label: 'معاينة وطباعة أمر الشراء',
-                      labelAr: 'معاينة وطباعة أمر الشراء',
-                      labelEn: 'Print PO',
+                      label: 'طباعة',
+                      labelAr: 'طباعة',
+                      labelEn: 'Print',
+                      title: isAr ? 'معاينة وطباعة أمر الشراء' : 'Preview & Print PO',
                       icon: Printer,
                       onClick: () => {
                         setPrintPoData(po);
@@ -1357,9 +1370,10 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                   ...(canCancel ? [
                     {
                       id: 'cancel',
-                      label: 'إلغاء أمر الشراء',
-                      labelAr: 'إلغاء أمر الشراء',
-                      labelEn: 'Cancel PO',
+                      label: 'إلغاء',
+                      labelAr: 'إلغاء',
+                      labelEn: 'Cancel',
+                      title: isAr ? 'إلغاء أمر الشراء' : 'Cancel PO',
                       icon: Ban,
                       variant: 'danger',
                       onClick: () => handleCancelPo(po)
@@ -1439,8 +1453,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                     {/* Net Financials with Sensitive Masking */}
                     <td className="p-3 align-top">
                       {!canViewTotals || !canViewPrices ? (
-                        <span className="text-xs text-slate-400 font-mono italic">
-                          {isAr ? 'محجوب (صلاحية مقيدة)' : 'Hidden (Restricted)'}
+                        <span
+                          className="text-xs text-slate-400 font-mono italic"
+                          title={isAr ? 'محجوب (صلاحية مقيدة)' : 'Hidden (Restricted permission)'}
+                        >
+                          {isAr ? 'محجوب' : 'Restricted'}
                         </span>
                       ) : isPriced ? (
                         <div>
@@ -1450,8 +1467,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                           </span>
                         </div>
                       ) : (
-                        <span className="text-xs text-slate-400 font-mono italic">
-                          {isAr ? 'غير مسعر (كميات فقط)' : 'Unpriced (Quantities Only)'}
+                        <span
+                          className="text-xs text-slate-400 font-mono italic"
+                          title={isAr ? 'غير مسعر (كميات فقط)' : 'Unpriced (Quantities only)'}
+                        >
+                          {isAr ? 'غير مسعر' : 'Unpriced'}
                         </span>
                       )}
                     </td>
@@ -1460,7 +1480,10 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                     <td className="p-3 align-top space-y-1.5">
                       <div>{renderStatusBadge(po)}</div>
                       {po.lastPrintedAt && (
-                        <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md" title={`Printed on: ${new Date(po.lastPrintedAt).toLocaleString()}`}>
+                        <div
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md"
+                          title={isAr ? `تاريخ الطباعة: ${new Date(po.lastPrintedAt).toLocaleString('ar-EG')}` : `Printed on: ${new Date(po.lastPrintedAt).toLocaleString('en-US')}`}
+                        >
                           <Printer className="h-2.5 w-2.5" />
                           <span>{isAr ? `طُبع ${formatVersionTag(po.lastPrintedVersion || po.version)}` : `Printed ${formatVersionTag(po.lastPrintedVersion || po.version)}`}</span>
                         </div>
@@ -1483,7 +1506,8 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                           items={[
                             {
                               key: 'review',
-                              label: isAr ? 'معاينة ومراجعة للاعتماد' : 'Review & Approve PO',
+                              label: isAr ? 'مراجعة واعتماد' : 'Review & Approve',
+                              title: isAr ? 'معاينة ومراجعة للاعتماد' : 'Review & Approve PO',
                               icon: Eye,
                               tone: 'warning',
                               hidden: po.status !== 'pending',
@@ -1492,8 +1516,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                             {
                               key: 'edit',
                               label: canEdit
-                                ? (isAr ? 'تعديل أمر الشراء' : 'Edit PO (+1.0)')
-                                : (isAr ? 'التعديل مقيد' : 'Edit restricted'),
+                                ? (isAr ? 'تعديل' : 'Edit')
+                                : (isAr ? 'تعديل (مقيد)' : 'Edit (Locked)'),
+                              title: canEdit
+                                ? (isAr ? 'تعديل أمر الشراء (+1.0)' : 'Edit PO (+1.0)')
+                                : (isAr ? 'التعديل مقيد في الحالة الحالية' : 'Edit restricted in current status'),
                               icon: canEdit ? Edit3 : Lock,
                               tone: 'info',
                               disabled: !canEdit,
@@ -1501,7 +1528,8 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                             },
                             {
                               key: 'audit',
-                              label: isAr ? 'سجل التعديلات والاعتمادات' : 'View Audit Trail',
+                              label: isAr ? 'سجل التدقيق' : 'Audit Trail',
+                              title: isAr ? 'سجل التعديلات والاعتمادات' : 'View Audit Trail',
                               icon: History,
                               tone: 'purple',
                               onClick: () => setAuditPoData(po),
@@ -1509,8 +1537,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                             {
                               key: 'print',
                               label: isApproved
-                                ? (isAr ? 'معاينة وطباعة أمر الشراء' : 'Print PO')
-                                : (isAr ? 'الطباعة بعد الاعتماد فقط' : 'Print locked until approval'),
+                                ? (isAr ? 'طباعة' : 'Print')
+                                : (isAr ? 'طباعة (مقيد)' : 'Print (Locked)'),
+                              title: isApproved
+                                ? (isAr ? 'معاينة وطباعة أمر الشراء' : 'Preview & Print PO')
+                                : (isAr ? 'الطباعة متاحة بعد الاعتماد فقط' : 'Print locked until approval'),
                               icon: Printer,
                               tone: 'success',
                               disabled: !isApproved || po.status === 'cancelled',
@@ -1522,8 +1553,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                             {
                               key: 'cancel',
                               label: canCancel
+                                ? (isAr ? 'إلغاء' : 'Cancel')
+                                : (isAr ? 'إلغاء (مرتبط)' : 'Cancel (Linked)'),
+                              title: canCancel
                                 ? (isAr ? 'إلغاء أمر الشراء' : 'Cancel PO')
-                                : (isAr ? 'توجد أذون استلام مرتبطة' : 'Active GRNs linked'),
+                                : (isAr ? 'توجد أذون استلام مرتبطة بهذا الأمر' : 'Active GRNs linked to this PO'),
                               icon: Ban,
                               tone: canCancel ? 'warning' : 'danger',
                               dividerBefore: true,
@@ -1533,6 +1567,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                             {
                               key: 'delete',
                               label: isAr ? 'حذف نهائي' : 'Permanent Delete',
+                              title: isAr ? 'حذف نهائي لأمر الشراء (General Admin)' : 'Permanent Delete (General Admin)',
                               icon: Trash2,
                               tone: 'danger',
                               dividerBefore: !(canCancel || (hasActiveGrns && po.status !== 'cancelled')),
@@ -1558,16 +1593,34 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
             {/* Sticky Header */}
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">
-                  {modalMode === 'create' && (isAr ? 'إنشاء أمر شراء معتمد (Purchase Order)' : 'Create Master Purchase Order')}
-                  {modalMode === 'review_readonly' && (isAr ? `معاينة ومراجعة أمر الشراء (${editingPo?.id})` : `Review & Inspect PO (${editingPo?.id})`)}
-                  {modalMode === 'adjust_minor' && (isAr ? `تطبيق التعديلات المطلوبة لأمر الشراء (${editingPo?.id})` : `Apply Requested Adjustments (${editingPo?.id})`)}
-                  {modalMode === 'edit_major' && (isAr ? `تعديل أمر الشراء (${editingPo?.id})` : `Edit Purchase Order (${editingPo?.id})`)}
+                <h3
+                  className="text-lg font-bold text-slate-900"
+                  title={
+                    modalMode === 'create'
+                      ? (isAr ? 'إنشاء أمر شراء معتمد (Purchase Order)' : 'Create Master Purchase Order')
+                      : modalMode === 'review_readonly'
+                      ? (isAr ? `معاينة ومراجعة أمر الشراء (${editingPo?.id})` : `Review & Inspect PO (${editingPo?.id})`)
+                      : modalMode === 'adjust_minor'
+                      ? (isAr ? `تطبيق التعديلات المطلوبة لأمر الشراء (${editingPo?.id})` : `Apply Requested Adjustments (${editingPo?.id})`)
+                      : (isAr ? `تعديل أمر الشراء (${editingPo?.id})` : `Edit Purchase Order (${editingPo?.id})`)
+                  }
+                >
+                  {modalMode === 'create' && (isAr ? 'أمر شراء جديد' : 'New PO')}
+                  {modalMode === 'review_readonly' && (isAr ? `مراجعة الأمر (${editingPo?.id})` : `Review PO (${editingPo?.id})`)}
+                  {modalMode === 'adjust_minor' && (isAr ? `تعديل الأمر (${editingPo?.id})` : `Adjust PO (${editingPo?.id})`)}
+                  {modalMode === 'edit_major' && (isAr ? `تعديل الأمر (${editingPo?.id})` : `Adjust PO (${editingPo?.id})`)}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  {isReadOnly 
-                    ? (isAr ? 'وضع المعاينة للقراءة فقط لضمان سلامة البيانات قبل الاعتماد' : 'Read-only inspection mode prior to approval') 
-                    : (isAr ? 'تخصيص بنود الخامات، الكميات، الشروط الضريبية والمالية' : 'Specify supplier, multi-material lines, taxes, and schedule')}
+                <p
+                  className="text-xs text-slate-500"
+                  title={
+                    isReadOnly
+                      ? (isAr ? 'وضع المعاينة للقراءة فقط لضمان سلامة البيانات قبل الاعتماد' : 'Read-only inspection mode prior to approval')
+                      : (isAr ? 'تخصيص بنود الخامات، الكميات، الشروط الضريبية والمالية' : 'Specify supplier, multi-material lines, taxes, and schedule')
+                  }
+                >
+                  {isReadOnly
+                    ? (isAr ? 'معاينة للقراءة فقط' : 'Read-only inspection')
+                    : (isAr ? 'البنود والكميات والضرائب' : 'Lines, quantities & taxes')}
                 </p>
               </div>
 
@@ -1599,9 +1652,12 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
             {modalMode === 'adjust_minor' && (
               <div className="p-3.5 mb-4 bg-rose-50 border border-rose-200 rounded-xl space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-bold text-rose-950">
-                  <div className="flex items-center gap-1.5">
+                  <div
+                    className="flex items-center gap-1.5"
+                    title={isAr ? 'ملاحظات وتوجيهات الإدارة للتعديل المطلوب' : 'Management Requested Adjustments'}
+                  >
                     <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
-                    <span>{isAr ? 'ملاحظات وتوجيهات الإدارة للتعديل المطلوب:' : 'Management Requested Adjustments:'}</span>
+                    <span>{isAr ? 'مطلوب تعديل:' : 'Requested Adjustments:'}</span>
                   </div>
                   <span className="text-[11px] font-semibold text-rose-800 bg-rose-100 px-2 py-0.5 rounded-md border border-rose-200">
                     {isAr
@@ -1615,14 +1671,20 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                   </p>
                 )}
                 <div className="text-[11px] text-rose-700 ps-5 font-medium flex items-center justify-between">
-                  <span>
-                    {isAr 
-                      ? '💡 يجب تطبيق تعديل واحد على الأقل (كمية / سعر / تاريخ / بنود) لتفعيل زر إعادة الإرسال (+0.1).' 
-                      : '💡 Apply at least one edit (qty, price, date, lines) to enable resubmission (+0.1).'}
+                  <span
+                    title={
+                      isAr
+                        ? 'يجب تطبيق تعديل واحد على الأقل (كمية / سعر / تاريخ / بنود) لتفعيل زر إعادة الإرسال (+0.1).'
+                        : 'Apply at least one edit (qty, price, date, lines) to enable resubmission (+0.1).'
+                    }
+                  >
+                    {isAr
+                      ? 'عدّل حقلاً واحداً لإعادة الإرسال (+0.1)'
+                      : 'Edit one field to resubmit (+0.1)'}
                   </span>
                   {!hasFormChanges && (
                     <span className="text-[10px] text-rose-700 font-bold bg-rose-100 px-1.5 py-0.5 rounded">
-                      {isAr ? 'في انتظار تعديلك' : 'Pending your edits'}
+                      {isAr ? 'بانتظار التعديل' : 'Pending edit'}
                     </span>
                   )}
                 </div>
@@ -1633,23 +1695,29 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               {/* Section 1: Header Parameters */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {isAr ? 'المورد المعتمد *' : 'Approved Supplier *'}
+                  <label
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                    title={isAr ? 'المورد المعتمد' : 'Approved Supplier'}
+                  >
+                    {isAr ? 'المورد *' : 'Supplier *'}
                   </label>
                   <SearchableSelect
                       disabled={isReadOnly}
                       value={selectedSupplierId}
                       onChange={handleSupplierChange}
                       options={suppliersMaster.map((s) => ({ value: s.id, label: s.name, sublabel: s.id }))}
-                      placeholder={isAr ? '-- اختر المورد المعتمد --' : '-- Select Supplier --'}
+                      placeholder={isAr ? '-- اختر المورد --' : '-- Select Supplier --'}
                       isAr={isAr}
                       required
                     />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {isAr ? 'تاريخ التوريد المستهدف *' : 'Target Delivery Date *'}
+                  <label
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                    title={isAr ? 'تاريخ التوريد المستهدف' : 'Target Delivery Date'}
+                  >
+                    {isAr ? 'تاريخ التوريد *' : 'Delivery Date *'}
                   </label>
                   <input
                     type="date"
@@ -1663,8 +1731,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
                 {/* VAT Sliding Toggle */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {isAr ? 'معاملة ضريبية رسمية (ض.ق.م)' : 'Tax Invoice (VAT Registered)'}
+                  <label
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                    title={isAr ? 'معاملة ضريبية رسمية (ض.ق.م 14%)' : 'Tax Invoice (VAT Registered 14%)'}
+                  >
+                    {isAr ? 'فاتورة ضريبية' : 'Tax Invoice'}
                   </label>
                   <div className="flex items-center gap-3 p-1.5 bg-white border border-slate-300 rounded-lg">
                     <button
@@ -1699,15 +1770,20 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                       onChange={(e) => setShowPaymentTerms(e.target.checked)}
                       className="h-4 w-4 rounded text-emerald-600 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
                     />
-                    <span>{isAr ? 'إدراج شروط السداد والائتمان في أمر الشراء' : 'Include Payment & Credit Terms in PO'}</span>
+                    <span title={isAr ? 'إدراج شروط السداد والائتمان في أمر الشراء' : 'Include Payment & Credit Terms in PO'}>
+                      {isAr ? 'إدراج شروط السداد' : 'Include Payment Terms'}
+                    </span>
                   </label>
                   <CreditCard className="h-4 w-4 text-emerald-600" />
                 </div>
 
                 {showPaymentTerms && selectedSupplier && (
                   <div className="p-2.5 bg-white border border-emerald-200 rounded-lg text-xs text-slate-700">
-                    <span className="font-semibold text-emerald-800 block mb-0.5">
-                      {isAr ? 'شروط السداد المعتمدة للمورد:' : 'Approved Supplier Payment Terms:'}
+                    <span
+                      className="font-semibold text-emerald-800 block mb-0.5"
+                      title={isAr ? 'شروط السداد المعتمدة للمورد' : 'Approved Supplier Payment Terms'}
+                    >
+                      {isAr ? 'شروط السداد:' : 'Payment Terms:'}
                     </span>
                     <p className="font-medium text-slate-800">
                       {formatPaymentTerms(selectedSupplier.paymentTerms, isAr ? 'ar' : 'en')}
@@ -1719,18 +1795,22 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               {/* Section 2: Multi-Item Order Lines */}
               <div className="space-y-3">
                 <div className="flex justify-between items-center">
-                  <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
+                  <h4
+                    className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5"
+                    title={isAr ? 'بنود أمر الشراء والكميات والمواصفات' : 'Order Line Items, Quantities & Specs'}
+                  >
                     <Layers className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? 'بنود أمر الشراء والكميات والمواصفات' : 'Order Line Items, Quantities & Specs'}</span>
+                    <span>{isAr ? 'بنود الخامات' : 'Order Lines'}</span>
                   </h4>
                   {!isReadOnly && (
                     <button
                       type="button"
                       onClick={handleAddLine}
+                      title={isAr ? 'إضافة بند خامة آخر' : 'Add another item line'}
                       className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-800 font-semibold cursor-pointer"
                     >
                       <PlusCircle className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'إضافة بند آخر' : 'Add Item Line'}</span>
+                      <span>{isAr ? 'إضافة بند' : 'Add Line'}</span>
                     </button>
                   )}
                 </div>
@@ -1766,8 +1846,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center text-xs">
                             {/* Material Item Select (Filtered by Selected Supplier) */}
                             <div className="sm:col-span-3">
-                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                {isAr ? 'الخامة المطلوبة *' : 'Material Item *'}
+                              <label
+                                className="block text-[11px] font-semibold text-slate-700 mb-1"
+                                title={isAr ? 'الخامة المطلوبة' : 'Material Item'}
+                              >
+                                {isAr ? 'الخامة *' : 'Material *'}
                               </label>
                               <SearchableSelect
                               disabled={isReadOnly || !selectedSupplierId}
@@ -1786,8 +1869,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
                             {/* Optional Variation Selector for Selected Supplier */}
                             <div className="sm:col-span-3">
-                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                {isAr ? 'تنوع الخامة (اختياري)' : 'Variation (Optional)'}
+                              <label
+                                className="block text-[11px] font-semibold text-slate-700 mb-1"
+                                title={isAr ? 'تنوع الخامة (اختياري)' : 'Variation (Optional)'}
+                              >
+                                {isAr ? 'التنوع' : 'Variation'}
                               </label>
                               <VariantComboBox
                                 variants={supplierVariants}
@@ -1795,7 +1881,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                                 onChange={(val) => handleVariantSelect(index, val)}
                                 disabled={isReadOnly || !line.itemId || supplierVariants.length === 0}
                                 allowGeneric={true}
-                                genericLabel={isAr ? '-- عام (المواصفات الأساسية للخامة) --' : '-- Generic (Master Specs) --'}
+                                genericLabel={isAr ? '-- عام --' : '-- Generic --'}
                                 returnKey="variantCode"
                                 isAr={isAr}
                                 size="sm"
@@ -1821,8 +1907,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
                             {/* Price & Currency */}
                             <div className="sm:col-span-3">
-                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                {isAr ? 'سعر الوحدة والعملة' : 'Unit Price & Currency'}
+                              <label
+                                className="block text-[11px] font-semibold text-slate-600 mb-1"
+                                title={isAr ? 'سعر الوحدة والعملة' : 'Unit Price & Currency'}
+                              >
+                                {isAr ? 'سعر الوحدة' : 'Unit Price'}
                               </label>
                               <div className="flex items-center gap-1">
                                 <input
@@ -1867,13 +1956,19 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                           {/* Technical Specifications Card */}
                           <div className="p-2.5 bg-white border border-slate-200 rounded-lg text-xs">
                             <div className="flex justify-between items-center mb-1">
-                              <span className="font-semibold text-slate-700 flex items-center gap-1">
+                              <span
+                                className="font-semibold text-slate-700 flex items-center gap-1"
+                                title={isAr ? 'المواصفات الفنية المعتمدة للمصنع' : 'Approved Technical Specifications'}
+                              >
                                 <SlidersHorizontal className="h-3 w-3 text-emerald-600" />
-                                <span>{isAr ? 'المواصفات الفنية المعتمدة للمصنع:' : 'Technical Specifications:'}</span>
+                                <span>{isAr ? 'المواصفات الفنية:' : 'Specifications:'}</span>
                               </span>
                               {!isReadOnly && isGeneralAdmin && (
-                                <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
-                                  {isAr ? 'صلاحية تعديل المواصفات (General Admin)' : 'Editable by General Admin'}
+                                <span
+                                  className="text-[10px] text-amber-700 font-bold bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200"
+                                  title={isAr ? 'صلاحية تعديل المواصفات (General Admin)' : 'Editable by General Admin'}
+                                >
+                                  {isAr ? 'قابل للتعديل' : 'Editable'}
                                 </span>
                               )}
                             </div>
@@ -1902,35 +1997,58 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               {/* Section 3: Financial Summary Box */}
               {computedTotals.hasPricing && (
                 <div className="p-3.5 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-2 text-xs">
-                  <div className="font-bold text-emerald-950 flex items-center gap-1.5">
+                  <div
+                    className="font-bold text-emerald-950 flex items-center gap-1.5"
+                    title={isAr ? 'الملخص المالي والضريبي لأمر الشراء' : 'Financial & Tax Breakdown'}
+                  >
                     <Receipt className="h-4 w-4 text-emerald-700" />
-                    <span>{isAr ? 'الملخص المالي والضريبي لأمر الشراء' : 'Financial & Tax Breakdown'}</span>
+                    <span>{isAr ? 'الملخص المالي' : 'Financial Summary'}</span>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
                     <div>
-                      <span className="text-slate-500 block">{isAr ? 'المجموع قبل الضريبة:' : 'Subtotal:'}</span>
+                      <span
+                        className="text-slate-500 block"
+                        title={isAr ? 'المجموع قبل الضريبة' : 'Subtotal before tax'}
+                      >
+                        {isAr ? 'قبل الضريبة:' : 'Subtotal:'}
+                      </span>
                       <span className="font-mono font-bold text-slate-800 text-sm">
                         {computedTotals.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} {computedTotals.currency}
                       </span>
                     </div>
 
                     <div>
-                      <span className="text-slate-500 block">{isAr ? 'ضريبة القيمة المضافة:' : 'Total VAT:'}</span>
+                      <span
+                        className="text-slate-500 block"
+                        title={isAr ? 'ضريبة القيمة المضافة' : 'Value Added Tax (VAT)'}
+                      >
+                        {isAr ? 'ض.ق.م:' : 'VAT:'}
+                      </span>
                       <span className="font-mono font-bold text-slate-800 text-sm">
                         {computedTotals.totalVat.toLocaleString(undefined, { minimumFractionDigits: 2 })} {computedTotals.currency}
                       </span>
                     </div>
 
                     <div>
-                      <span className="text-slate-500 block">{isAr ? 'ضريبة الخصم والإضافة (WHT):' : 'Total WHT:'}</span>
+                      <span
+                        className="text-slate-500 block"
+                        title={isAr ? 'ضريبة الخصم والإضافة (WHT)' : 'Withholding Tax (WHT)'}
+                      >
+                        {isAr ? 'ضريبة الخصم:' : 'WHT:'}
+                      </span>
                       <span className="font-mono font-bold text-slate-800 text-sm">
                         - {computedTotals.totalWht.toLocaleString(undefined, { minimumFractionDigits: 2 })} {computedTotals.currency}
                       </span>
                     </div>
 
                     <div>
-                      <span className="text-emerald-900 font-bold block">{isAr ? 'صافي المبلغ المستحق:' : 'Net Payable:'}</span>
+                      <span
+                        className="text-emerald-900 font-bold block"
+                        title={isAr ? 'صافي المبلغ المستحق' : 'Total Net Payable'}
+                      >
+                        {isAr ? 'صافي المستحق:' : 'Net Payable:'}
+                      </span>
                       <span className="font-mono font-bold text-emerald-800 text-base">
                         {computedTotals.netPayable.toLocaleString(undefined, { minimumFractionDigits: 2 })} {computedTotals.currency}
                       </span>
@@ -1941,13 +2059,16 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
               {/* Section 4: Notes */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {isAr ? 'ملاحظات وشروط التوريد الفنية' : 'Technical Delivery Notes & Remarks'}
+                <label
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                  title={isAr ? 'ملاحظات وشروط التوريد الفنية' : 'Technical Delivery Notes & Remarks'}
+                >
+                  {isAr ? 'ملاحظات التوريد' : 'Delivery Notes'}
                 </label>
                 <textarea
                   rows={2}
                   disabled={isReadOnly}
-                  placeholder={isAr ? 'اكتب أي ملاحظات موجهة للمورد أو مسؤولي الاستلام...' : 'Enter any specific delivery remarks...'}
+                  placeholder={isAr ? 'ملاحظات للمورد أو الاستلام...' : 'Delivery remarks...'}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   className="w-full p-2.5 border border-slate-300 rounded-lg text-xs bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-700"
@@ -1957,13 +2078,16 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               {/* In-Modal Review Action: Request Adjustments Comment Input */}
               {isRequestingAdjustments && (
                 <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl space-y-2">
-                  <label className="block text-xs font-bold text-rose-900">
-                    {isAr ? 'ملاحظات التعديل المطلوبة من منشئ أمر الشراء *' : 'Specify Required Adjustments for Creator *'}
+                  <label
+                    className="block text-xs font-bold text-rose-900"
+                    title={isAr ? 'ملاحظات التعديل المطلوبة من منشئ أمر الشراء' : 'Specify Required Adjustments for Creator'}
+                  >
+                    {isAr ? 'التعديلات المطلوبة *' : 'Required Adjustments *'}
                   </label>
                   <textarea
                     rows={2}
                     required
-                    placeholder={isAr ? 'اكتب بالتفصيل التعديلات المطلوبة (مثال: تقليل الكمية إلى 8000 والتأكد من شروط السداد)...' : 'Describe the required changes...'}
+                    placeholder={isAr ? 'اكتب التعديلات المطلوبة...' : 'Describe required changes...'}
                     value={adjustmentComment}
                     onChange={(e) => setAdjustmentComment(e.target.value)}
                     className="w-full p-2 border border-rose-300 rounded-lg text-xs bg-white focus:ring-2 focus:ring-rose-500 focus:outline-none"
@@ -1997,10 +2121,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                           <button
                             type="button"
                             onClick={() => handleSavePo('approved')}
+                            title={isAr ? 'اعتماد أمر الشراء للتوريد' : 'Approve PO for delivery'}
                             className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-bold cursor-pointer shadow-xs flex items-center gap-1.5"
                           >
                             <CheckCircle2 className="h-4 w-4" />
-                            <span>{isAr ? 'اعتماد أمر الشراء للتوريد' : 'Approve PO'}</span>
+                            <span>{isAr ? 'اعتماد' : 'Approve'}</span>
                           </button>
                         </>
                       ) : (
@@ -2022,9 +2147,10 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                               }
                               handleSavePo('pending_adjustments');
                             }}
+                            title={isAr ? 'إرسال طلب التعديل لمنشئ أمر الشراء' : 'Send adjustment request to creator'}
                             className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-sm font-bold cursor-pointer"
                           >
-                            {isAr ? 'إرسال طلب التعديل' : 'Send Adjustment Request'}
+                            {isAr ? 'إرسال الطلب' : 'Send Request'}
                           </button>
                         </>
                       )}
@@ -2039,10 +2165,14 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
                           : 'bg-slate-200 text-slate-400 cursor-not-allowed border border-slate-300'
                       }`}
-                      title={!hasFormChanges ? (isAr ? 'يرجى تطبيق تعديل واحد على الأقل قبل إعادة الإرسال' : 'Make at least one edit before resubmitting') : ''}
+                      title={
+                        !hasFormChanges
+                          ? (isAr ? 'يرجى تطبيق تعديل واحد على الأقل قبل إعادة الإرسال' : 'Make at least one edit before resubmitting')
+                          : (isAr ? 'تطبيق التعديلات وإعادة الإرسال للاعتماد' : 'Apply adjustments and resubmit for approval')
+                      }
                     >
                       <Sparkles className="h-4 w-4" />
-                      <span>{isAr ? `تطبيق التعديلات وإعادة الإرسال (${formatVersionTag(getNextMinorVersion(editingPo?.version))})` : `Resubmit Adjustments (${formatVersionTag(getNextMinorVersion(editingPo?.version))})`}</span>
+                      <span>{isAr ? `إعادة الإرسال (${formatVersionTag(getNextMinorVersion(editingPo?.version))})` : `Resubmit (${formatVersionTag(getNextMinorVersion(editingPo?.version))})`}</span>
                     </button>
                   ) : modalMode === 'edit_major' ? (
                     <button
@@ -2057,26 +2187,29 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                       <button
                         type="button"
                         onClick={() => handleSavePo('draft')}
+                        title={isAr ? 'حفظ كمسودة دون إرسال للاعتماد' : 'Save as draft without submitting'}
                         className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm font-semibold cursor-pointer"
                       >
-                        {isAr ? 'حفظ كمسودة' : 'Save as Draft'}
+                        {isAr ? 'حفظ مسودة' : 'Save Draft'}
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleSavePo('pending')}
+                        title={isAr ? 'إرسال أمر الشراء للاعتماد' : 'Submit PO for approval'}
                         className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-sm font-semibold cursor-pointer"
                       >
-                        {isAr ? 'إرسال للاعتماد' : 'Submit for Approval'}
+                        {isAr ? 'إرسال للاعتماد' : 'Submit'}
                       </button>
 
                       {isPurchasingAdmin && (
                         <button
                           type="button"
                           onClick={() => handleSavePo('approved')}
+                          title={isAr ? 'اعتماد مباشر للتوريد' : 'Direct approve for delivery'}
                           className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-bold cursor-pointer shadow-xs"
                         >
-                          {isAr ? 'اعتماد مباشر للتوريد' : 'Direct Approve'}
+                          {isAr ? 'اعتماد مباشر' : 'Direct Approve'}
                         </button>
                       )}
                     </>
@@ -2097,11 +2230,17 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                 <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold">
-                  {isAr ? 'تأكيد نطاق تعديل المواصفات الفنية' : 'Confirm Technical Specs Scope'}
+                <h3
+                  className="text-base font-bold"
+                  title={isAr ? 'تأكيد نطاق تعديل المواصفات الفنية' : 'Confirm Technical Specs Scope'}
+                >
+                  {isAr ? 'نطاق تعديل المواصفات' : 'Specs Update Scope'}
                 </h3>
-                <span className="text-[11px] text-amber-700 font-semibold">
-                  {isAr ? 'صلاحية المسؤول العام (General Admin)' : 'General Admin Authority Action'}
+                <span
+                  className="text-[11px] text-amber-700 font-semibold"
+                  title={isAr ? 'صلاحية المسؤول العام (General Admin)' : 'General Admin Authority Action'}
+                >
+                  {isAr ? 'صلاحية المسؤول العام' : 'General Admin Action'}
                 </span>
               </div>
             </div>
@@ -2131,7 +2270,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                 className="w-full p-3 text-start bg-blue-50/70 hover:bg-blue-100/80 border border-blue-300 rounded-xl transition cursor-pointer group"
               >
                 <div className="font-bold text-blue-950 group-hover:text-blue-800">
-                  {isAr ? '٢- تحديث سجل الخامة الرئيسي' : '2. Overwrite Master Specs'}
+                  {isAr ? '٢- تحديث الأصل' : '2. Update Master'}
                 </div>
               </button>
 
@@ -2142,7 +2281,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                 className="w-full p-3 text-start bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-300 rounded-xl transition cursor-pointer group"
               >
                 <div className="font-bold text-emerald-950 group-hover:text-emerald-800">
-                  {isAr ? '٣- إنشاء تنوع جديد للخامة' : '3. Create New Variation'}
+                  {isAr ? '٣- تنوع جديد' : '3. New Variation'}
                 </div>
               </button>
             </div>
@@ -2151,9 +2290,10 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               <button
                 type="button"
                 onClick={() => setSpecDecisionModal(null)}
+                title={isAr ? 'إلغاء والتراجع عن التعديل' : 'Cancel and discard change'}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 cursor-pointer"
               >
-                {isAr ? 'إلغاء التراجع' : 'Cancel'}
+                {isAr ? 'إلغاء' : 'Cancel'}
               </button>
             </div>
           </div>
@@ -2167,11 +2307,18 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
             <div className="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <History className="h-5 w-5 text-purple-600" />
-                <h3 className="text-base font-bold text-slate-900">
-                  {isAr ? `سجل التعديلات والاعتمادات (${auditPoData.id})` : `Audit Trail History (${auditPoData.id})`}
+                <h3
+                  className="text-base font-bold text-slate-900"
+                  title={isAr ? `سجل التعديلات والاعتمادات (${auditPoData.id})` : `Audit Trail History (${auditPoData.id})`}
+                >
+                  {isAr ? `سجل التدقيق (${auditPoData.id})` : `Audit Trail (${auditPoData.id})`}
                 </h3>
               </div>
-              <button onClick={() => setAuditPoData(null)} className="p-1 text-slate-400 hover:text-slate-700">
+              <button
+                onClick={() => setAuditPoData(null)}
+                title={isAr ? 'إغلاق' : 'Close'}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -2214,30 +2361,36 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
             {/* Print Controls */}
             <div className="flex justify-between items-center pb-4 mb-6 border-b border-slate-200 no-print-area">
               <div className="flex items-center gap-3">
-                <span className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                <span
+                  className="text-sm font-bold text-slate-800 flex items-center gap-1.5"
+                  title={isAr ? 'معاينة أمر الشراء للطباعة' : 'Purchase Order Print Preview'}
+                >
                   <Printer className="h-4 w-4 text-emerald-600" />
-                  <span>{isAr ? 'معاينة أمر الشراء للطباعة' : 'Purchase Order Print Preview'}</span>
+                  <span>{isAr ? 'معاينة الطباعة' : 'Print Preview'}</span>
                 </span>
 
                 <button
                   onClick={() => setPrintLang(printLang === 'ar' ? 'en' : 'ar')}
+                  title={printLang === 'ar' ? 'التبديل إلى النسخة الإنجليزية' : 'Switch to Arabic version'}
                   className="flex items-center gap-1.5 px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition cursor-pointer border border-slate-200"
                 >
                   <Globe className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>{printLang === 'ar' ? 'English Version' : 'النسخة العربية'}</span>
+                  <span>{printLang === 'ar' ? 'English' : 'العربية'}</span>
                 </button>
               </div>
 
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => handleTriggerPrint(printPoData)}
+                  title={printLang === 'ar' ? 'طباعة / حفظ PDF' : 'Print / Save PDF'}
                   className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold cursor-pointer shadow-xs"
                 >
                   <Printer className="h-3.5 w-3.5" />
-                  <span>{printLang === 'ar' ? 'طباعة / حفظ PDF' : 'Print / Save PDF'}</span>
+                  <span>{printLang === 'ar' ? 'طباعة' : 'Print'}</span>
                 </button>
                 <button
                   onClick={() => setPrintPoData(null)}
+                  title={isAr ? 'إغلاق' : 'Close'}
                   className="p-2 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 cursor-pointer"
                 >
                   <X className="h-5 w-5" />
