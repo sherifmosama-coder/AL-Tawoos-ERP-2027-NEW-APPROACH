@@ -378,7 +378,7 @@ export const financeApplyCustodySettlementOrDeduction = onCall(
       : null;
 
     const isPayNow = data.type === "settlement_expense" && reimbursementMode === "pay_now" && Boolean(reimbursementSourceId);
-    const isReimbBank = isPayNow && reimbursementSourceId.startsWith("BANK-");
+    const isReimbBank = isPayNow && (reimbursementSourceId.startsWith("BANK-") || Boolean(data.reimbursementIsBank));
     const reimbSourceRef = isPayNow
       ? db.collection(isReimbBank ? "corporate_banks" : "cash_safes").doc(reimbursementSourceId)
       : null;

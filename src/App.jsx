@@ -49,7 +49,9 @@ import {
   LogOut,
   Gauge,
   Wallet,
-  GitBranch
+  GitBranch,
+  Rows2,
+  Rows3
 } from 'lucide-react';
 import AuthLoginGate from './components/AuthLoginGate';
 import LandingPage from './components/LandingPage';
@@ -1428,8 +1430,6 @@ export default function App() {
         canSeeOpeningBalances={canSeeOpeningBalances}
         assignedOpeningDomainIds={assignedOpeningDomainIds}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
-        uiDensity={uiDensity}
-        onToggleDensity={() => setUiDensity((prev) => (prev === 'compact' ? 'comfortable' : 'compact'))}
       />
 
       {canUsePersonaSwitcher && currentUser.id !== authenticatedErpUser.id && (
@@ -1754,6 +1754,37 @@ export default function App() {
                   </div>
                 )}
 
+                {/* 3. Mobile Density Toggle (Visible on Phone Screens) */}
+                <button
+                  type="button"
+                  onClick={() => setUiDensity((prev) => (prev === 'compact' ? 'comfortable' : 'compact'))}
+                  aria-pressed={uiDensity === 'compact'}
+                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer border min-h-[42px] ${
+                    uiDensity === 'compact'
+                      ? 'bg-brand-50 text-brand-800 border-brand-300 shadow-xs'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {uiDensity === 'compact' ? (
+                      <Rows3 className="h-4 w-4 text-brand-600 shrink-0" />
+                    ) : (
+                      <Rows2 className="h-4 w-4 text-slate-600 shrink-0" />
+                    )}
+                    <span className="truncate">{isAr ? 'كثافة الجداول' : 'Table Density'}</span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                      uiDensity === 'compact'
+                        ? 'bg-brand-600 text-white'
+                        : 'bg-white text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {uiDensity === 'compact'
+                      ? (isAr ? 'مضغوط' : 'Compact')
+                      : (isAr ? 'مريح' : 'Comfortable')}
+                  </span>
+                </button>
               </div>
 
               {/* --- DESKTOP SIDEBAR CONTROLS (hidden on mobile drawer) --- */}
@@ -2006,6 +2037,60 @@ export default function App() {
                   )}
                 </div>
                 )}
+
+                {/* 3. Desktop Sidebar Density Toggle (Expanded & Collapsed) */}
+                <div className="relative group">
+                  <button
+                    type="button"
+                    onClick={() => setUiDensity((prev) => (prev === 'compact' ? 'comfortable' : 'compact'))}
+                    aria-pressed={uiDensity === 'compact'}
+                    className={`w-full flex items-center rounded-xl text-xs font-bold transition cursor-pointer border ${
+                      isSidebarExpanded ? 'justify-between gap-2 px-3 py-2' : 'justify-center p-2.5'
+                    } ${
+                      uiDensity === 'compact'
+                        ? 'bg-brand-50 text-brand-800 border-brand-300 shadow-xs'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
+                    }`}
+                    title={
+                      isSidebarExpanded
+                        ? undefined
+                        : uiDensity === 'compact'
+                          ? (isAr ? 'كثافة الجداول: مضغوط' : 'Table Density: Compact')
+                          : (isAr ? 'كثافة الجداول: مريح' : 'Table Density: Comfortable')
+                    }
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {uiDensity === 'compact' ? (
+                        <Rows3 className="h-4 w-4 text-brand-600 shrink-0" />
+                      ) : (
+                        <Rows2 className="h-4 w-4 text-slate-600 shrink-0" />
+                      )}
+                      {isSidebarExpanded && (
+                        <span className="truncate">{isAr ? 'كثافة الجداول' : 'Table Density'}</span>
+                      )}
+                    </div>
+                    {isSidebarExpanded && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                          uiDensity === 'compact'
+                            ? 'bg-brand-600 text-white'
+                            : 'bg-white text-slate-600 border border-slate-200'
+                        }`}
+                      >
+                        {uiDensity === 'compact'
+                          ? (isAr ? 'مضغوط' : 'Compact')
+                          : (isAr ? 'مريح' : 'Comfortable')}
+                      </span>
+                    )}
+                  </button>
+                  {!isSidebarExpanded && (
+                    <div className="absolute start-full top-1/2 -translate-y-1/2 ms-2.5 px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-xl whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-150 z-50">
+                      {uiDensity === 'compact'
+                        ? (isAr ? 'كثافة الجداول: مضغوط' : 'Density: Compact')
+                        : (isAr ? 'كثافة الجداول: مريح' : 'Density: Comfortable')}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </aside>

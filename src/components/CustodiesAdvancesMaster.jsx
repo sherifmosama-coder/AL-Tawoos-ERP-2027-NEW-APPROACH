@@ -551,7 +551,10 @@ export default function CustodiesAdvancesMaster({
   const custodyOutstandingBalance = selectedTargetCustodyDoc
     ? Math.max(0, Number(selectedTargetCustodyDoc.remainingAmount) || 0)
     : Number(selectedCustodyWorkerRecord?.currentCustodyBalance) || 0;
-  const isCustodyDestBank = Boolean(custodySettleDestId?.startsWith('BANK-'));
+  const isCustodyDestBank = Boolean(
+    custodySettleDestId?.startsWith('BANK-') ||
+      selectableBankAccounts.some((b) => b.id === custodySettleDestId)
+  );
   const countedCustodyBanknotes = useMemo(() => calculateBanknoteTotal(custodySettleDenoms), [custodySettleDenoms]);
   const numCustodyCashAmount = Math.max(0, Number(custodySettleCashAmount) || 0);
   const isCustodyBanknoteBalanced =
@@ -584,7 +587,10 @@ export default function CustodiesAdvancesMaster({
   );
 
   // Overspent reimbursement resolvers
-  const isReimbBank = Boolean(reimbSourceId?.startsWith('BANK-'));
+  const isReimbBank = Boolean(
+    reimbSourceId?.startsWith('BANK-') ||
+      selectableBankAccounts.some((b) => b.id === reimbSourceId)
+  );
   const selectedReimbSafe = useMemo(() => {
     return allSafes.find((s) => s.id === reimbSourceId) || allSafes[0];
   }, [allSafes, reimbSourceId]);
@@ -599,7 +605,10 @@ export default function CustodiesAdvancesMaster({
     return custodyRecords.find((r) => r.workerId === advanceSettleModal.workerId) || null;
   }, [custodyRecords, advanceSettleModal.workerId]);
   const advanceOutstandingBalance = Number(selectedAdvanceWorkerRecord?.currentAdvanceBalance) || 0;
-  const isAdvanceDestBank = Boolean(advanceDestId?.startsWith('BANK-'));
+  const isAdvanceDestBank = Boolean(
+    advanceDestId?.startsWith('BANK-') ||
+      selectableBankAccounts.some((b) => b.id === advanceDestId)
+  );
   const countedAdvanceBanknotes = useMemo(() => calculateBanknoteTotal(advanceDenoms), [advanceDenoms]);
   const numAdvanceCashAmount = Number(advanceCashAmount) || 0;
   const isAdvanceBanknoteBalanced = isAdvanceDestBank || Math.abs(countedAdvanceBanknotes - numAdvanceCashAmount) < 0.005;
@@ -1653,6 +1662,7 @@ export default function CustodiesAdvancesMaster({
           attachments: custodySettleAttachments,
           reimbursementMode: overSpentAmount > 0.005 ? reimbMode : 'none',
           reimbursementSourceId: overSpentAmount > 0.005 && reimbMode === 'pay_now' ? reimbSourceId : '',
+          reimbursementIsBank: isReimbBank,
           reimbursementDenominations: overSpentAmount > 0.005 && reimbMode === 'pay_now' && !isReimbBank ? cleanReimbDenoms : {},
           reimbursementBankReleaseMethod: isReimbBank ? reimbBankMethod : 'cash_withdrawal',
           reimbursementChequeNumber: isReimbBank && reimbBankMethod === 'cheque' ? reimbChequeNumber.trim() : '',
@@ -1672,6 +1682,7 @@ export default function CustodiesAdvancesMaster({
         );
         await postCashVoucher({
           safeId: custodySettleDestId,
+          isBankAccount: isCustodyDestBank,
           type: 'custody_settle',
           amount: cashRetAmt,
           currency: 'EGP',
@@ -1762,6 +1773,7 @@ export default function CustodiesAdvancesMaster({
 
         await postCashVoucher({
           safeId: advanceDestId,
+          isBankAccount: isAdvanceDestBank,
           type: 'advance_settle',
           amount: numAdvanceCashAmount,
           currency: 'EGP',

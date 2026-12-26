@@ -237,7 +237,7 @@ export const financePostCashVoucher = onCall(
       );
     }
 
-    const isBank = safeId.startsWith("BANK-");
+    const isBank = safeId.startsWith("BANK-") || Boolean(data.isBankAccount);
     const typeConfig =
       CASH_TRANSACTION_TYPES.find((t) => t.id === type) || CASH_TRANSACTION_TYPES[0];
     const isOutflow = typeConfig.direction === "out";
@@ -447,7 +447,9 @@ export const financePostCashVoucher = onCall(
     if (effectiveMainAccount === SUSPENSE_GL_CODE && !data.mainAccountNameAr) {
       baseVoucherFields.mainAccountAr = "حساب معلق — بانتظار التوجيه المحاسبي";
     }
-    const shouldWriteBankTxForCustody = isBank && hasCustodySideEffect && (type === "custody_issue" || type === "salary_advance");
+    const isCustodyIssueBank = type === "custody_issue" || type === "salary_advance";
+    const isCustodySettleBank = type === "custody_settle" || type === "advance_settle";
+    const shouldWriteBankTxForCustody = isBank && hasCustodySideEffect && (isCustodyIssueBank || isCustodySettleBank);
     const bankDateCompact = voucherDate.replace(/-/g, "") || nowIso.slice(0, 10).replace(/-/g, "");
     const bankCounterId = `bank_tx_${bankDateCompact}`;
 
@@ -580,9 +582,13 @@ export const financePostCashVoucher = onCall(
           seqPlan.commitCounter(tx);
           linkedBankTxId = seqPlan.formattedId;
 
-          const isCheque = bankReleaseMethod === "cheque";
+          const isCheque = !isCustodySettleBank && bankReleaseMethod === "cheque";
           const bankTxStatus = isCheque ? "not_yet" : "done";
-          const bankTranxType = isCheque ? "cheque_out" : "cash_withdrawal";
+          const bankTranxType = isCustodySettleBank
+            ? "deposit"
+            : isCheque
+            ? "cheque_out"
+            : "cash_withdrawal";
           const bankTxDoc = {
             id: linkedBankTxId,
             bankAccountId: safeId,
@@ -591,8 +597,12 @@ export const financePostCashVoucher = onCall(
             bankAccountNameEn: bankDisplayEn,
             currency: liveBankDoc?.currency || currency || "EGP",
             tranxType: bankTranxType,
-            tranxTypeLabelAr: isCheque ? "شيك صادر (عهدة/سلفة)" : "سحب نقدي مباشر (عهدة/سلفة)",
-            tranxTypeLabelEn: isCheque ? "Outgoing Cheque (Custody/Advance)" : "Direct Cash Withdrawal (Custody/Advance)",
+            tranxTypeLabelAr: isCustodySettleBank
+              ? (type === "custody_settle" ? "توريد / رد عهدة نقدية (بنك)" : "سداد سلفة عاملين (بنك)")
+              : (isCheque ? "شيك صادر (عهدة/سلفة)" : "سحب نقدي مباشر (عهدة/سلفة)"),
+            tranxTypeLabelEn: isCustodySettleBank
+              ? (type === "custody_settle" ? "Custody Return Deposit (Bank)" : "Salary Advance Repayment (Bank)")
+              : (isCheque ? "Outgoing Cheque (Custody/Advance)" : "Direct Cash Withdrawal (Custody/Advance)"),
             postingDate: voucherDate,
             documentDate: voucherDate,
             chequeDueDate: isCheque ? (chequeDueDate || voucherDate) : "",
@@ -601,15 +611,16 @@ export const financePostCashVoucher = onCall(
             accountingMonth,
             effectiveAccountingDate,
             status: bankTxStatus,
-            debit: 0,
-            credit: round2(numAmount),
+            debit: isCustodySettleBank ? round2(numAmount) : 0,
+            credit: isCustodySettleBank ? 0 : round2(numAmount),
             feeAmount: 0,
             chequeSerial: isCheque ? chequeNumber : "",
             payeeDisplayName: subAccountName || subAccountId || "",
             refNumber: isCheque ? chequeNumber : (bankRefNumber || voucherId),
             description: `${description} (${voucherId})`,
             counterAccountCode: "1020401",
-            counterAccountNameAr: type === "custody_issue" ? "العهد" : "السلف",
+            counterAccountNameAr:
+              type === "custody_issue" || type === "custody_settle" ? "العهد" : "السلف",
             partnerType: "worker",
             partnerId: subAccountId || "",
             partnerName: subAccountName || "",
@@ -631,11 +642,12 @@ export const financePostCashVoucher = onCall(
           if (!isCheque) {
             const bCurr = liveBankDoc?.currency || "EGP";
             const prevBal = Number(liveBankDoc?.currentBalance ?? liveBankDoc?.openingBalance ?? liveBankDoc?.balance ?? 0) || 0;
-            const nextBal = round2(prevBal - numAmount);
+            const delta = isCustodySettleBank ? numAmount : -numAmount;
+            const nextBal = round2(prevBal + delta);
             const bPatch = { currentBalance: nextBal, balance: nextBal, updatedAt: nowIso };
             if (liveBankDoc?.balances && typeof liveBankDoc.balances === "object") {
               const prevCurr = Number(liveBankDoc.balances?.[bCurr]?.currentBalance ?? prevBal) || 0;
-              bPatch[`balances.${bCurr}.currentBalance`] = round2(prevCurr - numAmount);
+              bPatch[`balances.${bCurr}.currentBalance`] = round2(prevCurr + delta);
             }
             tx.set(safeRef, bPatch, { merge: true });
           }

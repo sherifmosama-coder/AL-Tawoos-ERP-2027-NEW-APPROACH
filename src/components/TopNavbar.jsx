@@ -55,8 +55,6 @@ import {
   ExternalLink,
   GitBranch,
   Search,
-  Rows2,
-  Rows3,
 } from 'lucide-react';
 import { applyModuleFavicon, resetDefaultFavicon } from '../utils/dynamicFavicon';
 import { HeaderPresencePill } from './UIUXComponents';
@@ -101,8 +99,6 @@ export default function TopNavbar({
   canSeeOpeningBalances = false,
   assignedOpeningDomainIds = [],
   onOpenCommandPalette = null,
-  uiDensity = 'comfortable',
-  onToggleDensity = null,
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -671,34 +667,6 @@ export default function TopNavbar({
 
         {/* Right Side: Universal Database Refresh, Actions Required, Notifications, & Online Teammates Header Presence Pill */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {onToggleDensity && (
-            <button
-              type="button"
-              onClick={onToggleDensity}
-              className={`hidden sm:flex p-2 rounded-xl transition cursor-pointer border items-center justify-center min-w-[38px] min-h-[38px] ${
-                uiDensity === 'compact'
-                  ? 'bg-brand-50 border-brand-300 text-brand-700 shadow-xs'
-                  : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600 hover:text-brand-600'
-              }`}
-              title={
-                uiDensity === 'compact'
-                  ? isAr
-                    ? 'الوضع المضغوط مفعّل — اضغط للوضع المريح'
-                    : 'Compact density active — switch to Comfortable'
-                  : isAr
-                  ? 'الوضع المريح مفعّل — اضغط للوضع المضغوط'
-                  : 'Comfortable density active — switch to Compact'
-              }
-              aria-label={isAr ? 'تبديل كثافة الجداول' : 'Toggle table density'}
-              aria-pressed={uiDensity === 'compact'}
-            >
-              {uiDensity === 'compact' ? (
-                <Rows3 className="h-4 w-4 shrink-0" />
-              ) : (
-                <Rows2 className="h-4 w-4 shrink-0" />
-              )}
-            </button>
-          )}
           {/* 1. Actions Required Button & Popover */}
           <div className="relative">
             <button

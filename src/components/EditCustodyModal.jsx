@@ -1,21 +1,19 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
 import {
   X,
-  Edit,
+  Wallet,
   Save,
   AlertTriangle,
   FileText,
   Paperclip,
   Trash2,
-  Upload,
-  User,
   Hash,
   Copy,
   Check,
-  ShieldCheck,
-  Eye
+  ShieldCheck
 } from 'lucide-react';
 import { updateCustodyOrAdvanceRecord } from '../utils/cashLedgerEngine.js';
 import { fileToDataUrl } from '../firebase.js';
@@ -129,7 +127,7 @@ export default function EditCustodyModal({
         : (selectedWorker?.name || selectedWorker?.nameAr || workerId);
 
       // Merge signedDocument into attachments if present
-      let finalAttachments = [...attachments];
+      const finalAttachments = [...attachments];
       if (signedDocument && !finalAttachments.some((a) => a.url === signedDocument.url || a.dataUrl === signedDocument.dataUrl)) {
         finalAttachments.push(signedDocument);
       }
@@ -159,103 +157,137 @@ export default function EditCustodyModal({
   const remaining = Number(item.remainingAmount) || Number(item.originalAmount) || 0;
   const original = Number(item.originalAmount) || 0;
 
-  return (
-    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+  const modalContent = (
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+    >
       <div
-        className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden my-auto ${
+        className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden my-auto ${
           isAr ? 'text-right' : 'text-left'
         }`}
       >
-        {/* Header */}
-        <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 px-6 py-4 text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-white/10 rounded-xl border border-white/15">
-              <Edit className="h-5 w-5 text-amber-300" />
-            </div>
+        {/* Header matching creation modal (issueModal) */}
+        <div
+          className={`px-6 py-4 text-white flex items-center justify-between shrink-0 ${
+            isCustody
+              ? 'bg-gradient-to-r from-amber-600 to-amber-700'
+              : 'bg-gradient-to-r from-purple-600 to-purple-700'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <Wallet className="h-5 w-5 text-white/90 shrink-0" />
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-extrabold">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-extrabold">
                   {isAr
                     ? (isCustody ? 'تعديل بيانات العهدة النقدية' : 'تعديل بيانات السلفة الشخصية')
-                    : (isCustody ? 'Edit Cash Custody Record' : 'Edit Salary Advance Record')}
+                    : (isCustody ? 'Edit Operational Custody' : 'Edit Staff Salary Advance')}
                 </h3>
-                <span
-                  className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                  title={isAr
-                    ? 'تعديل البيان والموظف المسؤول والمستندات الداعمة مع التوثيق الرقابي'
-                    : 'Update statement notes, beneficiary worker, and supporting files with audit trail'}
-                >
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/20 text-white border border-white/25">
                   {isCustody ? (isAr ? 'عهدة تشغيل' : 'Custody') : (isAr ? 'سلفة على الراتب' : 'Advance')}
                 </span>
               </div>
+              <p className="text-xs text-white/80">
+                {isAr
+                  ? 'تعديل البيان والموظف المسؤول والمستندات الداعمة مع التوثيق الرقابي'
+                  : 'Update statement notes, beneficiary worker, and supporting files with audit trail'}
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white p-1 cursor-pointer transition"
+            className="text-white/80 hover:text-white p-1 cursor-pointer transition"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
+        {/* Scrollable Form Body */}
+        <form
+          id="edit-custody-form"
+          onSubmit={handleSubmit}
+          className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1"
+        >
           {errorMsg && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-bold flex items-center gap-2">
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-bold flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
               <span>{errorMsg}</span>
             </div>
           )}
 
-          {/* SSOT Identifier & Status Banner */}
-          <div className="p-3.5 bg-slate-900 text-white rounded-xl flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="h-7 w-7 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0 font-mono">
+          {/* SSOT Unique Identifier Banner (matches issueModal) */}
+          <div className="p-3 bg-slate-900 text-white rounded-xl flex items-center justify-between shadow-xs gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                  isCustody
+                    ? 'bg-amber-500/20 border-amber-500/40 text-amber-400'
+                    : 'bg-purple-500/20 border-purple-400/40 text-purple-300'
+                }`}
+              >
                 <Hash className="h-4 w-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-[10px] text-slate-400 uppercase tracking-wider block font-mono">
-                  {isAr ? 'كود السند الموحد (SSOT ID)' : 'Single Source of Truth ID'}
+                  {isAr ? 'المعرف الرقمي الموحد للسند (SSOT ID)' : 'Single Source of Truth (SSOT ID)'}
                 </span>
-                <span className="text-xs font-mono font-black text-amber-300">{item.id}</span>
+                <span
+                  className={`text-xs font-mono font-black truncate block ${
+                    isCustody ? 'text-amber-300' : 'text-purple-300'
+                  }`}
+                >
+                  {item.id}
+                </span>
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCopyId}
-                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[11px] font-mono flex items-center gap-1 cursor-pointer"
-                title={isAr ? 'نسخ الكود' : 'Copy ID'}
-              >
-                {copiedId ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                <span>{isAr ? 'نسخ' : 'Copy'}</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleCopyId}
+              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg transition cursor-pointer flex items-center gap-1.5 text-[11px] font-mono shrink-0"
+              title={isAr ? 'نسخ المعرف الموحد' : 'Copy SSOT ID'}
+            >
+              {copiedId ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+              <span>{isAr ? 'نسخ' : 'Copy'}</span>
+            </button>
           </div>
 
-          {/* Amount Overview Card (Fixed/Audited) */}
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+          {/* Amount Overview Card (Fixed / Audited) */}
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-3">
             <div>
-              <span className="text-[11px] text-slate-500 block">{isAr ? 'القيمة الأصلية للصرف:' : 'Original Disbursed:'}</span>
-              <span className="font-mono font-bold text-slate-800 text-sm">{original.toLocaleString()} ج.م</span>
+              <span className="text-[11px] text-slate-500 block font-semibold">
+                {isAr ? 'القيمة الأصلية للصرف:' : 'Original Disbursed:'}
+              </span>
+              <span className="font-mono font-bold text-slate-800 text-sm">
+                {original.toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
+              </span>
             </div>
             <div className="text-end">
-              <span className="text-[11px] text-slate-500 block">{isAr ? 'الرصيد المعلق المتبقي:' : 'Remaining Balance:'}</span>
-              <span className="font-mono font-black text-amber-700 text-sm">{remaining.toLocaleString()} ج.م</span>
+              <span className="text-[11px] text-slate-500 block font-semibold">
+                {isAr ? 'الرصيد المعلق المتبقي:' : 'Remaining Balance:'}
+              </span>
+              <span
+                className={`font-mono font-black text-sm ${
+                  isCustody ? 'text-amber-700' : 'text-purple-700'
+                }`}
+              >
+                {remaining.toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
+              </span>
             </div>
           </div>
 
           {/* Beneficiary Worker Selector */}
           <div>
             <label className="block font-bold text-slate-700 mb-1">
-              {isAr ? 'الموظف / صاحب العهدة *:' : 'Beneficiary Worker *:'}
+              {isAr ? 'الموظف / صاحب العهدة *:' : 'Beneficiary Worker / Staff Member *:'}
             </label>
             <SearchableSelect
               options={workerOptions}
               value={workerId}
               onChange={(val) => setWorkerId(val)}
-              placeholder={isAr ? '-- اختر الموظف --' : '-- Select Worker --'}
+              placeholder={isAr ? '-- ابحث واختر العامل / الموظف المستفيد --' : '-- Search & Select Staff Member --'}
               isAr={isAr}
               className="w-full font-bold"
             />
@@ -275,16 +307,26 @@ export default function EditCustodyModal({
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder={isAr ? 'شرح تفاصيل العهدة أو السلفة' : 'Purpose / Notes'}
+              placeholder={
+                isCustody
+                  ? (isAr ? 'مثال: عهدة صيانة خط 1 وشراء مستلزمات' : 'e.g. Line 1 maintenance supplies')
+                  : (isAr ? 'مثال: سلفة زواج أو علاج تخصم من راتب الشهر' : 'e.g. Personal advance deducted from salary')
+              }
               className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none"
             />
           </div>
 
-          {/* Signed Document Section */}
-          <div className="p-3 bg-indigo-50/50 border border-indigo-200 rounded-xl space-y-2">
-            <div className="flex items-center justify-between">
+          {/* Signed Document Section (matching issueModal theme color) */}
+          <div
+            className={`p-3 border rounded-xl space-y-2 ${
+              isCustody
+                ? 'bg-amber-50/50 border-amber-200'
+                : 'bg-purple-50/50 border-purple-200'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-extrabold text-slate-800 text-xs flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-indigo-700" />
+                <ShieldCheck className={`h-4 w-4 ${isCustody ? 'text-amber-700' : 'text-purple-700'}`} />
                 <span>{isAr ? 'إقرار الاستلام والتعهد الموقع من المستفيد:' : 'Signed Beneficiary Acknowledgment:'}</span>
               </span>
               <SplitUploadQrButton
@@ -292,7 +334,11 @@ export default function EditCustodyModal({
                 size="sm"
                 variant="primary"
                 accept="image/*,application/pdf"
-                label={signedDocument ? (isAr ? 'استبدال الإقرار' : 'Replace Signed Doc') : (isAr ? 'رفع الإقرار الموقع' : 'Upload Signed Doc')}
+                label={
+                  signedDocument
+                    ? (isAr ? 'استبدال الإقرار' : 'Replace Signed Doc')
+                    : (isAr ? 'رفع الإقرار الموقع' : 'Upload Signed Doc')
+                }
                 sessionLabel={isAr ? 'إقرار الاستلام الموقع' : 'Signed Custody Acknowledgment'}
                 currentUser={currentUser}
                 onFileSelect={(f) => handleSignedDocUpload({ target: { files: [f], value: '' } })}
@@ -300,14 +346,18 @@ export default function EditCustodyModal({
               />
             </div>
             {signedDocument ? (
-              <div className="flex items-center justify-between p-2 bg-white rounded-lg border border-indigo-200 text-[11px]">
+              <div
+                className={`flex items-center justify-between p-2 bg-white rounded-lg border text-[11px] ${
+                  isCustody ? 'border-amber-200' : 'border-purple-200'
+                }`}
+              >
                 <div className="flex items-center gap-1.5 truncate max-w-[280px]">
-                  <FileText className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                  <FileText className={`h-3.5 w-3.5 shrink-0 ${isCustody ? 'text-amber-600' : 'text-purple-600'}`} />
                   <span className="font-bold text-slate-800 truncate">
                     {signedDocument.name || (isAr ? 'إقرار استلام موقع' : 'Signed Document')}
                   </span>
                 </div>
-                <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 shrink-0">
                   {isAr ? 'مرفق وموثق ✓' : 'Attached ✓'}
                 </span>
               </div>
@@ -320,7 +370,7 @@ export default function EditCustodyModal({
 
           {/* General Supporting Attachments */}
           <div>
-            <div className="flex items-center justify-between mb-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
               <label className="block font-bold text-slate-700">
                 {isAr ? 'المستندات المؤيدة الإضافية:' : 'Additional Supporting Attachments:'}
               </label>
@@ -369,25 +419,29 @@ export default function EditCustodyModal({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder={isAr ? 'مثال: تصحيح كود الموظف المستفيد / استيفاء إقرار الاستلام الموقع' : 'e.g. Corrected beneficiary worker code / added signed acknowledgment'}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-600 focus:outline-none text-xs"
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none text-xs"
             />
           </div>
         </form>
 
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2 p-4 border-t border-slate-200 bg-slate-50 shrink-0">
+        {/* Sticky Footer matching creation modal */}
+        <div className="flex items-center justify-end gap-2 px-5 sm:px-6 py-3.5 border-t border-slate-200 bg-slate-50 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 font-bold text-slate-600 hover:bg-slate-200 rounded-xl cursor-pointer"
+            className="px-4 py-2 font-bold text-xs text-slate-600 hover:bg-slate-200 rounded-xl cursor-pointer transition"
           >
             {isAr ? 'إلغاء' : 'Cancel'}
           </button>
           <button
-            type="button"
-            disabled={isSubmitting || !reason.trim()}
-            onClick={handleSubmit}
-            className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 font-bold rounded-xl text-white shadow-md cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+            type="submit"
+            form="edit-custody-form"
+            disabled={isSubmitting || isUploading || !reason.trim()}
+            className={`px-5 py-2 font-bold text-xs rounded-xl text-white shadow-md cursor-pointer disabled:opacity-50 flex items-center gap-1.5 transition ${
+              isCustody
+                ? 'bg-amber-600 hover:bg-amber-500'
+                : 'bg-purple-600 hover:bg-purple-500'
+            }`}
           >
             <Save className="h-4 w-4" />
             <span>{isSubmitting ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ التعديلات' : 'Save Changes')}</span>
@@ -396,4 +450,6 @@ export default function EditCustodyModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

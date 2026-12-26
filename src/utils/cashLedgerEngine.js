@@ -1623,13 +1623,14 @@ export async function postCashVoucher({
   chequeDueDate = '',
   bankRefNumber = '',
   accountingMonth = '',
+  isBankAccount = false,
 }) {
   const numAmount = Number(amount);
   if (isNaN(numAmount) || numAmount <= 0) {
     throw new Error('يرجى إدخال مبلغ صحيح أكبر من الصفر');
   }
 
-  const isBank = Boolean(safeId?.startsWith('BANK-'));
+  const isBank = Boolean(safeId?.startsWith('BANK-') || isBankAccount);
   const cleanDraftMode = draftMode === 'final_je_posted' || draftMode === 'future_unposted' ? draftMode : '';
   if (currency === 'EGP' && !isBank && !cleanDraftMode && !validateBanknoteMatch(numAmount, denominations)) {
     const actualCounted = calculateBanknoteTotal(denominations);
@@ -1703,6 +1704,7 @@ export async function postCashVoucher({
     chequeNumber,
     chequeDueDate,
     bankRefNumber,
+    isBankAccount: isBank,
     accountingMonth,
   });
 
@@ -1952,6 +1954,7 @@ export async function updateCustodyLedgerAfterVoucher({
   accountingMonth = '',
   reimbursementMode = 'none',
   reimbursementSourceId = '',
+  reimbursementIsBank = false,
   reimbursementDenominations = {},
   reimbursementBankReleaseMethod = 'cash_withdrawal',
   reimbursementChequeNumber = '',
@@ -1976,6 +1979,7 @@ export async function updateCustodyLedgerAfterVoucher({
     accountingMonth,
     reimbursementMode,
     reimbursementSourceId,
+    reimbursementIsBank,
     reimbursementDenominations,
     reimbursementBankReleaseMethod,
     reimbursementChequeNumber,
