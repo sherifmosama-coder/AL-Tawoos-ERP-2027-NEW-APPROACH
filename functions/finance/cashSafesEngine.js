@@ -583,11 +583,14 @@ export const financePostCashVoucher = onCall(
           linkedBankTxId = seqPlan.formattedId;
 
           const isCheque = !isCustodySettleBank && bankReleaseMethod === "cheque";
+          const isTransfer = !isCustodySettleBank && bankReleaseMethod === "transfer_out";
           const bankTxStatus = isCheque ? "not_yet" : "done";
           const bankTranxType = isCustodySettleBank
             ? "deposit"
             : isCheque
             ? "cheque_out"
+            : isTransfer
+            ? "transfer_out"
             : "cash_withdrawal";
           const bankTxDoc = {
             id: linkedBankTxId,
@@ -599,10 +602,18 @@ export const financePostCashVoucher = onCall(
             tranxType: bankTranxType,
             tranxTypeLabelAr: isCustodySettleBank
               ? (type === "custody_settle" ? "توريد / رد عهدة نقدية (بنك)" : "سداد سلفة عاملين (بنك)")
-              : (isCheque ? "شيك صادر (عهدة/سلفة)" : "سحب نقدي مباشر (عهدة/سلفة)"),
+              : isCheque
+              ? "شيك صادر (عهدة/سلفة)"
+              : isTransfer
+              ? "تحويل بنكي صادر (عهدة/سلفة)"
+              : "سحب نقدي مباشر (عهدة/سلفة)",
             tranxTypeLabelEn: isCustodySettleBank
               ? (type === "custody_settle" ? "Custody Return Deposit (Bank)" : "Salary Advance Repayment (Bank)")
-              : (isCheque ? "Outgoing Cheque (Custody/Advance)" : "Direct Cash Withdrawal (Custody/Advance)"),
+              : isCheque
+              ? "Outgoing Cheque (Custody/Advance)"
+              : isTransfer
+              ? "Outgoing Bank Transfer (Custody/Advance)"
+              : "Direct Cash Withdrawal (Custody/Advance)",
             postingDate: voucherDate,
             documentDate: voucherDate,
             chequeDueDate: isCheque ? (chequeDueDate || voucherDate) : "",

@@ -125,6 +125,37 @@ import { UPLOADED_CHART_OF_ACCOUNTS_ROWS } from '../utils/preconfiguredChartOfAc
 import { sortBankAccountsGlobal } from '../utils/bankEngine.js';
 import { useNotification } from '../context/NotificationContext';
 
+function resolveJournalCounterpartyDisplay(entry) {
+  if (!entry) return '-';
+  const directHeader =
+    entry.supplierName ||
+    entry.subAccountName ||
+    entry.partnerName ||
+    entry.clientName;
+  if (String(directHeader || '').trim()) {
+    return String(directHeader).trim();
+  }
+  const lines = Array.isArray(entry.lines) ? entry.lines : [];
+  const isTransitType = (t) => t === 'notes_payable' || t === 'notes_receivable';
+  const counterpartyLine = lines.find((l) => {
+    const t = String(l?.subledgerType || '').trim();
+    const n = String(l?.subledgerName || l?.subAccountName || '').trim();
+    return Boolean(n) && !isTransitType(t) && t !== 'bank';
+  });
+  if (counterpartyLine) {
+    return String(counterpartyLine.subledgerName || counterpartyLine.subAccountName).trim();
+  }
+  const bankOrOtherLine = lines.find((l) => {
+    const t = String(l?.subledgerType || '').trim();
+    const n = String(l?.subledgerName || l?.subAccountName || '').trim();
+    return Boolean(n) && !isTransitType(t);
+  });
+  if (bankOrOtherLine) {
+    return String(bankOrOtherLine.subledgerName || bankOrOtherLine.subAccountName).trim();
+  }
+  return entry.bankAccountNameAr || entry.safeName || entry.safeId || '-';
+}
+
 export default function ChartOfAccountsMaster({
   currentUser,
   onNavigateToStatements = () => {},
@@ -1445,7 +1476,7 @@ export default function ChartOfAccountsMaster({
       if (journalStartDate && entryDate < journalStartDate) return false;
       if (journalEndDate && entryDate > journalEndDate) return false;
       if (q) {
-        const searchStr = `${entry.entryNumber || entry.id} ${entry.referenceNumber || ''} ${entry.supplierName || ''} ${entry.subAccountName || ''} ${entry.safeId || ''} ${entry.descriptionAr || ''} ${entry.descriptionEn || ''} ${entry.docLabelAr || ''} ${(entry.lines || []).map((l) => `${l.accountCode} ${l.accountNameAr} ${l.notes || ''}`).join(' ')}`.toLowerCase();
+        const searchStr = `${entry.entryNumber || entry.id} ${entry.referenceNumber || ''} ${entry.supplierName || ''} ${entry.subAccountName || ''} ${entry.partnerName || ''} ${entry.safeId || ''} ${entry.descriptionAr || ''} ${entry.descriptionEn || ''} ${entry.docLabelAr || ''} ${(entry.lines || []).map((l) => `${l.accountCode} ${l.accountNameAr} ${l.subledgerName || ''} ${l.notes || ''}`).join(' ')}`.toLowerCase();
         if (!searchStr.includes(q)) return false;
       }
       return true;
@@ -1477,7 +1508,7 @@ export default function ChartOfAccountsMaster({
       // 3. Search query filter
       if (journalSearchTerm.trim()) {
         const q = journalSearchTerm.toLowerCase().trim();
-        const searchStr = `${entry.entryNumber || entry.id} ${entry.referenceNumber || ''} ${entry.supplierName || ''} ${entry.subAccountName || ''} ${entry.safeId || ''} ${entry.descriptionAr || ''} ${entry.descriptionEn || ''} ${entry.docLabelAr || ''} ${(entry.lines || []).map((l) => `${l.accountCode} ${l.accountNameAr} ${l.notes || ''}`).join(' ')}`.toLowerCase();
+        const searchStr = `${entry.entryNumber || entry.id} ${entry.referenceNumber || ''} ${entry.supplierName || ''} ${entry.subAccountName || ''} ${entry.partnerName || ''} ${entry.safeId || ''} ${entry.descriptionAr || ''} ${entry.descriptionEn || ''} ${entry.docLabelAr || ''} ${(entry.lines || []).map((l) => `${l.accountCode} ${l.accountNameAr} ${l.subledgerName || ''} ${l.notes || ''}`).join(' ')}`.toLowerCase();
         if (!searchStr.includes(q)) return false;
       }
 
@@ -3573,7 +3604,7 @@ export default function ChartOfAccountsMaster({
                             </td>
                             <td className="py-2.5 px-3 max-w-[200px]">
                               <div className="font-extrabold text-slate-800 truncate">
-                                {entry.supplierName || entry.subAccountName || entry.safeId || '-'}
+                                {resolveJournalCounterpartyDisplay(entry)}
                               </div>
                               {entry.referenceNumber && (
                                 <div className="text-[10px] text-slate-400 font-mono">

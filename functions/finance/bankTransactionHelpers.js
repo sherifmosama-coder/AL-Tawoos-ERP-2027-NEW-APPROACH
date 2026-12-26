@@ -878,6 +878,29 @@ export function buildBankJournalEntryPayload({
     }
   }
 
+  const resolvedSubAccountName = String(
+    txDoc.partnerName ||
+      txDoc.payeeDisplayName ||
+      txDoc.toOwnAccountNameAr ||
+      targetAccountDoc?.bankNameAr ||
+      targetAccountDoc?.accountLabel ||
+      txDoc.counterAccountNameAr ||
+      bankLabel ||
+      ""
+  ).trim();
+  const resolvedSubAccountId = String(
+    txDoc.partnerId ||
+      txDoc.toOwnAccountId ||
+      txDoc.facilityAccountId ||
+      txDoc.bankAccountId ||
+      ""
+  ).trim();
+  const resolvedSubAccountType = String(
+    txDoc.partnerType ||
+      (txDoc.toOwnAccountId || txDoc.facilityAccountId ? "bank" : "") ||
+      ""
+  ).trim();
+
   const { totalDebit, totalCredit } = assertBalancedJournalEntryServer({ lines });
   return {
     id: entryId,
@@ -888,6 +911,12 @@ export function buildBankJournalEntryPayload({
     sourceDocId: txDoc.id,
     bankAccountId: txDoc.bankAccountId,
     bankId: txDoc.bankAccountId,
+    subAccountName: resolvedSubAccountName,
+    subAccountId: resolvedSubAccountId,
+    subAccountType: resolvedSubAccountType,
+    partnerName: String(txDoc.partnerName || txDoc.payeeDisplayName || "").trim(),
+    partnerId: String(txDoc.partnerId || "").trim(),
+    partnerType: String(txDoc.partnerType || "").trim(),
     docLabelAr,
     docLabelEn,
     entryDate,

@@ -344,7 +344,7 @@ export default function CustodiesAdvancesMaster({
   });
   const [issueNotes, setIssueNotes] = useState('');
   const [issueAttachments, setIssueAttachments] = useState([]);
-  const [bankReleaseMethod, setBankReleaseMethod] = useState('cash_withdrawal'); // 'cash_withdrawal' | 'cheque'
+  const [bankReleaseMethod, setBankReleaseMethod] = useState('cash_withdrawal'); // 'cash_withdrawal' | 'transfer_out' | 'cheque'
   const [issueChequeNumber, setIssueChequeNumber] = useState('');
   const [issueChequeDueDate, setIssueChequeDueDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [issueBankRefNumber, setIssueBankRefNumber] = useState('');
@@ -3215,7 +3215,7 @@ export default function CustodiesAdvancesMaster({
                   <div className="text-[11px] font-black text-blue-900">
                     {isAr ? 'طريقة الصرف من الحساب البنكي الجاري *:' : 'Bank Release Method *:'}
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <button
                       type="button"
                       onClick={() => setBankReleaseMethod('cash_withdrawal')}
@@ -3226,6 +3226,17 @@ export default function CustodiesAdvancesMaster({
                       }`}
                     >
                       {isAr ? 'سحب نقدي مباشر (منفذ فوراً)' : 'Direct Cash Withdrawal (Done)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBankReleaseMethod('transfer_out')}
+                      className={`px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                        bankReleaseMethod === 'transfer_out'
+                          ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300'
+                      }`}
+                    >
+                      {isAr ? 'تحويل بنكي (منفذ فوراً)' : 'Bank Transfer (Done)'}
                     </button>
                     <button
                       type="button"
@@ -3269,13 +3280,17 @@ export default function CustodiesAdvancesMaster({
                   ) : (
                     <div>
                       <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                        {isAr ? 'مرجع السحب / الإيصال البنكي (اختياري)' : 'Bank Withdrawal Ref (optional)'}
+                        {bankReleaseMethod === 'transfer_out'
+                          ? (isAr ? 'مرجع التحويل البنكي / رقم العملية (اختياري)' : 'Bank Transfer Ref # (optional)')
+                          : (isAr ? 'مرجع السحب / الإيصال البنكي (اختياري)' : 'Bank Withdrawal Ref (optional)')}
                       </label>
                       <input
                         type="text"
                         value={issueBankRefNumber}
                         onChange={(e) => setIssueBankRefNumber(e.target.value)}
-                        placeholder={isAr ? 'رقم إيصال السحب من البنك' : 'ATM / teller receipt #'}
+                        placeholder={bankReleaseMethod === 'transfer_out'
+                          ? (isAr ? 'رقم التحويل / InstaPay / Wire' : 'Wire / InstaPay / Transfer ref #')
+                          : (isAr ? 'رقم إيصال السحب من البنك' : 'ATM / teller receipt #')}
                         className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs"
                       />
                     </div>
@@ -3283,6 +3298,8 @@ export default function CustodiesAdvancesMaster({
                   <p className="text-[10px] text-blue-800/80">
                     {bankReleaseMethod === 'cheque'
                       ? (isAr ? 'يُسجّل الشيك تلقائياً في سجل الحركات البنكية بحالة (معلق) مع قيد أوراق دفع.' : 'Logs automatically to Bank Transactions as Not Yet with Notes Payable transit JE.')
+                      : bankReleaseMethod === 'transfer_out'
+                      ? (isAr ? 'يُسجّل التحويل تلقائياً في سجل الحركات البنكية بحالة (منفذ) ويُخصم من رصيد البنك فوراً.' : 'Logs automatically to Bank Transactions as Done and deducts bank balance immediately.')
                       : (isAr ? 'يُسجّل السحب تلقائياً في سجل الحركات البنكية بحالة (منفذ) ويُخصم من رصيد البنك فوراً.' : 'Logs automatically to Bank Transactions as Done and deducts bank balance immediately.')}
                   </p>
                 </div>
@@ -3315,6 +3332,8 @@ export default function CustodiesAdvancesMaster({
                       {isIssueBank
                         ? bankReleaseMethod === 'cheque'
                           ? (isAr ? 'شيك صادر (معلق)' : 'Outgoing Cheque (Not Yet)')
+                          : bankReleaseMethod === 'transfer_out'
+                          ? (isAr ? 'تحويل بنكي (منفذ)' : 'Bank Transfer (Done)')
                           : (isAr ? 'سحب نقدي مباشر (منفذ)' : 'Direct Cash Withdrawal (Done)')
                         : (isAr ? 'صرف نقدية بالخزينة' : 'Physical Vault Cash')}
                     </strong>

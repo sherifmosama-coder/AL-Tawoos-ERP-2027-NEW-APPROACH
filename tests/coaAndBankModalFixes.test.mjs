@@ -381,3 +381,95 @@ test('Trial Balance Tree Rollup auto-collapses below selected level, expands dyn
   assert.equal(nodesMap['1020103'].subledgers[1].id, 'BNK-CIB');
   assert.equal(nodesMap['1020103'].subledgers[1].netBalance, -15000);
 });
+
+// ---------------------------------------------------------------------------
+// 7. Custody Bank Transfer Release & JE Header Counterparty / Subaccount
+// ---------------------------------------------------------------------------
+test('buildBankJournalEntryPayload populates counterparty/subaccount header fields for bank custody transfer and cheque JEs', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const bankDoc = {
+    id: 'BNK-QNB-EGP',
+    bankNameAr: 'بنك قطر - ج جاري',
+    accountType: 'current',
+  };
+
+  // Outgoing cheque (notes_transit)
+  const transitJe = buildBankJournalEntryPayload({
+    txDoc: {
+      id: 'BNK-20261226-001',
+      bankAccountId: 'BNK-QNB-EGP',
+      bankAccountNameAr: 'بنك قطر - ج جاري',
+      tranxType: 'cheque_out',
+      status: 'not_yet',
+      useNotesTransit: true,
+      postingDate: '2026-12-26',
+      expectedValueDate: '2026-12-26',
+      debit: 0,
+      credit: 233,
+      partnerType: 'worker',
+      partnerId: 'EMP-007',
+      partnerName: 'أحمد محمود',
+      payeeDisplayName: 'أحمد محمود',
+      chequeSerial: '2322233',
+      refNumber: '2322233',
+      counterAccountCode: '1020401',
+      counterAccountNameAr: 'العهد',
+      description: 'شراء خامة',
+    },
+    accountDoc: bankDoc,
+    mode: 'notes_transit',
+  });
+  assert.ok(transitJe);
+  assert.equal(transitJe.subAccountName, 'أحمد محمود');
+  assert.equal(transitJe.subAccountId, 'EMP-007');
+  assert.equal(transitJe.subAccountType, 'worker');
+  assert.equal(transitJe.partnerName, 'أحمد محمود');
+  // Ensure I13 transit line isolation stays intact
+  const npLeg = transitJe.lines.find((l) => l.accountCode === '2020103');
+  assert.equal(npLeg.subledgerType, 'notes_payable');
+  assert.equal(npLeg.subledgerId, '2322233');
+
+  // Outgoing bank transfer (cleared)
+  const transferJe = buildBankJournalEntryPayload({
+    txDoc: {
+      id: 'BNK-20261226-002',
+      bankAccountId: 'BNK-QNB-EGP',
+      bankAccountNameAr: 'بنك قطر - ج جاري',
+      tranxType: 'transfer_out',
+      status: 'done',
+      postingDate: '2026-12-26',
+      valueDate: '2026-12-26',
+      debit: 0,
+      credit: 1500,
+      partnerType: 'worker',
+      partnerId: 'EMP-012',
+      partnerName: 'محمد علي',
+      payeeDisplayName: 'محمد علي',
+      refNumber: 'TRX-8899',
+      counterAccountCode: '1020401',
+      counterAccountNameAr: 'العهد',
+      description: 'عهدة صيانة',
+    },
+    accountDoc: bankDoc,
+    mode: 'cleared',
+  });
+  assert.ok(transferJe);
+  assert.equal(transferJe.subAccountName, 'محمد علي');
+  assert.equal(transferJe.subAccountId, 'EMP-012');
+  assert.equal(transferJe.subAccountType, 'worker');
+  assert.equal(transferJe.partnerName, 'محمد علي');
+
+  // Confirm backend & UI wiring for transfer_out custody releases
+  const cashSafesSrc = fs.readFileSync(path.resolve('functions/finance/cashSafesEngine.js'), 'utf8');
+  assert.match(cashSafesSrc, /const isTransfer = !isCustodySettleBank && bankReleaseMethod === "transfer_out";/);
+  assert.match(cashSafesSrc, /\?\s*"transfer_out"/);
+
+  const custodiesSrc = fs.readFileSync(path.resolve('src/components/CustodiesAdvancesMaster.jsx'), 'utf8');
+  assert.match(custodiesSrc, /setBankReleaseMethod\('transfer_out'\)/);
+  assert.match(custodiesSrc, /تحويل بنكي \(منفذ فوراً\)/);
+
+  const coaSrc = fs.readFileSync(path.resolve('src/components/ChartOfAccountsMaster.jsx'), 'utf8');
+  assert.match(coaSrc, /function resolveJournalCounterpartyDisplay\(entry\)/);
+  assert.match(coaSrc, /resolveJournalCounterpartyDisplay\(entry\)/);
+});
