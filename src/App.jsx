@@ -58,6 +58,7 @@ import QrScannerModal from './components/QrScannerModal';
 import GlobalCommandPalette from './components/GlobalCommandPalette';
 import RecentTabsStrip from './components/RecentTabsStrip';
 import MobileBottomNavBar from './components/MobileBottomNavBar';
+import { initMobileTableCardsObserver } from './utils/mobileTableEnhancer';
 import OpeningBalancesHub from './components/openingBalances/OpeningBalancesHub';
 import {
   canAccessOpeningBalancesModule,
@@ -1233,6 +1234,7 @@ export default function App() {
   });
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const mainContentRef = useRef(null);
   const [uiDensity, setUiDensity] = useState(() => {
     try {
       const saved = localStorage.getItem('tawoos_ui_density');
@@ -1252,6 +1254,13 @@ export default function App() {
       // ignore storage quota errors
     }
   }, [uiDensity]);
+
+  // App-wide Mobile Table -> Card enhancer (#5)
+  useEffect(() => {
+    const el = mainContentRef.current;
+    if (!el) return undefined;
+    return initMobileTableCardsObserver(el);
+  }, [authState.status, activeTab]);
   const [recentTabIds, setRecentTabIds] = useState(() => {
     try {
       const raw = localStorage.getItem('tawoos_recent_tabs_v1');
@@ -2003,7 +2012,7 @@ export default function App() {
         )}
 
         {/* Viewport */}
-        <main className="flex-1 p-0 pb-20 md:pb-0 overflow-x-clip min-w-0">
+        <main ref={mainContentRef} className="flex-1 p-0 pb-20 md:pb-0 overflow-x-clip min-w-0">
           <div className="bg-[#d0dbda] rounded-none border-0 p-2 sm:p-3 md:p-3.5 min-h-[calc(100vh-4rem)] flex flex-col justify-start relative overflow-hidden">
             {isBooting ? (
               <div className="relative flex-1 min-h-[460px] flex flex-col">

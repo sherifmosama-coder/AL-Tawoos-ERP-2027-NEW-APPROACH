@@ -1,18 +1,20 @@
 import React from 'react';
+import HairlineEmptyState from './HairlineEmptyState';
 
 /**
  * ResponsiveDataView (#5):
  * Renders a dense desktop table on `md+` screens and stacked touch-friendly cards
- * on mobile phones (`< md`), with unified loading and empty states.
+ * on mobile phones (`< md`), with unified loading and branded hairline empty states.
  */
 export default function ResponsiveDataView({
   items = [],
   renderTable,
   renderCard,
-  emptyState = null,
+  emptyState = undefined,
   isLoading = false,
   loadingState = null,
   cardListClassName = 'space-y-2.5',
+  isAr = false,
   className = '',
 }) {
   if (isLoading) {
@@ -20,7 +22,11 @@ export default function ResponsiveDataView({
   }
 
   if (!Array.isArray(items) || items.length === 0) {
-    return <div className={className}>{emptyState}</div>;
+    return (
+      <div className={className}>
+        {emptyState !== undefined ? emptyState : <HairlineEmptyState compact isAr={isAr} />}
+      </div>
+    );
   }
 
   return (
