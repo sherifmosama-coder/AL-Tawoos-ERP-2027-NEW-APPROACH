@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import HairlineEmptyState from './HairlineEmptyState';
 import { db, functions } from '../firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -923,8 +924,12 @@ export default function ClientReceivablesSubTab({
               <tbody className="divide-y divide-slate-100">
                 {filteredInvoices.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-400 font-bold">
-                      {isAr ? 'لا توجد فواتير عملاء مفتوحة مطابقة.' : 'No matching open client invoices.'}
+                    <td colSpan={8} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد فواتير عملاء مفتوحة مطابقة.' : 'No matching open client invoices.'}
+                      />
                     </td>
                   </tr>
                 ) : (
@@ -1045,8 +1050,12 @@ export default function ClientReceivablesSubTab({
               <tbody className="divide-y divide-slate-100">
                 {clientReceiptsFeed.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400 font-bold">
-                      {isAr ? 'لا توجد تحصيلات أو دفعات مقدمة مطابقة.' : 'No matching client receipts or advances.'}
+                    <td colSpan={9} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد تحصيلات أو دفعات مقدمة مطابقة.' : 'No matching client receipts or advances.'}
+                      />
                     </td>
                   </tr>
                 ) : (
@@ -1173,8 +1182,12 @@ export default function ClientReceivablesSubTab({
               <tbody className="divide-y divide-slate-100">
                 {clientForecastRows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-400 font-bold">
-                      {isAr ? 'لا توجد أرصدة عملاء مفتوحة.' : 'No open client balances.'}
+                    <td colSpan={8} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد أرصدة عملاء مفتوحة.' : 'No open client balances.'}
+                      />
                     </td>
                   </tr>
                 ) : (

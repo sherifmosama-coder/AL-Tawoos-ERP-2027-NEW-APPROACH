@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import {
   Landmark,
@@ -496,12 +497,11 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       {/* Bank Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredBanks.length === 0 ? (
-          <div className="col-span-full bg-white p-12 text-center rounded-3xl border border-slate-200 text-slate-400 space-y-2">
-            <Landmark className="h-10 w-10 mx-auto text-slate-300" />
-            <p className="text-xs font-bold">
-              {isAr ? 'لا توجد حسابات مطابقة' : 'No matching accounts'}
-            </p>
-          </div>
+          <HairlineEmptyState
+            className="col-span-full"
+            isAr={isAr}
+            title={isAr ? 'لا توجد حسابات مطابقة' : 'No matching accounts'}
+          />
         ) : (
           filteredBanks.map((bank) => {
             const natureMeta = BANK_NATURE_MAP[bank.accountType || 'current'] || BANK_NATURE_MAP.current;

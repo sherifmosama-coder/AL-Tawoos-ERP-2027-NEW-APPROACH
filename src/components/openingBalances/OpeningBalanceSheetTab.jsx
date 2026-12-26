@@ -25,6 +25,7 @@ import {
   Scale,
 } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import HairlineEmptyState from '../HairlineEmptyState';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
@@ -690,7 +691,21 @@ export default function OpeningBalanceSheetTab({
 
       {/* 3. Grouped Balance Sheet Grid */}
       <div className="space-y-3">
-        {visibleGroups.map((grp) => {
+        {visibleGroups.every((grp) => rows.filter((r) => r.groupId === grp.id).length === 0) ? (
+          <HairlineEmptyState
+            compact
+            isAr={isAr}
+            title={isAr ? 'لا توجد حسابات في هذه المجموعة' : 'No accounts in this group'}
+            subtitle={
+              isAr
+                ? 'جرّب اختيار مجموعة أخرى أو عرض جميع الحسابات.'
+                : 'Try selecting another group or viewing all accounts.'
+            }
+            actionLabel={activeGroup !== 'all' ? (isAr ? 'عرض الكل' : 'Show All') : ''}
+            onAction={activeGroup !== 'all' ? () => setActiveGroup('all') : null}
+          />
+        ) : (
+          visibleGroups.map((grp) => {
           const grpRows = rows.filter((r) => r.groupId === grp.id);
           if (grpRows.length === 0) return null;
           const gt = bsSummary.groupTotals[grp.id] || { debit: 0, credit: 0 };
@@ -784,7 +799,8 @@ export default function OpeningBalanceSheetTab({
               </div>
             </div>
           );
-        })}
+        })
+        )}
       </div>
 
       {/* 4. Cutover Starting Document Serials */}

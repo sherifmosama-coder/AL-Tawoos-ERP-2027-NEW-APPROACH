@@ -82,6 +82,7 @@ import {
   DEFAULT_ACCOUNTING_LINKS,
   buildGrnJournalEntry
 } from '../utils/cashLedgerEngine';
+import HairlineEmptyState from './HairlineEmptyState';
 
 export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const { companyProfile } = useCompanyProfile();
@@ -2399,8 +2400,15 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
               </tr>
             ) : filteredReceipts.length === 0 ? (
               <tr>
-                <td colSpan={7} className="p-8 text-center text-slate-400" title={isAr ? 'لا توجد أذون استلام مطابقة للفلاتر المحددة.' : 'No goods receipts match the selected filters.'}>
-                  {isAr ? 'لا توجد أذون مطابقة' : 'No matching receipts'}
+                <td colSpan={7} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد أذون مطابقة' : 'No matching receipts'}
+                    subtitle={isAr ? 'لا توجد أذون استلام مطابقة للفلاتر المحددة.' : 'No goods receipts match the selected filters.'}
+                    actionLabel={isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
+                    onAction={handleResetFilters}
+                  />
                 </td>
               </tr>
             ) : (

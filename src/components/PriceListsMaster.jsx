@@ -3,6 +3,7 @@ import { RowCommentButton } from './comments';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import PeacockLoader from './PeacockLoader';
+import HairlineEmptyState from './HairlineEmptyState';
 import { db, functions } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
 import {
@@ -1071,11 +1072,11 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
             <PeacockLoader size="md" text={isAr ? 'جاري التحميل...' : 'Loading price lists...'} />
           </div>
         ) : filteredPeriods.length === 0 ? (
-          <div className="p-12 text-center space-y-3">
-            <BadgeDollarSign className="w-12 h-12 text-slate-300 mx-auto" />
-            <p className="text-slate-500 font-bold text-xs">
-              {isAr ? 'لا توجد فترات مطابقة' : 'No matching periods'}
-            </p>
+          <div className="p-6">
+            <HairlineEmptyState
+              isAr={isAr}
+              title={isAr ? 'لا توجد فترات مطابقة' : 'No matching periods'}
+            />
           </div>
         ) : (
           <div className="overflow-x-auto">

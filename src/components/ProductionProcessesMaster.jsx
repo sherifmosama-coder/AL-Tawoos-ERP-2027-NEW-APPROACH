@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import { db, functions } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
@@ -882,48 +883,20 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
         {/* Empty State when no processes match filters */}
         {filteredProcesses.length === 0 && (
-          <div className="col-span-full bg-white border-2 border-dashed border-slate-200 rounded-3xl p-12 text-center space-y-4 shadow-2xs">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <Workflow className="h-7 w-7" />
-            </div>
-            <div className="space-y-1">
-              <h4 className="text-base font-extrabold text-slate-800">
-                {isAr ? 'لا توجد مسارات' : 'No Processes Found'}
-              </h4>
-              <p
-                className="text-xs text-slate-500 max-w-md mx-auto"
-                title={
-                  searchQuery
-                    ? (isAr ? `لا توجد مسارات تشغيل تطابق بحثك عن "${searchQuery}". جرب البحث بكلمات أخرى أو أعد ضبط الفلتر.` : `No processes match "${searchQuery}". Try different keywords or clear filters.`)
-                    : (isAr ? 'لا توجد مسارات مسجلة في هذا القسم حالياً. يمكنك إنشاء مسار جديد أو استنساخ مسار سابق.' : 'No processes registered under this category yet. You can create a new process or clone an existing one.')
-                }
-              >
-                {searchQuery
-                  ? (isAr ? 'لا توجد نتائج مطابقة' : 'No matching results')
-                  : (isAr ? 'أضف مساراً جديداً للبدء' : 'Add a process to start')}
-              </p>
-            </div>
-            <div className="flex items-center justify-center gap-2 pt-2">
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer"
-                >
-                  {isAr ? 'مسح البحث' : 'Clear Search'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleOpenCreateProcess}
-                title={isAr ? 'إضافة مسار تشغيل جديد' : 'Add a new production process'}
-                className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>{isAr ? 'مسار جديد' : 'New Process'}</span>
-              </button>
-            </div>
-          </div>
+          <HairlineEmptyState
+            className="col-span-full"
+            isAr={isAr}
+            title={isAr ? 'لا توجد مسارات' : 'No Processes Found'}
+            subtitle={
+              searchQuery
+                ? (isAr ? `لا توجد مسارات تشغيل تطابق بحثك عن "${searchQuery}". جرب البحث بكلمات أخرى أو أعد ضبط الفلتر.` : `No processes match "${searchQuery}". Try different keywords or clear filters.`)
+                : (isAr ? 'لا توجد مسارات مسجلة في هذا القسم حالياً. يمكنك إنشاء مسار جديد أو استنساخ مسار سابق.' : 'No processes registered under this category yet. You can create a new process or clone an existing one.')
+            }
+            actionLabel={isAr ? 'مسار جديد' : 'New Process'}
+            onAction={handleOpenCreateProcess}
+            secondaryLabel={searchQuery ? (isAr ? 'مسح البحث' : 'Clear Search') : ''}
+            onSecondary={searchQuery ? () => setSearchQuery('') : null}
+          />
         )}
       </div>
 

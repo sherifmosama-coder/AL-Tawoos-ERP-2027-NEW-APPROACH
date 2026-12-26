@@ -30,6 +30,7 @@ import SearchableSelect from './SearchableSelect';
 import FilterToggleButton from './FilterToggleButton';
 import CopyableCode from './CopyableCode';
 import { isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
+import HairlineEmptyState from './HairlineEmptyState';
 
 // Helper time converters
 const timeToMins = (timeStr) => {
@@ -1068,13 +1069,13 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
             <tbody className="divide-y divide-slate-100">
               {displayedRows.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={6}
-                    className="p-8 text-center text-slate-400"
-                    title={isAr ? 'لا توجد بيانات إنتاج مسجلة ضمن هذه الفترة المحددة.' : 'No production records found in this range.'}
-                  >
-                    <Boxes className="h-8 w-8 mx-auto text-slate-300 opacity-60 mb-1" />
-                    <span>{isAr ? 'لا توجد بيانات إنتاج' : 'No production data'}</span>
+                  <td colSpan={6} className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={isAr ? 'لا توجد بيانات إنتاج' : 'No production data'}
+                      subtitle={isAr ? 'لا توجد بيانات إنتاج مسجلة ضمن هذه الفترة المحددة.' : 'No production records found in this range.'}
+                    />
                   </td>
                 </tr>
               ) : (

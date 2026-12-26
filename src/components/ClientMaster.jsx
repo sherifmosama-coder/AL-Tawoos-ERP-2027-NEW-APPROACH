@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import SplitUploadQrButton from './SplitUploadQrButton';
+import HairlineEmptyState from './HairlineEmptyState';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { db, fileToDataUrl, openBase64Document } from '../firebase';
@@ -2989,13 +2990,20 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
             <PeacockLoader size="md" text={isAr ? 'جاري تحميل سجل العملاء...' : 'Loading clients...'} />
           </div>
         ) : filteredClients.length === 0 ? (
-          <div className="p-12 text-center space-y-3">
-            <UserCheck className="w-12 h-12 text-slate-300 mx-auto" />
-            <p className="text-slate-500 font-bold">
-              {clients.length === 0
-                ? (isAr ? 'لا يوجد عملاء مسجلين بعد. ابدأ بإضافة عميل جديد أو استيراد العملاء عبر CSV.' : 'No clients found.')
-                : (isAr ? 'لا توجد نتائج تطابق شروط البحث' : 'No matching clients found')}
-            </p>
+          <div className="p-6">
+            <HairlineEmptyState
+              isAr={isAr}
+              title={
+                clients.length === 0
+                  ? (isAr ? 'لا يوجد عملاء مسجلين بعد' : 'No clients found')
+                  : (isAr ? 'لا توجد نتائج تطابق شروط البحث' : 'No matching clients found')
+              }
+              subtitle={
+                clients.length === 0
+                  ? (isAr ? 'ابدأ بإضافة عميل جديد أو استيراد العملاء عبر CSV.' : 'Get started by adding a new client or importing via CSV.')
+                  : (isAr ? 'جرّب تعديل خيارات البحث أو الفلاتر.' : 'Try adjusting your search or active filters.')
+              }
+            />
           </div>
         ) : (
           <div className="overflow-x-auto max-h-[calc(100vh-270px)] overflow-y-auto relative">

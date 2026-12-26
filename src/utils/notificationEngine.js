@@ -1,4 +1,5 @@
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
 import {
   sendFcmPushViaServer,
   requestFcmPushPermission,
@@ -712,127 +713,64 @@ export async function createActionRequired({
 }
 
 /**
- * Marks an Action Required entry as completed.
+ * Marks an Action Required entry as completed via authenticated Cloud Function `systemResolveUserAction`.
+ * Immune to legacy schema mismatches in firestore.rules and persona-switch erpUserId drift.
  */
 export async function completeActionRequired({
-  actionType,
-  docId,
-  completedBy,
-  completedByName,
+  actionId = '',
+  actionType = '',
+  docId = '',
+  completedBy = '',
+  completedByName = '',
   resolutionNote = ''
 }) {
-  if (!docId) return;
+  if (!actionId && !docId) {
+    return { ok: false, updatedCount: 0, error: 'Missing actionId and docId' };
+  }
 
   try {
-    const nowIso = new Date().toISOString();
-    const updatePayload = {
+    const fn = httpsCallable(functions, 'systemResolveUserAction');
+    const result = await fn({
       status: 'completed',
-      completedBy: completedBy || 'unknown',
-      completedByName: completedByName || '',
-      completedAt: nowIso,
-      resolutionNote: resolutionNote || null
-    };
-
-    const updates = [];
-
-    // 1. If explicit actionType was provided, update direct queueId document
-    if (actionType) {
-      const queueId = `${actionType}_${docId}`;
-      const actionDocRef = doc(db, 'user_actions_queue', queueId);
-      updates.push(setDoc(actionDocRef, updatePayload, { merge: true }));
-    }
-
-    // 2. Also search for ANY pending actions referencing this docId to prevent orphaned duplicates
-    const q = query(
-      collection(db, 'user_actions_queue'),
-      where('docId', '==', docId),
-      where('status', '==', 'pending')
-    );
-    const snapshot = await getDocs(q);
-    snapshot.forEach((docSnap) => {
-      updates.push(setDoc(docSnap.ref, updatePayload, { merge: true }));
+      actionId: String(actionId || ''),
+      actionType: String(actionType || ''),
+      docId: String(docId || ''),
+      completedBy: String(completedBy || ''),
+      completedByName: String(completedByName || ''),
+      resolutionNote: String(resolutionNote || ''),
     });
-
-    await Promise.all(updates);
-    console.debug(`[ActionQueue] Completed actions for docId: ${docId}`);
-
-    // 3. Dual-Sync: If this action is a comment task, resolve the corresponding comment thread + message tasks
-    if (actionType === 'comment_task' || docId.startsWith('th_')) {
-      try {
-        const commentDocRef = doc(db, 'record_comments', docId);
-        const commentSnap = await getDoc(commentDocRef);
-        if (commentSnap.exists() && commentSnap.data().status !== 'resolved') {
-          const cData = commentSnap.data();
-          const syncedMessages = Array.isArray(cData.messages)
-            ? cData.messages.map((m) =>
-                m?.isActionRequired && !m?.isResolved
-                  ? {
-                      ...m,
-                      isResolved: true,
-                      resolvedAt: nowIso,
-                      resolvedBy: completedBy || 'system',
-                      resolvedByName: completedByName || 'System',
-                      resolutionNote: resolutionNote || 'تم الإغلاق من قائمة الإجراءات',
-                    }
-                  : m
-              )
-            : [];
-          await updateDoc(commentDocRef, {
-            status: 'resolved',
-            isActionRequired: false,
-            messages: syncedMessages,
-            resolvedAt: nowIso,
-            resolvedBy: completedBy || 'system',
-            resolvedByName: completedByName || 'System',
-            resolutionNote: resolutionNote || 'تم الاعتماد عبر قائمة الإجراءات المطلوبة'
-          });
-          console.debug(`[ActionQueue] Dual-Sync: Resolved comment thread & message tasks ${docId}`);
-        }
-      } catch (commentErr) {
-        console.debug('[ActionQueue] Dual-Sync comment resolution omitted:', commentErr);
-      }
-    }
+    const data = result?.data || {};
+    console.debug(`[ActionQueue] Completed ${data.updatedCount ?? 0} action(s) for docId: ${docId || actionId}`);
+    return { ok: data.ok !== false, updatedCount: Number(data.updatedCount || 0), error: null };
   } catch (error) {
-    console.error(`[ActionQueue] Error completing action for docId ${docId}:`, error);
+    console.error(`[ActionQueue] Error completing action for docId ${docId || actionId}:`, error);
+    return { ok: false, updatedCount: 0, error: error?.message || String(error) };
   }
 }
 
 /**
- * Cancels an Action Required entry (e.g. if the source document was cancelled or deleted).
+ * Cancels an Action Required entry via authenticated Cloud Function `systemResolveUserAction`.
  */
-export async function cancelActionRequired({ actionType, docId, cancelledBy, note = '' }) {
-  if (!docId) return;
+export async function cancelActionRequired({ actionId = '', actionType = '', docId = '', cancelledBy = '', note = '' }) {
+  if (!actionId && !docId) {
+    return { ok: false, updatedCount: 0, error: 'Missing actionId and docId' };
+  }
 
   try {
-    const nowIso = new Date().toISOString();
-    const cancelPayload = {
+    const fn = httpsCallable(functions, 'systemResolveUserAction');
+    const result = await fn({
       status: 'cancelled',
-      cancelledBy: cancelledBy || 'unknown',
-      cancelledAt: nowIso,
-      resolutionNote: note || null
-    };
-
-    const updates = [];
-
-    if (actionType) {
-      const queueId = `${actionType}_${docId}`;
-      const actionDocRef = doc(db, 'user_actions_queue', queueId);
-      updates.push(setDoc(actionDocRef, cancelPayload, { merge: true }));
-    }
-
-    const q = query(
-      collection(db, 'user_actions_queue'),
-      where('docId', '==', docId),
-      where('status', '==', 'pending')
-    );
-    const snapshot = await getDocs(q);
-    snapshot.forEach((docSnap) => {
-      updates.push(setDoc(docSnap.ref, cancelPayload, { merge: true }));
+      actionId: String(actionId || ''),
+      actionType: String(actionType || ''),
+      docId: String(docId || ''),
+      cancelledBy: String(cancelledBy || ''),
+      resolutionNote: String(note || ''),
     });
-
-    await Promise.all(updates);
+    const data = result?.data || {};
+    return { ok: data.ok !== false, updatedCount: Number(data.updatedCount || 0), error: null };
   } catch (error) {
-    console.error(`[ActionQueue] Error cancelling action for docId ${docId}:`, error);
+    console.error(`[ActionQueue] Error cancelling action for docId ${docId || actionId}:`, error);
+    return { ok: false, updatedCount: 0, error: error?.message || String(error) };
   }
 }
 

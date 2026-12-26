@@ -12,6 +12,7 @@ import {
 import { db } from '../../firebase';
 import { Plus, Trash2, Download, Upload, Save, Search, Truck } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import HairlineEmptyState from '../HairlineEmptyState';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
@@ -582,16 +583,21 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
           <tbody className="divide-y divide-slate-100">
             {filteredRows.length === 0 ? (
               <tr>
-                <td
-                  colSpan={11}
-                  className="py-8 text-center text-slate-400 text-xs"
-                  title={
-                    isAr
-                      ? 'أضف فاتورة مورد مفتوحة أو دفعة مقدمة أو استورد من Excel'
-                      : 'Add an open supplier bill, advance, or import from Excel'
-                  }
-                >
-                  {isAr ? 'لا توجد سجلات' : 'No entries yet'}
+                <td colSpan={11} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد سجلات' : 'No entries yet'}
+                    subtitle={
+                      isAr
+                        ? 'أضف فاتورة مورد مفتوحة أو دفعة مقدمة أو استورد من Excel'
+                        : 'Add an open supplier bill, advance, or import from Excel'
+                    }
+                    actionLabel={!isLocked ? (isAr ? '+ فاتورة مورد' : '+ Supplier Bill') : ''}
+                    onAction={!isLocked ? () => addRow('supplier_bill') : null}
+                    secondaryLabel={!isLocked ? (isAr ? '+ دفعة مقدمة' : '+ Advance') : ''}
+                    onSecondary={!isLocked ? () => addRow('supplier_advance') : null}
+                  />
                 </td>
               </tr>
             ) : (

@@ -12,6 +12,7 @@ import {
 import { db } from '../../firebase';
 import { Plus, Trash2, Download, Upload, Save, Search, Wallet } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import HairlineEmptyState from '../HairlineEmptyState';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
@@ -471,16 +472,21 @@ export default function OpeningStaffCustodiesTab({ openingConfig, currentUser, i
           <tbody className="divide-y divide-slate-100">
             {filteredRows.length === 0 ? (
               <tr>
-                <td
-                  colSpan={7}
-                  className="py-8 text-center text-slate-400 text-xs"
-                  title={
-                    isAr
-                      ? 'أضف عهدة أو سلفة مفتوحة أو استورد من Excel'
-                      : 'Add an open employee custody, loan, or import from Excel'
-                  }
-                >
-                  {isAr ? 'لا توجد سجلات' : 'No entries yet'}
+                <td colSpan={7} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد سجلات' : 'No entries yet'}
+                    subtitle={
+                      isAr
+                        ? 'أضف عهدة أو سلفة مفتوحة أو استورد من Excel'
+                        : 'Add an open employee custody, loan, or import from Excel'
+                    }
+                    actionLabel={!isLocked ? (isAr ? '+ عهدة موظف' : '+ Staff Custody') : ''}
+                    onAction={!isLocked ? () => addRow('staff_custody') : null}
+                    secondaryLabel={!isLocked ? (isAr ? '+ سلفة موظف' : '+ Staff Loan') : ''}
+                    onSecondary={!isLocked ? () => addRow('staff_loan') : null}
+                  />
                 </td>
               </tr>
             ) : (

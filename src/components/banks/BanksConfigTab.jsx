@@ -17,6 +17,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
+import HairlineEmptyState from '../HairlineEmptyState';
 import { db } from '../../firebase';
 import {
   BANK_NATURE_MAP,
@@ -480,10 +481,17 @@ export default function BanksConfigTab({
                 <tbody className="divide-y divide-slate-100">
                   {banksList.length === 0 ? (
                     <tr>
-                      <td colSpan={canEditConfig ? 7 : 6} className="p-8 text-center text-slate-400 font-semibold">
-                        {isAr
-                          ? 'لا توجد حسابات بنكية مسجلة بعد. استخدم زر الاستيراد أعلاه أو أضف حساباً من البيانات الأساسية.'
-                          : 'No bank accounts configured yet. Use the Seed button above or add accounts from Master Data.'}
+                      <td colSpan={canEditConfig ? 7 : 6} className="p-4">
+                        <HairlineEmptyState
+                          compact
+                          isAr={isAr}
+                          title={isAr ? 'لا توجد حسابات بنكية مسجلة بعد.' : 'No bank accounts configured yet.'}
+                          subtitle={
+                            isAr
+                              ? 'استخدم زر الاستيراد أعلاه أو أضف حساباً من البيانات الأساسية.'
+                              : 'Use the Seed button above or add accounts from Master Data.'
+                          }
+                        />
                       </td>
                     </tr>
                   ) : (
@@ -928,8 +936,12 @@ export default function BanksConfigTab({
                 <tbody className="divide-y divide-slate-100">
                   {chequeBookRanges.length === 0 ? (
                     <tr>
-                      <td colSpan={canEditBooks ? 6 : 5} className="p-8 text-center text-slate-400 font-semibold">
-                        {isAr ? 'لا توجد دفاتر شيكات مسجلة بعد.' : 'No cheque book ranges registered yet.'}
+                      <td colSpan={canEditBooks ? 6 : 5} className="p-4">
+                        <HairlineEmptyState
+                          compact
+                          isAr={isAr}
+                          title={isAr ? 'لا توجد دفاتر شيكات مسجلة بعد.' : 'No cheque book ranges registered yet.'}
+                        />
                       </td>
                     </tr>
                   ) : (

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import { db, functions } from '../firebase';
 import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
@@ -1014,11 +1015,12 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
             <PeacockLoader size="lg" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
           </div>
         ) : filteredProducts.length === 0 ? (
-          <div
-            className="p-12 text-center text-slate-400 text-xs"
-            title={isAr ? 'لا توجد منتجات تامة مطابقة للفلاتر المحددة' : 'No finished products match the selected criteria'}
-          >
-            {isAr ? 'لا توجد منتجات' : 'No products'}
+          <div className="p-6">
+            <HairlineEmptyState
+              isAr={isAr}
+              title={isAr ? 'لا توجد منتجات' : 'No products'}
+              subtitle={isAr ? 'لا توجد منتجات تامة مطابقة للفلاتر المحددة' : 'No finished products match the selected criteria'}
+            />
           </div>
         ) : (
           <table className="w-full text-start border-collapse text-xs">

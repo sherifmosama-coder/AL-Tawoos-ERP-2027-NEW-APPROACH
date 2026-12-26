@@ -33,6 +33,7 @@ import {
 import { db, functions } from '../firebase.js';
 import { httpsCallable } from 'firebase/functions';
 import PeacockLoader from './PeacockLoader.jsx';
+import HairlineEmptyState from './HairlineEmptyState';
 import CopyableCode from './CopyableCode';
 import FolderTabs from './FolderTabs.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
@@ -1408,23 +1409,31 @@ export default function TruckDispatchMaster({
 
       {/* Trips List (Sorted Most Recent First) */}
       {filteredTrips.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-3xl p-12 text-center space-y-2 shadow-2xs">
-          <Truck className="w-10 h-10 text-slate-300 mx-auto" />
-          <p className="text-sm font-black text-slate-700">
-            {dateFilter === 'today'
-              ? (isAr ? 'لا توجد رحلات مجدولة لهذا اليوم حتى الآن.' : 'No scheduled trips found for Today yet.')
-              : (isAr ? 'لا توجد رحلات مطابقة لمعايير البحث.' : 'No trips match the active filters.')}
-          </p>
-          {dateFilter === 'today' && allTrips.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setDateFilter('all')}
-              title={isAr ? 'عرض أحدث الرحلات المسجلة' : 'Show most recent recorded trips'}
-              className="mt-2 px-4 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition cursor-pointer"
-            >
-              {isAr ? `عرض الكل (${allTrips.length})` : `Show All (${allTrips.length})`}
-            </button>
-          )}
+        <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-2xs">
+          <HairlineEmptyState
+            isAr={isAr}
+            title={
+              dateFilter === 'today'
+                ? isAr
+                  ? 'لا توجد رحلات مجدولة لهذا اليوم حتى الآن.'
+                  : 'No scheduled trips found for Today yet.'
+                : isAr
+                ? 'لا توجد رحلات مطابقة لمعايير البحث.'
+                : 'No trips match the active filters.'
+            }
+            actionLabel={
+              dateFilter === 'today' && allTrips.length > 0
+                ? isAr
+                  ? `عرض الكل (${allTrips.length})`
+                  : `Show All (${allTrips.length})`
+                : ''
+            }
+            onAction={
+              dateFilter === 'today' && allTrips.length > 0
+                ? () => setDateFilter('all')
+                : null
+            }
+          />
         </div>
       ) : (
         <div className="space-y-3">

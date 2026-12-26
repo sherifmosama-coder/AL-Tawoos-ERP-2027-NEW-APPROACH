@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import RowActionMenu from '../RowActionMenu';
+import HairlineEmptyState from '../HairlineEmptyState';
 import {
   Printer,
   Plus,
@@ -1358,8 +1359,12 @@ export default function BankChequesWorkspace({
                 <tbody className="divide-y divide-slate-100">
                   {filteredCheques.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-10 text-center text-slate-400 font-bold">
-                        {isAr ? 'لا توجد شيكات صادرة مطابقة للبحث.' : 'No outgoing cheques match the current filters.'}
+                      <td colSpan={8} className="p-4">
+                        <HairlineEmptyState
+                          compact
+                          isAr={isAr}
+                          title={isAr ? 'لا توجد شيكات صادرة مطابقة للبحث.' : 'No outgoing cheques match the current filters.'}
+                        />
                       </td>
                     </tr>
                   ) : (
@@ -1553,11 +1558,11 @@ export default function BankChequesWorkspace({
           </div>
 
           {booksWithGrids.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs font-bold text-slate-500">
-              {isAr
-                ? 'لا توجد دفاتر شيكات مسجلة بعد. أضف نطاقات دفاتر الشيكات من إعدادات البنوك.'
-                : 'No cheque books configured yet. Add ranges in Bank Configuration.'}
-            </div>
+            <HairlineEmptyState
+              isAr={isAr}
+              title={isAr ? 'لا توجد دفاتر شيكات مسجلة بعد.' : 'No cheque books configured yet.'}
+              subtitle={isAr ? 'أضف نطاقات دفاتر الشيكات من إعدادات البنوك.' : 'Add ranges in Bank Configuration.'}
+            />
           ) : (
             booksWithGrids.map(({ book, acc, grid }) => (
               <div key={book.id} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">

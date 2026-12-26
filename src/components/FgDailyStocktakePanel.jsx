@@ -44,6 +44,7 @@ import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
 import PeacockLoader from './PeacockLoader';
 import MultiplierCountInput from './shared/MultiplierCountInput';
 import { formatBreakdownSummary } from '../utils/multiplierCountHelpers';
+import HairlineEmptyState from './HairlineEmptyState';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -1433,9 +1434,11 @@ export default function FgDailyStocktakePanel({
       {isMobileMode ? (
         <div className="space-y-3 pb-24">
           {filteredRows.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 py-12 text-center text-slate-400 font-bold text-xs">
-              {isAr ? 'لا توجد أصناف مطابقة للعرض.' : 'No matching items to display.'}
-            </div>
+            <HairlineEmptyState
+              compact
+              isAr={isAr}
+              title={isAr ? 'لا توجد أصناف مطابقة للعرض.' : 'No matching items to display.'}
+            />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {filteredRows.map((row, idx) => {
@@ -1737,8 +1740,12 @@ export default function FgDailyStocktakePanel({
             <tbody className="divide-y divide-slate-200">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400 font-bold">
-                    {isAr ? 'لا توجد أصناف مطابقة للعرض.' : 'No matching items to display.'}
+                  <td colSpan={6} className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={isAr ? 'لا توجد أصناف مطابقة للعرض.' : 'No matching items to display.'}
+                    />
                   </td>
                 </tr>
               ) : (

@@ -10,7 +10,8 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { Plus, Trash2, Download, Upload, Save, Receipt } from 'lucide-react';
+import { Plus, Trash2, Download, Upload, Save } from 'lucide-react';
+import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
@@ -344,17 +345,20 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
 
       {/* Cheques Table */}
       {rows.length === 0 ? (
-        <div
-          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
-          title={
+        <HairlineEmptyState
+          compact
+          isAr={isAr}
+          title={isAr ? 'لا توجد شيكات' : 'No Cheques'}
+          subtitle={
             isAr
               ? 'لا توجد شيكات آجلة مسجلة — أضف شيك عميل أو مورد أو استورد من قالب Excel.'
               : 'No pre-ERP post-dated cheques yet — add one above or import Excel.'
           }
-        >
-          <Receipt className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr ? 'لا توجد شيكات' : 'No Cheques'}
-        </div>
+          actionLabel={!isLocked ? (isAr ? '+ شيك وارد (عميل)' : '+ Incoming Cheque') : ''}
+          onAction={!isLocked ? () => addRow('in') : null}
+          secondaryLabel={!isLocked ? (isAr ? '+ شيك صادر (مورد)' : '+ Outgoing Cheque') : ''}
+          onSecondary={!isLocked ? () => addRow('out') : null}
+        />
       ) : (
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-[11px] border-collapse">

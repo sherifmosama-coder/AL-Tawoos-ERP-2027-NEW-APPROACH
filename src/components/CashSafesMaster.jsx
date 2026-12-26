@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import HairlineEmptyState from './HairlineEmptyState';
 import { getScopedHashParams, parseHashLocation, syncTabHashParams } from '../utils/urlRouting';
 import {
   Vault,
@@ -1374,12 +1375,13 @@ export default function CashSafesMaster({
                 <tbody className="divide-y divide-slate-100">
                   {filteredTransactions.length === 0 ? (
                     <tr>
-                      <td
-                        colSpan="9"
-                        className="py-12 text-center text-slate-400"
-                        title={isAr ? 'لا توجد حركات مسجلة تطابق محددات البحث الحالية' : 'No transactions recorded matching the current filter criteria'}
-                      >
-                        {isAr ? 'لا توجد حركات مطابقة' : 'No matching transactions'}
+                      <td colSpan={9} className="p-4">
+                        <HairlineEmptyState
+                          compact
+                          isAr={isAr}
+                          title={isAr ? 'لا توجد حركات مطابقة' : 'No matching transactions'}
+                          subtitle={isAr ? 'لا توجد حركات مسجلة تطابق محددات البحث الحالية' : 'No transactions recorded matching the current filter criteria'}
+                        />
                       </td>
                     </tr>
                   ) : (

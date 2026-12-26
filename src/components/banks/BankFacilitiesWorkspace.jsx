@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import PeacockLoader from '../PeacockLoader';
+import HairlineEmptyState from '../HairlineEmptyState';
 import {
   Landmark,
   Percent,
@@ -839,9 +840,11 @@ export default function BankFacilitiesWorkspace({
           {/* Loan Selector List */}
           <div className="lg:col-span-4 space-y-2">
             {loanAccounts.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-xs font-bold text-slate-500">
-                {isAr ? 'لا توجد حسابات قروض مسجلة بعد.' : 'No loan accounts configured yet.'}
-              </div>
+              <HairlineEmptyState
+                compact
+                isAr={isAr}
+                title={isAr ? 'لا توجد حسابات قروض مسجلة بعد.' : 'No loan accounts configured yet.'}
+              />
             ) : (
               loanAccounts.map((loan) => {
                 const active = loan.id === activeLoan?.id;

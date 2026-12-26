@@ -10,7 +10,8 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { Plus, Trash2, Download, Upload, Save, Search, Boxes } from 'lucide-react';
+import { Plus, Trash2, Download, Upload, Save, Search } from 'lucide-react';
+import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import MultiplierCountInput from '../shared/MultiplierCountInput';
@@ -437,13 +438,16 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
       </div>
 
       {filteredRows.length === 0 ? (
-        <div
-          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
-          title={isAr ? 'لا توجد خامات مطابقة لمعايير البحث أو التصفية' : 'No raw materials match the current search or filter'}
-        >
-          <Boxes className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr ? 'لا توجد خامات.' : 'No raw materials.'}
-        </div>
+        <HairlineEmptyState
+          compact
+          isAr={isAr}
+          title={isAr ? 'لا توجد خامات.' : 'No raw materials.'}
+          subtitle={
+            isAr
+              ? 'لا توجد خامات مطابقة لمعايير البحث أو التصفية'
+              : 'No raw materials match the current search or filter'
+          }
+        />
       ) : (
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-[11px] border-collapse">

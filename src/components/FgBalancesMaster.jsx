@@ -33,6 +33,7 @@ import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import { RowCommentButton } from './comments';
 import { buildFgStockMatrix } from '../utils/fgStockEngine';
 import { canAccessAction, canAccessField } from '../config/appArchitecture';
+import HairlineEmptyState from './HairlineEmptyState';
 
 const MOVEMENT_TYPE_META = {
   OPENING_BALANCE: {
@@ -981,12 +982,13 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
             <tbody className="divide-y divide-slate-200">
               {filteredSkus.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={10}
-                    className="py-12 text-center text-slate-400 font-bold"
-                    title={isAr ? 'لا توجد منتجات مطابقة لفلاتر البحث الحالية.' : 'No finished goods match current filters.'}
-                  >
-                    {isAr ? 'لا توجد نتائج' : 'No results'}
+                  <td colSpan={10} className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={isAr ? 'لا توجد نتائج' : 'No results'}
+                      subtitle={isAr ? 'لا توجد منتجات مطابقة لفلاتر البحث الحالية.' : 'No finished goods match current filters.'}
+                    />
                   </td>
                 </tr>
               ) : (
@@ -1811,12 +1813,13 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                 <tbody className="divide-y divide-slate-200">
                   {kardexSummary.filtered.length === 0 ? (
                     <tr>
-                      <td
-                        colSpan={8}
-                        className="py-10 text-center text-slate-400 font-bold"
-                        title={isAr ? 'لا توجد حركات مسجلة في هذه الفترة.' : 'No movements found in selected range.'}
-                      >
-                        {isAr ? 'لا توجد حركات' : 'No movements'}
+                      <td colSpan={8} className="p-4">
+                        <HairlineEmptyState
+                          compact
+                          isAr={isAr}
+                          title={isAr ? 'لا توجد حركات' : 'No movements'}
+                          subtitle={isAr ? 'لا توجد حركات مسجلة في هذه الفترة.' : 'No movements found in selected range.'}
+                        />
                       </td>
                     </tr>
                   ) : (

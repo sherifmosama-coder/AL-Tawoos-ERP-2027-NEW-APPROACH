@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import RowActionMenu from './RowActionMenu';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import { db, fileToDataUrl, openBase64Document } from '../firebase';
 import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
@@ -752,7 +753,27 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {filteredSuppliers.map((sup) => (
+            {filteredSuppliers.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={
+                    2 +
+                    (canViewTaxCard || canViewCR ? 1 : 0) +
+                    (canViewContacts ? 1 : 0) +
+                    (canViewPaymentTerms ? 1 : 0) +
+                    (canViewOpeningBal ? 1 : 0) +
+                    (canEdit || canDelete ? 1 : 0)
+                  }
+                  className="p-4"
+                >
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا يوجد موردون مطابقون' : 'No matching suppliers found'}
+                  />
+                </td>
+              </tr>
+            ) : filteredSuppliers.map((sup) => (
               <tr key={sup.id} className="hover:bg-slate-50/70 transition">
                 {/* Supplier Identity */}
                 <td className="p-3 align-top">

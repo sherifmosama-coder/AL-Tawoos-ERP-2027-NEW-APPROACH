@@ -214,6 +214,7 @@ import {
   systemSendPushNotification,
   scheduledCleanupNotificationsAndActions,
   systemRunNotificationCleanupNow,
+  systemResolveUserAction,
 } from "./system/pushNotificationEngine.js";
 import {
   systemEvaluateCustomEventAudit,
@@ -386,6 +387,7 @@ export {
   systemSendPushNotification,
   scheduledCleanupNotificationsAndActions,
   systemRunNotificationCleanupNow,
+  systemResolveUserAction,
   systemEvaluateCustomEventAudit,
   systemTestCustomEvent,
   scheduledEvaluateDailyCustomEvents,

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
@@ -383,8 +384,12 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
           <tbody className="divide-y divide-slate-100">
             {filteredWarehouses.length === 0 ? (
               <tr>
-                <td colSpan={isGeneralAdmin ? 5 : 4} className="p-8 text-center text-slate-400">
-                  {isAr ? 'لا توجد مستودعات مطابقة' : 'No matching warehouses'}
+                <td colSpan={isGeneralAdmin ? 5 : 4} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد مستودعات مطابقة' : 'No matching warehouses'}
+                  />
                 </td>
               </tr>
             ) : (

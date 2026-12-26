@@ -79,6 +79,7 @@ import {
   completeActionRequired,
   createNotification
 } from '../utils/notificationEngine';
+import HairlineEmptyState from './HairlineEmptyState';
 
 // Helper: Normalize Arabic-Indic digits to standard digits
 const normalizeArabicNumerals = (str) => {
@@ -1986,15 +1987,13 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
             <PeacockLoader size="lg" text={isAr ? 'جاري تحميل التانكات النشطة...' : 'Loading Active Tanks...'} />
           </div>
         ) : filteredTanks.length === 0 ? (
-          <div
-            className="col-span-full p-12 bg-[#131722] rounded-3xl border-2 border-dashed border-slate-800 text-center text-slate-500 space-y-2"
-            title={isAr ? 'لا توجد تانكات مسجلة مطابقة للفلاتر المحددة' : 'No tanks found matching criteria'}
-          >
-            <FlaskConical className="h-10 w-10 mx-auto opacity-30 text-blue-500" />
-            <span className="font-bold text-xs block text-slate-400">
-              {isAr ? 'لا توجد تانكات' : 'No Tanks'}
-            </span>
-          </div>
+          <HairlineEmptyState
+            compact
+            isAr={isAr}
+            title={isAr ? 'لا توجد تانكات' : 'No Tanks'}
+            subtitle={isAr ? 'لا توجد تانكات مسجلة مطابقة للفلاتر المحددة' : 'No tanks found matching criteria'}
+            className="col-span-full bg-slate-50/95 border-slate-300 shadow-xs"
+          />
         ) : (
           filteredTanks.map((tank) => {
             const isPumping = tank.pumpStatus === 'pumping';

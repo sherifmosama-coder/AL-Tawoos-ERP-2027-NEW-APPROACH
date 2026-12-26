@@ -9,7 +9,8 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { Download, Upload, Save, Landmark } from 'lucide-react';
+import { Download, Upload, Save } from 'lucide-react';
+import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
@@ -367,13 +368,12 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
       </div>
 
       {banks.length === 0 ? (
-        <div
-          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
-          title={isAr ? 'لا توجد حسابات بنكية مسجلة.' : 'No corporate bank accounts configured yet.'}
-        >
-          <Landmark className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr ? 'لا توجد حسابات' : 'No Accounts'}
-        </div>
+        <HairlineEmptyState
+          compact
+          isAr={isAr}
+          title={isAr ? 'لا توجد حسابات' : 'No Accounts'}
+          subtitle={isAr ? 'لا توجد حسابات بنكية مسجلة.' : 'No corporate bank accounts configured yet.'}
+        />
       ) : (
         NATURE_GROUPS.map((grp) => {
           const items = groupedBanks[grp.key] || [];

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import {
   Vault,
@@ -435,7 +436,13 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredSafes.map((safe) => {
+          {filteredSafes.length === 0 ? (
+            <HairlineEmptyState
+              className="col-span-full"
+              isAr={isAr}
+              title={isAr ? 'لا توجد خزائن مطابقة' : 'No matching vaults'}
+            />
+          ) : filteredSafes.map((safe) => {
             const safeColorObj = SAFE_COLORS.find((c) => c.id === safe.color) || SAFE_COLORS[0];
             const custodianUser = usersList.find((u) => u.id === safe.responsibleUserId);
             const authorizerUser = usersList.find((u) => u.id === safe.authorizerUserId);

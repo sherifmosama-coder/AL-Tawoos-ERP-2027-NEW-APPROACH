@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import { db, functions } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
@@ -1352,8 +1353,12 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
           <tbody className="divide-y divide-slate-100">
             {filteredItems.length === 0 ? (
               <tr>
-                <td colSpan={8} className="p-8 text-center text-slate-400 text-sm">
-                  {isAr ? 'لا توجد خامات.' : 'No materials found.'}
+                <td colSpan={8} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد خامات' : 'No materials found'}
+                  />
                 </td>
               </tr>
             ) : (

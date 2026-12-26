@@ -68,6 +68,7 @@ import {
   createNotification
 } from '../utils/notificationEngine';
 import { useNotification } from '../context/NotificationContext';
+import HairlineEmptyState from './HairlineEmptyState';
 
 // Client-side image compression helper
 const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.75) => {
@@ -837,7 +838,8 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
             highlightId: voucherId,
             createdBy: currentUserId || 'system',
             createdByName: currentUser?.nameAr || currentUser?.name || 'مستودع المنتج التام',
-            targetRoles: ['general_admin', 'production_supervisor', 'production_manager', 'standard']
+            targetRoles: ['general_admin', 'production_supervisor', 'production_manager', 'standard'],
+            reopen: true,
           });
         }
 
@@ -1504,17 +1506,13 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                 </tr>
               ) : filteredReturns.length === 0 ? (
                 <tr>
-                  <td colSpan="7" className="p-12 text-center text-slate-400">
-                    <AlertOctagon className="h-10 w-10 text-slate-300 mx-auto mb-2" />
-                    <p
-                      className="font-bold text-sm text-slate-600"
-                      title={isAr ? 'قم بتسجيل إشعار جديد أو تغيير معايير البحث والفلترة' : 'Create a new voucher or adjust filters'}
-                    >
-                      {isAr ? 'لا توجد نتائج' : 'No Results'}
-                    </p>
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      {isAr ? 'جرّب تعديل الفلاتر' : 'Adjust filters'}
-                    </p>
+                  <td colSpan={7} className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={isAr ? 'لا توجد نتائج' : 'No Results'}
+                      subtitle={isAr ? 'جرّب تعديل الفلاتر' : 'Adjust filters'}
+                    />
                   </td>
                 </tr>
               ) : (

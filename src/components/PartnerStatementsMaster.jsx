@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import HairlineEmptyState from './HairlineEmptyState';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   FileText,
@@ -1622,18 +1623,16 @@ export default function PartnerStatementsMaster({ currentUser }) {
       {/* 5. Main Statement Ledger Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
         {!selectedParty ? (
-          <div className="py-16 px-4 text-center space-y-3">
-            <div className="w-16 h-16 rounded-3xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center mx-auto">
-              <FileText className="h-8 w-8" />
-            </div>
-            <h4
-              className="text-base font-black text-slate-800"
-              title={isAr
-                ? 'استخدم قائمة البحث السريع في الأعلى لاختيار المورد أو العميل واستخراج جدول الحركات التفصيلية والرصيد التراكمي.'
-                : 'Use the searchable dropdown above to select a partner and view chronological double-entry records.'}
-            >
-              {isAr ? 'اختر المورد أو العميل لعرض كشف الحساب' : 'Select a partner to view statement'}
-            </h4>
+          <div className="p-6">
+            <HairlineEmptyState
+              isAr={isAr}
+              title={isAr ? 'اختر المورد أو العميل لعرض كشف الحساب' : 'Select a partner to view statement'}
+              subtitle={
+                isAr
+                  ? 'استخدم قائمة البحث السريع في الأعلى لاختيار المورد أو العميل واستخراج جدول الحركات التفصيلية والرصيد التراكمي.'
+                  : 'Use the searchable dropdown above to select a partner and view chronological double-entry records.'
+              }
+            />
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -1679,12 +1678,13 @@ export default function PartnerStatementsMaster({ currentUser }) {
                 {/* Period Transactions */}
                 {periodTransactions.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={10}
-                      className="py-12 text-center text-slate-400"
-                      title={isAr ? 'لا توجد حركات مسجلة تطابق الفلاتر المحددة' : 'No transactions matching the active filters'}
-                    >
-                      {isAr ? 'لا توجد حركات' : 'No records'}
+                    <td colSpan={10} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد حركات' : 'No records'}
+                        subtitle={isAr ? 'لا توجد حركات مسجلة تطابق الفلاتر المحددة' : 'No transactions matching the active filters'}
+                      />
                     </td>
                   </tr>
                 ) : (

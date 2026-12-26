@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import { canAccessAction } from '../config/appArchitecture';
+import HairlineEmptyState from './HairlineEmptyState';
 import {
   Landmark,
   Settings,
@@ -860,34 +861,23 @@ export default function BanksMaster({
 
           {/* Account Cards */}
           {filteredBanks.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-3xl p-10 text-center space-y-3">
-              <Landmark className="h-10 w-10 mx-auto text-slate-300" />
-              <p
-                title={
-                  banksList.length === 0
-                    ? (isAr
-                        ? 'افتح تبويب التهيئة لاستيراد الـ ٢٥ حساباً من شيت BANKS 25-26 أو أضف حساباً من البيانات الأساسية.'
-                        : 'Open the Configuration tab to import the 25 accounts from BANKS 25-26 or add via Master Data.')
-                    : (isAr ? 'جرب تعديل كلمات البحث أو الفلاتر النشطة.' : 'Try adjusting search terms or active filters.')
-                }
-                className="text-xs font-bold text-slate-500"
-              >
-                {banksList.length === 0
+            <HairlineEmptyState
+              isAr={isAr}
+              title={
+                banksList.length === 0
                   ? (isAr ? 'لا توجد حسابات بنكية' : 'No Bank Accounts')
-                  : (isAr ? 'لا توجد نتائج مطابقة' : 'No Matching Accounts')}
-              </p>
-              {banksList.length === 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleSelectSubTab('configuration')}
-                  title={isAr ? 'الانتقال إلى التهيئة والإعدادات لاستيراد أو إعداد الحسابات البنكية' : 'Open Configuration to import or configure bank accounts'}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
-                >
-                  <Settings className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>{isAr ? 'فتح التهيئة' : 'Open Config'}</span>
-                </button>
-              )}
-            </div>
+                  : (isAr ? 'لا توجد نتائج مطابقة' : 'No Matching Accounts')
+              }
+              subtitle={
+                banksList.length === 0
+                  ? (isAr
+                      ? 'افتح تبويب التهيئة لاستيراد الـ ٢٥ حساباً من شيت BANKS 25-26 أو أضف حساباً من البيانات الأساسية.'
+                      : 'Open the Configuration tab to import the 25 accounts from BANKS 25-26 or add via Master Data.')
+                  : (isAr ? 'جرب تعديل كلمات البحث أو الفلاتر النشطة.' : 'Try adjusting search terms or active filters.')
+              }
+              actionLabel={banksList.length === 0 ? (isAr ? 'فتح التهيئة' : 'Open Config') : ''}
+              onAction={banksList.length === 0 ? () => handleSelectSubTab('configuration') : null}
+            />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {orderedBanksInReorderMode.map((bank, cardIndex) => {

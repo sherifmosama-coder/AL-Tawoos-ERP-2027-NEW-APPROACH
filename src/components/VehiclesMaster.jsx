@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
 import {
@@ -441,15 +442,12 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
       {/* Vehicle Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredVehicles.length === 0 ? (
-          <div
-            className="col-span-full bg-white p-12 text-center rounded-3xl border border-slate-200 text-slate-400 space-y-2"
-            title={isAr ? 'لا توجد مركبات مسجلة مطابقة لبحثك' : 'No vehicles found matching current search'}
-          >
-            <Truck className="h-10 w-10 mx-auto text-slate-300" />
-            <p className="text-xs font-bold">
-              {isAr ? 'لا توجد مركبات' : 'No vehicles found'}
-            </p>
-          </div>
+          <HairlineEmptyState
+            className="col-span-full"
+            isAr={isAr}
+            title={isAr ? 'لا توجد مركبات' : 'No vehicles found'}
+            subtitle={isAr ? 'لا توجد مركبات مسجلة مطابقة لبحثك' : 'No vehicles found matching current search'}
+          />
         ) : (
           filteredVehicles.map((veh) => {
             const typeConfig = VEHICLE_TYPES.find((t) => t.id === veh.vehicleType) || VEHICLE_TYPES[0];

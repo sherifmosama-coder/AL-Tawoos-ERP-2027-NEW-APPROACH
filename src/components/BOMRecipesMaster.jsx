@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -1256,8 +1257,12 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
               </tr>
             ) : filteredRecipes.length === 0 ? (
               <tr>
-                <td colSpan={8} className="p-8 text-center text-slate-400">
-                  {isAr ? 'لا توجد تركيبات مسجلة مطابقة للفلاتر المحددة.' : 'No BOM recipes match the selected criteria.'}
+                <td colSpan={8} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد تركيبات مسجلة مطابقة للفلاتر المحددة.' : 'No BOM recipes match the selected criteria.'}
+                  />
                 </td>
               </tr>
             ) : (

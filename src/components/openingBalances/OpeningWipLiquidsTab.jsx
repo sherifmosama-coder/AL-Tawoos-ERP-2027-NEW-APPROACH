@@ -10,7 +10,8 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { Plus, Trash2, Download, Upload, Save, FlaskConical } from 'lucide-react';
+import { Plus, Trash2, Download, Upload, Save } from 'lucide-react';
+import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
@@ -375,13 +376,20 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
       </div>
 
       {rows.length === 0 ? (
-        <div
-          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
-          title={isAr ? 'لا توجد أرصدة سوائل أو تشغيل تحت التنفيذ مسجلة' : 'No WIP or bulk liquid carryover rows added yet'}
-        >
-          <FlaskConical className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr ? 'لا توجد أرصدة سوائل.' : 'No WIP liquids.'}
-        </div>
+        <HairlineEmptyState
+          compact
+          isAr={isAr}
+          title={isAr ? 'لا توجد أرصدة سوائل.' : 'No WIP liquids.'}
+          subtitle={
+            isAr
+              ? 'لا توجد أرصدة سوائل أو تشغيل تحت التنفيذ مسجلة'
+              : 'No WIP or bulk liquid carryover rows added yet'
+          }
+          actionLabel={!isLocked ? (isAr ? '+ تانك / خزان' : '+ Vessel / Tank') : ''}
+          onAction={!isLocked ? () => addRow('vessel') : null}
+          secondaryLabel={!isLocked ? (isAr ? '+ تشغيل تحت التنفيذ' : '+ Staged WIP') : ''}
+          onSecondary={!isLocked ? () => addRow('staged') : null}
+        />
       ) : (
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-[11px] border-collapse">

@@ -32,6 +32,7 @@ import {
 import { APP_ARCHITECTURE } from '../config/appArchitecture';
 import { getStoredModuleOrder, sortModulesByOrder } from '../utils/tabAppearanceConfig';
 import PeacockLoader from './PeacockLoader';
+import HairlineEmptyState from './HairlineEmptyState';
 import {
   DEFAULT_RESTORE_CONFIG,
   resolveRestoreScopePlan,
@@ -958,14 +959,16 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
           {/* Snapshot Cards Timeline */}
           <div className="space-y-2.5 max-h-[540px] overflow-y-auto pe-1">
             {filteredPoints.length === 0 ? (
-              <div className="p-8 text-center bg-slate-50 border border-dashed border-slate-300 rounded-2xl space-y-2">
-                <History className="h-7 w-7 text-slate-400 mx-auto" />
-                <p className="text-xs font-bold text-slate-600">
-                  {isAr
+              <HairlineEmptyState
+                compact
+                isAr={isAr}
+                title={isAr ? 'لا توجد نقاط استعادة' : 'No checkpoints yet'}
+                subtitle={
+                  isAr
                     ? 'لا توجد نقاط استعادة في هذا التصنيف حتى الآن. اضغط "إنشاء نقطة استعادة الآن" لبدء أول لقطة.'
-                    : 'No checkpoints yet in this filter. Click "Create Restore Point Now" to capture the first snapshot.'}
-                </p>
-              </div>
+                    : 'No checkpoints yet in this filter. Click "Create Restore Point Now" to capture the first snapshot.'
+                }
+              />
             ) : (
               filteredPoints.map((pt) => {
                 const isSelected = pt.id === selectedPointId;
@@ -1297,9 +1300,16 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
         </h3>
 
         {restoreLogs.length === 0 ? (
-          <p className="text-xs text-slate-500 font-medium">
-            {isAr ? 'لم يتم تنفيذ أي عمليات استعادة زمنية حتى الآن.' : 'No system restore operations have been executed yet.'}
-          </p>
+          <HairlineEmptyState
+            compact
+            isAr={isAr}
+            title={isAr ? 'لا توجد عمليات استعادة' : 'No restore operations yet'}
+            subtitle={
+              isAr
+                ? 'لم يتم تنفيذ أي عمليات استعادة زمنية حتى الآن.'
+                : 'No system restore operations have been executed yet.'
+            }
+          />
         ) : (
           <div className="overflow-x-auto border border-slate-200 rounded-2xl">
             <table className="w-full text-xs text-start border-collapse">

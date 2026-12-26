@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -318,12 +319,13 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
           <tbody className="divide-y divide-slate-100">
             {filteredCategories.length === 0 ? (
               <tr>
-                <td
-                  colSpan={isGeneralAdmin ? 5 : 4}
-                  className="p-8 text-center text-slate-400"
-                  title={isAr ? 'لا توجد تصنيفات مطابقة للبحث' : 'No matching FG categories found'}
-                >
-                  {isAr ? 'لا توجد تصنيفات' : 'No categories'}
+                <td colSpan={isGeneralAdmin ? 5 : 4} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد تصنيفات' : 'No categories'}
+                    subtitle={isAr ? 'لا توجد تصنيفات مطابقة للبحث' : 'No matching FG categories found'}
+                  />
                 </td>
               </tr>
             ) : (

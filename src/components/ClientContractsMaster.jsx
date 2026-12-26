@@ -35,6 +35,7 @@ import FilterToggleButton from './FilterToggleButton';
 import CopyableCode from './CopyableCode';
 import { RowCommentButton } from './comments';
 import PeacockLoader from './PeacockLoader';
+import HairlineEmptyState from './HairlineEmptyState';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import ContractEditorModal from './contracts/ContractEditorModal';
 import InvoiceDiscountEditorModal from './contracts/InvoiceDiscountEditorModal';
@@ -1428,8 +1429,11 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       ) : subTab === 'contracts' ? (
         /* SUB-TAB 1: GROUPED BY CLIENT -> BRAND -> ACTIVE ON TOP + DESCENDING HISTORY */
         groupedContractClients.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs font-bold text-slate-400">
-            {isAr ? 'لا توجد عقود مطابقة.' : 'No matching contracts.'}
+          <div className="bg-white rounded-2xl border border-slate-200 p-6">
+            <HairlineEmptyState
+              isAr={isAr}
+              title={isAr ? 'لا توجد عقود مطابقة.' : 'No matching contracts.'}
+            />
           </div>
         ) : (
           <div className="space-y-3">
@@ -1529,8 +1533,11 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       ) : subTab === 'invoice_discounts' ? (
         /* SUB-TAB 2: GROUPED BY CLIENT (ACTIVE ON TOP + DESCENDING HISTORY) */
         groupedDiscountClients.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs font-bold text-slate-400">
-            {isAr ? 'لا توجد جداول خصم.' : 'No discount schedules.'}
+          <div className="bg-white rounded-2xl border border-slate-200 p-6">
+            <HairlineEmptyState
+              isAr={isAr}
+              title={isAr ? 'لا توجد جداول خصم.' : 'No discount schedules.'}
+            />
           </div>
         ) : (
           <div className="space-y-3">
@@ -1643,8 +1650,12 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
               <tbody className="divide-y divide-slate-100">
                 {filteredVouchers.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400 font-bold">
-                      {isAr ? 'لا توجد إشعارات مطابقة.' : 'No matching vouchers.'}
+                    <td colSpan={9} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد إشعارات مطابقة.' : 'No matching vouchers.'}
+                      />
                     </td>
                   </tr>
                 ) : (
