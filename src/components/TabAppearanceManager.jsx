@@ -17,6 +17,7 @@ import {
   Cloud,
   ArrowUpDown
 } from 'lucide-react';
+import { TAWOOS_EMBLEM_PATH_D } from './TabPageHeaderBanner';
 import {
   DEFAULT_TABS_CONFIG,
   getStoredTabConfigs,
@@ -534,86 +535,57 @@ export default function TabAppearanceManager({
                   </span>
 
                   <div className="space-y-2">
-                    {/* 1. Header Banner Preview (matches TabPageHeaderBanner S-curve ribbon style) */}
+                    {/* 1. Header Banner Preview (matches TabPageHeaderBanner V07-D angled bookends style) */}
                     {(() => {
                       const darkR = Math.round(r * 0.56);
                       const darkG = Math.round(g * 0.56);
                       const darkB = Math.round(b * 0.56);
-                      const lightR = Math.min(255, Math.round(r + (255 - r) * 0.22));
-                      const lightG = Math.min(255, Math.round(g + (255 - g) * 0.22));
-                      const lightB = Math.min(255, Math.round(b + (255 - b) * 0.22));
                       const darkerFold = `rgb(${darkR}, ${darkG}, ${darkB})`;
-                      const lighterTone = `rgb(${lightR}, ${lightG}, ${lightB})`;
-                      const previewKey = tab.id || tab.tabId || 'prev';
                       return (
                         <div
-                          className="relative p-2.5 rounded-xl border bg-white overflow-hidden"
+                          className="relative px-2.5 py-2 rounded-xl border overflow-hidden flex items-center justify-between gap-2"
                           style={{
-                            borderColor: `rgba(${r}, ${g}, ${b}, 0.26)`,
-                            boxShadow: '0 6px 16px -8px rgba(15, 23, 42, 0.22)'
+                            backgroundColor: `rgba(${r}, ${g}, ${b}, 0.04)`,
+                            borderColor: `rgba(${r}, ${g}, ${b}, 0.24)`
                           }}
                         >
                           <svg
                             aria-hidden="true"
-                            viewBox="0 0 1200 120"
+                            viewBox="0 0 1200 64"
                             preserveAspectRatio="none"
                             className={`absolute inset-0 w-full h-full pointer-events-none select-none ${isAr ? 'scale-x-[-1]' : ''}`}
                           >
-                            <defs>
-                              <linearGradient id={`prevHdrColor-${previewKey}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                                <stop offset="0%" stopColor={darkerFold} />
-                                <stop offset="55%" stopColor={color} />
-                                <stop offset="100%" stopColor={lighterTone} />
-                              </linearGradient>
-                            </defs>
-                            <path
-                              d="M405,0 C460,26 502,42 542,72 C568,91 592,106 615,120 L1200,120 L1200,0 Z"
-                              fill={`url(#prevHdrColor-${previewKey})`}
-                            />
-                            <path
-                              d="M282,0 C330,31 389,48 438,61 C488,74 528,93 560,120 L620,120 C596,88 558,60 508,38 C468,21 436,12 410,0 Z"
-                              fill="#0f172a"
-                              fillOpacity="0.06"
-                            />
-                            <path
-                              d="M296,0 C343,29 400,45 449,58 C498,70 536,89 568,120 L620,120 C596,88 558,60 508,38 C468,21 436,12 410,0 Z"
-                              fill="#0f172a"
-                              fillOpacity="0.08"
-                            />
-                            <path
-                              d="M305,0 C352,28 408,44 456,56 C504,68 542,88 574,120 L620,120 C596,88 558,60 508,38 C468,21 436,12 410,0 Z"
-                              fill="#ffffff"
-                            />
+                            <polygon points="0,0 135,0 90,64 0,64" fill={`rgba(${r}, ${g}, ${b}, 0.20)`} />
+                            <polygon points="1065,0 1200,0 1200,64 1110,64" fill={`rgba(${r}, ${g}, ${b}, 0.20)`} />
+                            <polygon points="1115,0 1200,0 1200,64 1150,64" fill={`rgba(${r}, ${g}, ${b}, 0.32)`} />
                           </svg>
-                          <img
-                            src="/favicon-inverted.svg"
-                            alt=""
-                            aria-hidden="true"
-                            className={`absolute top-1/2 -translate-y-1/2 w-14 h-14 object-contain pointer-events-none select-none opacity-[0.22] ${
-                              isAr ? 'left-[24%]' : 'right-[24%]'
-                            }`}
-                          />
-                          <div className="relative z-10 flex items-center gap-2">
-                            <div
-                              className="p-1.5 rounded-lg border shrink-0"
-                              style={{
-                                background: `linear-gradient(135deg, rgba(${r}, ${g}, ${b}, 0.16) 0%, rgba(${r}, ${g}, ${b}, 0.06) 100%)`,
-                                borderColor: `rgba(${r}, ${g}, ${b}, 0.3)`,
-                                color: color
-                              }}
+                          <div className="absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 pointer-events-none select-none z-0 opacity-[0.16]">
+                            <svg
+                              viewBox="-6 116 524 280"
+                              fill={color}
+                              className="w-16 h-auto"
+                              aria-hidden="true"
                             >
-                              <Icon className="h-4 w-4" />
+                              <path d={TAWOOS_EMBLEM_PATH_D} />
+                            </svg>
+                          </div>
+                          <div className="relative z-10 flex items-center gap-2 min-w-0">
+                            <div
+                              className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs text-white"
+                              style={{ backgroundColor: color }}
+                            >
+                              <Icon className="h-3.5 w-3.5" />
                             </div>
                             <span
-                              className="text-xs font-black truncate max-w-[44%]"
+                              className="text-xs font-black truncate"
                               style={{ color: darkerFold }}
                             >
                               {isAr ? tab.labelAr : tab.labelEn}
                             </span>
-                            <span className="ms-auto text-[9.5px] font-bold px-2 py-0.5 rounded-md border border-white/60 bg-white/95 text-slate-700 shadow-2xs shrink-0">
-                              {isAr ? 'بنر الرأس' : 'Header Banner'}
-                            </span>
                           </div>
+                          <span className="relative z-10 text-[9.5px] font-bold px-2 py-0.5 rounded-md border border-white/80 bg-white/95 text-slate-700 shadow-2xs shrink-0">
+                            {isAr ? 'بنر الرأس' : 'Header Banner'}
+                          </span>
                         </div>
                       );
                     })()}
