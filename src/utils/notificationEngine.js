@@ -1321,8 +1321,7 @@ export async function dispatchWorkflowEvent({
   metadata = {},
 } = {}) {
   if (!eventKey) return null;
-  const catalogEv = WORKFLOW_EVENTS_BY_KEY[eventKey];
-  const kind = catalogEv?.kind || 'notification';
+  let catalogEv = WORKFLOW_EVENTS_BY_KEY[eventKey];
 
   try {
     const [notifCfgSnap, permsSnap, usersSnap, empsSnap, deptsSnap] = await Promise.all([
@@ -1333,9 +1332,13 @@ export async function dispatchWorkflowEvent({
       getDocs(collection(db, 'departments')),
     ]);
 
-    const eventRoutingOverrides = notifCfgSnap.exists()
-      ? (notifCfgSnap.data().eventRoutingOverrides || {})
-      : {};
+    const cfgData = notifCfgSnap.exists() ? (notifCfgSnap.data() || {}) : {};
+    const eventRoutingOverrides = cfgData.eventRoutingOverrides || {};
+    const customEvents = Array.isArray(cfgData.customEvents) ? cfgData.customEvents : [];
+    if (!catalogEv) {
+      catalogEv = customEvents.find((ev) => ev && ev.key === eventKey) || null;
+    }
+    const kind = catalogEv?.kind || 'notification';
     const permsData = permsSnap.exists() ? permsSnap.data() : {};
     const users = usersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const employees = empsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -1353,6 +1356,7 @@ export async function dispatchWorkflowEvent({
       departmentOverrides: permsData.departmentOverrides || {},
       userOverrides: permsData.userOverrides || {},
       eventRoutingOverrides,
+      customEvents,
     });
 
     if (!resolved.enabled || (resolved.targetUserIds.length === 0 && resolved.targetDepartmentIds.length === 0)) {

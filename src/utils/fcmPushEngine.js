@@ -357,6 +357,34 @@ export async function runNotificationCleanupViaServer() {
 }
 
 /**
+ * Triggers server-side evaluation of instant `record_activity` custom events for an audit log entry.
+ */
+export async function evaluateCustomEventAuditViaServer(auditLogId = null) {
+  const fn = httpsCallable(functions, 'systemEvaluateCustomEventAudit');
+  const result = await fn(auditLogId ? { auditLogId: String(auditLogId) } : {});
+  return result?.data || { evaluated: 0, fired: 0 };
+}
+
+/**
+ * Runs a Dry-Run preview or Live Test for any custom event rule (General Admin only).
+ */
+export async function testCustomEventViaServer({
+  eventDef,
+  routingOverride = {},
+  mode = 'dry_run',
+  sampleRecord = null,
+} = {}) {
+  const fn = httpsCallable(functions, 'systemTestCustomEvent');
+  const result = await fn({
+    eventDef,
+    routingOverride,
+    mode,
+    sampleRecord,
+  });
+  return result?.data || null;
+}
+
+/**
  * Dispatches Web Push via the authenticated Cloud Function `systemSendPushNotification`.
  * Zero secret keys ever leave the server.
  */

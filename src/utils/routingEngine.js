@@ -381,9 +381,24 @@ export function resolveTargetUsers({
   departmentOverrides = {},
   userOverrides = {},
   eventRoutingOverrides = {},
+  customEvents = [],
   defaultRolePermissions = DEFAULT_ROLE_PERMISSIONS,
 } = {}) {
-  const catalogEv = eventKey ? WORKFLOW_EVENTS_BY_KEY[eventKey] : null;
+  const customCatalogMatch =
+    eventKey && Array.isArray(customEvents)
+      ? customEvents.find((ce) => ce && ce.key === eventKey)
+      : null;
+  const catalogEv = eventKey
+    ? WORKFLOW_EVENTS_BY_KEY[eventKey] ||
+      (customCatalogMatch
+        ? {
+            ...customCatalogMatch,
+            requiredPermission: customCatalogMatch.targetTab
+              ? { tabId: customCatalogMatch.targetTab, actionKey: null }
+              : null,
+          }
+        : null)
+    : null;
   const adminRule = eventKey && eventRoutingOverrides ? eventRoutingOverrides[eventKey] : null;
 
   // If admin explicitly disabled this workflow event in Notification Control Center

@@ -25,6 +25,7 @@ import {
   syncFcmUserDevice,
   requestFcmPushPermission,
   sendFcmPushViaServer,
+  evaluateCustomEventAuditViaServer,
 } from '../utils/fcmPushEngine';
 import { getRecordDepartmentIds } from '../utils/personnelDirectory';
 
@@ -36,13 +37,15 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default'
   );
   const [actionAutoExpireHours, setActionAutoExpireHours] = useState(48);
+  const [activeCustomCollectionsKey, setActiveCustomCollectionsKey] = useState('');
 
   // Tracking sets to differentiate initial boot records from newly arrived live events
   const seenActionIdsRef = useRef(null);
   const seenNotifIdsRef = useRef(null);
+  const seenAuditIdsRef = useRef(null);
   const policyRef = useRef({ soundEnabled: true, vibrationEnabled: true });
 
-  // Live listener for Notification Policy toggles (sound/vibration/overdue threshold)
+  // Live listener for Notification Policy toggles (sound/vibration/overdue threshold/custom events)
   useEffect(() => {
     const unsub = onSnapshot(
       doc(db, 'system_config', 'notifications_config'),
@@ -57,12 +60,63 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
           if (Number.isFinite(parsedHours) && parsedHours > 0) {
             setActionAutoExpireHours(parsedHours);
           }
+          const rawCustom = Array.isArray(d.customEvents) ? d.customEvents : [];
+          const overrides = d.eventRoutingOverrides && typeof d.eventRoutingOverrides === 'object'
+            ? d.eventRoutingOverrides
+            : {};
+          const colls = Array.from(
+            new Set(
+              rawCustom
+                .filter((ev) => ev && ev.triggerType === 'record_activity' && ev.enabled !== false)
+                .filter((ev) => overrides[ev.key]?.enabled !== false)
+                .map((ev) => String(ev.collection || '').trim())
+                .filter(Boolean)
+            )
+          ).sort();
+          setActiveCustomCollectionsKey(colls.join(','));
+        } else {
+          setActiveCustomCollectionsKey('');
         }
       },
       () => {}
     );
     return () => unsub();
   }, []);
+
+  // Instant (1-2s) custom event trigger bridge for General Admin via lightweight audit_logs tail (limit 3)
+  useEffect(() => {
+    const isAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
+    if (!isAdmin || !activeCustomCollectionsKey) {
+      seenAuditIdsRef.current = null;
+      return;
+    }
+
+    const watchedColls = new Set(activeCustomCollectionsKey.split(',').filter(Boolean));
+    const q = query(
+      collection(db, 'audit_logs'),
+      orderBy('createdAt', 'desc'),
+      limit(3)
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const isFirst = seenAuditIdsRef.current === null;
+        const seen = new Set(seenAuditIdsRef.current || []);
+        snap.docs.forEach((docSnap) => {
+          const data = docSnap.data() || {};
+          if (!isFirst && !seen.has(docSnap.id) && watchedColls.has(String(data.collection || ''))) {
+            evaluateCustomEventAuditViaServer(docSnap.id).catch(() => {});
+          }
+          seen.add(docSnap.id);
+        });
+        seenAuditIdsRef.current = seen;
+      },
+      () => {}
+    );
+
+    return () => unsub();
+  }, [currentUser?.isGeneralAdmin, currentUser?.role, activeCustomCollectionsKey]);
 
   // Initialize Service Worker once on mount and keep permission state synced
   useEffect(() => {

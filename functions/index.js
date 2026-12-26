@@ -188,6 +188,11 @@ import {
   scheduledCleanupNotificationsAndActions,
   systemRunNotificationCleanupNow,
 } from "./system/pushNotificationEngine.js";
+import {
+  systemEvaluateCustomEventAudit,
+  systemTestCustomEvent,
+  scheduledEvaluateDailyCustomEvents,
+} from "./system/customEventsEngine.js";
 import { systemExecuteFactoryReset } from "./system/factoryResetEngine.js";
 import {
   systemRestoreSaveConfig,
@@ -332,6 +337,9 @@ export {
   systemSendPushNotification,
   scheduledCleanupNotificationsAndActions,
   systemRunNotificationCleanupNow,
+  systemEvaluateCustomEventAudit,
+  systemTestCustomEvent,
+  scheduledEvaluateDailyCustomEvents,
   systemExecuteFactoryReset,
   systemRestoreSaveConfig,
   systemRestoreCreatePoint,

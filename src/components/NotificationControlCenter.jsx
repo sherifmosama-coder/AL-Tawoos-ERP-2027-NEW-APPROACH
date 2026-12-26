@@ -4,6 +4,7 @@ import { db } from '../firebase';
 import PeacockLoader from './PeacockLoader';
 import CopyableCode from './CopyableCode';
 import FolderTabs from './FolderTabs';
+import CustomEventBuilderModal, { CustomEventSyntaxGuide } from './CustomEventBuilderModal';
 import {
   collection,
   doc,
@@ -36,6 +37,11 @@ import {
   Clock,
   Activity,
   Bell,
+  Plus,
+  BookOpen,
+  Edit3,
+  Play,
+  Zap,
 } from 'lucide-react';
 import {
   WORKFLOW_MODULE_GROUPS,
@@ -184,6 +190,11 @@ export default function NotificationControlCenter({ currentUser }) {
   const [employeesList, setEmployeesList] = useState([]);
   const [permsConfig, setPermsConfig] = useState({ departmentOverrides: {}, userOverrides: {} });
   const [eventRoutingOverrides, setEventRoutingOverrides] = useState({});
+  const [customEvents, setCustomEvents] = useState([]);
+  const [isEventBuilderOpen, setIsEventBuilderOpen] = useState(false);
+  const [editingCustomEvent, setEditingCustomEvent] = useState(null);
+  const [builderAutoDryRun, setBuilderAutoDryRun] = useState(false);
+  const [showRoutingGuide, setShowRoutingGuide] = useState(false);
   const [generalConfig, setGeneralConfig] = useState({
     soundEnabled: true,
     vibrationEnabled: true,
@@ -281,6 +292,11 @@ export default function NotificationControlCenter({ currentUser }) {
         if (data.eventRoutingOverrides && typeof data.eventRoutingOverrides === 'object') {
           setEventRoutingOverrides(data.eventRoutingOverrides);
         }
+        if (Array.isArray(data.customEvents)) {
+          setCustomEvents(data.customEvents);
+        } else {
+          setCustomEvents([]);
+        }
       }
     });
 
@@ -349,16 +365,28 @@ export default function NotificationControlCenter({ currentUser }) {
     return Array.from(roleSet).sort((a, b) => a.localeCompare(b));
   }, [usersList]);
 
+  const mergedEventCatalog = useMemo(
+    () => [
+      ...WORKFLOW_EVENT_CATALOG,
+      ...customEvents.map((ce) => ({
+        ...ce,
+        isCustom: true,
+        requiredPermission: ce.targetTab ? { tabId: ce.targetTab, actionKey: null } : null,
+      })),
+    ],
+    [customEvents]
+  );
+
   const filteredEvents = useMemo(() => {
     const q = routingSearch.trim().toLowerCase();
-    return WORKFLOW_EVENT_CATALOG.filter((ev) => {
+    return mergedEventCatalog.filter((ev) => {
       if (q) {
-        const hay = `${ev.key} ${ev.labelAr || ''} ${ev.labelEn || ''} ${ev.module || ''}`.toLowerCase();
+        const hay = `${ev.key} ${ev.labelAr || ''} ${ev.labelEn || ''} ${ev.module || ''} ${ev.collection || ''}`.toLowerCase();
         return hay.includes(q);
       }
       return ev.module === routingModuleFilter;
     });
-  }, [routingSearch, routingModuleFilter]);
+  }, [mergedEventCatalog, routingSearch, routingModuleFilter]);
 
   const fcmReady = isFcmConfigured();
   const gatewayActive = generalConfig.pushGatewayActive !== false;
@@ -608,6 +636,53 @@ export default function NotificationControlCenter({ currentUser }) {
     }
   };
 
+  const handleSaveCustomEvent = async (normalizedEvent) => {
+    const existsIdx = customEvents.findIndex((ev) => ev.key === normalizedEvent.key);
+    const nextList = existsIdx >= 0
+      ? customEvents.map((ev, i) => (i === existsIdx ? normalizedEvent : ev))
+      : [...customEvents, normalizedEvent];
+    await setDoc(
+      doc(db, 'system_config', 'notifications_config'),
+      {
+        customEvents: nextList,
+        updatedAt: serverTimestamp(),
+        updatedBy: currentUser?.nameAr || currentUser?.name || currentUser?.id || 'admin',
+      },
+      { mergeFields: ['customEvents', 'updatedAt', 'updatedBy'] }
+    );
+    setRoutingModuleFilter(normalizedEvent.module || routingModuleFilter);
+    showAlert({
+      message: isAr ? `تم حفظ الحدث المخصص: ${normalizedEvent.labelAr}` : `Custom event saved: ${normalizedEvent.labelEn}`,
+      variant: 'success',
+    });
+  };
+
+  const handleDeleteCustomEvent = async (ev) => {
+    const confirmed = await showConfirm({
+      title: isAr ? 'حذف الحدث المخصص' : 'Delete Custom Event',
+      message: isAr
+        ? `حذف الحدث "${ev.labelAr}" نهائياً من مصفوفة التوجيه؟`
+        : `Remove custom event "${ev.labelEn}" from the routing matrix?`,
+      confirmText: isAr ? 'حذف' : 'Delete',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
+    const nextList = customEvents.filter((item) => item.key !== ev.key);
+    await setDoc(
+      doc(db, 'system_config', 'notifications_config'),
+      {
+        customEvents: nextList,
+        updatedAt: serverTimestamp(),
+        updatedBy: currentUser?.nameAr || currentUser?.name || currentUser?.id || 'admin',
+      },
+      { mergeFields: ['customEvents', 'updatedAt', 'updatedBy'] }
+    );
+    showAlert({
+      message: isAr ? 'تم حذف الحدث المخصص' : 'Custom event deleted',
+      variant: 'success',
+    });
+  };
+
   // Test Console handlers
   const handleSelectPreset = (preset) => {
     setNotificationPreset(preset);
@@ -746,7 +821,7 @@ export default function NotificationControlCenter({ currentUser }) {
         id: 'routing',
         label: isAr ? 'مصفوفة التوجيه' : 'Routing Matrix',
         icon: Building2,
-        count: WORKFLOW_EVENT_CATALOG.length,
+        count: mergedEventCatalog.length,
         title: isAr ? 'قواعد توجيه الإشعارات والمهام حسب الصلاحيات والأقسام' : 'Workflow event routing by 3-layer permissions or departments',
       },
       {
@@ -1225,30 +1300,73 @@ export default function NotificationControlCenter({ currentUser }) {
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={isSavingRouting}
-                onClick={handleSaveRoutingMatrix}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer"
-                title={isAr ? 'حفظ تغييرات مصفوفة التوجيه' : 'Save routing matrix overrides'}
-              >
-                {routingSaveSuccess ? <CheckCircle2 className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-                <span>
-                  {isSavingRouting
-                    ? (isAr ? 'جاري الحفظ...' : 'Saving...')
-                    : routingSaveSuccess
-                    ? (isAr ? 'تم الحفظ' : 'Saved')
-                    : (isAr ? 'حفظ القواعد' : 'Save Rules')}
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowRoutingGuide((v) => !v)}
+                  className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                    showRoutingGuide
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'دليل الصيغ' : 'Syntax Guide'}</span>
+                </button>
+                {isGeneralAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingCustomEvent(null);
+                      setBuilderAutoDryRun(false);
+                      setIsEventBuilderOpen(true);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isAr ? 'إضافة حدث' : 'Add Event'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isSavingRouting}
+                  onClick={handleSaveRoutingMatrix}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+                  title={isAr ? 'حفظ تغييرات مصفوفة التوجيه' : 'Save routing matrix overrides'}
+                >
+                  {routingSaveSuccess ? <CheckCircle2 className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+                  <span>
+                    {isSavingRouting
+                      ? (isAr ? 'جاري الحفظ...' : 'Saving...')
+                      : routingSaveSuccess
+                      ? (isAr ? 'تم الحفظ' : 'Saved')
+                      : (isAr ? 'حفظ القواعد' : 'Save Rules')}
+                  </span>
+                </button>
+              </div>
             </div>
+
+            {showRoutingGuide && (
+              <CustomEventSyntaxGuide
+                isAr={isAr}
+                onPickRecipe={
+                  isGeneralAdmin
+                    ? (preset) => {
+                        setEditingCustomEvent({ ...preset, key: '' });
+                        setBuilderAutoDryRun(false);
+                        setIsEventBuilderOpen(true);
+                      }
+                    : null
+                }
+              />
+            )}
 
             {/* Module Filter Pills */}
             {!routingSearch.trim() && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {WORKFLOW_MODULE_GROUPS.map((grp) => {
                   const active = routingModuleFilter === grp.id;
-                  const count = WORKFLOW_EVENT_CATALOG.filter((ev) => ev.module === grp.id).length;
+                  const count = mergedEventCatalog.filter((ev) => ev.module === grp.id).length;
                   return (
                     <button
                       key={grp.id}
@@ -1299,6 +1417,7 @@ export default function NotificationControlCenter({ currentUser }) {
                     departmentOverrides: permsConfig.departmentOverrides,
                     userOverrides: permsConfig.userOverrides,
                     eventRoutingOverrides,
+                    customEvents,
                   });
 
                   return (
@@ -1321,17 +1440,74 @@ export default function NotificationControlCenter({ currentUser }) {
                               ? (isAr ? 'مهمة' : 'Action')
                               : (isAr ? 'إشعار' : 'Notification')}
                           </span>
+                          {ev.isCustom && (
+                            <span className="px-2 py-0.5 rounded-lg text-[10px] font-black border bg-violet-100 text-violet-800 border-violet-200">
+                              {isAr ? 'مخصص' : 'Custom'}
+                            </span>
+                          )}
                           <span className="text-xs font-black text-slate-900">
                             {isAr ? ev.labelAr : ev.labelEn}
                           </span>
-                          {ev.requiredPermission && (
-                            <span className="font-mono text-[10px] text-slate-400">
-                              {ev.requiredPermission.tabId}.{ev.requiredPermission.actionKey}
+                          {ev.isCustom ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-mono text-slate-600">
+                              {ev.triggerType === 'scheduled_condition' ? (
+                                <>
+                                  <Clock className="h-3 w-3 text-amber-500" />
+                                  <span>{`Daily ${String(ev.scheduleHour ?? 9).padStart(2, '0')}:00 • ${ev.collection}`}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Zap className="h-3 w-3 text-emerald-500" />
+                                  <span>{`Instant • ${ev.collection}`}</span>
+                                </>
+                              )}
                             </span>
+                          ) : (
+                            ev.requiredPermission && (
+                              <span className="font-mono text-[10px] text-slate-400">
+                                {ev.requiredPermission.tabId}.{ev.requiredPermission.actionKey}
+                              </span>
+                            )
                           )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
+                          {ev.isCustom && isGeneralAdmin && (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCustomEvent(ev);
+                                  setBuilderAutoDryRun(true);
+                                  setIsEventBuilderOpen(true);
+                                }}
+                                title={isAr ? 'معاينة واختبار الحدث' : 'Dry run / Test event'}
+                                className="p-1 rounded-lg bg-white hover:bg-emerald-50 text-emerald-700 border border-slate-200 cursor-pointer"
+                              >
+                                <Play className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCustomEvent(ev);
+                                  setBuilderAutoDryRun(false);
+                                  setIsEventBuilderOpen(true);
+                                }}
+                                title={isAr ? 'تعديل الحدث' : 'Edit event'}
+                                className="p-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-slate-200 cursor-pointer"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCustomEvent(ev)}
+                                title={isAr ? 'حذف الحدث' : 'Delete event'}
+                                className="p-1 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )}
                           <span
                             title={
                               preview.resolvedUsers.length > 0
@@ -1916,6 +2092,20 @@ export default function NotificationControlCenter({ currentUser }) {
           </div>
         )}
       </div>
+
+      <CustomEventBuilderModal
+        isOpen={isEventBuilderOpen}
+        onClose={() => {
+          setIsEventBuilderOpen(false);
+          setEditingCustomEvent(null);
+          setBuilderAutoDryRun(false);
+        }}
+        onSave={handleSaveCustomEvent}
+        initialEvent={editingCustomEvent}
+        routingOverride={editingCustomEvent?.key ? eventRoutingOverrides[editingCustomEvent.key] || {} : {}}
+        isAr={isAr}
+        autoRunDryRun={builderAutoDryRun}
+      />
     </div>
   );
 }
