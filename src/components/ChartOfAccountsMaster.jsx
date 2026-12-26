@@ -9,6 +9,7 @@ import PeacockLoader from './PeacockLoader';
 import FolderTabs from './FolderTabs';
 import FilterToggleButton from './FilterToggleButton';
 import CopyableCode from './CopyableCode';
+import HairlineEmptyState from './HairlineEmptyState';
 import {
   BadgeDollarSign,
   BookOpen,
@@ -2857,9 +2858,12 @@ export default function ChartOfAccountsMaster({
                 <tbody className="divide-y divide-slate-100">
                   {filteredAccounts.length === 0 ? (
                     <tr>
-                      <td colSpan="6" className="py-12 text-center text-slate-400">
-                        <BookOpen className="h-10 w-10 mx-auto mb-2 text-slate-300" />
-                        <p className="font-bold text-sm">{isAr ? 'لا توجد حسابات مطابقة' : 'No matching accounts'}</p>
+                      <td colSpan={6} className="p-4">
+                        <HairlineEmptyState
+                          compact
+                          isAr={isAr}
+                          title={isAr ? 'لا توجد حسابات مطابقة' : 'No matching accounts'}
+                        />
                       </td>
                     </tr>
                   ) : (
@@ -3535,8 +3539,12 @@ export default function ChartOfAccountsMaster({
                 <tbody className="divide-y divide-slate-100">
                   {filteredJournalList.length === 0 ? (
                     <tr>
-                      <td colSpan="9" className="py-12 text-center text-slate-400 font-bold">
-                        {isAr ? 'لا توجد قيود مطابقة' : 'No matching entries'}
+                      <td colSpan={9} className="p-4">
+                        <HairlineEmptyState
+                          compact
+                          isAr={isAr}
+                          title={isAr ? 'لا توجد قيود مطابقة' : 'No matching entries'}
+                        />
                       </td>
                     </tr>
                   ) : (
@@ -4339,16 +4347,14 @@ export default function ChartOfAccountsMaster({
                 <tbody className="divide-y divide-slate-100 font-mono">
                   {trialBalanceData.rows.length === 0 ? (
                     <tr>
-                      <td colSpan={trialBalanceData.isDateFiltered ? 7 : 6} className="py-8 text-center text-slate-400 font-sans">
-                        <FolderTree className="h-8 w-8 mx-auto text-slate-300 mb-2" />
-                        <p>{isAr ? 'لا توجد حسابات مطابقة' : 'No matching accounts'}</p>
-                        <button
-                          type="button"
-                          onClick={handleResetTbFilters}
-                          className="mt-2 text-indigo-600 font-bold hover:underline"
-                        >
-                          {isAr ? 'إعادة ضبط' : 'Reset'}
-                        </button>
+                      <td colSpan={trialBalanceData.isDateFiltered ? 7 : 6} className="p-4 font-sans">
+                        <HairlineEmptyState
+                          compact
+                          isAr={isAr}
+                          title={isAr ? 'لا توجد حسابات مطابقة' : 'No matching accounts'}
+                          actionLabel={isAr ? 'إعادة ضبط' : 'Reset'}
+                          onAction={handleResetTbFilters}
+                        />
                       </td>
                     </tr>
                   ) : (
@@ -5270,8 +5276,12 @@ export default function ChartOfAccountsMaster({
                         <tbody className="divide-y divide-slate-100">
                           {subLedgerEntities.length === 0 ? (
                             <tr>
-                              <td colSpan="7" className="py-8 text-center text-slate-400 font-bold">
-                                {isAr ? 'لا توجد عناصر مطابقة' : 'No matching entities'}
+                              <td colSpan={7} className="p-4">
+                                <HairlineEmptyState
+                                  compact
+                                  isAr={isAr}
+                                  title={isAr ? 'لا توجد عناصر مطابقة' : 'No matching entities'}
+                                />
                               </td>
                             </tr>
                           ) : (

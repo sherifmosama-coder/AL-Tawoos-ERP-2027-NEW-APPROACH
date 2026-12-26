@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import HairlineEmptyState from './HairlineEmptyState';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   TrendingUp,
@@ -1257,14 +1258,17 @@ export default function FinancialStatementsMaster({
     if (items.length === 0) {
       return (
         <tr>
-          <td
-            colSpan={5}
-            className="py-3 px-6 text-center text-xs text-slate-400 italic"
-            title={isAr
-              ? 'فعّل "الحسابات الصفرية" لاستعراض كافة حسابات الدليل المربوطة بهذا القسم'
-              : 'Toggle "Zero Balances" to inspect all configured accounts in this section'}
-          >
-            {isAr ? 'لا توجد أرصدة مسجلة' : 'No balances recorded'}
+          <td colSpan={5} className="p-3">
+            <HairlineEmptyState
+              compact
+              isAr={isAr}
+              title={isAr ? 'لا توجد أرصدة مسجلة' : 'No balances recorded'}
+              subtitle={
+                isAr
+                  ? 'فعّل "الحسابات الصفرية" لاستعراض كافة حسابات الدليل المربوطة بهذا القسم'
+                  : 'Toggle "Zero Balances" to inspect all configured accounts in this section'
+              }
+            />
           </td>
         </tr>
       );
@@ -2707,11 +2711,17 @@ export default function FinancialStatementsMaster({
                 </div>
               )}
               {drilldownModal.transactions.length === 0 ? (
-                <div className="text-center py-12 text-slate-400">
-                  <FileText className="w-10 h-10 mx-auto mb-2 opacity-50" />
-                  <p title={isAr ? 'لا توجد حركات مسجلة لهذا البند خلال الفترة المحددة' : 'No recorded transactions in selected period'}>
-                    {isAr ? 'لا توجد حركات' : 'No transactions'}
-                  </p>
+                <div className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد حركات' : 'No transactions'}
+                    subtitle={
+                      isAr
+                        ? 'لا توجد حركات مسجلة لهذا البند خلال الفترة المحددة'
+                        : 'No recorded transactions in selected period'
+                    }
+                  />
                 </div>
               ) : (
                 <div className="overflow-x-auto">

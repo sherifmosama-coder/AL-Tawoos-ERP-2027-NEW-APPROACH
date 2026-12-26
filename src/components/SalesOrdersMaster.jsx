@@ -82,6 +82,7 @@ import RetailSettlementModal from './RetailSettlementModal';
 import StandardRetailListModal from './StandardRetailListModal';
 import ClientProfileModal from './ClientProfileModal';
 import PeacockLoader from './PeacockLoader';
+import HairlineEmptyState from './HairlineEmptyState';
 import FilterToggleButton from './FilterToggleButton';
 import CopyableCode from './CopyableCode';
 import SplitDocChip from './shared/SplitDocChip';
@@ -1993,11 +1994,11 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
             <PeacockLoader size="xl" text={isAr ? 'جاري تحميل أوامر البيع...' : 'Loading sales orders...'} />
           </div>
         ) : filteredOrders.length === 0 ? (
-          <div className="p-16 text-center text-slate-400 space-y-2">
-            <ShoppingCart className="w-10 h-10 text-slate-300 mx-auto" />
-            <p className="text-sm font-bold text-slate-600">
-              {isAr ? 'لا توجد أوامر' : 'No orders'}
-            </p>
+          <div className="p-6">
+            <HairlineEmptyState
+              isAr={isAr}
+              title={isAr ? 'لا توجد أوامر' : 'No orders'}
+            />
           </div>
         ) : (
           <div className="overflow-x-auto">

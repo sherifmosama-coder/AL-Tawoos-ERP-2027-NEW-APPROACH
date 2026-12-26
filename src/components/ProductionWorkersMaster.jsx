@@ -23,6 +23,7 @@ import {
   Briefcase
 } from 'lucide-react';
 import FilterToggleButton from './FilterToggleButton';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useNotification } from '../context/NotificationContext';
 
 const WORKER_ROLES = [
@@ -318,8 +319,16 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
           <tbody className="divide-y divide-slate-100">
             {filteredWorkers.length === 0 ? (
               <tr>
-                <td colSpan={isGeneralAdmin ? 7 : 6} className="p-8 text-center text-slate-400">
-                  {isAr ? 'لا يوجد عمال مسجلون يطابقون البحث.' : 'No workers found.'}
+                <td colSpan={isGeneralAdmin ? 7 : 6} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={
+                      isAr
+                        ? 'لا يوجد عمال مسجلون يطابقون البحث.'
+                        : 'No workers found.'
+                    }
+                  />
                 </td>
               </tr>
             ) : (

@@ -63,6 +63,7 @@ import { db, functions } from '../firebase.js';
 import { httpsCallable } from 'firebase/functions';
 import SearchableSelect from './SearchableSelect.jsx';
 import PeacockLoader from './PeacockLoader.jsx';
+import HairlineEmptyState from './HairlineEmptyState';
 import FilterToggleButton from './FilterToggleButton.jsx';
 import CopyableCode from './CopyableCode';
 import { canAccessAction } from '../config/appArchitecture.js';
@@ -4686,11 +4687,17 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         {/* Scorecards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 pt-3">
             {truckFleetAnalysis.length === 0 ? (
-              <div className="col-span-full p-8 text-center text-slate-400 bg-slate-50 rounded-2xl border border-slate-200">
-                <Truck className="w-8 h-8 text-slate-300 mx-auto mb-1.5" />
-                <p className="text-xs font-bold text-slate-600" title={isAr ? 'لا توجد شاحنات مسجلة في شاشات المركبات' : 'No vehicles configured in fleet settings'}>
-                  {isAr ? 'لا توجد شاحنات' : 'No vehicles'}
-                </p>
+              <div className="col-span-full">
+                <HairlineEmptyState
+                  compact
+                  isAr={isAr}
+                  title={isAr ? 'لا توجد شاحنات' : 'No vehicles'}
+                  subtitle={
+                    isAr
+                      ? 'لا توجد شاحنات مسجلة في شاشات المركبات'
+                      : 'No vehicles configured in fleet settings'
+                  }
+                />
               </div>
             ) : (
               truckFleetAnalysis.map((truckData) => (
@@ -4778,11 +4785,11 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
           <PeacockLoader size="xl" text={isAr ? 'جاري تحميل أوامر خطة التحميل...' : 'Loading dispatch orders...'} />
         </div>
       ) : sortedOrders.length === 0 ? (
-        <div className="p-16 text-center text-slate-400 space-y-2 bg-white rounded-3xl border border-slate-200">
-          <Truck className="w-12 h-12 text-slate-300 mx-auto" />
-          <p className="text-sm font-bold text-slate-600">
-            {isAr ? 'لا توجد أوامر بيع مطابقة' : 'No matching sales orders'}
-          </p>
+        <div className="p-6 bg-white rounded-3xl border border-slate-200">
+          <HairlineEmptyState
+            isAr={isAr}
+            title={isAr ? 'لا توجد أوامر بيع مطابقة' : 'No matching sales orders'}
+          />
         </div>
       ) : (
         <div className="space-y-6">

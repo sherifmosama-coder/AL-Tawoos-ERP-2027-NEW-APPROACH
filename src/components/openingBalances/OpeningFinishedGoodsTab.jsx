@@ -10,7 +10,8 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { Download, Upload, Save, Search, PackageCheck } from 'lucide-react';
+import { Download, Upload, Save, Search } from 'lucide-react';
+import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import MultiplierCountInput from '../shared/MultiplierCountInput';
@@ -380,13 +381,18 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
       </div>
 
       {filteredOpts.length === 0 ? (
-        <div
-          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
-          title={isAr ? 'لا توجد منتجات تامة مطابقة لمعايير البحث' : 'No finished goods match the current search'}
-        >
-          <PackageCheck className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr ? 'لا توجد منتجات.' : 'No products.'}
-        </div>
+        <HairlineEmptyState
+          compact
+          isAr={isAr}
+          title={isAr ? 'لا توجد منتجات.' : 'No products.'}
+          subtitle={
+            isAr
+              ? 'لا توجد منتجات تامة مطابقة لمعايير البحث'
+              : 'No finished goods match the current search'
+          }
+          actionLabel={searchTerm ? (isAr ? 'مسح البحث' : 'Clear Search') : ''}
+          onAction={searchTerm ? () => setSearchTerm('') : null}
+        />
       ) : (
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-[11px] border-collapse">

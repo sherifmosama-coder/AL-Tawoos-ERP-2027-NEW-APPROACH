@@ -57,6 +57,7 @@ import {
   cancelActionRequired,
   createNotification
 } from '../utils/notificationEngine';
+import HairlineEmptyState from './HairlineEmptyState';
 
 export default function POCreation({ currentUser = {}, permissions = null }) {
   const { companyProfile } = useCompanyProfile();
@@ -1309,8 +1310,12 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               </tr>
             ) : filteredOrders.length === 0 ? (
               <tr>
-                <td colSpan={6} className="p-8 text-center text-slate-400 text-sm">
-                  {isAr ? 'لا توجد أوامر شراء مطابقة للبحث.' : 'No purchase orders found.'}
+                <td colSpan={6} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد أوامر شراء مطابقة للبحث.' : 'No purchase orders found.'}
+                  />
                 </td>
               </tr>
             ) : (

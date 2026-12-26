@@ -74,6 +74,7 @@ import {
 import { exportSheetsToXlsx, readXlsxBufferToRows } from '../utils/excelWorkbook';
 import { useNotification } from '../context/NotificationContext';
 import { createActionRequired, completeActionRequired } from '../utils/notificationEngine';
+import HairlineEmptyState from './HairlineEmptyState';
 
 // 5-Priority Hierarchical Sorting Helper: Warehouse -> Category -> Item -> Variant -> Lot
 const sortStockCountLines = (lines = []) => {
@@ -1418,8 +1419,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                 </tr>
               ) : sessions.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400">
-                    {isAr ? 'لا توجد دورات جرد' : 'No count sessions'}
+                  <td colSpan={7} className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={isAr ? 'لا توجد دورات جرد' : 'No count sessions'}
+                    />
                   </td>
                 </tr>
               ) : (
@@ -1754,8 +1759,15 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               <tbody className="divide-y divide-slate-100">
                 {filteredSessionLines.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="p-8 text-center text-slate-400">
-                      {isAr ? 'لا توجد بنود مطابقة' : 'No matching lines'}
+                    <td
+                      colSpan={7 + (isGeneralAdmin && activeSession.status !== 'done' ? 1 : 0) + (canViewPrices ? 1 : 0)}
+                      className="p-4"
+                    >
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد بنود مطابقة' : 'No matching lines'}
+                      />
                     </td>
                   </tr>
                 ) : (

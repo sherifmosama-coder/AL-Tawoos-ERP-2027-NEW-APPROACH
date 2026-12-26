@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { db, functions } from '../firebase';
 import PeacockLoader from './PeacockLoader';
+import HairlineEmptyState from './HairlineEmptyState';
 import FilterToggleButton from './FilterToggleButton';
 
 const MODULE_BADGES = {
@@ -315,8 +316,17 @@ export default function AuditLogsHub({ isAr = false }) {
             <PeacockLoader size="md" text={isAr ? 'جاري تحميل سجل التدقيق...' : 'Loading audit logs...'} />
           </div>
         ) : filteredLogs.length === 0 ? (
-          <div className="p-10 text-center text-xs text-slate-500 font-bold">
-            {isAr ? 'لا توجد سجلات تطابق معايير البحث الحالية.' : 'No audit logs match your current filters.'}
+          <div className="p-4">
+            <HairlineEmptyState
+              compact
+              isAr={isAr}
+              title={isAr ? 'لا توجد سجلات مطابقة' : 'No matching audit logs'}
+              subtitle={
+                isAr
+                  ? 'لا توجد سجلات تطابق معايير البحث الحالية.'
+                  : 'No audit logs match your current filters.'
+              }
+            />
           </div>
         ) : (
           <div className="divide-y divide-slate-100 max-h-[600px] overflow-y-auto">

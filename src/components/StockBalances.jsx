@@ -52,6 +52,7 @@ import StockThresholdsTab from './StockThresholdsTab';
 import FilterToggleButton from './FilterToggleButton';
 import { buildLiveStockMatrix } from '../utils/stockResolver';
 import { matchWarehouse, getWarehouseDisplayName } from '../utils/warehouseClassifier';
+import HairlineEmptyState from './HairlineEmptyState';
 
 const CATEGORIES = [
   { id: 1, base: 100, nameAr: '١- عبوات بلاستيكية', nameEn: '1- Primary Containers (Plastic)' },
@@ -1158,8 +1159,12 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                 </tr>
               ) : filteredConsolidatedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-8 text-center text-slate-400">
-                    {isAr ? 'لا توجد خامات مطابقة لشروط البحث والفلاتر.' : 'No items match the selected filters.'}
+                  <td colSpan={canViewPrices ? 6 : 5} className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={isAr ? 'لا توجد خامات مطابقة لشروط البحث والفلاتر.' : 'No items match the selected filters.'}
+                    />
                   </td>
                 </tr>
               ) : (
@@ -1415,8 +1420,12 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
               <tbody className="divide-y divide-slate-100">
                 {filteredLotsList.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-8 text-center text-slate-400">
-                      {isAr ? 'لا توجد لوطات أو أرصدة موجبة في المستودع المحدد.' : 'No active lots found in this warehouse.'}
+                    <td colSpan={canViewPrices ? 7 : 5} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد لوطات أو أرصدة موجبة في المستودع المحدد.' : 'No active lots found in this warehouse.'}
+                      />
                     </td>
                   </tr>
                 ) : (
@@ -1511,8 +1520,12 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                 </tr>
               ) : filteredLotsList.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-8 text-center text-slate-400">
-                    {isAr ? 'لا توجد لوطات نشطة مطابقة للبحث.' : 'No active lots found.'}
+                  <td colSpan={canViewPrices ? 8 : 6} className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={isAr ? 'لا توجد لوطات نشطة مطابقة للبحث.' : 'No active lots found.'}
+                    />
                   </td>
                 </tr>
               ) : (
@@ -2077,22 +2090,18 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
 
                       {filteredKardexLedger.length === 0 ? (
                         <tr>
-                          <td colSpan={9} className="p-10 text-center text-slate-400 space-y-2">
-                            <div className="text-base font-bold text-slate-600">
-                              {activeFilterCount > 0
-                                ? (isAr ? 'لا توجد حركات مسجلة تطابق الفلاتر المحددة.' : 'No recorded transactions match active filters.')
-                                : (isAr ? 'لا توجد حركات مسجلة لهذا الصنف حتى الآن.' : 'No recorded transactions for this item.')}
-                            </div>
-                            {activeFilterCount > 0 && (
-                              <button
-                                type="button"
-                                onClick={handleResetKardexFilters}
-                                className="px-3 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl text-xs font-bold border border-indigo-200 transition cursor-pointer"
-                                title={isAr ? 'إلغاء كافة الفلاتر وتوسيع النطاق' : 'Clear Filters & Show All'}
-                              >
-                                {isAr ? 'مسح الفلاتر' : 'Clear Filters'}
-                              </button>
-                            )}
+                          <td colSpan={9} className="p-4">
+                            <HairlineEmptyState
+                              compact
+                              isAr={isAr}
+                              title={
+                                activeFilterCount > 0
+                                  ? (isAr ? 'لا توجد حركات مسجلة تطابق الفلاتر المحددة.' : 'No recorded transactions match active filters.')
+                                  : (isAr ? 'لا توجد حركات مسجلة لهذا الصنف حتى الآن.' : 'No recorded transactions for this item.')
+                              }
+                              actionLabel={activeFilterCount > 0 ? (isAr ? 'مسح الفلاتر' : 'Clear Filters') : ''}
+                              onAction={activeFilterCount > 0 ? handleResetKardexFilters : null}
+                            />
                           </td>
                         </tr>
                       ) : (
@@ -2619,8 +2628,12 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
 
                 {filteredKardexLedger.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="p-6 text-center text-slate-400">
-                      {isAr ? 'لا توجد حركات مسجلة ضمن النطاق الزمني المحدد.' : 'No movements recorded in this period.'}
+                    <td colSpan={9} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد حركات مسجلة ضمن النطاق الزمني المحدد.' : 'No movements recorded in this period.'}
+                      />
                     </td>
                   </tr>
                 ) : (

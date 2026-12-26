@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import {
   collection,
@@ -337,17 +338,15 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
 
       {/* Departments Grid */}
       {filteredDepartments.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-dashed border-slate-300 p-10 text-center space-y-3">
-          <Building2 className="w-10 h-10 text-slate-300 mx-auto" />
-          <div
-            className="text-sm font-black text-slate-700"
-            title={isAr
+        <HairlineEmptyState
+          isAr={isAr}
+          title={isAr ? 'لا توجد أقسام' : 'No departments'}
+          subtitle={
+            isAr
               ? 'اضغط على "تأسيس افتراضي" لإنشاء الأقسام الأساسية فوراً، أو أضف قسماً مخصصاً.'
-              : 'Click "Seed" to initialize the core organizational departments, or create a custom one.'}
-          >
-            {isAr ? 'لا توجد أقسام' : 'No departments'}
-          </div>
-        </div>
+              : 'Click "Seed" to initialize the core organizational departments, or create a custom one.'
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredDepartments.map((dept) => {

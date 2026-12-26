@@ -61,6 +61,7 @@ import {
   getWarehouseDisplayName,
   matchWarehouse
 } from '../utils/warehouseClassifier';
+import HairlineEmptyState from './HairlineEmptyState';
 
 export default function FloorLiquidStorage({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
@@ -2301,24 +2302,12 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
         </div>
 
         {activeTanksList.length === 0 ? (
-          <div
-            className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300 space-y-2"
-            title={
-              isAr
-                ? 'عند إكمال ضخ تانك جديد من تبويب #liquid_tanks، سيظهر آلياً في هذا الحوض.'
-                : 'Pumping a tank in #liquid_tanks will automatically enter it into this active pool.'
-            }
-          >
-            <Waves className="h-8 w-8 text-slate-400 mx-auto" />
-            <h4 className="font-bold text-sm text-slate-700">
-              {isAr ? 'لا توجد تانكات' : 'No Active Tanks'}
-            </h4>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              {isAr
-                ? 'تظهر تلقائياً عند الضخ'
-                : 'Appear automatically when pumped'}
-            </p>
-          </div>
+          <HairlineEmptyState
+            compact
+            isAr={isAr}
+            title={isAr ? 'لا توجد تانكات' : 'No Active Tanks'}
+            subtitle={isAr ? 'تظهر تلقائياً عند الضخ' : 'Appear automatically when pumped'}
+          />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {activeTanksList.map((tank, idx) => {
@@ -2556,9 +2545,11 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
 
         {/* Tanks Outflow Table */}
         {lifecycleTanks.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-xs italic bg-slate-50 rounded-2xl">
-            {isAr ? 'لا توجد تانكات' : 'No tanks'}
-          </div>
+          <HairlineEmptyState
+            compact
+            isAr={isAr}
+            title={isAr ? 'لا توجد تانكات' : 'No tanks'}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-start border-collapse text-xs">

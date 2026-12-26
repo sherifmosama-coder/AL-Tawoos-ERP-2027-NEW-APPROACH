@@ -36,6 +36,7 @@ import { db, functions } from '../firebase';
 import { openOrArchiveEtaPdf } from '../utils/etaPdfArchiveClient';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import PeacockLoader from './PeacockLoader';
+import HairlineEmptyState from './HairlineEmptyState';
 import CopyableCode from './CopyableCode';
 import ClientProfileModal from './ClientProfileModal';
 import InvoicePreviewModal from './invoicing/InvoicePreviewModal';
@@ -1450,32 +1451,31 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
           {/* Issued Documents List (Ordered Strictly by Sequence Descending) */}
           {filteredIssuedDocs.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
-              <Receipt className="w-10 h-10 text-slate-300 mx-auto" />
-              <div className="text-sm font-black text-slate-700">
-                {isTaxIssuedView
-                  ? isAr
-                    ? 'لا توجد فواتير ضريبية'
-                    : 'No tax invoices'
-                  : isAr
-                    ? 'لا توجد إذون تسليم'
-                    : 'No delivery notes'}
-              </div>
-              {pendingStatusCounts.ready_to_invoice > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setActiveSubTab('pending')}
-                  title={isAr ? 'الانتقال إلى الأوامر الجاهزة للإصدار' : 'View orders ready to invoice'}
-                  className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer shadow-xs"
-                >
-                  <ClipboardList className="w-3.5 h-3.5" />
-                  <span>
-                    {isAr
+            <div className="bg-white rounded-2xl border border-slate-200 p-6">
+              <HairlineEmptyState
+                isAr={isAr}
+                title={
+                  isTaxIssuedView
+                    ? isAr
+                      ? 'لا توجد فواتير ضريبية'
+                      : 'No tax invoices'
+                    : isAr
+                      ? 'لا توجد إذون تسليم'
+                      : 'No delivery notes'
+                }
+                actionLabel={
+                  pendingStatusCounts.ready_to_invoice > 0
+                    ? isAr
                       ? `جاهز للإصدار (${pendingStatusCounts.ready_to_invoice})`
-                      : `Ready Queue (${pendingStatusCounts.ready_to_invoice})`}
-                  </span>
-                </button>
-              )}
+                      : `Ready Queue (${pendingStatusCounts.ready_to_invoice})`
+                    : ''
+                }
+                onAction={
+                  pendingStatusCounts.ready_to_invoice > 0
+                    ? () => setActiveSubTab('pending')
+                    : null
+                }
+              />
             </div>
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
@@ -2677,24 +2677,23 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
           {/* Pending Issuance Order Cards */}
           {filteredPendingEntries.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
-              <ClipboardList className="w-10 h-10 text-slate-300 mx-auto" />
-              <div className="text-sm font-black text-slate-700">
-                {isAr
-                  ? 'لا توجد أوامر بانتظار الإصدار'
-                  : 'No orders pending issuance'}
-              </div>
-              {!globalSearch && (
-                <button
-                  type="button"
-                  onClick={() => setGlobalSearch(true)}
-                  title={isAr ? 'البحث عبر جميع الأوامر والتواريخ' : 'Search across all orders and dates'}
-                  className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-50 text-sky-800 border border-sky-200 text-xs font-bold hover:bg-sky-100 cursor-pointer"
-                >
-                  <Globe className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'بحث شامل' : 'Global Search'}</span>
-                </button>
-              )}
+            <div className="bg-white rounded-2xl border border-slate-200 p-6">
+              <HairlineEmptyState
+                isAr={isAr}
+                title={
+                  isAr
+                    ? 'لا توجد أوامر بانتظار الإصدار'
+                    : 'No orders pending issuance'
+                }
+                actionLabel={
+                  !globalSearch
+                    ? isAr
+                      ? 'بحث شامل'
+                      : 'Global Search'
+                    : ''
+                }
+                onAction={!globalSearch ? () => setGlobalSearch(true) : null}
+              />
             </div>
           ) : (
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">

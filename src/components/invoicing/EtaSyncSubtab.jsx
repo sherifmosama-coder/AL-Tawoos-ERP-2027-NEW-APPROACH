@@ -31,6 +31,7 @@ import {
 import AnchoredPortalPopover from './AnchoredPortalPopover';
 import FilterToggleButton from '../FilterToggleButton';
 import PeacockLoader from '../PeacockLoader';
+import HairlineEmptyState from '../HairlineEmptyState';
 import SearchableSelect from '../SearchableSelect';
 import { db, functions } from '../../firebase';
 import { openOrArchiveEtaPdf } from '../../utils/etaPdfArchiveClient';
@@ -1249,8 +1250,16 @@ export default function EtaSyncSubtab({
       {/* ERP Tax Documents Alignment Table (Aligned with Tax Documents Issued) */}
       {categoryFilter !== 'portal_only' && (
         filteredErpEntries.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs font-bold text-slate-400">
-            {isAr ? 'لا توجد فواتير ضريبية مطابقة لهذا الفلتر.' : 'No tax invoices match this ETA alignment filter.'}
+          <div className="bg-white rounded-2xl border border-slate-200 p-6">
+            <HairlineEmptyState
+              compact
+              isAr={isAr}
+              title={
+                isAr
+                  ? 'لا توجد فواتير ضريبية مطابقة لهذا الفلتر.'
+                  : 'No tax invoices match this ETA alignment filter.'
+              }
+            />
           </div>
         ) : (
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">

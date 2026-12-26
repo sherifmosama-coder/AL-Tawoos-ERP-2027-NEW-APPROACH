@@ -36,6 +36,7 @@ import {
 } from '../utils/lowStockThresholds';
 import { syncLowStockAlertsToFirestore } from '../utils/lowStockAlertSync';
 import { resolveItemAllowFractions, formatQuantity } from '../utils/stockResolver';
+import HairlineEmptyState from './HairlineEmptyState';
 
 function SeverityBadge({ severity, isAr }) {
   const meta = LOW_STOCK_LEVELS[severity] || LOW_STOCK_LEVELS.healthy;
@@ -964,8 +965,12 @@ export default function StockThresholdsTab({
 
               {filteredItems.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-500 font-semibold">
-                    {isAr ? 'لا توجد أصناف مطابقة للفلاتر الحالية' : 'No items match the current filters'}
+                  <td colSpan={8} className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={isAr ? 'لا توجد أصناف مطابقة للفلاتر الحالية' : 'No items match the current filters'}
+                    />
                   </td>
                 </tr>
               )}

@@ -118,6 +118,7 @@ import {
 } from '../utils/thermalLabelGenerator';
 import { generateQRCodeDataURL } from '../utils/qrCodeGenerator';
 import BatchRangeDisplay from './BatchRangeDisplay';
+import HairlineEmptyState from './HairlineEmptyState';
 import PalletThermalPrintModal, { markPalletsAsPrintedInDb } from './PalletThermalPrintModal';
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
@@ -9108,9 +9109,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const renderEraOrdersTable = (ordersList, emptyMessage) => {
     if (!ordersList || ordersList.length === 0) {
       return (
-        <div className="p-8 bg-slate-50 border border-slate-200 rounded-2xl text-center text-xs text-slate-400">
-          {emptyMessage || (isAr ? 'لا توجد أوامر تشغيل في هذا القسم.' : 'No work orders in this section.')}
-        </div>
+        <HairlineEmptyState
+          compact
+          isAr={isAr}
+          title={emptyMessage || (isAr ? 'لا توجد أوامر تشغيل في هذا القسم.' : 'No work orders in this section.')}
+        />
       );
     }
 
@@ -11815,12 +11818,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             </div>
 
             {groupedStagedPallets.length === 0 ? (
-              <div className="p-10 text-center text-slate-400 space-y-2">
-                <Boxes className="h-10 w-10 mx-auto text-slate-300 opacity-60" />
-                <p className="text-xs font-semibold">
-                  {isAr ? 'لا توجد بالتات تامة بالصالة' : 'No finished pallets staged on floor'}
-                </p>
-              </div>
+              <HairlineEmptyState
+                compact
+                isAr={isAr}
+                title={isAr ? 'لا توجد بالتات تامة بالصالة' : 'No finished pallets staged on floor'}
+              />
             ) : (
               <div className="space-y-4">
                 {groupedStagedPallets.map((group) => {
@@ -12160,12 +12162,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             </div>
 
             {activeStagedFloorMaterials.length === 0 ? (
-              <div className="p-10 text-center text-slate-400 space-y-2">
-                <CheckCircle2 className="h-10 w-10 mx-auto text-emerald-400 opacity-60" />
-                <p className="text-xs font-semibold">
-                  {isAr ? 'لا توجد خامات تالفة أو هوالك متراكمة بالصالة حالياً.' : 'No materials currently staged on floor.'}
-                </p>
-              </div>
+              <HairlineEmptyState
+                compact
+                isAr={isAr}
+                title={isAr ? 'لا توجد خامات تالفة أو هوالك متراكمة بالصالة حالياً.' : 'No materials currently staged on floor.'}
+              />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {activeStagedFloorMaterials.map((m) => {
@@ -16084,9 +16085,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
             {/* Grouped by Target Warehouse */}
             {activeStagedFloorMaterials.length === 0 ? (
-              <div className="p-10 text-center text-slate-400 text-xs">
-                {isAr ? 'لا توجد أي خامات متراكمة بالصالة حالياً.' : 'No materials currently staged on floor.'}
-              </div>
+              <HairlineEmptyState
+                compact
+                isAr={isAr}
+                title={isAr ? 'لا توجد أي خامات متراكمة بالصالة حالياً.' : 'No materials currently staged on floor.'}
+              />
             ) : (
               <div className="space-y-4">
                 {Array.from(new Set(activeStagedFloorMaterials.map((m) => m.targetWarehouseId))).map((whId) => {

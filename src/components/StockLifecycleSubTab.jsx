@@ -43,6 +43,7 @@ import FilterToggleButton from './FilterToggleButton';
 import { isUsableWarehouse, matchWarehouse, getWarehouseDisplayName } from '../utils/warehouseClassifier';
 import { resolveItemOrLotCost } from '../utils/stockResolver';
 import { useNotification } from '../context/NotificationContext';
+import HairlineEmptyState from './HairlineEmptyState';
 
 export default function StockLifecycleSubTab({
   itemsMaster = [],
@@ -1646,10 +1647,15 @@ export default function StockLifecycleSubTab({
                       ? 7 + activeWarehousesForColumns.length * 2 + (canViewTotals ? 3 : 2) + 1 + (canViewPrices ? 1 : 0) + 2
                       : 12 + (canViewPrices ? 1 : 0)
                   }
-                  className="p-8 text-center text-slate-400 italic"
+                  className="p-4"
                 >
-                  <Boxes className="h-8 w-8 mx-auto text-slate-300 mb-2" />
-                  <span>{isAr ? 'لا توجد حركات مطابقة لمعايير البحث والتصفية المحددة.' : 'No transactions matching active filter criteria.'}</span>
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد حركات مطابقة لمعايير البحث والتصفية المحددة.' : 'No transactions matching active filter criteria.'}
+                    actionLabel={isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
+                    onAction={handleResetFilters}
+                  />
                 </td>
               </tr>
             ) : (

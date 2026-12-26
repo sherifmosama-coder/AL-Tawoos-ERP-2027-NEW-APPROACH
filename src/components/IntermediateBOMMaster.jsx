@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -1026,8 +1027,12 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
               </tr>
             ) : filteredRecipes.length === 0 ? (
               <tr>
-                <td colSpan={8} className="p-8 text-center text-slate-400">
-                  {isAr ? 'لا توجد تركيبات وسيطة مسجلة مطابقة للبحث.' : 'No intermediate recipes found.'}
+                <td colSpan={8} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد تركيبات وسيطة مسجلة مطابقة للبحث.' : 'No intermediate recipes found.'}
+                  />
                 </td>
               </tr>
             ) : (

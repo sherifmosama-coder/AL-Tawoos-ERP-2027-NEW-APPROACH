@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import HairlineEmptyState from './HairlineEmptyState';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   collection,
@@ -2149,10 +2150,12 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   <tbody className="divide-y divide-slate-100">
                     {supplierPaymentsFeed.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="p-10 text-center text-slate-400 font-semibold">
-                          {isAr
-                            ? 'لا توجد دفعات موردين مسجلة.'
-                            : 'No supplier payments found.'}
+                        <td colSpan={9} className="p-4">
+                          <HairlineEmptyState
+                            compact
+                            isAr={isAr}
+                            title={isAr ? 'لا توجد دفعات موردين مسجلة.' : 'No supplier payments found.'}
+                          />
                         </td>
                       </tr>
                     ) : (
@@ -2396,10 +2399,12 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 <tbody className="divide-y divide-slate-100">
                   {filteredRecords.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="p-10 text-center text-slate-400 font-semibold">
-                        {isAr
-                          ? 'لا توجد سجلات مطابقة.'
-                          : 'No matching due records.'}
+                      <td colSpan={canViewPrices && canViewTotals ? 11 : 8} className="p-4">
+                        <HairlineEmptyState
+                          compact
+                          isAr={isAr}
+                          title={isAr ? 'لا توجد سجلات مطابقة.' : 'No matching due records.'}
+                        />
                       </td>
                     </tr>
                   ) : (

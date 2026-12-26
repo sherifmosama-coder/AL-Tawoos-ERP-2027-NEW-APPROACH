@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import RowActionMenu from './RowActionMenu';
 import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
+import HairlineEmptyState from './HairlineEmptyState';
 import {
   Users,
   Wallet,
@@ -2298,13 +2299,12 @@ export default function CustodiesAdvancesMaster({
                   <tbody className="divide-y divide-slate-100">
                     {filteredAllRecords.length === 0 ? (
                       <tr>
-                        <td colSpan="10" className="py-14 text-center text-slate-400">
-                          <div className="flex flex-col items-center justify-center gap-2">
-                            <FileSpreadsheet className="h-8 w-8 text-slate-300" />
-                            <span className="font-bold">
-                              {isAr ? 'لا توجد سجلات عهد أو سلف مطابقة لمعايير البحث' : 'No matching custody or advance records found'}
-                            </span>
-                          </div>
+                        <td colSpan={10} className="p-4">
+                          <HairlineEmptyState
+                            compact
+                            isAr={isAr}
+                            title={isAr ? 'لا توجد سجلات عهد أو سلف مطابقة لمعايير البحث' : 'No matching custody or advance records found'}
+                          />
                         </td>
                       </tr>
                     ) : (
@@ -2634,8 +2634,12 @@ export default function CustodiesAdvancesMaster({
               <tbody className="divide-y divide-slate-100">
                 {filteredRecords.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="py-12 text-center text-slate-400">
-                      {isAr ? 'لا توجد عهد أو سلف مسجلة حالياً' : 'No custodies or advances currently recorded'}
+                    <td colSpan={6} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد عهد أو سلف مسجلة حالياً' : 'No custodies or advances currently recorded'}
+                      />
                     </td>
                   </tr>
                 ) : (
@@ -2729,8 +2733,12 @@ export default function CustodiesAdvancesMaster({
               <tbody className="divide-y divide-slate-100">
                 {filteredCustodies.length === 0 ? (
                   <tr>
-                    <td colSpan="8" className="py-12 text-center text-slate-400">
-                      {isAr ? 'لا توجد عهد مفتوحة مطابقة للبحث' : 'No matching open custodies found'}
+                    <td colSpan={8} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد عهد مفتوحة مطابقة للبحث' : 'No matching open custodies found'}
+                      />
                     </td>
                   </tr>
                 ) : (
@@ -2869,8 +2877,12 @@ export default function CustodiesAdvancesMaster({
               <tbody className="divide-y divide-slate-100">
                 {filteredDeductions.length === 0 ? (
                   <tr>
-                    <td colSpan="8" className="py-12 text-center text-slate-400">
-                      {isAr ? 'لا توجد أقساط مجدولة' : 'No scheduled installments'}
+                    <td colSpan={8} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد أقساط مجدولة' : 'No scheduled installments'}
+                      />
                     </td>
                   </tr>
                 ) : (
@@ -3015,8 +3027,12 @@ export default function CustodiesAdvancesMaster({
               <tbody className="divide-y divide-slate-100">
                 {filteredDrafts.length === 0 ? (
                   <tr>
-                    <td colSpan="7" className="py-12 text-center text-slate-400">
-                      {isAr ? 'لا توجد مسودات معلقة' : 'No pending drafts'}
+                    <td colSpan={7} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا توجد مسودات معلقة' : 'No pending drafts'}
+                      />
                     </td>
                   </tr>
                 ) : (

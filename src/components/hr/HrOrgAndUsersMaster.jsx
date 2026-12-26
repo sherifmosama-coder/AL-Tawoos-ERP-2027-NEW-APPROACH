@@ -19,6 +19,7 @@ import { httpsCallable } from 'firebase/functions';
 import { useNotification } from '../../context/NotificationContext';
 import FolderTabs from '../FolderTabs';
 import FilterToggleButton from '../FilterToggleButton';
+import HairlineEmptyState from '../HairlineEmptyState';
 import SearchableSelect from '../SearchableSelect';
 import ScopedPermissionMatrixModal from '../ScopedPermissionMatrixModal';
 import SmartOrgChartModal from './SmartOrgChartModal';
@@ -431,12 +432,17 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                   })}
                   {filteredEmployees.length === 0 && (
                     <tr>
-                      <td
-                        colSpan={4}
-                        className="py-10 text-center text-slate-400 font-bold text-xs"
-                        title={isAr ? 'لا يوجد موظفون مطابقون لمعايير البحث' : 'No matching employees found'}
-                      >
-                        {isAr ? 'لا توجد نتائج' : 'No Results'}
+                      <td colSpan={4} className="p-4">
+                        <HairlineEmptyState
+                          compact
+                          isAr={isAr}
+                          title={isAr ? 'لا توجد نتائج' : 'No Results'}
+                          subtitle={
+                            isAr
+                              ? 'لا يوجد موظفون مطابقون لمعايير البحث'
+                              : 'No matching employees found'
+                          }
+                        />
                       </td>
                     </tr>
                   )}
@@ -519,12 +525,17 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                   })}
                   {systemUsersList.length === 0 && (
                     <tr>
-                      <td
-                        colSpan={4}
-                        className="py-8 text-center text-slate-400 font-bold"
-                        title={isAr ? 'لا يوجد مستخدمو نظام مسجلون' : 'No app users found'}
-                      >
-                        {isAr ? 'لا يوجد مستخدمون' : 'No Users'}
+                      <td colSpan={4} className="p-4">
+                        <HairlineEmptyState
+                          compact
+                          isAr={isAr}
+                          title={isAr ? 'لا يوجد مستخدمون' : 'No Users'}
+                          subtitle={
+                            isAr
+                              ? 'لا يوجد مستخدمو نظام مسجلون'
+                              : 'No app users found'
+                          }
+                        />
                       </td>
                     </tr>
                   )}

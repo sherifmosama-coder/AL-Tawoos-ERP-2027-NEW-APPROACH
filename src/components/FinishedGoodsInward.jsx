@@ -61,6 +61,7 @@ import {
   resolveDisplayPackingOptionLabel,
   isBannedDefaultPackingLabel,
 } from '../utils/packingOptionUtils';
+import HairlineEmptyState from './HairlineEmptyState';
 
 export default function FinishedGoodsInward({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
@@ -1582,19 +1583,17 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
         )}
 
         {pendingInwardPallets.length === 0 ? (
-          <div
-            className="p-6 text-center text-amber-900/60 bg-white/60 rounded-2xl border border-amber-200/60 space-y-1"
-            title={
+          <HairlineEmptyState
+            compact
+            isAr={isAr}
+            title={isAr ? 'كل البالتات مستلمة' : 'All Pallets Verified'}
+            subtitle={
               isAr
                 ? 'تم استلام واعتماد كافة باليتات المنتج التام الواردة بنجاح.'
                 : 'All inbound finished goods pallets have been verified.'
             }
-          >
-            <CheckCircle2 className="h-7 w-7 mx-auto text-emerald-600 opacity-80" />
-            <p className="text-xs font-bold">
-              {isAr ? 'كل البالتات مستلمة' : 'All Pallets Verified'}
-            </p>
-          </div>
+            className="bg-white/75 border-amber-200/80"
+          />
         ) : (
           /* Dense Responsive Grid of Mini-Cards (larger touch targets in Mobile Gate mode) */
           <div className={isMobileGateMode ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5'}>
@@ -1891,19 +1890,16 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
 
         {/* 3-Level Grouped Tabular Ledger View */}
         {groupedAcceptedPallets.length === 0 ? (
-          <div
-            className="p-12 text-center text-slate-400 space-y-2"
-            title={
+          <HairlineEmptyState
+            compact
+            isAr={isAr}
+            title={isAr ? 'لا توجد بالتات' : 'No Pallets Found'}
+            subtitle={
               isAr
                 ? 'لا توجد بالتات مستلمة تطابق معايير البحث الحالية.'
                 : 'No received pallets match the current search filters.'
             }
-          >
-            <Boxes className="h-10 w-10 mx-auto text-slate-300 opacity-60" />
-            <p className="text-xs font-semibold">
-              {isAr ? 'لا توجد بالتات' : 'No Pallets Found'}
-            </p>
-          </div>
+          />
         ) : (
           <div className="space-y-5">
             {groupedAcceptedPallets.map((dateGroup) => {

@@ -32,6 +32,7 @@ import BackupRestoreHub from './admin/BackupRestoreHub';
 import FactoryResetHub from './admin/FactoryResetHub';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal';
 import PeacockLoader from './PeacockLoader';
+import HairlineEmptyState from './HairlineEmptyState';
 import FilterToggleButton from './FilterToggleButton';
 import {
   Plus,
@@ -2221,7 +2222,25 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredUsers.map((u) => (
+                {filteredUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="p-4">
+                      <HairlineEmptyState
+                        compact
+                        isAr={isAr}
+                        title={isAr ? 'لا يوجد مستخدمون مطابقون' : 'No matching users'}
+                        subtitle={
+                          isAr
+                            ? 'جرّب تعديل البحث أو أضف مستخدماً جديداً.'
+                            : 'Try adjusting your search or add a new user.'
+                        }
+                        actionLabel={isAr ? 'تعريف مستخدم جديد' : 'Add New User'}
+                        onAction={handleOpenCreateUser}
+                      />
+                    </td>
+                  </tr>
+                ) : (
+                  filteredUsers.map((u) => (
                   <tr key={u.id} className="hover:bg-slate-50/70 transition">
                     <td className="p-3">
                       <div className="font-bold text-slate-900">{isAr ? u.nameAr : (u.name || u.nameAr)}</div>
@@ -2298,7 +2317,8 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                       </div>
                     </td>
                   </tr>
-                ))}
+                ))
+                )}
               </tbody>
             </table>
           </div>
@@ -3152,8 +3172,24 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                     <tbody className="divide-y divide-slate-100">
                       {visibleRowsWithMeta.length === 0 ? (
                         <tr>
-                          <td colSpan={Object.keys(importedRows[0]).length + 2} className="p-8 text-center text-slate-400">
-                            {isAr ? 'لا توجد صفوف تطابق الفلتر المحدد.' : 'No rows match the selected filter.'}
+                          <td
+                            colSpan={
+                              Object.keys(importedRows[0]).filter((k) => !k.startsWith('_')).length +
+                              2 +
+                              (selectedImportTabKey === 'suppliers' ? 1 : 0)
+                            }
+                            className="p-4"
+                          >
+                            <HairlineEmptyState
+                              compact
+                              isAr={isAr}
+                              title={isAr ? 'لا توجد صفوف مطابقة' : 'No matching rows'}
+                              subtitle={
+                                isAr
+                                  ? 'لا توجد صفوف تطابق الفلتر المحدد.'
+                                  : 'No rows match the selected filter.'
+                              }
+                            />
                           </td>
                         </tr>
                       ) : (

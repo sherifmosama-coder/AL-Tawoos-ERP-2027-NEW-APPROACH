@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
+import HairlineEmptyState from '../HairlineEmptyState';
 import {
   Plus,
   Sparkles,
@@ -754,10 +755,17 @@ export default function BankTransactionsJournal({
 
               {filteredTxs.length === 0 && !isAddingInline ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-slate-400 font-bold text-xs">
-                    {isAr
-                      ? 'لا توجد حركات بنكية مسجلة مطابقة للفلاتر الحالية. اضغط "+ سطر سريع" أو "+ قيد بنكي كامل" للبدء.'
-                      : 'No bank transactions match the active filters. Click "+ Quick Row" or "+ Full Entry" to record one.'}
+                  <td colSpan={6} className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={isAr ? 'لا توجد حركات بنكية مطابقة' : 'No matching bank transactions'}
+                      subtitle={
+                        isAr
+                          ? 'لا توجد حركات بنكية مسجلة مطابقة للفلاتر الحالية. اضغط "+ سطر سريع" أو "+ قيد بنكي كامل" للبدء.'
+                          : 'No bank transactions match the active filters. Click "+ Quick Row" or "+ Full Entry" to record one.'
+                      }
+                    />
                   </td>
                 </tr>
               ) : (

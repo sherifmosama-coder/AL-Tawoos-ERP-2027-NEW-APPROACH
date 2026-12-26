@@ -9,7 +9,8 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { Download, Upload, Save, Coins } from 'lucide-react';
+import { Download, Upload, Save } from 'lucide-react';
+import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
@@ -353,13 +354,12 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
 
       {/* Safes Denomination Table */}
       {safes.length === 0 ? (
-        <div
-          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
-          title={isAr ? 'لا توجد خزائن مضافة في البيانات الأساسية.' : 'No cash safes configured yet.'}
-        >
-          <Coins className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr ? 'لا توجد خزائن' : 'No Safes'}
-        </div>
+        <HairlineEmptyState
+          compact
+          isAr={isAr}
+          title={isAr ? 'لا توجد خزائن' : 'No Safes'}
+          subtitle={isAr ? 'لا توجد خزائن مضافة في البيانات الأساسية.' : 'No cash safes configured yet.'}
+        />
       ) : (
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-[11px] border-collapse">

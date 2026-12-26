@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { APP_ARCHITECTURE } from '../../config/appArchitecture';
 import PeacockLoader from '../PeacockLoader';
+import HairlineEmptyState from '../HairlineEmptyState';
 import {
   BACKUP_COLLECTIONS_REGISTRY,
   resolveDynamicEntityRelations,
@@ -596,8 +597,17 @@ export default function DatabaseInspectorHub({ isAr = true }) {
                     <PeacockLoader size="md" text={isAr ? 'جاري قراءة المستندات...' : 'Loading documents...'} />
                   </div>
                 ) : collectionDocs.length === 0 ? (
-                  <div className="p-8 text-center text-slate-400 text-xs italic">
-                    {isAr ? 'هذا الجدول فارغ حالياً ولا يحتوي على أي مستندات.' : 'This collection has no documents.'}
+                  <div className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={isAr ? 'هذا الجدول فارغ' : 'Empty collection'}
+                      subtitle={
+                        isAr
+                          ? 'هذا الجدول فارغ حالياً ولا يحتوي على أي مستندات.'
+                          : 'This collection has no documents.'
+                      }
+                    />
                   </div>
                 ) : (() => {
                   const filtered = collectionDocs.filter((d) => {

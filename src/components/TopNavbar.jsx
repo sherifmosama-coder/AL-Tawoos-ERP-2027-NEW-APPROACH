@@ -79,6 +79,7 @@ import {
 } from '../utils/notificationEngine';
 import { OPENING_BALANCE_TABS, toOpeningRouteTabId } from '../utils/openingBalancesSchema';
 import { syncFcmUserDevice, requestFcmPushPermission } from '../utils/fcmPushEngine';
+import { useNotification } from '../context/NotificationContext';
 
 // =========================================================================
 // MAIN TOP NAVBAR COMPONENT
@@ -103,6 +104,7 @@ export default function TopNavbar({
   recentTabs = [],
 }) {
   const { i18n } = useTranslation();
+  const { showAlert } = useNotification();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
 
@@ -804,11 +806,20 @@ export default function TopNavbar({
                                   type="button"
                                   onClick={async (e) => {
                                     e.stopPropagation();
-                                    await headerAlerts?.completeAction?.(
+                                    const res = await headerAlerts?.completeAction?.(
                                       act.actionType,
                                       act.docId,
-                                      isAr ? 'تم الإتمام يدوياً بواسطة المستخدم' : 'Manually resolved by user'
+                                      isAr ? 'تم الإتمام يدوياً بواسطة المستخدم' : 'Manually resolved by user',
+                                      act.id
                                     );
+                                    if (res && res.ok === false) {
+                                      showAlert({
+                                        variant: 'error',
+                                        message: isAr
+                                          ? `تعذر إغلاق الإجراء: ${res.error || 'خطأ غير معروف'}`
+                                          : `Could not complete action: ${res.error || 'Unknown error'}`,
+                                      });
+                                    }
                                   }}
                                   className="p-1 rounded-md bg-amber-100 hover:bg-emerald-600 hover:text-white text-amber-800 transition cursor-pointer flex items-center gap-0.5 text-[10px] font-bold shadow-2xs"
                                   title={isAr ? 'تحديد كمكتمل / إزالة من المعلق' : 'Mark as done / Unpin'}

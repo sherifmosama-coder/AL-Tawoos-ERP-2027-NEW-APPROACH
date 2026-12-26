@@ -469,8 +469,9 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
   }, [currentUser?.id, unreadNotifications]);
 
   const handleCompleteAction = useCallback(
-    async (actionType, docId, resolutionNote) => {
-      await completeActionRequired({
+    async (actionType, docId, resolutionNote, actionId = '') => {
+      return completeActionRequired({
+        actionId,
         actionType,
         docId,
         completedBy: currentUser?.id,

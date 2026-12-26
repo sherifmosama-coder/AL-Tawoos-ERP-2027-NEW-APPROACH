@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import RowActionMenu from '../RowActionMenu';
+import HairlineEmptyState from '../HairlineEmptyState';
 import {
   AlertTriangle,
   ArrowRight,
@@ -1118,29 +1119,31 @@ export default function BankStatementsWorkspace({
         </div>
 
         {accountStatements.length === 0 ? (
-          <div className="p-8 text-center space-y-3">
-            <FileText className="h-8 w-8 text-slate-300 mx-auto" />
-            <div className="text-xs font-bold text-slate-400">
-              {isAr
-                ? 'لم يتم رفع أي كشوف حساب لهذا الحساب بعد.'
-                : 'No PDF statements uploaded for this account yet.'}
-            </div>
-            {canUploadStatements && (
-              <button
-                type="button"
-                onClick={() =>
-                  setUploadModalState({
-                    isOpen: true,
-                    editingStatement: null,
-                    seedDates: null,
-                  })
-                }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold cursor-pointer"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span>{isAr ? 'رفع أول كشف حساب PDF' : 'Upload First Statement PDF'}</span>
-              </button>
-            )}
+          <div className="p-4">
+            <HairlineEmptyState
+              compact
+              isAr={isAr}
+              title={
+                isAr
+                  ? 'لم يتم رفع أي كشوف حساب لهذا الحساب بعد.'
+                  : 'No PDF statements uploaded for this account yet.'
+              }
+              actionLabel={
+                canUploadStatements
+                  ? (isAr ? 'رفع أول كشف حساب PDF' : 'Upload First Statement PDF')
+                  : ''
+              }
+              onAction={
+                canUploadStatements
+                  ? () =>
+                      setUploadModalState({
+                        isOpen: true,
+                        editingStatement: null,
+                        seedDates: null,
+                      })
+                  : null
+              }
+            />
           </div>
         ) : (
           <div className="overflow-x-auto">

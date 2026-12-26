@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import PeacockLoader from './PeacockLoader';
+import HairlineEmptyState from './HairlineEmptyState';
 import CopyableCode from './CopyableCode';
 import FolderTabs from './FolderTabs';
 import CustomEventBuilderModal, { CustomEventSyntaxGuide } from './CustomEventBuilderModal';
@@ -1159,8 +1160,12 @@ export default function NotificationControlCenter({ currentUser }) {
                   <tbody className="divide-y divide-slate-100">
                     {filteredUsers.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="p-6 text-center text-slate-400 font-medium">
-                          {isAr ? 'لا توجد نتائج مطابقة' : 'No matching users'}
+                        <td colSpan={6} className="p-4">
+                          <HairlineEmptyState
+                            compact
+                            isAr={isAr}
+                            title={isAr ? 'لا توجد نتائج مطابقة' : 'No matching users'}
+                          />
                         </td>
                       </tr>
                     ) : (
@@ -1420,9 +1425,11 @@ export default function NotificationControlCenter({ currentUser }) {
             {/* Event Rows */}
             <div className="space-y-2.5">
               {filteredEvents.length === 0 ? (
-                <div className="py-10 text-center text-xs text-slate-400 font-medium">
-                  {isAr ? 'لا توجد أحداث مطابقة' : 'No matching workflow events'}
-                </div>
+                <HairlineEmptyState
+                  compact
+                  isAr={isAr}
+                  title={isAr ? 'لا توجد أحداث مطابقة' : 'No matching workflow events'}
+                />
               ) : (
                 filteredEvents.map((ev) => {
                   const rule = eventRoutingOverrides[ev.key] || {};

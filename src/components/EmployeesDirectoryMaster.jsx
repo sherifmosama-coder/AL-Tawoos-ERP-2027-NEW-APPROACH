@@ -48,6 +48,7 @@ import {
   getDefaultPasswordProvisionEmail,
 } from '../schemas/personnelSchema.js';
 import PeacockLoader from './PeacockLoader.jsx';
+import HairlineEmptyState from './HairlineEmptyState';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
 import EmployeeFullEditor from './hr/EmployeeFullEditor.jsx';
@@ -878,12 +879,17 @@ export default function EmployeesDirectoryMaster({
           <tbody className="divide-y divide-slate-100">
             {filteredEmployees.length === 0 ? (
               <tr>
-                <td
-                  colSpan={7}
-                  className="py-10 text-center text-slate-400 font-bold"
-                  title={isAr ? 'لا توجد سجلات مطابقة لمعايير البحث' : 'No matching personnel records'}
-                >
-                  {isAr ? 'لا توجد سجلات' : 'No Records'}
+                <td colSpan={7} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد سجلات' : 'No Records'}
+                    subtitle={
+                      isAr
+                        ? 'لا توجد سجلات مطابقة لمعايير البحث'
+                        : 'No matching personnel records'
+                    }
+                  />
                 </td>
               </tr>
             ) : (

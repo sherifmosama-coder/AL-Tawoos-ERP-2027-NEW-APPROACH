@@ -73,6 +73,7 @@ import {
   createNotification
 } from '../utils/notificationEngine';
 import { RowCommentButton } from './comments';
+import HairlineEmptyState from './HairlineEmptyState';
 
 export default function StockTransfers({ currentUser = {}, permissions = null }) {
   const { companyProfile } = useCompanyProfile();
@@ -1414,8 +1415,13 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
               </tr>
             ) : filteredTransfers.length === 0 ? (
               <tr>
-                <td colSpan={6} className="p-8 text-center text-slate-400" title={isAr ? 'لا توجد أذون تحويل مطابقة للبحث المحدد.' : 'No stock transfers found matching your filters.'}>
-                  {isAr ? 'لا توجد تحويلات' : 'No transfers found'}
+                <td colSpan={6} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد تحويلات' : 'No transfers found'}
+                    subtitle={isAr ? 'لا توجد أذون تحويل مطابقة للبحث المحدد.' : 'No stock transfers found matching your filters.'}
+                  />
                 </td>
               </tr>
             ) : (

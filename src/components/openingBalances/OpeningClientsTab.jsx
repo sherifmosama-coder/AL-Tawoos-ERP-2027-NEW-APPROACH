@@ -12,6 +12,7 @@ import {
 import { db } from '../../firebase';
 import { Plus, Trash2, Download, Upload, Save, Search, Users } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import HairlineEmptyState from '../HairlineEmptyState';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
@@ -559,16 +560,21 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
           <tbody className="divide-y divide-slate-100">
             {filteredRows.length === 0 ? (
               <tr>
-                <td
-                  colSpan={10}
-                  className="py-8 text-center text-slate-400 text-xs"
-                  title={
-                    isAr
-                      ? 'أضف فاتورة عميل مفتوحة أو دفعة مقدمة أو استورد من Excel'
-                      : 'Add an open client invoice, customer advance, or import from Excel'
-                  }
-                >
-                  {isAr ? 'لا توجد سجلات' : 'No entries yet'}
+                <td colSpan={10} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد سجلات' : 'No entries yet'}
+                    subtitle={
+                      isAr
+                        ? 'أضف فاتورة عميل مفتوحة أو دفعة مقدمة أو استورد من Excel'
+                        : 'Add an open client invoice, customer advance, or import from Excel'
+                    }
+                    actionLabel={!isLocked ? (isAr ? '+ فاتورة عميل' : '+ Client Invoice') : ''}
+                    onAction={!isLocked ? () => addRow('client_invoice') : null}
+                    secondaryLabel={!isLocked ? (isAr ? '+ دفعة مقدمة' : '+ Advance') : ''}
+                    onSecondary={!isLocked ? () => addRow('client_advance') : null}
+                  />
                 </td>
               </tr>
             ) : (

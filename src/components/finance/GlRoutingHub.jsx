@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import HairlineEmptyState from '../HairlineEmptyState';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
@@ -922,16 +923,21 @@ export default function GlRoutingHub({
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={6}
-                    className="py-12 text-center text-slate-500"
-                    title={subView === 'pending'
-                      ? (isAr ? 'لا توجد معاملات معلقة بانتظار التوجيه' : 'No pending unclassified transactions')
-                      : (isAr ? 'لا توجد معاملات مطابقة للفلاتر الحالية' : 'No transactions match the active filters')}
-                  >
-                    {subView === 'pending'
-                      ? (isAr ? 'لا توجد معاملات معلقة' : 'No pending items')
-                      : (isAr ? 'لا توجد نتائج مطابقة' : 'No matching results')}
+                  <td colSpan={6} className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={
+                        subView === 'pending'
+                          ? (isAr ? 'لا توجد معاملات معلقة' : 'No pending items')
+                          : (isAr ? 'لا توجد نتائج مطابقة' : 'No matching results')
+                      }
+                      subtitle={
+                        subView === 'pending'
+                          ? (isAr ? 'لا توجد معاملات معلقة بانتظار التوجيه' : 'No pending unclassified transactions')
+                          : (isAr ? 'لا توجد معاملات مطابقة للفلاتر الحالية' : 'No transactions match the active filters')
+                      }
+                    />
                   </td>
                 </tr>
               ) : (

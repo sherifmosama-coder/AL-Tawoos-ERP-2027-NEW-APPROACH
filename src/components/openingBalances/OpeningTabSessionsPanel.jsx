@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import RowActionMenu from '../RowActionMenu';
+import HairlineEmptyState from '../HairlineEmptyState';
 import CopyableCode from '../CopyableCode';
 import {
   collection,
@@ -850,16 +851,26 @@ export default function OpeningTabSessionsPanel({
             <tbody className="divide-y divide-slate-100">
               {displaySessions.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={7}
-                    className="py-8 text-center text-slate-400 text-xs"
-                    title={
-                      isAr
-                        ? 'اضغط «جلسة جديدة» لبدء إدخال الأرصدة الافتتاحية.'
-                        : 'Click "New Session" to start entering opening balances.'
-                    }
-                  >
-                    {isAr ? 'لا توجد جلسات بعد' : 'No sessions yet'}
+                  <td colSpan={7} className="p-4">
+                    <HairlineEmptyState
+                      compact
+                      isAr={isAr}
+                      title={isAr ? 'لا توجد جلسات بعد' : 'No sessions yet'}
+                      subtitle={
+                        isAr
+                          ? 'اضغط «جلسة جديدة» لبدء إدخال الأرصدة الافتتاحية.'
+                          : 'Click "New Session" to start entering opening balances.'
+                      }
+                      actionLabel={!isGloballyLocked ? (isAr ? 'جلسة جديدة' : 'New Session') : ''}
+                      onAction={
+                        !isGloballyLocked
+                          ? () => {
+                              setNewLabel(isAr ? `جلسة #${nextSessionNumber}` : `Session #${nextSessionNumber}`);
+                              setCreating(true);
+                            }
+                          : null
+                      }
+                    />
                   </td>
                 </tr>
               ) : (

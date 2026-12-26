@@ -713,15 +713,20 @@ export async function createActionRequired({
 
 /**
  * Marks an Action Required entry as completed.
+ * Uses direct `updateDoc` on existing docs only (never blind `setDoc` that creates orphans)
+ * and a single-field `where('docId', '==', docId)` query (no composite index required).
  */
 export async function completeActionRequired({
+  actionId = '',
   actionType,
   docId,
   completedBy,
   completedByName,
   resolutionNote = ''
 }) {
-  if (!docId) return;
+  if (!actionId && !docId) {
+    return { ok: false, updatedCount: 0, error: 'Missing actionId and docId' };
+  }
 
   try {
     const nowIso = new Date().toISOString();
@@ -733,31 +738,67 @@ export async function completeActionRequired({
       resolutionNote: resolutionNote || null
     };
 
-    const updates = [];
+    const targetRefs = new Map();
 
-    // 1. If explicit actionType was provided, update direct queueId document
-    if (actionType) {
-      const queueId = `${actionType}_${docId}`;
-      const actionDocRef = doc(db, 'user_actions_queue', queueId);
-      updates.push(setDoc(actionDocRef, updatePayload, { merge: true }));
+    // 1. Direct actionId document (handles Smart Watchers, Custom Events, and legacy IDs)
+    if (actionId) {
+      try {
+        const directRef = doc(db, 'user_actions_queue', String(actionId));
+        const directSnap = await getDoc(directRef);
+        if (directSnap.exists() && (directSnap.data()?.status === 'pending' || !directSnap.data()?.status)) {
+          targetRefs.set(directSnap.id, directRef);
+        }
+      } catch (err) {
+        console.debug(`[ActionQueue] Lookup error for actionId ${actionId}:`, err);
+      }
     }
 
-    // 2. Also search for ANY pending actions referencing this docId to prevent orphaned duplicates
-    const q = query(
-      collection(db, 'user_actions_queue'),
-      where('docId', '==', docId),
-      where('status', '==', 'pending')
+    // 2. Canonical `${actionType}_${docId}` document (only if it already exists)
+    if (actionType && docId) {
+      const queueId = `${actionType}_${docId}`;
+      if (!targetRefs.has(queueId)) {
+        try {
+          const actionDocRef = doc(db, 'user_actions_queue', queueId);
+          const actionSnap = await getDoc(actionDocRef);
+          if (actionSnap.exists() && (actionSnap.data()?.status === 'pending' || !actionSnap.data()?.status)) {
+            targetRefs.set(actionSnap.id, actionDocRef);
+          }
+        } catch (err) {
+          console.debug(`[ActionQueue] Lookup error for queueId ${queueId}:`, err);
+        }
+      }
+    }
+
+    // 3. Single-field query for ANY pending actions referencing this docId (no composite index needed)
+    if (docId) {
+      const q = query(
+        collection(db, 'user_actions_queue'),
+        where('docId', '==', docId)
+      );
+      const snapshot = await getDocs(q);
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        if (!d.status || d.status === 'pending') {
+          targetRefs.set(docSnap.id, docSnap.ref);
+        }
+      });
+    }
+
+    const refsArr = Array.from(targetRefs.values());
+    const results = await Promise.allSettled(
+      refsArr.map((ref) => updateDoc(ref, updatePayload))
     );
-    const snapshot = await getDocs(q);
-    snapshot.forEach((docSnap) => {
-      updates.push(setDoc(docSnap.ref, updatePayload, { merge: true }));
-    });
+    const updatedCount = results.filter((r) => r.status === 'fulfilled').length;
+    const firstErr = results.find((r) => r.status === 'rejected')?.reason || null;
 
-    await Promise.all(updates);
-    console.debug(`[ActionQueue] Completed actions for docId: ${docId}`);
+    if (firstErr) {
+      console.error(`[ActionQueue] Partial/failed update for docId ${docId || actionId}:`, firstErr);
+    } else {
+      console.debug(`[ActionQueue] Completed ${updatedCount} action(s) for docId: ${docId || actionId}`);
+    }
 
-    // 3. Dual-Sync: If this action is a comment task, resolve the corresponding comment thread + message tasks
-    if (actionType === 'comment_task' || docId.startsWith('th_')) {
+    // 4. Dual-Sync: If this action is a comment task, resolve the corresponding comment thread + message tasks
+    if (docId && (actionType === 'comment_task' || String(docId).startsWith('th_'))) {
       try {
         const commentDocRef = doc(db, 'record_comments', docId);
         const commentSnap = await getDoc(commentDocRef);
@@ -792,16 +833,26 @@ export async function completeActionRequired({
         console.debug('[ActionQueue] Dual-Sync comment resolution omitted:', commentErr);
       }
     }
+
+    return {
+      ok: updatedCount > 0 || refsArr.length === 0,
+      updatedCount,
+      error: firstErr ? (firstErr?.message || String(firstErr)) : null,
+    };
   } catch (error) {
-    console.error(`[ActionQueue] Error completing action for docId ${docId}:`, error);
+    console.error(`[ActionQueue] Error completing action for docId ${docId || actionId}:`, error);
+    return { ok: false, updatedCount: 0, error: error?.message || String(error) };
   }
 }
 
 /**
  * Cancels an Action Required entry (e.g. if the source document was cancelled or deleted).
+ * Uses direct `updateDoc` on existing docs only and a single-field `where('docId', '==', docId)` query.
  */
-export async function cancelActionRequired({ actionType, docId, cancelledBy, note = '' }) {
-  if (!docId) return;
+export async function cancelActionRequired({ actionId = '', actionType, docId, cancelledBy, note = '' }) {
+  if (!actionId && !docId) {
+    return { ok: false, updatedCount: 0, error: 'Missing actionId and docId' };
+  }
 
   try {
     const nowIso = new Date().toISOString();
@@ -812,27 +863,64 @@ export async function cancelActionRequired({ actionType, docId, cancelledBy, not
       resolutionNote: note || null
     };
 
-    const updates = [];
+    const targetRefs = new Map();
 
-    if (actionType) {
-      const queueId = `${actionType}_${docId}`;
-      const actionDocRef = doc(db, 'user_actions_queue', queueId);
-      updates.push(setDoc(actionDocRef, cancelPayload, { merge: true }));
+    if (actionId) {
+      try {
+        const directRef = doc(db, 'user_actions_queue', String(actionId));
+        const directSnap = await getDoc(directRef);
+        if (directSnap.exists() && (directSnap.data()?.status === 'pending' || !directSnap.data()?.status)) {
+          targetRefs.set(directSnap.id, directRef);
+        }
+      } catch (err) {
+        console.debug(`[ActionQueue] Cancel lookup error for actionId ${actionId}:`, err);
+      }
     }
 
-    const q = query(
-      collection(db, 'user_actions_queue'),
-      where('docId', '==', docId),
-      where('status', '==', 'pending')
-    );
-    const snapshot = await getDocs(q);
-    snapshot.forEach((docSnap) => {
-      updates.push(setDoc(docSnap.ref, cancelPayload, { merge: true }));
-    });
+    if (actionType && docId) {
+      const queueId = `${actionType}_${docId}`;
+      if (!targetRefs.has(queueId)) {
+        try {
+          const actionDocRef = doc(db, 'user_actions_queue', queueId);
+          const actionSnap = await getDoc(actionDocRef);
+          if (actionSnap.exists() && (actionSnap.data()?.status === 'pending' || !actionSnap.data()?.status)) {
+            targetRefs.set(actionSnap.id, actionDocRef);
+          }
+        } catch (err) {
+          console.debug(`[ActionQueue] Cancel lookup error for queueId ${queueId}:`, err);
+        }
+      }
+    }
 
-    await Promise.all(updates);
+    if (docId) {
+      const q = query(
+        collection(db, 'user_actions_queue'),
+        where('docId', '==', docId)
+      );
+      const snapshot = await getDocs(q);
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        if (!d.status || d.status === 'pending') {
+          targetRefs.set(docSnap.id, docSnap.ref);
+        }
+      });
+    }
+
+    const refsArr = Array.from(targetRefs.values());
+    const results = await Promise.allSettled(
+      refsArr.map((ref) => updateDoc(ref, cancelPayload))
+    );
+    const updatedCount = results.filter((r) => r.status === 'fulfilled').length;
+    const firstErr = results.find((r) => r.status === 'rejected')?.reason || null;
+
+    return {
+      ok: updatedCount > 0 || refsArr.length === 0,
+      updatedCount,
+      error: firstErr ? (firstErr?.message || String(firstErr)) : null,
+    };
   } catch (error) {
-    console.error(`[ActionQueue] Error cancelling action for docId ${docId}:`, error);
+    console.error(`[ActionQueue] Error cancelling action for docId ${docId || actionId}:`, error);
+    return { ok: false, updatedCount: 0, error: error?.message || String(error) };
   }
 }
 

@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import { useNotification } from '../context/NotificationContext';
 import { RowCommentButton } from './comments';
+import HairlineEmptyState from './HairlineEmptyState';
 
 export default function SparePartsConsumption({ currentUser = {}, permissions = null }) {
   const { showAlert, showConfirm } = useNotification();
@@ -507,12 +508,13 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
               </tr>
             ) : filteredIssues.length === 0 ? (
               <tr>
-                <td
-                  colSpan={7}
-                  className="p-8 text-center text-slate-400"
-                  title={isAr ? 'لا توجد أذون صرف مسجلة مطابقة للبحث.' : 'No consumption records found.'}
-                >
-                  {isAr ? 'لا توجد أذون صرف.' : 'No issues found.'}
+                <td colSpan={7} className="p-4">
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد أذون صرف.' : 'No issues found.'}
+                    subtitle={isAr ? 'لا توجد أذون صرف مسجلة مطابقة للبحث.' : 'No consumption records found.'}
+                  />
                 </td>
               </tr>
             ) : (

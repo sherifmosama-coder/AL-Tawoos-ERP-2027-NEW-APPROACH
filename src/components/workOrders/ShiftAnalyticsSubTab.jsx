@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import SearchableSelect from '../SearchableSelect';
 import { timeToMins, minsToTime } from './workOrderUtils';
+import HairlineEmptyState from '../HairlineEmptyState';
 
 export default function ShiftAnalyticsSubTab({
   analyticsBreaks,
@@ -489,9 +490,11 @@ export default function ShiftAnalyticsSubTab({
                 </div>
 
                 {analyticsFilteredOrders.length === 0 ? (
-                  <div className="p-8 text-center text-slate-400 text-xs font-semibold">
-                    {isAr ? 'لا توجد أوامر تشغيل مطابقة للفلاتر في هذا التاريخ.' : 'No matching work orders.'}
-                  </div>
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد أوامر تشغيل مطابقة للفلاتر في هذا التاريخ.' : 'No matching work orders.'}
+                  />
                 ) : (
                   <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto">
                     {analyticsFilteredOrders.map((ord) => {
@@ -557,9 +560,11 @@ export default function ShiftAnalyticsSubTab({
                 </div>
 
                 {analyticsPallets.length === 0 ? (
-                  <div className="p-8 text-center text-slate-400 text-xs font-semibold">
-                    {isAr ? 'لا توجد باليتات مكتملة في هذا التاريخ.' : 'No pallets logged.'}
-                  </div>
+                  <HairlineEmptyState
+                    compact
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد باليتات مكتملة في هذا التاريخ.' : 'No pallets logged.'}
+                  />
                 ) : (
                   <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto">
                     {analyticsPallets.map((p, idx) => (

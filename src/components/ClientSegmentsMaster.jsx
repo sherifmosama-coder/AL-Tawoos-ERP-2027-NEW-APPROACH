@@ -3,6 +3,7 @@ import RowActionMenu from './RowActionMenu';
 import FilterToggleButton from './FilterToggleButton';
 import CopyableCode from './CopyableCode';
 import PeacockLoader from './PeacockLoader';
+import HairlineEmptyState from './HairlineEmptyState';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import { getNextSequentialId } from '../utils/sequentialId';
@@ -723,32 +724,21 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
           <PeacockLoader size="md" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
         </div>
       ) : filteredSegments.length === 0 ? (
-        <div className="bg-white rounded-2xl p-12 text-center border border-slate-200 space-y-4">
-          <Layers className="w-12 h-12 text-slate-300 mx-auto" />
-          <p
-            className="text-slate-500 font-bold"
-            title={
-              segments.length === 0
-                ? (isAr ? 'لا توجد تصنيفات مسجلة بعد. يمكنك إضافة تصنيف أو تثبيت الافتراضيات بنقرة واحدة.' : 'No segments registered yet. Add a segment or install defaults in one click.')
-                : (isAr ? 'لا توجد نتائج مطابقة لبحثك' : 'No matching segments found')
-            }
-          >
-            {segments.length === 0
+        <HairlineEmptyState
+          isAr={isAr}
+          title={
+            segments.length === 0
               ? (isAr ? 'لا توجد تصنيفات' : 'No segments yet')
-              : (isAr ? 'لا توجد نتائج' : 'No results found')}
-          </p>
-          {segments.length === 0 && (
-            <button
-              onClick={handleSeedDefaultSegments}
-              disabled={isSeeding}
-              title={isAr ? 'تثبيت التصنيفات الافتراضية الآن' : 'Seed default client segments now'}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-bold hover:bg-purple-700 transition"
-            >
-              <Sparkles className="w-4 h-4" />
-              {isAr ? 'تثبيت الافتراضيات' : 'Seed Defaults'}
-            </button>
-          )}
-        </div>
+              : (isAr ? 'لا توجد نتائج' : 'No results found')
+          }
+          subtitle={
+            segments.length === 0
+              ? (isAr ? 'لا توجد تصنيفات مسجلة بعد. يمكنك إضافة تصنيف أو تثبيت الافتراضيات بنقرة واحدة.' : 'No segments registered yet. Add a segment or install defaults in one click.')
+              : (isAr ? 'لا توجد نتائج مطابقة لبحثك' : 'No matching segments found')
+          }
+          actionLabel={segments.length === 0 ? (isAr ? 'تثبيت الافتراضيات' : 'Seed Defaults') : ''}
+          onAction={segments.length === 0 && !isSeeding ? handleSeedDefaultSegments : null}
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredSegments.map((seg) => {
