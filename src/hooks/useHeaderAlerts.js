@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { db } from '../firebase';
 import {
   collection,
@@ -35,13 +35,14 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
   const [permissionStatus, setPermissionStatus] = useState(
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default'
   );
+  const [actionAutoExpireHours, setActionAutoExpireHours] = useState(48);
 
   // Tracking sets to differentiate initial boot records from newly arrived live events
   const seenActionIdsRef = useRef(null);
   const seenNotifIdsRef = useRef(null);
   const policyRef = useRef({ soundEnabled: true, vibrationEnabled: true });
 
-  // Live listener for Notification Policy toggles (sound/vibration)
+  // Live listener for Notification Policy toggles (sound/vibration/overdue threshold)
   useEffect(() => {
     const unsub = onSnapshot(
       doc(db, 'system_config', 'notifications_config'),
@@ -52,6 +53,10 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
             soundEnabled: d.soundEnabled !== false,
             vibrationEnabled: d.vibrationEnabled !== false,
           };
+          const parsedHours = Number(d.actionAutoExpireHours);
+          if (Number.isFinite(parsedHours) && parsedHours > 0) {
+            setActionAutoExpireHours(parsedHours);
+          }
         }
       },
       () => {}
@@ -346,12 +351,51 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
     return () => unsubscribe();
   }, [currentUser?.id, currentUser?.role, isNotificationForUser, triggerArrivalAlert]);
 
+  // Derived overdue status for pending actions based on actionAutoExpireHours policy
+  const enrichedActionsQueue = useMemo(() => {
+    const toMillis = (val) => {
+      if (!val) return null;
+      if (typeof val === 'number' && Number.isFinite(val)) return val;
+      if (typeof val?.toMillis === 'function') {
+        const ms = val.toMillis();
+        return Number.isFinite(ms) ? ms : null;
+      }
+      if (typeof val?.seconds === 'number') {
+        return val.seconds * 1000 + Math.floor((val.nanoseconds || 0) / 1e6);
+      }
+      if (typeof val === 'string') {
+        const ms = Date.parse(val);
+        return Number.isNaN(ms) ? null : ms;
+      }
+      return null;
+    };
+
+    const nowMs = Date.now();
+    const threshold = Number(actionAutoExpireHours) > 0 ? Number(actionAutoExpireHours) : 48;
+
+    return actionsQueue.map((act) => {
+      const createdMs = toMillis(act.createdAt);
+      const ageHours = createdMs !== null ? Math.max(0, (nowMs - createdMs) / 3600_000) : null;
+      const isOverdue = Boolean(act.isOverdue) || (ageHours !== null && ageHours >= threshold);
+      return {
+        ...act,
+        ageHours,
+        isOverdue,
+      };
+    });
+  }, [actionsQueue, actionAutoExpireHours]);
+
+  const overdueActionsCount = useMemo(
+    () => enrichedActionsQueue.filter((act) => act.isOverdue).length,
+    [enrichedActionsQueue]
+  );
+
   // Derived unread lists and badge counts
   const unreadNotifications = notifications.filter(
     (n) => !n.readBy || !n.readBy.includes(currentUser?.id)
   );
 
-  const actionsBadgeCount = actionsQueue.length;
+  const actionsBadgeCount = enrichedActionsQueue.length;
   const notificationsBadgeCount = unreadNotifications.length;
 
   // Actions handlers
@@ -422,7 +466,9 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
   }, [currentUser?.id]);
 
   return {
-    actionsQueue,
+    actionsQueue: enrichedActionsQueue,
+    overdueActionsCount,
+    actionAutoExpireHours,
     notifications,
     unreadNotifications,
     actionsBadgeCount,

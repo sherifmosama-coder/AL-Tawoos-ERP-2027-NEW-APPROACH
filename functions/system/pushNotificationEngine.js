@@ -1,5 +1,6 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { onSchedule } from "firebase-functions/v2/scheduler";
+import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { assertErpCaller } from "../shared/serverAuthAndAudit.js";
 
@@ -216,5 +217,143 @@ export const systemSendPushNotification = onCall(
       priority: String(data.priority || "normal"),
       tag: String(data.tag || ""),
     });
+  }
+);
+
+function parseTimestampToMs(val) {
+  if (!val) return null;
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val?.toMillis === "function") {
+    const ms = val.toMillis();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof val?.seconds === "number") {
+    return val.seconds * 1000 + Math.floor((val.nanoseconds || 0) / 1e6);
+  }
+  if (typeof val === "string") {
+    const ms = Date.parse(val);
+    return Number.isNaN(ms) ? null : ms;
+  }
+  return null;
+}
+
+/**
+ * Shared maintenance routine enforcing:
+ * 1. `notificationRetentionDays` on `system_notifications` (deletes expired alerts)
+ * 2. `actionAutoExpireHours` on `user_actions_queue` (marks pending actions overdue)
+ */
+export async function runNotificationsAndActionsMaintenance(db) {
+  const cfgRef = db.collection("system_config").doc("notifications_config");
+  const cfgSnap = await cfgRef.get();
+  const cfgData = cfgSnap.exists ? cfgSnap.data() || {} : {};
+
+  const rawRetention = Number(cfgData.notificationRetentionDays);
+  const notificationRetentionDays = Number.isFinite(rawRetention) && rawRetention > 0
+    ? Math.min(365, Math.max(7, Math.round(rawRetention)))
+    : 30;
+
+  const rawExpireHours = Number(cfgData.actionAutoExpireHours);
+  const actionAutoExpireHours = Number.isFinite(rawExpireHours) && rawExpireHours > 0
+    ? Math.min(720, Math.max(12, Math.round(rawExpireHours)))
+    : 48;
+
+  const nowMs = Date.now();
+  const retentionCutoff = Timestamp.fromMillis(nowMs - notificationRetentionDays * 86400_000);
+  const overdueCutoffMs = nowMs - actionAutoExpireHours * 3600_000;
+
+  // 1. Delete expired notifications (max 5 batches of 400 = 2,000 docs/run)
+  let deletedNotifications = 0;
+  for (let i = 0; i < 5; i += 1) {
+    const snap = await db
+      .collection("system_notifications")
+      .where("createdAt", "<", retentionCutoff)
+      .limit(400)
+      .get();
+    if (snap.empty) break;
+
+    const batch = db.batch();
+    snap.docs.forEach((docSnap) => batch.delete(docSnap.ref));
+    await batch.commit();
+    deletedNotifications += snap.size;
+    if (snap.size < 400) break;
+  }
+
+  // 2. Mark overdue pending actions
+  let markedOverdue = 0;
+  const pendingSnap = await db
+    .collection("user_actions_queue")
+    .where("status", "==", "pending")
+    .limit(500)
+    .get();
+
+  if (!pendingSnap.empty) {
+    const overdueDocs = pendingSnap.docs.filter((docSnap) => {
+      const d = docSnap.data() || {};
+      if (d.isOverdue === true) return false;
+      const createdMs = parseTimestampToMs(d.createdAt);
+      return createdMs !== null && createdMs < overdueCutoffMs;
+    });
+
+    for (let i = 0; i < overdueDocs.length; i += 400) {
+      const chunk = overdueDocs.slice(i, i + 400);
+      const batch = db.batch();
+      chunk.forEach((docSnap) => {
+        batch.update(docSnap.ref, {
+          isOverdue: true,
+          overdueAt: FieldValue.serverTimestamp(),
+          overdueThresholdHours: actionAutoExpireHours,
+        });
+      });
+      await batch.commit();
+      markedOverdue += chunk.length;
+    }
+  }
+
+  await cfgRef.set(
+    {
+      lastCleanupAt: FieldValue.serverTimestamp(),
+      lastCleanupDeletedNotifications: deletedNotifications,
+      lastCleanupMarkedOverdue: markedOverdue,
+    },
+    { merge: true }
+  );
+
+  return {
+    deletedNotifications,
+    markedOverdue,
+    notificationRetentionDays,
+    actionAutoExpireHours,
+  };
+}
+
+/**
+ * Daily scheduled enforcement of notification retention and overdue pending actions (03:00 Cairo).
+ */
+export const scheduledCleanupNotificationsAndActions = onSchedule(
+  {
+    schedule: "0 3 * * *",
+    region: "me-central1",
+    timeZone: "Africa/Cairo",
+    memory: "256MiB",
+    timeoutSeconds: 180,
+  },
+  async () => {
+    await runNotificationsAndActionsMaintenance(getFirestore());
+  }
+);
+
+/**
+ * On-demand maintenance trigger for General Admin inside Notification Control Center.
+ */
+export const systemRunNotificationCleanupNow = onCall(
+  { region: "me-central1", cors: true, maxInstances: 5 },
+  async (request) => {
+    const db = getFirestore();
+    const caller = await assertErpCaller(request, db);
+    const isAdmin = Boolean(caller?.isGeneralAdmin || caller?.role === "general_admin");
+    if (!isAdmin) {
+      throw new HttpsError("permission-denied", "Only General Admin can run notification cleanup.");
+    }
+    return runNotificationsAndActionsMaintenance(db);
   }
 );

@@ -769,15 +769,33 @@ export default function TopNavbar({
                       headerAlerts.actionsQueue.map((act) => {
                         const title = isAr ? (act.title || act.titleEn) : (act.titleEn || act.title);
                         const message = isAr ? (act.message || act.messageEn) : (act.messageEn || act.message);
+                        const isOverdue = Boolean(act.isOverdue);
+                        const overdueTooltip = isAr
+                          ? `تجاوزت المهلة المحددة (${headerAlerts.actionAutoExpireHours || 48} ساعة)`
+                          : `Exceeded configured threshold (${headerAlerts.actionAutoExpireHours || 48}h)`;
                         return (
                           <div
                             key={act.id}
-                            className="w-full p-2.5 rounded-xl hover:bg-amber-50/70 border border-transparent hover:border-amber-200/80 transition group text-start block relative"
+                            className={`w-full p-2.5 rounded-xl border transition group text-start block relative ${
+                              isOverdue
+                                ? 'border-rose-200 bg-rose-50/40 hover:bg-rose-50/80'
+                                : 'border-transparent hover:bg-amber-50/70 hover:border-amber-200/80'
+                            }`}
                           >
                             <div className="flex items-center justify-between gap-2 mb-1">
-                              <span className="text-[10px] font-extrabold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-md truncate max-w-[160px]">
-                                {act.docNumber || act.docId}
-                              </span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-[10px] font-extrabold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-md truncate max-w-[140px]">
+                                  {act.docNumber || act.docId}
+                                </span>
+                                {isOverdue && (
+                                  <span
+                                    title={overdueTooltip}
+                                    className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 shrink-0"
+                                  >
+                                    {isAr ? 'متأخر' : 'Overdue'}
+                                  </span>
+                                )}
+                              </div>
                               <div className="flex items-center gap-1.5">
                                 <span className="text-[10px] text-slate-400 font-medium">
                                   {formatStaticTriggerTime(act.createdAt, isAr)}

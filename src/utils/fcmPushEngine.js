@@ -228,6 +228,135 @@ export function getCachedFcmToken() {
 }
 
 /**
+ * Inspects live browser Notification support, Service Worker state, and iOS PWA mode.
+ */
+export async function getFcmClientDiagnostics() {
+  const deviceType = detectClientDeviceType();
+  const isIosNonPwa = deviceType === 'iOS Safari';
+  const supported =
+    typeof window !== 'undefined' &&
+    typeof Notification !== 'undefined' &&
+    'serviceWorker' in navigator;
+
+  if (!supported) {
+    return {
+      supported: false,
+      vapidConfigured: isFcmConfigured(),
+      permission: 'unsupported',
+      swState: 'unsupported',
+      swScriptUrl: '',
+      deviceType,
+      isIosNonPwa,
+    };
+  }
+
+  let swState = 'unregistered';
+  let swScriptUrl = '';
+  try {
+    let reg = await navigator.serviceWorker.getRegistration(SW_PATH);
+    if (!reg) {
+      const allRegs = await navigator.serviceWorker.getRegistrations();
+      reg = allRegs.find((r) => {
+        const url = r.active?.scriptURL || r.waiting?.scriptURL || r.installing?.scriptURL || '';
+        return url.includes('firebase-messaging-sw.js');
+      });
+    }
+    if (reg) {
+      if (reg.active) {
+        swState = 'active';
+        swScriptUrl = reg.active.scriptURL || SW_PATH;
+      } else if (reg.waiting) {
+        swState = 'waiting';
+        swScriptUrl = reg.waiting.scriptURL || SW_PATH;
+      } else if (reg.installing) {
+        swState = 'installing';
+        swScriptUrl = reg.installing.scriptURL || SW_PATH;
+      }
+    }
+  } catch (_) {
+    swState = 'unregistered';
+  }
+
+  return {
+    supported: true,
+    vapidConfigured: isFcmConfigured(),
+    permission: Notification.permission,
+    swState,
+    swScriptUrl,
+    deviceType,
+    isIosNonPwa,
+  };
+}
+
+/**
+ * Removes a specific FCM token from a user's `fcmDevices` and `fcmTokens` arrays in Firestore.
+ */
+export async function revokeUserFcmToken(userId, tokenToRemove) {
+  const cleanUid = String(userId || '').trim();
+  const cleanToken = String(tokenToRemove || '').trim();
+  if (!cleanUid || !cleanToken) {
+    return { removed: false, remainingCount: 0 };
+  }
+
+  const userRef = doc(db, 'users', cleanUid);
+  const snap = await getDoc(userRef);
+  if (!snap.exists()) {
+    return { removed: false, remainingCount: 0 };
+  }
+
+  const data = snap.data() || {};
+  const nextDevices = (Array.isArray(data.fcmDevices) ? data.fcmDevices : []).filter(
+    (d) => d && typeof d.token === 'string' && d.token.trim() !== cleanToken
+  );
+  const nextTokens = (Array.isArray(data.fcmTokens) ? data.fcmTokens : []).filter(
+    (t) => typeof t === 'string' && t.trim() !== cleanToken
+  );
+
+  await updateDoc(userRef, {
+    fcmDevices: nextDevices,
+    fcmTokens: nextTokens,
+    pushEnabled: nextTokens.length > 0,
+  });
+
+  if (currentFcmTokenCache === cleanToken) {
+    currentFcmTokenCache = null;
+  }
+
+  return { removed: true, remainingCount: nextTokens.length };
+}
+
+/**
+ * Unlinks the current browser/device: deletes the FCM token and removes it from Firestore.
+ */
+export async function unlinkCurrentFcmDevice(currentUser) {
+  let token = currentFcmTokenCache;
+  if (!token) {
+    try {
+      token = await getCurrentFcmToken();
+    } catch (_) {
+      token = null;
+    }
+  }
+
+  await unregisterCurrentFcmDevice();
+
+  if (currentUser?.id && token) {
+    await revokeUserFcmToken(currentUser.id, token);
+  }
+
+  return { unlinked: true, token };
+}
+
+/**
+ * Invokes `systemRunNotificationCleanupNow` callable (General Admin only).
+ */
+export async function runNotificationCleanupViaServer() {
+  const fn = httpsCallable(functions, 'systemRunNotificationCleanupNow');
+  const result = await fn({});
+  return result?.data || { deletedNotifications: 0, markedOverdue: 0 };
+}
+
+/**
  * Dispatches Web Push via the authenticated Cloud Function `systemSendPushNotification`.
  * Zero secret keys ever leave the server.
  */
