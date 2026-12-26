@@ -45,6 +45,7 @@ import SearchableSelect from './SearchableSelect';
 import PeacockLoader from './PeacockLoader';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import CopyableCode from './CopyableCode';
 import FilterToggleButton from './FilterToggleButton';
 import { useNotification } from '../context/NotificationContext';
 export default function IntermediateBOMMaster({ currentUser = {}, permissions = null }) {
@@ -233,7 +234,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
   // Helper: Validity Evaluator
   const getValidityStatus = (recipe) => {
     if (recipe.status === 'archived' || recipe.status === 'inactive') {
-      return { status: 'inactive', labelAr: 'معطلة / مؤرشفة', labelEn: 'Inactive', color: 'slate' };
+      return { status: 'inactive', labelAr: 'معطلة', labelEn: 'Inactive', color: 'slate' };
     }
 
     const todayStr = new Date().toISOString().split('T')[0];
@@ -241,14 +242,14 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
     const end = recipe.endDate || null;
 
     if (start > todayStr) {
-      return { status: 'upcoming', labelAr: 'تبدأ مستقبلاً', labelEn: 'Upcoming', color: 'indigo' };
+      return { status: 'upcoming', labelAr: 'قادمة', labelEn: 'Upcoming', color: 'indigo' };
     }
 
     if (recipe.validityType === 'custom_range' && end && end < todayStr) {
-      return { status: 'expired', labelAr: 'منتهية الصلاحية', labelEn: 'Expired', color: 'rose' };
+      return { status: 'expired', labelAr: 'منتهية', labelEn: 'Expired', color: 'rose' };
     }
 
-    return { status: 'active', labelAr: 'سارية ومتاحة للتشغيل', labelEn: 'Active & Valid', color: 'emerald' };
+    return { status: 'active', labelAr: 'سارية', labelEn: 'Active', color: 'emerald' };
   };
 
   // Generate Next Recipe Code with Collision-Proof Version Scanner
@@ -868,7 +869,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
     const opts = [
       {
         value: 'all',
-        label: isAr ? '⚗️ كافة الخامات الوسيطة (Flag M)' : 'All Manufactured Items (M)',
+        label: isAr ? 'كافة الخامات' : 'All M-Items',
         sublabel: '',
       }
     ];
@@ -897,14 +898,17 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
       {/* Top Action Bar: M-Items Coverage KPI & New Formula Trigger */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
         {/* M-Items Recipe Coverage KPI */}
-        <div className="flex items-center gap-2.5 px-3.5 py-1.5 bg-amber-50/80 border border-amber-200 rounded-2xl shadow-2xs">
+        <div
+          className="flex items-center gap-2.5 px-3.5 py-1.5 bg-amber-50/80 border border-amber-200 rounded-2xl shadow-2xs"
+          title={isAr ? 'نسبة الخامات الوسيطة التي لها تركيبة تصنيع مسجلة' : 'Percentage of M-items with a configured manufacturing formula'}
+        >
           <div className="flex flex-col items-start">
             <span className="text-[10px] font-bold text-amber-900 flex items-center gap-1">
               <CheckCheck className="h-3.5 w-3.5 text-amber-700" />
-              <span>{isAr ? 'تغطية الخامات الوسيطة:' : 'M-Items Coverage:'}</span>
+              <span>{isAr ? 'تغطية الخامات' : 'Coverage'}</span>
             </span>
             <span className="text-xs font-mono font-extrabold text-amber-950">
-              {coverageMetrics.configuredCount} / {coverageMetrics.totalM} {isAr ? 'خامة (M)' : 'M-Items'} ({coverageMetrics.percent}%)
+              {coverageMetrics.configuredCount} / {coverageMetrics.totalM} {isAr ? 'خامة' : 'Items'} ({coverageMetrics.percent}%)
             </span>
           </div>
           <div className="w-16 bg-amber-200 h-2 rounded-full overflow-hidden shrink-0">
@@ -932,15 +936,19 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
             <button
               type="button"
               onClick={handleOpenCreate}
+              title={isAr ? 'تعريف تركيبة خامة وسيطة جديدة' : 'Create new intermediate manufacturing recipe'}
               className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="h-4 w-4" />
-              <span>{isAr ? 'تعريف تركيبة خامة وسيطة جديدة' : 'New Intermediate Recipe'}</span>
+              <span>{isAr ? 'تركيبة جديدة' : 'New Formula'}</span>
             </button>
           ) : (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+            <div
+              title={isAr ? 'ليس لديك صلاحية الإنشاء' : 'You do not have create permissions'}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium"
+            >
               <Lock className="h-3.5 w-3.5" />
-              <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+              <span>{isAr ? 'قراءة فقط' : 'Read-Only'}</span>
             </div>
           )}
         </div>
@@ -953,7 +961,8 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
           <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
           <input
             type="text"
-            placeholder={isAr ? 'بحث بالاسم، الكود، خامات المدخلات...' : 'Search formula name, code, ingredients...'}
+            placeholder={isAr ? 'بحث...' : 'Search...'}
+            title={isAr ? 'بحث بالاسم، الكود، خامات المدخلات' : 'Search formula name, code, ingredients'}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-amber-500 focus:outline-none"
@@ -966,7 +975,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
             value={targetItemFilter === 'all' ? '' : targetItemFilter}
             onChange={(val) => setTargetItemFilter(val || 'all')}
             options={targetItemFilterOptions}
-            placeholder={isAr ? '⚗️ كافة الخامات الوسيطة (Flag M)' : 'All Manufactured Items (M)'}
+            placeholder={isAr ? 'كافة الخامات' : 'All M-Items'}
             isAr={isAr}
           />
         </div>
@@ -975,13 +984,14 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
         <div className="lg:col-span-3">
           <select
             value={validityFilter}
+            title={isAr ? 'تصفية حسب حالة السريان' : 'Filter by validity status'}
             onChange={(e) => setValidityFilter(e.target.value)}
             className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
           >
-            <option value="all">{isAr ? '⏳ جميع حالات السريان' : 'All Validity States'}</option>
-            <option value="active">{isAr ? '🟢 سارية ومتاحة للتشغيل' : 'Active & Valid'}</option>
-            <option value="expired">{isAr ? '🔴 منتهية الصلاحية' : 'Expired'}</option>
-            <option value="upcoming">{isAr ? '⏳ تبدأ مستقبلاً' : 'Upcoming'}</option>
+            <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+            <option value="active">{isAr ? 'سارية' : 'Active'}</option>
+            <option value="expired">{isAr ? 'منتهية' : 'Expired'}</option>
+            <option value="upcoming">{isAr ? 'قادمة' : 'Upcoming'}</option>
           </select>
         </div>
       </div>
@@ -993,12 +1003,16 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
           <thead>
             <tr className="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-200">
               <th className="p-3 text-center w-10"></th>
-              <th className="p-3 text-start">{isAr ? 'اسم التركيبة ووصفها' : 'Formula Name'}</th>
-              <th className="p-3 text-start">{isAr ? 'الخامة الوسيطة المصنعة (Flag M)' : 'Target M Material'}</th>
-              <th className="p-3 text-start">{isAr ? 'فترة السريان والصلاحية' : 'Validity Period'}</th>
-              <th className="p-3 text-start">{isAr ? 'حجم التشغيلة الأساسية' : 'Batch Scaling'}</th>
-              <th className="p-3 text-center">{isAr ? 'المدخلات (R)' : 'R-Inputs'}</th>
-              <th className="p-3 text-start">{isAr ? 'حالة السريان' : 'Status'}</th>
+              <th className="p-3 text-start">{isAr ? 'التركيبة' : 'Formula'}</th>
+              <th className="p-3 text-start" title={isAr ? 'الخامة الوسيطة المصنعة (Flag M)' : 'Target Manufactured Material (Flag M)'}>
+                {isAr ? 'الخامة الوسيطة' : 'Target Material'}
+              </th>
+              <th className="p-3 text-start">{isAr ? 'فترة السريان' : 'Validity'}</th>
+              <th className="p-3 text-start">{isAr ? 'حجم التشغيلة' : 'Batch Yield'}</th>
+              <th className="p-3 text-center" title={isAr ? 'خامات المدخلات (Flag R)' : 'Raw Input Materials (Flag R)'}>
+                {isAr ? 'المدخلات' : 'Inputs'}
+              </th>
+              <th className="p-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
               <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
             </tr>
           </thead>
@@ -1038,21 +1052,22 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                         </button>
                       </td>
 
-                      {/* Formula Name & Optional Prep Code Chip */}
+                      {/* Formula Name & Codes (First-Column Hierarchy Rule) */}
                       <td className="p-3 align-top">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-slate-900 text-xs">{recipe.nameAr}</span>
+                        <span className="font-bold text-slate-900 block text-xs">{recipe.nameAr}</span>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <CopyableCode
+                            code={recipe.code}
+                            className="text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded font-bold"
+                          />
                           {recipe.prepCode && (
-                            <span className="inline-flex items-center gap-1 font-mono text-[10px] font-extrabold text-indigo-900 bg-indigo-50 border border-indigo-200 px-2 py-0.2 rounded-md shadow-2xs">
-                              <span>{isAr ? `طريقة: ${recipe.prepCode}` : `Prep: ${recipe.prepCode}`}</span>
-                            </span>
+                            <CopyableCode
+                              code={recipe.prepCode}
+                              prefix={isAr ? 'تحضير:' : 'Prep:'}
+                              className="text-indigo-800 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded font-bold"
+                            />
                           )}
-                        </div>
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          <span className="font-mono text-[10px] text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded font-bold">
-                            {recipe.code}
-                          </span>
-                          {recipe.nameEn && <span className="text-[10px] text-slate-400">({recipe.nameEn})</span>}
+                          {recipe.nameEn && <span className="text-[10px] text-slate-400 truncate">({recipe.nameEn})</span>}
                         </div>
                       </td>
 
@@ -1061,14 +1076,15 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                         <div className="font-bold text-slate-900 text-xs">
                           {recipe.targetItemNameAr || recipe.targetItemId}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1 text-[10px]">
-                          <span className="font-mono text-slate-600 bg-slate-100 px-1.5 py-0.2 rounded font-semibold">
-                            [{recipe.targetItemId}]
-                          </span>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <CopyableCode code={recipe.targetItemId} />
                           {recipe.targetVariantSuffix && (
-                            <span className="inline-flex items-center gap-1 font-bold text-amber-900 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">
+                            <span
+                              className="inline-flex items-center gap-1 font-bold text-amber-900 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded"
+                              title={isAr ? `تنوع (${recipe.targetVariantSuffix}) إنتاج داخلي` : `In-House Variant (${recipe.targetVariantSuffix})`}
+                            >
                               <Factory className="h-3 w-3 text-amber-600" />
-                              <span>تنوع ({recipe.targetVariantSuffix}) إنتاج داخلي</span>
+                              <span>{isAr ? `تنوع ${recipe.targetVariantSuffix}` : `Var ${recipe.targetVariantSuffix}`}</span>
                             </span>
                           )}
                         </div>
@@ -1078,7 +1094,12 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                       <td className="p-3 align-top text-xs text-slate-700">
                         {recipe.validityType === 'open' ? (
                           <div>
-                            <span className="font-bold text-emerald-800">{isAr ? 'سريان مفتوح' : 'Open-Ended'}</span>
+                            <span
+                              className="font-bold text-emerald-800"
+                              title={isAr ? 'سريان مفتوح بدون تاريخ نهاية' : 'Open-ended validity with no end date'}
+                            >
+                              {isAr ? 'مفتوح' : 'Open'}
+                            </span>
                             <span className="text-[10px] text-slate-400 block mt-0.5">
                               {isAr ? 'من:' : 'From:'} {recipe.startDate || '—'}
                             </span>
@@ -1137,7 +1158,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                             items={[
                               {
                                 key: 'edit',
-                                label: isAr ? 'تعديل التركيبة' : 'Edit Recipe',
+                                label: isAr ? 'تعديل' : 'Edit',
                                 icon: Edit3,
                                 tone: 'warning',
                                 hidden: !canEdit,
@@ -1145,7 +1166,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                               },
                               {
                                 key: 'clone',
-                                label: isAr ? 'استنساخ التركيبة' : 'Clone Recipe',
+                                label: isAr ? 'استنساخ' : 'Clone',
                                 icon: Copy,
                                 tone: 'info',
                                 hidden: !canCreate,
@@ -1153,7 +1174,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                               },
                               {
                                 key: 'delete',
-                                label: isAr ? 'حذف التركيبة' : 'Delete Recipe',
+                                label: isAr ? 'حذف' : 'Delete',
                                 icon: Trash2,
                                 tone: 'danger',
                                 dividerBefore: true,
@@ -1177,14 +1198,16 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                 <span className="font-bold text-xs text-slate-900">
                                   {recipe.nameAr}
                                 </span>
-                                <span className="font-mono text-[10px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded font-bold">
-                                  {recipe.code}
-                                </span>
+                                <CopyableCode
+                                  code={recipe.code}
+                                  className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded font-bold"
+                                />
                               </div>
 
                               <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
                                 <button
                                   type="button"
+                                  title={isAr ? 'تعديل مدخلات التشغيل (Flag R)' : 'Edit R-Flag input ingredients'}
                                   onClick={() => setExpandedSubTabs((prev) => ({ ...prev, [recipe.code]: 'breakdown' }))}
                                   className={`flex items-center gap-1.5 px-3 py-1 rounded-lg transition cursor-pointer ${
                                     currentSubTab === 'breakdown'
@@ -1193,11 +1216,12 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                   }`}
                                 >
                                   <SlidersHorizontal className="h-3.5 w-3.5" />
-                                  <span>{isAr ? 'تعديل مدخلات التشغيل (R)' : 'R-Ingredients'}</span>
+                                  <span>{isAr ? 'المدخلات' : 'Inputs'}</span>
                                 </button>
 
                                 <button
                                   type="button"
+                                  title={isAr ? 'سجل المراجعة والتدقيق' : 'Audit Trail & Revision History'}
                                   onClick={() => setExpandedSubTabs((prev) => ({ ...prev, [recipe.code]: 'audit' }))}
                                   className={`flex items-center gap-1.5 px-3 py-1 rounded-lg transition cursor-pointer ${
                                     currentSubTab === 'audit'
@@ -1206,7 +1230,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                   }`}
                                 >
                                   <History className="h-3.5 w-3.5" />
-                                  <span>{isAr ? 'سجل المراجعة والتدقيق' : 'Audit Trail'}</span>
+                                  <span>{isAr ? 'سجل التدقيق' : 'Audit Trail'}</span>
                                   {Array.isArray(recipe.auditTrail) && recipe.auditTrail.length > 0 && (
                                     <span className="font-mono text-[10px] bg-amber-100 text-amber-900 px-1.5 py-0.2 rounded-full">
                                       {recipe.auditTrail.length}
@@ -1220,10 +1244,20 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                             {currentSubTab === 'breakdown' && (
                               <div className="space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span className="text-[11px] text-slate-500">
-                                    {isAr
-                                      ? `المقادير محسوبة لإنتاج تشغيلة أساسية بحجم (${recipe.batchYieldQty} ${recipe.yieldUnit}). المدخلات تقتصر على الخامات الحاملة للحرف (R).`
-                                      : `Quantities scaled for yield batch of ${recipe.batchYieldQty} ${recipe.yieldUnit}. Restricted to R-flag materials.`}
+                                  <span
+                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500"
+                                    title={
+                                      isAr
+                                        ? `المقادير محسوبة لإنتاج تشغيلة أساسية بحجم (${recipe.batchYieldQty} ${recipe.yieldUnit}). المدخلات تقتصر على الخامات الحاملة للحرف (R).`
+                                        : `Quantities scaled for yield batch of ${recipe.batchYieldQty} ${recipe.yieldUnit}. Restricted to R-flag materials.`
+                                    }
+                                  >
+                                    <Info className="h-3.5 w-3.5 text-slate-400" />
+                                    <span>
+                                      {isAr
+                                        ? `المعيار: ${recipe.batchYieldQty} ${recipe.yieldUnit}`
+                                        : `Batch: ${recipe.batchYieldQty} ${recipe.yieldUnit}`}
+                                    </span>
                                   </span>
 
                                   <div className="flex items-center gap-2">
@@ -1234,7 +1268,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                         className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
                                       >
                                         <Plus className="h-3.5 w-3.5" />
-                                        <span>{isAr ? 'إضافة خامة مدخلات (R)' : 'Add Ingredient'}</span>
+                                        <span>{isAr ? 'إضافة مدخل' : 'Add Input'}</span>
                                       </button>
                                     )}
 
@@ -1246,7 +1280,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                         className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-xs disabled:opacity-50"
                                       >
                                         {editState.isSaving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="h-3.5 w-3.5" />}
-                                        <span>{isAr ? 'حفظ تعديلات التركيبة' : 'Save Changes'}</span>
+                                        <span>{isAr ? 'حفظ التعديلات' : 'Save Changes'}</span>
                                       </button>
                                     )}
                                   </div>
@@ -1257,12 +1291,18 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                     <thead>
                                       <tr className="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-200">
                                         <th className="p-2.5 text-center w-8">#</th>
-                                        <th className="p-2.5 text-start min-w-[220px]">{isAr ? 'خامة المدخلات (Flag R) *' : 'R-Material *'}</th>
-                                        <th className="p-2.5 text-start min-w-[200px]">{isAr ? 'تنوع المورد المعتمد' : 'Variant'}</th>
-                                        <th className="p-2.5 text-start min-w-[140px]">{isAr ? 'سياسة التوريد' : 'Policy'}</th>
-                                        <th className="p-2.5 text-center min-w-[130px]">{isAr ? 'الكمية للتشغيلة *' : 'Quantity *'}</th>
-                                        <th className="p-2.5 text-start min-w-[180px]">{isAr ? 'تعليمات الخلط والتحضير' : 'Process Notes'}</th>
-                                        <th className="p-2.5 text-center w-12">{isAr ? 'إجراء' : 'Actions'}</th>
+                                        <th className="p-2.5 text-start min-w-[220px]" title={isAr ? 'خامة المدخلات (Flag R)' : 'Raw Input Material (Flag R)'}>
+                                          {isAr ? 'الخامة *' : 'Material *'}
+                                        </th>
+                                        <th className="p-2.5 text-start min-w-[200px]">{isAr ? 'التنوع' : 'Variant'}</th>
+                                        <th className="p-2.5 text-start min-w-[140px]">{isAr ? 'السياسة' : 'Policy'}</th>
+                                        <th className="p-2.5 text-center min-w-[130px]" title={isAr ? 'الكمية المطلوبة للتشغيلة الأساسية' : 'Quantity per base batch'}>
+                                          {isAr ? 'الكمية *' : 'Quantity *'}
+                                        </th>
+                                        <th className="p-2.5 text-start min-w-[180px]" title={isAr ? 'تعليمات الخلط والتحضير' : 'Mixing & process instructions'}>
+                                          {isAr ? 'تعليمات' : 'Notes'}
+                                        </th>
+                                        <th className="p-2.5 text-center w-12">{isAr ? 'إجراء' : 'Action'}</th>
                                       </tr>
                                     </thead>
 
@@ -1310,7 +1350,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                                   onChange={(val) => handleBreakdownChangeComponent(recipe.code, compIdx, 'variantCode', val)}
                                                   disabled={!canEdit}
                                                   allowGeneric={true}
-                                                  genericLabel={isAr ? 'عام للخامة (أي مورد متاح)' : 'Generic (Any)'}
+                                                  genericLabel={isAr ? 'عام (أي مورد)' : 'Generic (Any)'}
                                                   isAr={isAr}
                                                   size="sm"
                                                 />
@@ -1321,6 +1361,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                                 {isVariantSelected ? (
                                                   <select
                                                     disabled={!canEdit}
+                                                    title={isAr ? 'مفضل: يقبل البديل • إلزامي: لا يقبل البديل' : 'Preferred: allows alternatives • Mandatory: strict requirement'}
                                                     value={comp.variantPolicy || 'preferred'}
                                                     onChange={(e) => handleBreakdownChangeComponent(recipe.code, compIdx, 'variantPolicy', e.target.value)}
                                                     className={`w-full p-1.5 border rounded-xl text-[11px] font-bold ${
@@ -1329,8 +1370,8 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                                         : 'border-amber-400 bg-amber-50 text-amber-950'
                                                     }`}
                                                   >
-                                                    <option value="preferred">{isAr ? '🔘 مفضل (يقبل البديل)' : 'Preferred'}</option>
-                                                    <option value="mandatory">{isAr ? '🔒 إلزامي (A Must)' : 'Mandatory'}</option>
+                                                    <option value="preferred">{isAr ? 'مفضل' : 'Preferred'}</option>
+                                                    <option value="mandatory">{isAr ? 'إلزامي' : 'Mandatory'}</option>
                                                   </select>
                                                 ) : (
                                                   <span className="text-slate-400 italic text-[11px] block px-2">—</span>
@@ -1393,14 +1434,17 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                             {currentSubTab === 'audit' && (
                               <div className="space-y-3">
                                 <div className="flex items-center justify-between">
-                                  <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                                  <span
+                                    className="font-bold text-slate-800 text-xs flex items-center gap-1.5"
+                                    title={isAr ? 'سجل التدقيق والمراجعة للتركيبة الوسيطة' : 'Audit Trail for Intermediate Formula'}
+                                  >
                                     <History className="h-4 w-4 text-amber-700" />
-                                    <span>{isAr ? 'سجل التدقيق والمراجعة للتركيبة الوسيطة:' : 'Audit Trail:'}</span>
+                                    <span>{isAr ? 'سجل التدقيق' : 'Audit Trail'}</span>
                                   </span>
 
                                   {recipe.createdBy && (
                                     <span className="text-[11px] text-slate-500">
-                                      {isAr ? 'أنشئت بواسطة:' : 'Created By:'} <b className="text-slate-800">{recipe.createdBy.name}</b>
+                                      {isAr ? 'المنشئ:' : 'By:'} <b className="text-slate-800">{recipe.createdBy.name}</b>
                                     </span>
                                   )}
                                 </div>
@@ -1464,21 +1508,22 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                   <Factory className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={isAr ? 'تحديد مقادير مدخلات الإنتاج (Flag R) لتصنيع الخامات الوسيطة (Flag M)' : 'Specify R-materials required to formulate M-items in bulk batches'}
+                  >
                     {editingRecipeCode
-                      ? (isAr ? `تعديل تركيبة الخامة الوسيطة (${editingRecipeCode})` : `Edit Intermediate Recipe (${editingRecipeCode})`)
-                      : (isAr ? 'تعريف تركيبة خامة وسيطة جديدة (Intermediate BOM)' : 'New Intermediate Manufacturing Recipe')}
+                      ? (isAr ? 'تعديل تركيبة' : 'Edit Formula')
+                      : (isAr ? 'تركيبة جديدة' : 'New Formula')}
                   </h3>
-                  <span className="text-xs text-slate-500 font-medium">
-                    {isAr ? 'تحديد مقادير مدخلات الإنتاج (Flag R) لتصنيع الخامات الوسيطة (Flag M)' : 'Specify R-materials required to formulate M-items in bulk batches'}
-                  </span>
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-md">
-                  {formData.code}
-                </span>
+                <CopyableCode
+                  code={formData.code}
+                  className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-md"
+                />
 
                 <button
                   type="button"
@@ -1493,14 +1538,22 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
             <form onSubmit={handleSaveModalRecipe} className="space-y-4 text-xs">
               {/* SECTION 1: TARGET M-ITEM & FORMULA NAME */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-                <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                <h4
+                  className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                  title={isAr ? 'الخامة الوسيطة المصنعة (Flag M) وتسمية التركيبة' : 'Target Manufactured Material (Flag M) & Formula Name'}
+                >
                   <Package className="h-4 w-4 text-amber-700" />
-                  <span>{isAr ? '١- الخامة الوسيطة المصنعة (Flag M) وتسمية التركيبة:' : '1. Target Manufactured Material (M):'}</span>
+                  <span>{isAr ? '١. الخامة والتركيبة' : '1. Target Material'}</span>
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                   <div className="sm:col-span-4">
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الخامة الوسيطة المصنعة (Flag M) *' : 'Target M Material *'}</label>
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'الخامة الوسيطة المصنعة (Flag M)' : 'Target Manufactured Material (Flag M)'}
+                    >
+                      {isAr ? 'الخامة المصنعة *' : 'Target Material *'}
+                    </label>
                     <SearchableSelect
                       value={formData.targetItemId}
                       onChange={handleTargetItemChange}
@@ -1509,7 +1562,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                         label: item.nameAr,
                         sublabel: item.code,
                       }))}
-                      placeholder={isAr ? '-- اختر الخامة المصنعة (Flag M) --' : '-- Select M Material --'}
+                      placeholder={isAr ? 'اختر الخامة المصنعة' : 'Select M Material'}
                       isAr={isAr}
                       required
                     />
@@ -1517,8 +1570,11 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
 
                   {/* In-House Variation Selector for M-Items */}
                   <div className="sm:col-span-4">
-                    <label className="block font-bold text-amber-950 mb-1 flex items-center justify-between">
-                      <span>{isAr ? 'تنوع الإنتاج الداخلي المعتمد:' : 'In-House Variant:'}</span>
+                    <label
+                      className="block font-bold text-amber-950 mb-1 flex items-center justify-between"
+                      title={isAr ? 'تنوع الإنتاج الداخلي المعتمد للخامة' : 'Approved in-house variation'}
+                    >
+                      <span>{isAr ? 'تنوع داخلي' : 'In-House Variant'}</span>
                       <span className="text-[10px] text-amber-700 font-normal">IN-HOUSE</span>
                     </label>
                     {(() => {
@@ -1533,7 +1589,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                           value={formData.targetVariantSuffix || ''}
                           onChange={(val) => handleTargetVariantChange(val)}
                           allowGeneric={true}
-                          genericLabel={isAr ? '-- عام لكافة تنوعات الخامة --' : '-- Generic (All Variants) --'}
+                          genericLabel={isAr ? 'عام (كل التنوعات)' : 'Generic (All)'}
                           returnKey="suffix"
                           isAr={isAr}
                           size="md"
@@ -1571,7 +1627,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                   </div>
 
                   <div className="sm:col-span-3">
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'وحدة التشغيلة:' : 'Yield Unit:'}</label>
+                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الوحدة' : 'Unit'}</label>
                     <input
                       type="text"
                       value={formData.yieldUnit}
@@ -1583,9 +1639,12 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
 
                 {/* Workflow Toggles: QA Analysis & Tank Numbering */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-200">
-                  <label className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition select-none ${
-                    formData.needsQA ? 'bg-indigo-50 border-indigo-300 text-indigo-950 font-bold' : 'bg-white border-slate-200 text-slate-600'
-                  }`}>
+                  <label
+                    title={isAr ? 'يلزم اعتماد المعمل قبل تشغيل طلمبة الرفع' : 'Gate lifting until QA analysis passed'}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition select-none ${
+                      formData.needsQA ? 'bg-indigo-50 border-indigo-300 text-indigo-950 font-bold' : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
                     <div className="flex items-center gap-2">
                       <input
                         type="checkbox"
@@ -1593,19 +1652,19 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                         onChange={(e) => setFormData({ ...formData, needsQA: e.target.checked })}
                         className="accent-indigo-600 h-4 w-4 rounded"
                       />
-                      <div>
-                        <span className="text-xs block">{isAr ? 'فحص وتحليل معملي (QA)' : 'Requires QA Analysis'}</span>
-                        <span className="text-[10px] text-slate-400 font-normal">{isAr ? 'يلزم اعتماد المعمل قبل تشغيل طلمبة الرفع' : 'Gate lifting until QA passed'}</span>
-                      </div>
+                      <span className="text-xs block">{isAr ? 'فحص معملي (QA)' : 'QA Analysis'}</span>
                     </div>
                     <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700 font-bold">
-                      {formData.needsQA ? 'QA Active' : 'QA Bypassed'}
+                      {formData.needsQA ? (isAr ? 'مفعّل' : 'Active') : (isAr ? 'معطّل' : 'Off')}
                     </span>
                   </label>
 
-                  <label className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition select-none ${
-                    formData.needsTankSerial ? 'bg-blue-50 border-blue-300 text-blue-950 font-bold' : 'bg-white border-slate-200 text-slate-600'
-                  }`}>
+                  <label
+                    title={isAr ? 'تتبع برقم تانك تسلسلي وصورة للتانك' : 'Track with tank serial number and photo'}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition select-none ${
+                      formData.needsTankSerial ? 'bg-blue-50 border-blue-300 text-blue-950 font-bold' : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
                     <div className="flex items-center gap-2">
                       <input
                         type="checkbox"
@@ -1613,20 +1672,17 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                         onChange={(e) => setFormData({ ...formData, needsTankSerial: e.target.checked })}
                         className="accent-blue-600 h-4 w-4 rounded"
                       />
-                      <div>
-                        <span className="text-xs block">{isAr ? 'ترقيم وسيريال تانك (Tank Serial)' : 'Tank Serial Numbering'}</span>
-                        <span className="text-[10px] text-slate-400 font-normal">{isAr ? 'تتبع برقم تانك تسلسلي وصورة للتانك' : 'Serial & photo tracking'}</span>
-                      </div>
+                      <span className="text-xs block">{isAr ? 'سيريال التانك' : 'Tank Serial'}</span>
                     </div>
                     <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-blue-200 text-blue-700 font-bold">
-                      {formData.needsTankSerial ? 'Serialized' : 'Batch / Count'}
+                      {formData.needsTankSerial ? (isAr ? 'تسلسلي' : 'Serial') : (isAr ? 'تشغيلة' : 'Batch')}
                     </span>
                   </label>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'اسم التركيبة (عربي) *' : 'Formula Name (Ar) *'}</label>
+                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم (عربي) *' : 'Name (Ar) *'}</label>
                     <input
                       type="text"
                       required
@@ -1638,7 +1694,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'اسم التركيبة (إنجليزي)' : 'Formula Name (En)'}</label>
+                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم (إنجليزي)' : 'Name (En)'}</label>
                     <input
                       type="text"
                       placeholder="e.g. 5% Vinegar Dilution Recipe"
@@ -1654,24 +1710,24 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
                 <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
                   <Clock className="h-4 w-4 text-amber-700" />
-                  <span>{isAr ? '٢- فترة سريان وصلاحية التركيبة:' : '2. Validity Period:'}</span>
+                  <span>{isAr ? '٢. فترة السريان' : '2. Validity Period'}</span>
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'نوع فترة السريان *' : 'Validity Type *'}</label>
+                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'نوع السريان *' : 'Validity Type *'}</label>
                     <select
                       value={formData.validityType}
                       onChange={(e) => setFormData({ ...formData, validityType: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-xl bg-white font-bold text-slate-900"
                     >
-                      <option value="open">{isAr ? 'سريان مفتوح (بدون تاريخ نهاية)' : 'Open-Ended'}</option>
-                      <option value="custom_range">{isAr ? 'فترة محددة البداية والنهاية' : 'Custom Date Range'}</option>
+                      <option value="open">{isAr ? 'مفتوح' : 'Open-Ended'}</option>
+                      <option value="custom_range">{isAr ? 'فترة محددة' : 'Custom Range'}</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ بدء السريان *' : 'Start Date *'}</label>
+                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ البداية *' : 'Start Date *'}</label>
                     <input
                       type="date"
                       required
@@ -1683,7 +1739,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
 
                   {formData.validityType === 'custom_range' ? (
                     <div>
-                      <label className="block font-bold text-rose-900 mb-1">{isAr ? 'تاريخ انتهاء السريان *' : 'End Date *'}</label>
+                      <label className="block font-bold text-rose-900 mb-1">{isAr ? 'تاريخ النهاية *' : 'End Date *'}</label>
                       <input
                         type="date"
                         required
@@ -1693,9 +1749,12 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                       />
                     </div>
                   ) : (
-                    <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] font-bold text-emerald-900 flex items-center gap-1.5">
+                    <div
+                      title={isAr ? 'التركيبة سارية ومتاحة دائماً' : 'Formula is permanently active'}
+                      className="p-2 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] font-bold text-emerald-900 flex items-center gap-1.5"
+                    >
                       <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      <span>{isAr ? 'التركيبة سارية ومتاحة دائماً' : 'Permanently Active'}</span>
+                      <span>{isAr ? 'سارية دائماً' : 'Always Active'}</span>
                     </div>
                   )}
                 </div>
@@ -1705,13 +1764,17 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <h4
+                      className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                      title={
+                        isAr
+                          ? `حدد مقادير مدخلات الإنتاج (Flag R) المطلوبة لإنتاج تشغيلة بحجم (${formData.batchYieldQty} ${formData.yieldUnit})`
+                          : `Scale R-flag ingredients per ${formData.batchYieldQty} ${formData.yieldUnit} batch`
+                      }
+                    >
                       <Boxes className="h-4 w-4 text-amber-700" />
-                      <span>{isAr ? '٣- مقادير مدخلات الإنتاج (Flag R):' : '3. Raw Ingredients (Flag R):'}</span>
+                      <span>{isAr ? '٣. مدخلات الإنتاج' : '3. Raw Ingredients'}</span>
                     </h4>
-                    <span className="text-[10px] text-slate-500 block mt-0.5">
-                      {isAr ? `حدد المقادير المطلوبة لإنتاج تشغيلة بحجم (${formData.batchYieldQty} ${formData.yieldUnit})` : `Scale ingredients per ${formData.batchYieldQty} ${formData.yieldUnit} batch`}
-                    </span>
                   </div>
 
                   <button
@@ -1720,7 +1783,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                     className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
                   >
                     <PlusCircle className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'إضافة خامة مدخلات (R)' : 'Add Ingredient'}</span>
+                    <span>{isAr ? 'إضافة مدخل' : 'Add Input'}</span>
                   </button>
                 </div>
 
@@ -1754,7 +1817,12 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
 
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                           <div className="sm:col-span-5">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'خامة المدخلات (Flag R) *:' : 'R-Material *:'}</label>
+                            <label
+                              className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                              title={isAr ? 'خامة المدخلات (Flag R)' : 'Raw Input Material (Flag R)'}
+                            >
+                              {isAr ? 'الخامة (R) *' : 'R-Material *'}
+                            </label>
                             <select
                               value={comp.itemId}
                               onChange={(e) => handleModalComponentChange(idx, 'itemId', e.target.value)}
@@ -1769,13 +1837,13 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                           </div>
 
                           <div className="sm:col-span-4">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'تنوع المورد المعتمد:' : 'Variant Specification:'}</label>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'التنوع' : 'Variant'}</label>
                             <VariantComboBox
                               variations={variationsList}
                               value={comp.variantCode ? comp.variantCode.replace(`${comp.itemId}-`, '') : ''}
                               onChange={(val) => handleModalComponentChange(idx, 'variantCode', val)}
                               allowGeneric={true}
-                              genericLabel={isAr ? '-- أي تنوع متاح للخامة (عام) --' : '-- Any Available Variant --'}
+                              genericLabel={isAr ? 'عام (أي تنوع)' : 'Generic (Any)'}
                               isAr={isAr}
                               size="sm"
                             />
@@ -1784,8 +1852,9 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                           <div className="sm:col-span-3">
                             {isVariantSelected ? (
                               <div>
-                                <label className="block text-[10px] font-bold text-amber-950 mb-0.5">{isAr ? 'سياسة التوريد *:' : 'Variant Policy *:'}</label>
+                                <label className="block text-[10px] font-bold text-amber-950 mb-0.5">{isAr ? 'السياسة *' : 'Policy *'}</label>
                                 <select
+                                  title={isAr ? 'مفضل: يقبل البديل • إلزامي: لا يقبل البديل' : 'Preferred: allows alternatives • Mandatory: strict requirement'}
                                   value={comp.variantPolicy || 'preferred'}
                                   onChange={(e) => handleModalComponentChange(idx, 'variantPolicy', e.target.value)}
                                   className={`w-full p-1.5 border-2 rounded-lg font-bold text-xs ${
@@ -1794,13 +1863,16 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                       : 'border-amber-400 bg-amber-50 text-amber-950'
                                   }`}
                                 >
-                                  <option value="preferred">{isAr ? '🔘 مفضل (يقبل البديل)' : 'Preferred'}</option>
-                                  <option value="mandatory">{isAr ? '🔒 إلزامي (A Must)' : 'Mandatory'}</option>
+                                  <option value="preferred">{isAr ? 'مفضل' : 'Preferred'}</option>
+                                  <option value="mandatory">{isAr ? 'إلزامي' : 'Mandatory'}</option>
                                 </select>
                               </div>
                             ) : (
-                              <div className="p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-500 text-[10px] text-center">
-                                {isAr ? 'خامة عامة بدون تقييد مورد' : 'Generic Parent Material'}
+                              <div
+                                title={isAr ? 'خامة عامة بدون تقييد مورد' : 'Generic parent material with no supplier restriction'}
+                                className="p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-500 text-[10px] text-center"
+                              >
+                                {isAr ? 'عام بدون تقييد' : 'Generic'}
                               </div>
                             )}
                           </div>
@@ -1808,8 +1880,11 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
 
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end pt-1 border-t border-slate-100">
                           <div className="sm:col-span-4">
-                            <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                              {isAr ? `الكمية للتشغيلة (${comp.unit}): *` : `Quantity (${comp.unit}): *`}
+                            <label
+                              className="block text-[10px] font-bold text-slate-700 mb-0.5"
+                              title={isAr ? `الكمية المطلوبة للتشغيلة (${comp.unit})` : `Quantity per batch (${comp.unit})`}
+                            >
+                              {isAr ? `الكمية (${comp.unit}) *` : `Qty (${comp.unit}) *`}
                             </label>
                             <input
                               type="number"
@@ -1824,7 +1899,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                           </div>
 
                           <div className="sm:col-span-3">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'وحدة القياس:' : 'Unit:'}</label>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'الوحدة' : 'Unit'}</label>
                             <input
                               type="text"
                               value={comp.unit}
@@ -1834,7 +1909,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                           </div>
 
                           <div className="sm:col-span-5">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'تعليمات الخلط والتشغيل:' : 'Process Notes:'}</label>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'تعليمات الخلط' : 'Process Notes'}</label>
                             <input
                               type="text"
                               placeholder={isAr ? 'مثال: خلط هيدروليكي 15 دقيقة' : 'e.g. Blend 15 mins'}
@@ -1866,7 +1941,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                   className="px-6 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>{editingRecipeCode ? (isAr ? 'حفظ تعديلات التركيبة' : 'Update Formula') : (isAr ? 'حفظ وتوثيق التركيبة' : 'Save Formula')}</span>
+                  <span>{editingRecipeCode ? (isAr ? 'حفظ التعديلات' : 'Update Formula') : (isAr ? 'حفظ التركيبة' : 'Save Formula')}</span>
                 </button>
               </div>
             </form>

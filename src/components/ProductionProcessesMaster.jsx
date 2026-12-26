@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import { getTabConfig, hexToRgb } from '../utils/tabAppearanceConfig';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import { useNotification } from '../context/NotificationContext';
 
 // 14 Initial Processes from proposal spreadsheet
@@ -646,10 +647,11 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
           <button
             type="button"
             onClick={() => setShowWorkerDrawer(true)}
+            title={isAr ? 'إدارة طاقم العمالة والمشغلين لخطوط الإنتاج' : 'Manage production floor workers and operators roster'}
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl shadow-2xs hover:shadow-xs transition cursor-pointer"
           >
             <Users className="h-4 w-4 text-indigo-600 shrink-0" />
-            <span>{isAr ? 'طاقم العمالة والمشغلين' : 'Workers Roster'}</span>
+            <span>{isAr ? 'طاقم العمالة' : 'Workers Roster'}</span>
             <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-indigo-50 text-indigo-700 font-mono font-bold">
               {combinedWorkerPool.length}
             </span>
@@ -658,10 +660,11 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
           <button
             type="button"
             onClick={handleOpenCreateProcess}
+            title={isAr ? 'إضافة مسار تشغيل جديد' : 'Add a new production process'}
             className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
           >
             <Plus className="h-4 w-4 shrink-0" />
-            <span>{isAr ? 'إضافة مسار تشغيل جديد' : 'New Process'}</span>
+            <span>{isAr ? 'مسار جديد' : 'New Process'}</span>
           </button>
         </div>
 
@@ -674,7 +677,8 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={isAr ? 'بحث بالكود أو الاسم أو الخطوة...' : 'Search code, name, step...'}
+                title={isAr ? 'بحث بالكود أو الاسم أو الخطوة' : 'Search by code, name, or step'}
+                placeholder={isAr ? 'بحث بالمسار...' : 'Search processes...'}
                 className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white transition"
               />
             </div>
@@ -685,11 +689,11 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                 <span>{isAr ? 'القسم:' : 'Category:'}</span>
               </span>
               {[
-                { id: 'all', labelAr: 'كافة المسارات', labelEn: 'All Processes' },
-                { id: 'vinegar', labelAr: 'الخل والعبوات العادية', labelEn: 'Vinegar & Bottles' },
+                { id: 'all', labelAr: 'الكل', labelEn: 'All', hintAr: 'عرض كافة المسارات', hintEn: 'Show all processes' },
+                { id: 'vinegar', labelAr: 'خل', labelEn: 'Vinegar', hintAr: 'الخل والعبوات العادية', hintEn: 'Vinegar & Bottles' },
                 { id: 'gallons', labelAr: 'الجوالين', labelEn: 'Gallons' },
                 { id: 'jerrycans', labelAr: 'الجراكن', labelEn: 'Jerrycans' },
-                { id: 'bundles', labelAr: 'عروض وباندل', labelEn: 'Bundles & Offers' },
+                { id: 'bundles', labelAr: 'عروض وباندل', labelEn: 'Bundles', hintAr: 'عروض وباندل', hintEn: 'Bundles & Offers' },
                 { id: 'liquids', labelAr: 'سوائل خفيفة', labelEn: 'Light Liquids' },
                 { id: 'tahina', labelAr: 'طحينة', labelEn: 'Tahini' },
                 { id: 'rice', labelAr: 'أرز', labelEn: 'Rice' }
@@ -698,6 +702,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                   key={cat.id}
                   type="button"
                   onClick={() => setSelectedCategory(cat.id)}
+                  title={cat.hintAr ? (isAr ? cat.hintAr : cat.hintEn) : undefined}
                   className={`px-3 py-1.5 text-xs font-bold rounded-xl transition cursor-pointer ${
                     selectedCategory === cat.id
                       ? 'bg-indigo-600 text-white shadow-2xs'
@@ -726,20 +731,18 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
               className="bg-white rounded-2xl border border-slate-200 hover:border-indigo-300 transition-all duration-200 p-5 shadow-2xs hover:shadow-md flex flex-col justify-between group"
             >
               <div className="space-y-3.5">
-                {/* Header row: Code badge + Name + Actions */}
+                {/* Header row: Name bold on top + CopyableCode below + Actions */}
                 <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">
-                        {process.processCode}
-                      </span>
+                  <div className="space-y-1 min-w-0">
+                    <h4 className="text-base font-black text-slate-900 group-hover:text-indigo-600 transition truncate">
+                      {isAr ? process.nameAr : (process.nameEn || process.nameAr)}
+                    </h4>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <CopyableCode code={process.processCode} />
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
                         {process.category || 'general'}
                       </span>
                     </div>
-                    <h4 className="text-base font-black text-slate-900 group-hover:text-indigo-600 transition">
-                      {isAr ? process.nameAr : (process.nameEn || process.nameAr)}
-                    </h4>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
@@ -749,21 +752,21 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                       items={[
                         {
                           key: 'edit',
-                          label: isAr ? 'تعديل المسار والخطوات' : 'Edit Process & Steps',
+                          label: isAr ? 'تعديل الخطوات' : 'Edit Steps',
                           icon: Edit3,
                           tone: 'primary',
                           onClick: () => setEditingProcess(process),
                         },
                         {
                           key: 'duplicate',
-                          label: isAr ? 'نسخ المسار كقالب جديد' : 'Duplicate as New',
+                          label: isAr ? 'نسخ' : 'Clone',
                           icon: Copy,
                           tone: 'info',
                           onClick: () => handleDuplicateProcess(process),
                         },
                         {
                           key: 'delete',
-                          label: isAr ? 'حذف المسار' : 'Delete Process',
+                          label: isAr ? 'حذف' : 'Delete',
                           icon: Trash2,
                           tone: 'danger',
                           dividerBefore: true,
@@ -775,14 +778,20 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                 </div>
 
                 {/* Description */}
-                <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed min-h-[36px]">
-                  {process.description || (isAr ? 'لا يوجد وصف مدخل لهذا المسار.' : 'No description available.')}
+                <p
+                  className="text-xs text-slate-500 line-clamp-2 leading-relaxed min-h-[36px]"
+                  title={!process.description ? (isAr ? 'لا يوجد وصف مدخل لهذا المسار' : 'No description available for this process') : process.description}
+                >
+                  {process.description || (isAr ? 'بدون وصف' : 'No description')}
                 </p>
 
                 {/* Stats Summary Pills */}
                 <div className="grid grid-cols-3 gap-2 text-center pt-1">
-                  <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-2">
-                    <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'إجمالي الخطوات' : 'Total Steps'}</span>
+                  <div
+                    className="bg-slate-50 border border-slate-200/80 rounded-xl p-2"
+                    title={isAr ? 'إجمالي عدد الخطوات في المسار' : 'Total steps in this process'}
+                  >
+                    <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'الخطوات' : 'Steps'}</span>
                     <span className="text-sm font-mono font-black text-slate-800">{steps.length}</span>
                   </div>
                   <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-2">
@@ -798,8 +807,11 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                 {/* Steps Snippet Preview */}
                 {steps.length > 0 ? (
                   <div className="space-y-1 pt-1">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                      {isAr ? 'تسلسل الخطوات التنفيذية:' : 'Step Workflow Sequence:'}
+                    <span
+                      className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1"
+                      title={isAr ? 'تسلسل الخطوات التنفيذية' : 'Step workflow sequence'}
+                    >
+                      {isAr ? 'الخطوات:' : 'Steps:'}
                     </span>
                     <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pe-1">
                       {steps.map((step, idx) => (
@@ -814,15 +826,18 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                         >
                           <span className="text-[10px] font-mono text-slate-400">#{step.stepNum || idx + 1}</span>
                           <span>{step.name}</span>
-                          {step.mandatory && <span className="text-[10px] text-emerald-600 font-black">★</span>}
+                          {step.mandatory && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
                         </span>
                       ))}
                     </div>
                   </div>
                 ) : (
-                  <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-xl text-center">
+                  <div
+                    className="p-3 bg-amber-50/60 border border-amber-200 rounded-xl text-center"
+                    title={isAr ? 'مسار مسودة - لم تتم إضافة خطوات تنفيذية بعد' : 'Draft template - no steps configured yet'}
+                  >
                     <span className="text-xs text-amber-700 font-medium">
-                      {isAr ? 'مسار مسودة - لم تتم إضافة خطوات تنفيذية بعد.' : 'Draft template - no steps configured yet.'}
+                      {isAr ? 'مسودة - بدون خطوات' : 'Draft - no steps'}
                     </span>
                   </div>
                 )}
@@ -833,6 +848,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                 <button
                   type="button"
                   onClick={() => setMappingProcess(process)}
+                  title={isAr ? 'إدارة الأصناف والمنتجات المتوافقة مع هذا المسار' : 'Manage compatible SKUs for this process'}
                   className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition cursor-pointer shadow-2xs"
                 >
                   <Package className="h-3.5 w-3.5" />
@@ -872,12 +888,19 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
             </div>
             <div className="space-y-1">
               <h4 className="text-base font-extrabold text-slate-800">
-                {isAr ? 'لم يتم العثور على مسارات تشغيل مطابقة' : 'No Production Processes Found'}
+                {isAr ? 'لا توجد مسارات' : 'No Processes Found'}
               </h4>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
+              <p
+                className="text-xs text-slate-500 max-w-md mx-auto"
+                title={
+                  searchQuery
+                    ? (isAr ? `لا توجد مسارات تشغيل تطابق بحثك عن "${searchQuery}". جرب البحث بكلمات أخرى أو أعد ضبط الفلتر.` : `No processes match "${searchQuery}". Try different keywords or clear filters.`)
+                    : (isAr ? 'لا توجد مسارات مسجلة في هذا القسم حالياً. يمكنك إنشاء مسار جديد أو استنساخ مسار سابق.' : 'No processes registered under this category yet. You can create a new process or clone an existing one.')
+                }
+              >
                 {searchQuery
-                  ? (isAr ? `لا توجد مسارات تشغيل تطابق بحثك عن "${searchQuery}". جرب البحث بكلمات أخرى أو أعد ضبط الفلتر.` : `No processes match "${searchQuery}". Try different keywords or clear filters.`)
-                  : (isAr ? 'لا توجد مسارات مسجلة في هذا القسم حالياً. يمكنك إنشاء مسار جديد أو استنساخ مسار سابق.' : 'No processes registered under this category yet. You can create a new process or clone an existing one.')}
+                  ? (isAr ? 'لا توجد نتائج مطابقة' : 'No matching results')
+                  : (isAr ? 'أضف مساراً جديداً للبدء' : 'Add a process to start')}
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-2">
@@ -893,10 +916,11 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
               <button
                 type="button"
                 onClick={handleOpenCreateProcess}
+                title={isAr ? 'إضافة مسار تشغيل جديد' : 'Add a new production process'}
                 className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
-                <span>{isAr ? 'إضافة مسار تشغيل جديد' : 'Add New Process'}</span>
+                <span>{isAr ? 'مسار جديد' : 'New Process'}</span>
               </button>
             </div>
           </div>
@@ -925,11 +949,14 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                     }
                   >
                     {editingProcess.id
-                      ? (isAr ? `تعديل مسار التشغيل: ${editingProcess.processCode}` : `Edit Process: ${editingProcess.processCode}`)
+                      ? (isAr ? 'تعديل المسار' : 'Edit Process')
                       : (editingProcess.nameAr?.includes('نسخة') || editingProcess.nameEn?.includes('Copy')
-                          ? (isAr ? `استنساخ مسار: ${editingProcess.processCode}` : `Clone Process: ${editingProcess.processCode}`)
-                          : (isAr ? `مسار تشغيل جديد: ${editingProcess.processCode}` : `New Process: ${editingProcess.processCode}`))}
+                          ? (isAr ? 'نسخ المسار' : 'Clone Process')
+                          : (isAr ? 'مسار جديد' : 'New Process'))}
                   </h3>
+                  {editingProcess.processCode && (
+                    <CopyableCode code={editingProcess.processCode} />
+                  )}
                 </div>
               </div>
 
@@ -954,7 +981,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAr ? 'كود المسار (Process Code) *' : 'Process Code *'}
+                    {isAr ? 'كود المسار *' : 'Process Code *'}
                   </label>
                   <input
                     type="text"
@@ -968,7 +995,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAr ? 'اسم المسار بالعربية *' : 'Name (Arabic) *'}
+                    {isAr ? 'الاسم (عربي) *' : 'Name (Arabic) *'}
                   </label>
                   <input
                     type="text"
@@ -983,7 +1010,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAr ? 'اسم المسار بالإنجليزية' : 'Name (English)'}
+                    {isAr ? 'الاسم (إنجليزي)' : 'Name (English)'}
                   </label>
                   <input
                     type="text"
@@ -999,7 +1026,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAr ? 'القسم / الفئة' : 'Category'}
+                    {isAr ? 'القسم' : 'Category'}
                   </label>
                   <select
                     value={editingProcess.category || 'vinegar'}
@@ -1018,14 +1045,17 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAr ? 'الوصف وملاحظات خط التشغيل (SOP Overview)' : 'Process SOP Description'}
+                  <label
+                    className="block text-xs font-bold text-slate-700 mb-1"
+                    title={isAr ? 'الوصف وملاحظات خط التشغيل (SOP Overview)' : 'Process SOP overview and notes'}
+                  >
+                    {isAr ? 'الوصف' : 'Description'}
                   </label>
                   <input
                     type="text"
                     value={editingProcess.description || ''}
                     onChange={(e) => setEditingProcess({ ...editingProcess, description: e.target.value })}
-                    placeholder={isAr ? 'وصف تسلسل الخطوات ونوع خط التعبئة...' : 'Detailed overview of this packing process...'}
+                    placeholder={isAr ? 'وصف المسار...' : 'Process overview...'}
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white"
                   />
                 </div>
@@ -1044,7 +1074,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                       }
                     >
                       <ListOrdered className="h-4 w-4 text-indigo-600" />
-                      <span>{isAr ? 'الخطوات التشغيلية' : 'Process Steps'}</span>
+                      <span>{isAr ? 'الخطوات' : 'Steps'}</span>
                       <span className="text-xs font-mono font-normal text-slate-400">
                         ({(editingProcess.steps || []).length})
                       </span>
@@ -1139,7 +1169,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                               newSteps[sIdx].name = e.target.value;
                               setEditingProcess({ ...editingProcess, steps: newSteps });
                             }}
-                            placeholder={isAr ? 'اسم الخطوة (تلقيم)' : 'Step Name'}
+                            placeholder={isAr ? 'اسم الخطوة' : 'Step Name'}
                             className="w-full px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
                           />
                         </div>
@@ -1154,7 +1184,8 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                               newSteps[sIdx].desc = e.target.value;
                               setEditingProcess({ ...editingProcess, steps: newSteps });
                             }}
-                            placeholder={isAr ? 'وصف المهمة / التعليمات (تلقيم العبوات الفارغة)...' : 'Task details & instructions...'}
+                            title={isAr ? 'وصف المهمة والتعليمات التشغيلية' : 'Task details and SOP instructions'}
+                            placeholder={isAr ? 'وصف المهمة...' : 'Task details...'}
                             className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
                           />
                         </div>
@@ -1167,13 +1198,14 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                             newSteps[sIdx].mandatory = !newSteps[sIdx].mandatory;
                             setEditingProcess({ ...editingProcess, steps: newSteps });
                           }}
+                          title={isAr ? 'الخطوة الإلزامية تشترط تعيين عامل' : 'Mandatory steps require worker assignment'}
                           className={`px-3 py-1.5 text-xs font-bold rounded-xl border transition cursor-pointer shrink-0 ${
                             step.mandatory
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-300 shadow-2xs'
                               : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
                           }`}
                         >
-                          {step.mandatory ? (isAr ? 'إلزامي ★' : 'Mandatory ★') : (isAr ? 'اختياري' : 'Optional')}
+                          {step.mandatory ? (isAr ? 'إلزامي' : 'Mandatory') : (isAr ? 'اختياري' : 'Optional')}
                         </button>
 
                         {/* Delete Step */}
@@ -1194,10 +1226,13 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                   })}
 
                   {(editingProcess.steps || []).length === 0 && (
-                    <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-2xl space-y-2">
+                    <div
+                      className="p-8 text-center border-2 border-dashed border-slate-200 rounded-2xl space-y-2"
+                      title={isAr ? 'لم تتم إضافة خطوات تشغيلية بعد. انقر على "إضافة خطوة" للبدء.' : 'No steps added yet. Click "Add Step" to begin.'}
+                    >
                       <Workflow className="h-8 w-8 text-slate-300 mx-auto" />
                       <p className="text-xs text-slate-500">
-                        {isAr ? 'لم تتم إضافة خطوات تشغيلية بعد. انقر على "إضافة خطوة" للبدء.' : 'No steps added yet. Click "Add Step" to begin.'}
+                        {isAr ? 'لا توجد خطوات' : 'No steps yet'}
                       </p>
                     </div>
                   )}
@@ -1214,7 +1249,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                     title={isAr ? 'نسخ هذا المسار كمسار تشغيل جديد منفصل' : 'Clone this process as a new separate process'}
                   >
                     <Copy className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'نسخ كمسار جديد' : 'Duplicate as New'}</span>
+                    <span>{isAr ? 'نسخ كجديد' : 'Clone as New'}</span>
                   </button>
                 ) : (
                   <div />
@@ -1233,7 +1268,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                     className="flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
                   >
                     <Check className="h-4 w-4" />
-                    <span>{isAr ? 'حفظ مسار التشغيل' : 'Save Process'}</span>
+                    <span>{isAr ? 'حفظ المسار' : 'Save Process'}</span>
                   </button>
                 </div>
               </div>
@@ -1255,12 +1290,18 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                   <Package className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
-                    {isAr ? 'ربط المنتجات المتوافقة مع المسار' : 'Map Compatible Products'}
+                  <h3
+                    className="text-base font-extrabold text-slate-900"
+                    title={isAr ? 'ربط المنتجات التامة المتوافقة مع هذا المسار' : 'Map finished goods compatible with this process'}
+                  >
+                    {isAr ? 'الأصناف المتوافقة' : 'Compatible SKUs'}
                   </h3>
-                  <p className="text-xs text-slate-500 font-mono">
-                    {mappingProcess.processCode} • {isAr ? mappingProcess.nameAr : mappingProcess.nameEn}
-                  </p>
+                  <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                    <span className="text-xs font-bold text-slate-700">
+                      {isAr ? mappingProcess.nameAr : (mappingProcess.nameEn || mappingProcess.nameAr)}
+                    </span>
+                    <CopyableCode code={mappingProcess.processCode} />
+                  </div>
                 </div>
               </div>
 
@@ -1276,8 +1317,11 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
             {/* Content: Checklist of finished products */}
             <div className="p-5 flex-1 overflow-y-auto space-y-4">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700">
-                  {isAr ? 'حدد المنتجات التامة القابلة للتشغيل عبر هذا المسار:' : 'Select finished goods that can be produced using this process:'}
+                <span
+                  className="text-xs font-bold text-slate-700"
+                  title={isAr ? 'حدد المنتجات التامة القابلة للتشغيل عبر هذا المسار' : 'Select finished goods that can be produced using this process'}
+                >
+                  {isAr ? 'اختر الأصناف' : 'Select SKUs'}
                 </span>
 
                 <div className="flex items-center gap-2">
@@ -1333,8 +1377,11 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                         <div className="text-xs font-bold truncate">
                           {isAr ? (prod.nameAr || prod.name) : (prod.nameEn || prod.nameAr || prod.name)}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-mono truncate">
-                          #{prod.itemCode || prod.id} • {prod.productLine || prod.category || 'Standard'}
+                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                          <CopyableCode code={prod.itemCode || prod.id} />
+                          <span className="text-[10px] text-slate-400 truncate">
+                            {prod.productLine || prod.category || 'Standard'}
+                          </span>
                         </div>
                       </div>
                     </label>
@@ -1342,8 +1389,11 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                 })}
 
                 {finishedProducts.length === 0 && (
-                  <div className="col-span-2 p-8 text-center border-2 border-dashed border-slate-200 rounded-2xl text-xs text-slate-500">
-                    {isAr ? 'لم يتم العثور على منتجات تامة مسجلة.' : 'No finished goods found in Item Master.'}
+                  <div
+                    className="col-span-2 p-8 text-center border-2 border-dashed border-slate-200 rounded-2xl text-xs text-slate-500"
+                    title={isAr ? 'لم يتم العثور على منتجات تامة مسجلة في دليل الأصناف' : 'No finished goods found in Item Master'}
+                  >
+                    {isAr ? 'لا توجد منتجات' : 'No products found'}
                   </div>
                 )}
               </div>
@@ -1383,12 +1433,12 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                   <Users className="h-5 w-5" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-extrabold text-slate-900">
-                    {isAr ? 'سجل طاقم وعمالة خطوط الإنتاج' : 'Production Floor Workers Roster'}
+                  <h4
+                    className="text-sm font-extrabold text-slate-900"
+                    title={isAr ? 'سجل طاقم وعمالة خطوط الإنتاج — مهيأ للربط مستقبلاً مع وحدة الموارد البشرية (HR)' : 'Production floor workers roster — ready for upcoming HR module linking'}
+                  >
+                    {isAr ? 'طاقم الإنتاج' : 'Workers Roster'}
                   </h4>
-                  <p className="text-[11px] text-slate-500">
-                    {isAr ? 'مهيأ للربط مستقبلاً مع وحدة الموارد البشرية (HR)' : 'Ready for upcoming HR module linking'}
-                  </p>
                 </div>
               </div>
 
@@ -1403,9 +1453,12 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
             {/* Add New Worker Form */}
             <form onSubmit={handleAddManualWorker} className="p-4 border-b border-slate-100 bg-indigo-50/40 space-y-3">
-              <span className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+              <span
+                className="text-xs font-bold text-indigo-950 flex items-center gap-1.5"
+                title={isAr ? 'إضافة عامل ميداني جديد إلى طاقم الإنتاج' : 'Add a new floor worker to the production roster'}
+              >
                 <UserPlus className="h-3.5 w-3.5 text-indigo-600" />
-                <span>{isAr ? 'إضافة عامل ميداني جديد:' : 'Add New Floor Worker:'}</span>
+                <span>{isAr ? 'إضافة عامل' : 'Add Worker'}</span>
               </span>
 
               <div className="grid grid-cols-2 gap-2">
@@ -1414,7 +1467,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                   required
                   value={newWorkerName}
                   onChange={(e) => setNewWorkerName(e.target.value)}
-                  placeholder={isAr ? 'اسم العامل الكامل...' : 'Worker Full Name...'}
+                  placeholder={isAr ? 'اسم العامل' : 'Worker name'}
                   className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
                 />
                 <select
@@ -1436,14 +1489,14 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                 className="w-full py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>{isAr ? 'إدراج العامل في الطاقم' : 'Add to Roster'}</span>
+                <span>{isAr ? 'إضافة للطاقم' : 'Add Worker'}</span>
               </button>
             </form>
 
             {/* Workers List */}
             <div className="p-4 flex-1 overflow-y-auto space-y-2">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                {isAr ? 'العمال والمشغلون المتاحون:' : 'Available Workers Pool:'}
+                {isAr ? 'العمال المتاحون' : 'Available Workers'}
               </span>
 
               {combinedWorkerPool.map((worker) => (

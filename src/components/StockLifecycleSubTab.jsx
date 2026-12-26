@@ -37,6 +37,7 @@ import {
   FlaskConical
 } from 'lucide-react';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import CopyableCode from './CopyableCode';
 import SearchableSelect from './SearchableSelect';
 import FilterToggleButton from './FilterToggleButton';
 import { isUsableWarehouse, matchWarehouse, getWarehouseDisplayName } from '../utils/warehouseClassifier';
@@ -1580,10 +1581,20 @@ export default function StockLifecycleSubTab({
                 <td className="p-2 text-center font-mono text-slate-400">—</td>
                 <td className="p-2 text-start">
                   <div className="font-bold text-xs text-slate-900">{prePeriodCarryForward.itemLabel}</div>
-                  <div className="text-[10px] text-slate-500 font-mono">{prePeriodCarryForward.variantLabel}</div>
+                  {selectedVariantCode !== 'all' ? (
+                    <div className="mt-0.5">
+                      <CopyableCode code={prePeriodCarryForward.variantLabel} />
+                    </div>
+                  ) : (
+                    <div className="text-[10px] text-slate-500 font-mono">{prePeriodCarryForward.variantLabel}</div>
+                  )}
                 </td>
                 <td className="p-2 text-center font-mono text-xs text-purple-900">
-                  {prePeriodCarryForward.lotLabel}
+                  {prePeriodCarryForward.lotLabel && prePeriodCarryForward.lotLabel !== '—' ? (
+                    <CopyableCode code={prePeriodCarryForward.lotLabel} className="text-purple-800" />
+                  ) : (
+                    prePeriodCarryForward.lotLabel
+                  )}
                 </td>
 
                 {/* Single Warehouse Mode Carry-Forward */}
@@ -1649,10 +1660,15 @@ export default function StockLifecycleSubTab({
                     {/* Index */}
                     <td className="p-2 text-center font-mono text-slate-400 font-bold">{idx + 1}</td>
 
-                    {/* Date & Time */}
+                    {/* Date & Time + Copyable Doc Ref */}
                     <td className="p-2 text-start whitespace-nowrap">
                       <div className="font-mono font-bold text-slate-900 text-xs">{tx.date}</div>
                       <div className="font-mono text-[10px] text-slate-400">{tx.time}</div>
+                      {tx.refCode && (
+                        <div className="mt-0.5">
+                          <CopyableCode code={tx.refCode} />
+                        </div>
+                      )}
                     </td>
 
                     {/* Movement Type Badge */}
@@ -1662,15 +1678,15 @@ export default function StockLifecycleSubTab({
                       </span>
                     </td>
 
-                    {/* Reference Code (CLICKABLE DEEP DRILL-DOWN MODAL TRIGGER) */}
+                    {/* Document Drill-Down Trigger */}
                     <td className="p-2 text-center whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => setSelectedMovementDetail(tx)}
-                        className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 hover:text-indigo-900 border border-indigo-200 rounded-lg text-xs font-mono font-bold transition flex items-center justify-center gap-1 mx-auto cursor-pointer group shadow-2xs"
-                        title={isAr ? 'انقر لعرض تفاصيل الحركة وأمر التشغيل/البالتات' : 'Click to view full details, work order pallets & docs'}
+                        className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 hover:text-indigo-900 border border-indigo-200 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 mx-auto cursor-pointer group shadow-2xs"
+                        title={isAr ? `انقر لعرض تفاصيل الحركة (${tx.refCode})` : `Click to view full details (${tx.refCode})`}
                       >
-                        <span>{tx.refCode}</span>
+                        <span>{isAr ? 'التفاصيل' : 'Details'}</span>
                         <ExternalLink className="h-3 w-3 opacity-60 group-hover:opacity-100" />
                       </button>
                     </td>
@@ -1678,12 +1694,13 @@ export default function StockLifecycleSubTab({
                     {/* Material & Variant */}
                     <td className="p-2 text-start">
                       <div className="font-bold text-slate-900 text-xs truncate max-w-[180px]">
-                        {tx.itemNameAr}
+                        {isAr ? (tx.itemNameAr || tx.itemNameEn) : (tx.itemNameEn || tx.itemNameAr)}
                       </div>
                       <div className="flex items-center gap-1 mt-0.5 flex-wrap">
-                        <span className="font-mono text-[10px] font-bold bg-slate-100 px-1 rounded text-slate-700">
-                          {tx.variantCode}
-                        </span>
+                        <CopyableCode
+                          code={tx.variantCode}
+                          className="bg-slate-100 px-1 py-0.5 rounded text-slate-600"
+                        />
                         {tx.variantSpecs && (
                           <span className="text-[10px] text-slate-500 truncate max-w-[120px]">
                             {tx.variantSpecs}
@@ -1695,9 +1712,10 @@ export default function StockLifecycleSubTab({
                     {/* LOT / Batch */}
                     <td className="p-2 text-center whitespace-nowrap">
                       {tx.lotNumber && tx.lotNumber !== '—' ? (
-                        <span className="font-mono font-bold text-[11px] text-purple-900 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200">
-                          {tx.lotNumber}
-                        </span>
+                        <CopyableCode
+                          code={tx.lotNumber}
+                          className="text-purple-800 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200"
+                        />
                       ) : (
                         <span className="text-slate-400 font-mono">—</span>
                       )}
@@ -1870,9 +1888,12 @@ export default function StockLifecycleSubTab({
                     >
                       {isAr ? 'تفاصيل الحركة' : 'Movement Details'}
                     </span>
-                    <span className="font-mono font-black text-sm bg-indigo-600 text-white px-2.5 py-0.5 rounded-lg shadow-2xs">
-                      #{selectedMovementDetail.refCode}
-                    </span>
+                    <CopyableCode
+                      code={selectedMovementDetail.refCode}
+                      prefix="#"
+                      className="text-sm bg-indigo-600 text-white! hover:text-indigo-100! px-2.5 py-0.5 rounded-lg shadow-2xs font-semibold"
+                      iconClassName="text-white"
+                    />
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5 font-medium">
                     <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] border ${selectedMovementDetail.badgeClass}`}>
@@ -1916,7 +1937,10 @@ export default function StockLifecycleSubTab({
                   {/* Step 2: Document / Ref */}
                   <div className="p-2.5 bg-indigo-50 border border-indigo-200 rounded-xl shadow-2xs text-center min-w-[140px]">
                     <span className="text-[10px] text-indigo-500 block font-normal">{selectedMovementDetail.typeLabel}</span>
-                    <span className="text-indigo-950 font-mono font-black block truncate">{selectedMovementDetail.refCode}</span>
+                    <CopyableCode
+                      code={selectedMovementDetail.refCode}
+                      className="text-indigo-900 font-semibold justify-center"
+                    />
                   </div>
 
                   <ArrowLeftRight className="h-4 w-4 text-indigo-400 shrink-0" />
@@ -1934,16 +1958,20 @@ export default function StockLifecycleSubTab({
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'الصنف' : 'Item'}</span>
                   <span className="text-xs font-bold text-slate-900 block">{selectedMovementDetail.itemNameAr}</span>
-                  <span className="font-mono text-[10px] text-slate-500">[{selectedMovementDetail.itemId}]</span>
+                  <CopyableCode code={selectedMovementDetail.itemId} />
                 </div>
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'التنوع' : 'Variant'}</span>
-                  <span className="font-mono text-xs font-bold text-indigo-700 block">{selectedMovementDetail.variantCode}</span>
-                  <span className="text-[10px] text-slate-500">{selectedMovementDetail.variantSpecs || '—'}</span>
+                  <CopyableCode code={selectedMovementDetail.variantCode} className="text-indigo-700 font-semibold" />
+                  <span className="text-[10px] text-slate-500 block">{selectedMovementDetail.variantSpecs || '—'}</span>
                 </div>
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'اللوط' : 'Lot'}</span>
-                  <span className="font-mono text-xs font-black text-purple-900 block">{selectedMovementDetail.lotNumber}</span>
+                  {selectedMovementDetail.lotNumber && selectedMovementDetail.lotNumber !== '—' ? (
+                    <CopyableCode code={selectedMovementDetail.lotNumber} className="text-purple-800 font-semibold" />
+                  ) : (
+                    <span className="font-mono text-xs text-slate-400 block">—</span>
+                  )}
                 </div>
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'الكمية' : 'Qty'}</span>
@@ -1984,7 +2012,7 @@ export default function StockLifecycleSubTab({
                         <div>
                           <span className="text-[10px] text-slate-400 block">{isAr ? 'المنتج التام' : 'Product'}</span>
                           <span className="font-bold text-slate-900 text-xs block">{linkedWorkOrderObj.productNameAr || linkedWorkOrderObj.productName || '—'}</span>
-                          <span className="font-mono text-[10px] text-slate-500">[{linkedWorkOrderObj.targetProductCode || linkedWorkOrderObj.productCode}]</span>
+                          <CopyableCode code={linkedWorkOrderObj.targetProductCode || linkedWorkOrderObj.productCode} />
                         </div>
                         <div>
                           <span className="text-[10px] text-slate-400 block">{isAr ? 'الخط' : 'Line'}</span>
@@ -2024,14 +2052,24 @@ export default function StockLifecycleSubTab({
                             {(linkedWorkOrderObj.pallets || []).map((pallet, pIdx) => (
                               <div key={pallet.palletId || pallet.id || pIdx} className="p-2 flex items-center justify-between gap-2 text-xs">
                                 <div className="flex items-center gap-2">
-                                  <span className="p-1 bg-amber-50 text-amber-800 rounded font-mono font-black text-[10px] border border-amber-200">
-                                    #{pallet.palletNumber || pallet.palletId || `PLT-${pIdx + 1}`}
-                                  </span>
+                                  <CopyableCode
+                                    code={pallet.palletNumber || pallet.palletId || `PLT-${pIdx + 1}`}
+                                    prefix="#"
+                                    className="px-1 py-0.5 bg-amber-50 text-amber-800 rounded border border-amber-200 font-semibold"
+                                  />
                                   <div>
-                                    <span className="font-bold text-slate-800 text-xs block">
-                                      {pallet.batchCode ? `تشغيلة: ${pallet.batchCode}` : `بالتة #${pallet.palletNumber || pIdx + 1}`}
-                                    </span>
-                                    <span className="text-[10px] text-slate-400 font-mono">
+                                    {pallet.batchCode ? (
+                                      <CopyableCode
+                                        code={pallet.batchCode}
+                                        prefix={isAr ? 'تشغيلة:' : 'Batch:'}
+                                        className="text-slate-700 font-semibold"
+                                      />
+                                    ) : (
+                                      <span className="font-bold text-slate-800 text-xs block">
+                                        {`بالتة #${pallet.palletNumber || pIdx + 1}`}
+                                      </span>
+                                    )}
+                                    <span className="text-[10px] text-slate-400 font-mono block">
                                       {pallet.timestamp ? new Date(pallet.timestamp).toLocaleString('en-GB') : pallet.createdAt || ''}
                                     </span>
                                   </div>
@@ -2074,9 +2112,10 @@ export default function StockLifecycleSubTab({
                         {isAr ? 'تحضير التانك' : 'Tank Prep'}
                       </h4>
                     </div>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-900 border border-blue-200">
-                      {selectedMovementDetail.refCode}
-                    </span>
+                    <CopyableCode
+                      code={selectedMovementDetail.refCode}
+                      className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 border border-blue-200 font-semibold"
+                    />
                   </div>
 
                   <div className="p-3 bg-white rounded-xl border border-blue-100 space-y-2 text-xs">
@@ -2084,11 +2123,15 @@ export default function StockLifecycleSubTab({
                       <div>
                         <span className="text-[10px] text-slate-400 block">{isAr ? 'الصنف' : 'Item'}</span>
                         <span className="font-bold text-slate-900 block">{selectedMovementDetail.itemNameAr}</span>
-                        <span className="font-mono text-[10px] text-slate-500">[{selectedMovementDetail.itemId}]</span>
+                        <CopyableCode code={selectedMovementDetail.itemId} />
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block">{isAr ? 'رقم اللوط' : 'Tank Lot'}</span>
-                        <span className="font-mono font-bold text-blue-900 block">{selectedMovementDetail.lotNumber}</span>
+                        {selectedMovementDetail.lotNumber && selectedMovementDetail.lotNumber !== '—' ? (
+                          <CopyableCode code={selectedMovementDetail.lotNumber} className="text-blue-900 font-semibold" />
+                        ) : (
+                          <span className="font-mono text-xs text-slate-400 block">—</span>
+                        )}
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block">{isAr ? 'المسؤول' : 'Operator'}</span>
@@ -2164,9 +2207,7 @@ export default function StockLifecycleSubTab({
 
             {/* Modal Footer */}
             <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
-              <span className="text-[10px] font-mono text-slate-400">
-                DocID: {selectedMovementDetail.id}
-              </span>
+              <CopyableCode code={selectedMovementDetail.id} prefix="DocID:" />
               <button
                 type="button"
                 onClick={() => setSelectedMovementDetail(null)}

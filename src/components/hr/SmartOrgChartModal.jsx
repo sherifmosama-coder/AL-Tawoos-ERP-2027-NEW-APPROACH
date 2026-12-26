@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { getEmployeeManagerIds } from '../../utils/hrHelpers';
 import { getRecordDepartmentIds, DEPARTMENT_COLOR_MAP } from '../../utils/personnelDirectory';
+import CopyableCode from '../CopyableCode';
 
 function OrgNodeCard({
   emp,
@@ -68,8 +69,8 @@ function OrgNodeCard({
                 {emp.jobTitle}
               </div>
             )}
-            <div className="font-mono text-[10px] text-slate-400 mt-0.5">
-              {emp.employeeCode || emp.id}
+            <div className="mt-0.5" dir="ltr">
+              <CopyableCode code={emp.employeeCode || emp.id} />
             </div>
           </div>
           {hasChildren && (
@@ -102,7 +103,10 @@ function OrgNodeCard({
             );
           })}
           {directChildren.length > 0 && (
-            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-brand-50 text-brand-700 border border-brand-100 text-[9px] font-extrabold">
+            <span
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-brand-50 text-brand-700 border border-brand-100 text-[9px] font-extrabold"
+              title={isAr ? `عدد المرؤوسين المباشرين: ${directChildren.length}` : `Direct reports: ${directChildren.length}`}
+            >
               <Users className="w-2.5 h-2.5" />
               {directChildren.length}
             </span>
@@ -221,13 +225,23 @@ export default function SmartOrgChartModal({
               <GitBranch className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-black text-slate-900">
-                {isAr ? 'الهيكل الإداري المرئي' : 'Smart Managerial Org Chart'}
+              <h3
+                className="text-sm font-black text-slate-900"
+                title={isAr ? 'الهيكل الإداري المرئي التفاعلي' : 'Interactive smart managerial org chart'}
+              >
+                {isAr ? 'الهيكل الإداري' : 'Org Chart'}
               </h3>
-              <p className="text-[11px] font-semibold text-slate-500">
+              <p
+                className="text-[11px] font-semibold text-slate-500"
+                title={
+                  isAr
+                    ? `${employees.length} موظف نشط${multiManagerCount > 0 ? ` · ${multiManagerCount} يتبعون أكثر من مدير` : ''}`
+                    : `${employees.length} active staff${multiManagerCount > 0 ? ` · ${multiManagerCount} reporting to multiple managers` : ''}`
+                }
+              >
                 {isAr
-                  ? `${employees.length} موظف نشط${multiManagerCount > 0 ? ` · ${multiManagerCount} يتبعون أكثر من مدير` : ''}`
-                  : `${employees.length} active staff${multiManagerCount > 0 ? ` · ${multiManagerCount} multi-manager` : ''}`}
+                  ? `${employees.length} نشط${multiManagerCount > 0 ? ` · ${multiManagerCount} متعدد المدير` : ''}`
+                  : `${employees.length} active${multiManagerCount > 0 ? ` · ${multiManagerCount} multi-mgr` : ''}`}
               </p>
             </div>
           </div>
@@ -239,7 +253,8 @@ export default function SmartOrgChartModal({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'تمييز موظف...' : 'Highlight staff...'}
+                placeholder={isAr ? 'بحث...' : 'Search...'}
+                title={isAr ? 'تمييز موظف في الهيكل بالاسم أو الكود أو المسمى' : 'Highlight staff by name, code, or title'}
                 className="w-44 ps-8 pe-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
@@ -248,6 +263,7 @@ export default function SmartOrgChartModal({
               <button
                 type="button"
                 onClick={expandAll}
+                title={isAr ? 'توسيع جميع الفروع' : 'Expand all branches'}
                 className="px-2.5 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
               >
                 {isAr ? 'توسيع الكل' : 'Expand All'}
@@ -256,6 +272,7 @@ export default function SmartOrgChartModal({
               <button
                 type="button"
                 onClick={collapseAll}
+                title={isAr ? 'طي جميع الفروع' : 'Collapse all branches'}
                 className="px-2.5 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
               >
                 {isAr ? 'طي الكل' : 'Collapse All'}
@@ -266,6 +283,7 @@ export default function SmartOrgChartModal({
               <button
                 type="button"
                 onClick={() => setZoom((z) => Math.max(0.45, Math.round((z - 0.1) * 100) / 100))}
+                title={isAr ? 'تصغير' : 'Zoom Out'}
                 className="p-1 hover:bg-slate-100 rounded-lg cursor-pointer"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
@@ -274,6 +292,7 @@ export default function SmartOrgChartModal({
               <button
                 type="button"
                 onClick={() => setZoom((z) => Math.min(1.5, Math.round((z + 0.1) * 100) / 100))}
+                title={isAr ? 'تكبير' : 'Zoom In'}
                 className="p-1 hover:bg-slate-100 rounded-lg cursor-pointer"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
@@ -291,6 +310,8 @@ export default function SmartOrgChartModal({
             <button
               type="button"
               onClick={onClose}
+              title={isAr ? 'إغلاق' : 'Close'}
+              aria-label={isAr ? 'إغلاق' : 'Close'}
               className="p-2 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
             >
               <X className="w-4 h-4" />

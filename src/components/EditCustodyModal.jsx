@@ -18,6 +18,7 @@ import {
 import { updateCustodyOrAdvanceRecord } from '../utils/cashLedgerEngine.js';
 import { fileToDataUrl } from '../firebase.js';
 import SearchableSelect from './SearchableSelect.jsx';
+import CopyableCode from './CopyableCode';
 
 export default function EditCustodyModal({
   item,
@@ -176,29 +177,38 @@ export default function EditCustodyModal({
               : 'bg-gradient-to-r from-purple-600 to-purple-700'
           }`}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Wallet className="h-5 w-5 text-white/90 shrink-0" />
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm font-extrabold">
+                <h3
+                  className="text-sm font-extrabold"
+                  title={
+                    isAr
+                      ? 'تعديل البيان والموظف المسؤول والمستندات الداعمة مع التوثيق الرقابي'
+                      : 'Update statement notes, beneficiary worker, and supporting files with audit trail'
+                  }
+                >
                   {isAr
-                    ? (isCustody ? 'تعديل بيانات العهدة النقدية' : 'تعديل بيانات السلفة الشخصية')
-                    : (isCustody ? 'Edit Operational Custody' : 'Edit Staff Salary Advance')}
+                    ? (isCustody ? 'تعديل العهدة' : 'تعديل السلفة')
+                    : (isCustody ? 'Edit Custody' : 'Edit Advance')}
                 </h3>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/20 text-white border border-white/25">
-                  {isCustody ? (isAr ? 'عهدة تشغيل' : 'Custody') : (isAr ? 'سلفة على الراتب' : 'Advance')}
+                  {isCustody ? (isAr ? 'عهدة' : 'Custody') : (isAr ? 'سلفة' : 'Advance')}
                 </span>
+                <CopyableCode
+                  code={item.id}
+                  className="text-white/95 hover:text-white bg-white/15 px-2 py-0.5 rounded-md border border-white/25"
+                  iconClassName="text-white/80"
+                  title={isAr ? `نسخ الكود الموحد: ${item.id}` : `Copy SSOT ID: ${item.id}`}
+                />
               </div>
-              <p className="text-xs text-white/80">
-                {isAr
-                  ? 'تعديل البيان والموظف المسؤول والمستندات الداعمة مع التوثيق الرقابي'
-                  : 'Update statement notes, beneficiary worker, and supporting files with audit trail'}
-              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            title={isAr ? 'إغلاق' : 'Close'}
             className="text-white/80 hover:text-white p-1 cursor-pointer transition"
           >
             <X className="h-5 w-5" />
@@ -231,42 +241,43 @@ export default function EditCustodyModal({
                 <Hash className="h-4 w-4" />
               </div>
               <div className="min-w-0">
-                <span className="text-[10px] text-slate-400 uppercase tracking-wider block font-mono">
-                  {isAr ? 'المعرف الرقمي الموحد للسند (SSOT ID)' : 'Single Source of Truth (SSOT ID)'}
-                </span>
                 <span
-                  className={`text-xs font-mono font-black truncate block ${
-                    isCustody ? 'text-amber-300' : 'text-purple-300'
-                  }`}
+                  className="text-[10px] text-slate-400 uppercase tracking-wider block font-mono"
+                  title={isAr ? 'المعرف الرقمي الموحد للسند (SSOT ID)' : 'Single Source of Truth (SSOT ID)'}
                 >
-                  {item.id}
+                  {isAr ? 'الكود الموحد' : 'SSOT ID'}
                 </span>
+                <CopyableCode
+                  code={item.id}
+                  className={`text-xs font-black ${
+                    isCustody ? 'text-amber-300 hover:text-amber-200' : 'text-purple-300 hover:text-purple-200'
+                  }`}
+                  iconClassName={isCustody ? 'text-amber-400' : 'text-purple-400'}
+                  title={isAr ? 'نسخ المعرف الموحد' : 'Copy SSOT ID'}
+                />
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleCopyId}
-              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg transition cursor-pointer flex items-center gap-1.5 text-[11px] font-mono shrink-0"
-              title={isAr ? 'نسخ المعرف الموحد' : 'Copy SSOT ID'}
-            >
-              {copiedId ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-              <span>{isAr ? 'نسخ' : 'Copy'}</span>
-            </button>
           </div>
 
           {/* Amount Overview Card (Fixed / Audited) */}
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-3">
             <div>
-              <span className="text-[11px] text-slate-500 block font-semibold">
-                {isAr ? 'القيمة الأصلية للصرف:' : 'Original Disbursed:'}
+              <span
+                className="text-[11px] text-slate-500 block font-semibold"
+                title={isAr ? 'القيمة الأصلية للصرف' : 'Original Disbursed'}
+              >
+                {isAr ? 'الأصل:' : 'Original:'}
               </span>
               <span className="font-mono font-bold text-slate-800 text-sm">
                 {original.toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
               </span>
             </div>
             <div className="text-end">
-              <span className="text-[11px] text-slate-500 block font-semibold">
-                {isAr ? 'الرصيد المعلق المتبقي:' : 'Remaining Balance:'}
+              <span
+                className="text-[11px] text-slate-500 block font-semibold"
+                title={isAr ? 'الرصيد المعلق المتبقي' : 'Remaining Balance'}
+              >
+                {isAr ? 'المتبقي:' : 'Remaining:'}
               </span>
               <span
                 className={`font-mono font-black text-sm ${
@@ -280,28 +291,42 @@ export default function EditCustodyModal({
 
           {/* Beneficiary Worker Selector */}
           <div>
-            <label className="block font-bold text-slate-700 mb-1">
-              {isAr ? 'الموظف / صاحب العهدة *:' : 'Beneficiary Worker / Staff Member *:'}
+            <label
+              className="block font-bold text-slate-700 mb-1"
+              title={isAr ? 'الموظف / صاحب العهدة' : 'Beneficiary Worker / Staff Member'}
+            >
+              {isAr ? 'المستفيد *' : 'Beneficiary *'}
             </label>
             <SearchableSelect
               options={workerOptions}
               value={workerId}
               onChange={(val) => setWorkerId(val)}
-              placeholder={isAr ? '-- ابحث واختر العامل / الموظف المستفيد --' : '-- Search & Select Staff Member --'}
+              placeholder={isAr ? 'اختر المستفيد...' : 'Select staff...'}
               isAr={isAr}
               className="w-full font-bold"
             />
             {workerId !== item.workerId && (
-              <p className="text-[10px] text-amber-700 font-bold mt-1">
-                ⚠️ {isAr ? 'سيتم نقل رصيد هذه العهدة إلى الموظف الجديد في كشف الحساب.' : 'Custody ledger balance will be reassigned to the selected worker.'}
+              <p
+                className="text-[10px] text-amber-700 font-bold mt-1 flex items-center gap-1"
+                title={
+                  isAr
+                    ? 'سيتم نقل رصيد هذه العهدة إلى الموظف الجديد في كشف الحساب.'
+                    : 'Custody ledger balance will be reassigned to the selected worker.'
+                }
+              >
+                <AlertTriangle className="h-3 w-3 shrink-0" />
+                <span>{isAr ? 'سيُنقل الرصيد للمستفيد الجديد' : 'Balance will be reassigned'}</span>
               </p>
             )}
           </div>
 
           {/* Description & Purpose Notes */}
           <div>
-            <label className="block font-bold text-slate-700 mb-1">
-              {isAr ? 'البيان والغرض من الصرف:' : 'Statement Purpose & Notes:'}
+            <label
+              className="block font-bold text-slate-700 mb-1"
+              title={isAr ? 'البيان والغرض من الصرف' : 'Statement Purpose & Notes'}
+            >
+              {isAr ? 'البيان والغرض' : 'Notes'}
             </label>
             <input
               type="text"
@@ -325,9 +350,12 @@ export default function EditCustodyModal({
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-extrabold text-slate-800 text-xs flex items-center gap-1.5">
+              <span
+                className="font-extrabold text-slate-800 text-xs flex items-center gap-1.5"
+                title={isAr ? 'إقرار الاستلام والتعهد الموقع من المستفيد' : 'Signed Beneficiary Acknowledgment'}
+              >
                 <ShieldCheck className={`h-4 w-4 ${isCustody ? 'text-amber-700' : 'text-purple-700'}`} />
-                <span>{isAr ? 'إقرار الاستلام والتعهد الموقع من المستفيد:' : 'Signed Beneficiary Acknowledgment:'}</span>
+                <span>{isAr ? 'الإقرار الموقع' : 'Signed Doc'}</span>
               </span>
               <SplitUploadQrButton
                 isAr={isAr}
@@ -336,13 +364,13 @@ export default function EditCustodyModal({
                 accept="image/*,application/pdf"
                 label={
                   signedDocument
-                    ? (isAr ? 'استبدال الإقرار' : 'Replace Signed Doc')
-                    : (isAr ? 'رفع الإقرار الموقع' : 'Upload Signed Doc')
+                    ? (isAr ? 'استبدال الإقرار' : 'Replace Doc')
+                    : (isAr ? 'رفع الإقرار' : 'Upload Doc')
                 }
                 sessionLabel={isAr ? 'إقرار الاستلام الموقع' : 'Signed Custody Acknowledgment'}
                 currentUser={currentUser}
                 onFileSelect={(f) => handleSignedDocUpload({ target: { files: [f], value: '' } })}
-                className="min-w-[170px]"
+                className="min-w-[150px]"
               />
             </div>
             {signedDocument ? (
@@ -354,16 +382,16 @@ export default function EditCustodyModal({
                 <div className="flex items-center gap-1.5 truncate max-w-[280px]">
                   <FileText className={`h-3.5 w-3.5 shrink-0 ${isCustody ? 'text-amber-600' : 'text-purple-600'}`} />
                   <span className="font-bold text-slate-800 truncate">
-                    {signedDocument.name || (isAr ? 'إقرار استلام موقع' : 'Signed Document')}
+                    {signedDocument.name || (isAr ? 'إقرار موقع' : 'Signed Document')}
                   </span>
                 </div>
                 <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 shrink-0">
-                  {isAr ? 'مرفق وموثق ✓' : 'Attached ✓'}
+                  {isAr ? 'مرفق' : 'Attached'}
                 </span>
               </div>
             ) : (
               <p className="text-[11px] text-slate-500">
-                {isAr ? 'لا يوجد إقرار موقع مرفق.' : 'No signed document attached.'}
+                {isAr ? 'لا يوجد إقرار' : 'No signed doc'}
               </p>
             )}
           </div>
@@ -371,8 +399,11 @@ export default function EditCustodyModal({
           {/* General Supporting Attachments */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-              <label className="block font-bold text-slate-700">
-                {isAr ? 'المستندات المؤيدة الإضافية:' : 'Additional Supporting Attachments:'}
+              <label
+                className="block font-bold text-slate-700"
+                title={isAr ? 'المستندات المؤيدة الإضافية' : 'Additional Supporting Attachments'}
+              >
+                {isAr ? 'مرفقات إضافية' : 'Attachments'}
               </label>
               <SplitUploadQrButton
                 isAr={isAr}
@@ -404,21 +435,24 @@ export default function EditCustodyModal({
                 ))}
               </div>
             ) : (
-              <p className="text-[11px] text-slate-400">{isAr ? 'لا توجد مرفقات إضافية' : 'No additional attachments'}</p>
+              <p className="text-[11px] text-slate-400">{isAr ? 'لا توجد مرفقات' : 'No attachments'}</p>
             )}
           </div>
 
           {/* Reason for Modification (Mandatory for Audit Trail) */}
           <div className="pt-2 border-t border-slate-200">
-            <label className="block font-bold text-slate-800 mb-1">
-              {isAr ? 'سبب التعديل (إلزامي للرقابة والتدقيق الداخلي) *:' : 'Reason for Modification (Mandatory for Audit Trail) *:'}
+            <label
+              className="block font-bold text-slate-800 mb-1"
+              title={isAr ? 'سبب التعديل (إلزامي للرقابة والتدقيق الداخلي)' : 'Reason for Modification (Mandatory for Audit Trail)'}
+            >
+              {isAr ? 'سبب التعديل *' : 'Edit Reason *'}
             </label>
             <input
               type="text"
               required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder={isAr ? 'مثال: تصحيح كود الموظف المستفيد / استيفاء إقرار الاستلام الموقع' : 'e.g. Corrected beneficiary worker code / added signed acknowledgment'}
+              placeholder={isAr ? 'مثال: تصحيح اسم المستفيد أو استيفاء الإقرار' : 'e.g. Corrected beneficiary / added signed doc'}
               className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none text-xs"
             />
           </div>

@@ -55,6 +55,7 @@ import {
 import { translateBatchToPallets, parseInkjetBatch } from '../utils/inkjetBatchTranslator';
 import SearchableSelect from './SearchableSelect';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import {
   getStoredThermalConfig,
   saveStoredThermalConfig,
@@ -844,7 +845,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
         if (wasReceivedOnFloor) {
           showAlert({ message: isAr
-              ? `تم حفظ تعديلات الإشعار (${voucherId}) بنجاح.\n\n⚠️ نظراً لتأكيد استلامه بالصالة سابقاً، تمت إعادة حالته إلى "بانتظار الاستلام" وإدراج الفروقات ليتسنى لمسؤول الصالة مراجعتها وإعادة تأكيد الاستلام.`
+              ? `تم حفظ تعديلات الإشعار (${voucherId}) بنجاح.\n\nنظراً لتأكيد استلامه بالصالة سابقاً، تمت إعادة حالته إلى "بانتظار الاستلام" وإدراج الفروقات ليتسنى لمسؤول الصالة مراجعتها وإعادة تأكيد الاستلام.`
               : `Voucher (${voucherId}) updated. Re-confirmation required by production floor.`, variant: 'success' });
         } else {
           showAlert({ message: isAr ? `تم تعديل إشعار المرتجع بنجاح برقم: ${voucherId}` : `Return voucher updated successfully: ${voucherId}`, variant: 'success' });
@@ -1273,7 +1274,10 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-amber-200 shadow-xs flex items-center justify-between relative overflow-hidden">
+        <div
+          className="p-4 rounded-2xl bg-white border border-amber-200 shadow-xs flex items-center justify-between relative overflow-hidden"
+          title={isAr ? 'بانتظار استلام صالة الإنتاج' : 'Pending production floor receipt'}
+        >
           {metrics.pending > 0 && (
             <div className="absolute top-0 end-0 bg-amber-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-es-lg animate-pulse">
               {isAr ? 'مطلوب استلام' : 'Action Required'}
@@ -1281,7 +1285,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
           )}
           <div>
             <p className="text-xs font-bold text-amber-700 uppercase tracking-wider">
-              {isAr ? 'بانتظار استلام الصالة' : 'Pending Floor Receipt'}
+              {isAr ? 'بانتظار الاستلام' : 'Pending Receipt'}
             </p>
             <h3 className="text-2xl font-black text-amber-900 mt-1">{metrics.pending}</h3>
           </div>
@@ -1290,10 +1294,13 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-blue-200 shadow-xs flex items-center justify-between">
+        <div
+          className="p-4 rounded-2xl bg-white border border-blue-200 shadow-xs flex items-center justify-between"
+          title={isAr ? 'في عهدة صالة الإنتاج' : 'In production floor custody'}
+        >
           <div>
             <p className="text-xs font-bold text-blue-700 uppercase tracking-wider">
-              {isAr ? 'في عهدة صالة الإنتاج' : 'In Floor Custody'}
+              {isAr ? 'بعهدة الصالة' : 'On Floor'}
             </p>
             <h3 className="text-2xl font-black text-blue-900 mt-1">{metrics.onFloor}</h3>
           </div>
@@ -1302,10 +1309,13 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-emerald-200 shadow-xs flex items-center justify-between">
+        <div
+          className="p-4 rounded-2xl bg-white border border-emerald-200 shadow-xs flex items-center justify-between"
+          title={isAr ? 'تمت المعالجة (إعادة تشغيل أو تخريد)' : 'Resolved (reworked or scrapped)'}
+        >
           <div>
             <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
-              {isAr ? 'تمت المعالجة (تشغيل/إعدام)' : 'Resolved / Closed'}
+              {isAr ? 'تمت المعالجة' : 'Resolved'}
             </p>
             <h3 className="text-2xl font-black text-emerald-900 mt-1">{metrics.reworked + metrics.scrapped}</h3>
           </div>
@@ -1338,6 +1348,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       setPrintFilter('all');
                     }}
                     className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                    title={isAr ? 'إعادة ضبط الفلاتر' : 'Reset filters'}
                   >
                     {isAr ? 'ضبط' : 'Reset'}
                   </button>
@@ -1360,7 +1371,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     title={isAr ? 'طباعة استيكرات لكافة الأصناف التي لم تطبع بعد ضمن النتائج' : 'Print all unprinted labels in current results'}
                   >
                     <Printer className="h-4 w-4 text-amber-600" />
-                    <span>{isAr ? `طباعة الكل غير المطبوع (${unprintedItemsCount})` : `Print Unprinted (${unprintedItemsCount})`}</span>
+                    <span>{isAr ? `غير مطبوع (${unprintedItemsCount})` : `Unprinted (${unprintedItemsCount})`}</span>
                   </button>
                 )}
 
@@ -1371,10 +1382,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       resetCreateForm();
                       setShowCreateModal(true);
                     }}
+                    title={isAr ? 'تسجيل إشعار مرتجع منتجات معيبة جديد' : 'Create a new faulty finished goods return voucher'}
                     className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs hover:shadow-md transition cursor-pointer shrink-0"
                   >
                     <Plus className="h-4 w-4" />
-                    <span>{isAr ? 'تسجيل إشعار مرتجع معيب جديد' : 'New Faulty Return Voucher'}</span>
+                    <span>{isAr ? 'إشعار جديد' : 'New Return'}</span>
                   </button>
                 )}
               </div>
@@ -1388,7 +1400,8 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     type="text"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder={isAr ? 'بحث برقم الإشعار، الصنف، إذن الارتجاع، العميل، السيارة أو كود التشغيلة...' : 'Search by voucher ID, product, return note, client...'}
+                    placeholder={isAr ? 'بحث...' : 'Search...'}
+                    title={isAr ? 'بحث برقم الإشعار، الصنف، إذن الارتجاع، العميل، السيارة أو كود التشغيلة' : 'Search by voucher ID, product, return note, client, van, or batch code'}
                     className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:outline-none transition"
                   />
                 </div>
@@ -1416,21 +1429,21 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     onClick={() => setStatusFilter('received_on_floor')}
                     className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'received_on_floor' ? 'bg-brand-600 text-white shadow-xs' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}
                   >
-                    {isAr ? `في عهدة الصالة (${metrics.onFloor})` : `On Floor (${metrics.onFloor})`}
+                    {isAr ? `بعهدة الصالة (${metrics.onFloor})` : `On Floor (${metrics.onFloor})`}
                   </button>
                   <button
                     type="button"
                     onClick={() => setStatusFilter('reworked')}
                     className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'reworked' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}
                   >
-                    {isAr ? `تمت إعادة التشغيل (${metrics.reworked})` : `Reworked (${metrics.reworked})`}
+                    {isAr ? `معاد تشغيله (${metrics.reworked})` : `Reworked (${metrics.reworked})`}
                   </button>
                   <button
                     type="button"
                     onClick={() => setStatusFilter('scrapped')}
                     className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'scrapped' ? 'bg-rose-600 text-white shadow-xs' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'}`}
                   >
-                    {isAr ? `تم التخريد (${metrics.scrapped})` : `Scrapped (${metrics.scrapped})`}
+                    {isAr ? `مخرّد (${metrics.scrapped})` : `Scrapped (${metrics.scrapped})`}
                   </button>
 
                   <span className="text-slate-300 mx-1">|</span>
@@ -1439,11 +1452,12 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   <select
                     value={sourceFilter}
                     onChange={(e) => setSourceFilter(e.target.value)}
+                    title={isAr ? 'تصفية حسب مصدر الارتجاع (مستودع أو سيارات/عملاء)' : 'Filter by return source (warehouse or sales vans/clients)'}
                     className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 text-xs focus:outline-none"
                   >
-                    <option value="all">{isAr ? 'كافة المصادر' : 'All Sources'}</option>
-                    <option value="fg_warehouse">{isAr ? 'مستودع المنتج التام' : 'FG Warehouse'}</option>
-                    <option value="sales_return">{isAr ? 'مرتجع مبيعات (سيارات/عملاء)' : 'Sales Returns (Vans/Clients)'}</option>
+                    <option value="all">{isAr ? 'الكل' : 'All'}</option>
+                    <option value="fg_warehouse">{isAr ? 'المستودع التام' : 'FG Warehouse'}</option>
+                    <option value="sales_return">{isAr ? 'مرتجع مبيعات' : 'Sales Return'}</option>
                   </select>
 
                   <span className="text-slate-300 mx-1">|</span>
@@ -1455,8 +1469,8 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 text-xs focus:outline-none"
                   >
                     <option value="all">{isAr ? 'الكل' : 'All'}</option>
-                    <option value="unprinted">{isAr ? 'لم تتم طباعتها' : 'Unprinted'}</option>
-                    <option value="printed">{isAr ? 'تمت طباعتها' : 'Printed'}</option>
+                    <option value="unprinted">{isAr ? 'غير مطبوع' : 'Unprinted'}</option>
+                    <option value="printed">{isAr ? 'مطبوع' : 'Printed'}</option>
                   </select>
                 </div>
               </div>
@@ -1471,12 +1485,12 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
           <table className="w-full text-xs text-start">
             <thead className="bg-slate-50/80 text-slate-600 font-bold border-b border-slate-200/80">
               <tr>
-                <th className="p-3.5 text-start">{isAr ? 'رقم الإشعار والتاريخ' : 'Voucher & Date'}</th>
-                <th className="p-3.5 text-start">{isAr ? 'مصدر الارتجاع' : 'Source'}</th>
-                <th className="p-3.5 text-start">{isAr ? 'الأصناف المرتجعة والكميات' : 'Products & Quantities'}</th>
-                <th className="p-3.5 text-start">{isAr ? 'تصنيفات العيوب (Tags)' : 'Fault Tags'}</th>
-                <th className="p-3.5 text-start">{isAr ? 'حالة العهدة' : 'Custody Status'}</th>
-                <th className="p-3.5 text-start">{isAr ? 'حالة طباعة الاستيكرات' : 'Stickers Printed'}</th>
+                <th className="p-3.5 text-start">{isAr ? 'التاريخ والإشعار' : 'Date & Voucher'}</th>
+                <th className="p-3.5 text-start">{isAr ? 'المصدر' : 'Source'}</th>
+                <th className="p-3.5 text-start">{isAr ? 'الأصناف والكميات' : 'Items & Qty'}</th>
+                <th className="p-3.5 text-start">{isAr ? 'العيوب' : 'Fault Tags'}</th>
+                <th className="p-3.5 text-start">{isAr ? 'الحالة' : 'Status'}</th>
+                <th className="p-3.5 text-start">{isAr ? 'الطباعة' : 'Print'}</th>
                 <th className="p-3.5 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
               </tr>
             </thead>
@@ -1484,18 +1498,21 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
               {isLoading ? (
                 <tr>
                   <td colSpan="7" className="p-8 text-center text-slate-400">
-                    <PeacockLoader size="md" text={isAr ? 'جاري تحميل سجلات المرتجعات...' : 'Loading return vouchers...'} />
+                    <PeacockLoader size="md" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
                   </td>
                 </tr>
               ) : filteredReturns.length === 0 ? (
                 <tr>
                   <td colSpan="7" className="p-12 text-center text-slate-400">
                     <AlertOctagon className="h-10 w-10 text-slate-300 mx-auto mb-2" />
-                    <p className="font-bold text-sm text-slate-600">
-                      {isAr ? 'لا توجد إشعارات مرتجعات مطابقة' : 'No matching return vouchers found'}
+                    <p
+                      className="font-bold text-sm text-slate-600"
+                      title={isAr ? 'قم بتسجيل إشعار جديد أو تغيير معايير البحث والفلترة' : 'Create a new voucher or adjust filters'}
+                    >
+                      {isAr ? 'لا توجد نتائج' : 'No Results'}
                     </p>
                     <p className="text-[11px] text-slate-400 mt-1">
-                      {isAr ? 'قم بتسجيل إشعار جديد أو تغيير معايير البحث والفلترة.' : 'Create a new voucher or adjust filters.'}
+                      {isAr ? 'جرّب تعديل الفلاتر' : 'Adjust filters'}
                     </p>
                   </td>
                 </tr>
@@ -1513,16 +1530,18 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
                   return (
                     <tr key={voucher.id} className="hover:bg-slate-50/60 transition">
-                      {/* ID & Date */}
+                      {/* Date & ID */}
                       <td className="p-3.5 whitespace-nowrap align-top">
-                        <div className="font-mono font-black text-rose-700">{voucher.id}</div>
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
-                          <Calendar className="h-3 w-3 text-slate-400" />
+                        <div className="font-bold text-slate-900 flex items-center gap-1">
+                          <Calendar className="h-3 w-3 text-slate-400 shrink-0" />
                           <span>{voucher.returnDate}</span>
+                        </div>
+                        <div className="mt-0.5">
+                          <CopyableCode code={voucher.id} />
                         </div>
                         {items.length > 1 && (
                           <span className="inline-block px-1.5 py-0.5 mt-1 bg-slate-100 text-slate-700 font-bold rounded text-[10px]">
-                            {isAr ? `(${items.length}) أصناف مختلفة` : `(${items.length}) Products`}
+                            {isAr ? `${items.length} أصناف` : `${items.length} Items`}
                           </span>
                         )}
                       </td>
@@ -1533,11 +1552,15 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                           <div className="space-y-0.5">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
                               <Truck className="h-3 w-3" />
-                              <span>{isAr ? 'إذن ارتجاع مبيعات' : 'Sales Return Note'}</span>
+                              <span>{isAr ? 'مرتجع مبيعات' : 'Sales Return'}</span>
                             </span>
                             {voucher.salesReturnDetails?.returnNoteNo && (
-                              <div className="font-mono text-[11px] font-bold text-slate-800">
-                                #{voucher.salesReturnDetails.returnNoteNo}
+                              <div>
+                                <CopyableCode
+                                  code={voucher.salesReturnDetails.returnNoteNo}
+                                  prefix="#"
+                                  className="text-slate-700"
+                                />
                               </div>
                             )}
                             {voucher.salesReturnDetails?.clientName && (
@@ -1549,7 +1572,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
                             <Warehouse className="h-3 w-3" />
-                            <span>{isAr ? 'مستودع المنتج التام' : 'FG Warehouse'}</span>
+                            <span>{isAr ? 'المستودع التام' : 'FG Warehouse'}</span>
                           </span>
                         )}
                       </td>
@@ -1564,21 +1587,23 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                                   <span>{isAr ? item.productNameAr : item.productNameEn || item.productNameAr}</span>
                                   {item.packagingOptionSuffix && (
                                     <span className="px-1.5 py-0.2 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded text-[10px] font-bold font-mono">
-                                      {isAr ? `خيار (${item.packagingOptionSuffix})` : `Opt (${item.packagingOptionSuffix})`}
+                                      {isAr ? `خيار ${item.packagingOptionSuffix}` : `Opt ${item.packagingOptionSuffix}`}
                                     </span>
                                   )}
                                 </div>
-                                <div className="font-mono text-[10px] text-slate-500 font-semibold">
-                                  {item.packagingOptionCode || item.productCode}
+                                <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                                  <CopyableCode code={item.packagingOptionCode || item.productCode} />
                                   {item.packagingOptionNameAr && item.packagingOptionSuffix !== 'A' && !isBannedDefaultPackingLabel(item.packagingOptionNameAr) && (
-                                    <span className="ms-1.5 text-slate-600 font-sans">
+                                    <span className="text-[10px] text-slate-600 font-sans">
                                       • {item.packagingOptionNameAr}
                                     </span>
                                   )}
                                   {item.printedBatchNo && (
-                                    <span className="ms-2 font-mono text-[10px] bg-slate-100 text-slate-700 px-1 py-0.2 rounded border">
-                                      تشغيلة: {item.printedBatchNo}
-                                    </span>
+                                    <CopyableCode
+                                      code={item.printedBatchNo}
+                                      prefix={isAr ? 'تشغيلة:' : 'Batch:'}
+                                      className="bg-slate-100 text-slate-600 px-1 py-0.2 rounded border border-slate-200"
+                                    />
                                   )}
                                 </div>
                               </div>
@@ -1617,34 +1642,45 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       <td className="p-3.5 whitespace-nowrap align-top">
                         {isPending && (
                           <div className="space-y-1">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse"
+                              title={voucher.reconfirmationRequired
+                                ? (isAr ? 'تم تعديل الإشعار بعد الاستلام السابق، بانتظار إعادة التأكيد' : 'Edited after previous receipt; re-confirmation required')
+                                : (isAr ? 'بانتظار تأكيد استلام صالة الإنتاج' : 'Awaiting production floor confirmation')}
+                            >
                               <Clock className="h-3.5 w-3.5" />
-                              <span>{voucher.reconfirmationRequired ? (isAr ? 'بانتظار إعادة تأكيد الاستلام' : 'Re-confirm Needed') : (isAr ? 'قيد تأكيد الاستلام' : 'Pending Receipt')}</span>
+                              <span>{voucher.reconfirmationRequired ? (isAr ? 'إعادة تأكيد' : 'Re-confirm') : (isAr ? 'قيد الاستلام' : 'Pending')}</span>
                             </span>
                             {voucher.reconfirmationRequired && (
-                              <div className="text-[10px] text-amber-800 font-bold flex items-center gap-1">
+                              <div
+                                className="text-[10px] text-amber-800 font-bold flex items-center gap-1"
+                                title={isAr ? 'عُدّل بعد الاستلام السابق' : 'Edited after previous receipt'}
+                              >
                                 <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0" />
-                                <span>{isAr ? 'عُدّل بعد الاستلام السابق' : 'Edited post-receipt'}</span>
+                                <span>{isAr ? 'معدّل لاحقاً' : 'Edited'}</span>
                               </div>
                             )}
                           </div>
                         )}
                         {isOnFloor && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                          <span
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200"
+                            title={isAr ? 'في عهدة صالة الإنتاج (وضع الاستعداد)' : 'In production floor custody (Standby)'}
+                          >
                             <RotateCcw className="h-3.5 w-3.5" />
-                            <span>{isAr ? 'في عهدة الصالة (ستاند باي)' : 'In Floor Custody'}</span>
+                            <span>{isAr ? 'بعهدة الصالة' : 'On Floor'}</span>
                           </span>
                         )}
                         {isReworked && (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>{isAr ? 'تمت إعادة التشغيل' : 'Reworked'}</span>
+                            <span>{isAr ? 'معاد تشغيله' : 'Reworked'}</span>
                           </span>
                         )}
                         {isScrapped && (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
                             <AlertOctagon className="h-3.5 w-3.5" />
-                            <span>{isAr ? 'تم التخريد والإعدام' : 'Scrapped'}</span>
+                            <span>{isAr ? 'مخرّد' : 'Scrapped'}</span>
                           </span>
                         )}
                       </td>
@@ -1654,17 +1690,17 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                         {allPrinted ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <Check className="h-3 w-3" />
-                            <span>{isAr ? 'تمت الطباعة بالكامل' : 'Printed'}</span>
+                            <span>{isAr ? 'مطبوع' : 'Printed'}</span>
                           </span>
                         ) : anyPrinted ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                             <Clock className="h-3 w-3" />
-                            <span>{isAr ? 'طباعة جزئية' : 'Partially Printed'}</span>
+                            <span>{isAr ? 'جزئي' : 'Partial'}</span>
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
                             <Printer className="h-3 w-3" />
-                            <span>{isAr ? 'لم تتم الطباعة' : 'Unprinted'}</span>
+                            <span>{isAr ? 'غير مطبوع' : 'Unprinted'}</span>
                           </span>
                         )}
                       </td>
@@ -1678,8 +1714,8 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                               {
                                 key: 'confirm',
                                 label: voucher.reconfirmationRequired
-                                  ? (isAr ? 'إعادة تأكيد الاستلام' : 'Re-confirm Receipt')
-                                  : (isAr ? 'تأكيد الاستلام' : 'Confirm Receipt'),
+                                  ? (isAr ? 'إعادة تأكيد' : 'Re-confirm')
+                                  : (isAr ? 'تأكيد استلام' : 'Confirm'),
                                 icon: CheckCircle2,
                                 tone: 'warning',
                                 hidden: !(isPending && canConfirm),
@@ -1691,7 +1727,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                               },
                               {
                                 key: 'resolve',
-                                label: isAr ? 'تسجيل المعالجة' : 'Resolve (Rework / Scrap)',
+                                label: isAr ? 'معالجة' : 'Resolve',
                                 icon: CheckCircle2,
                                 tone: 'primary',
                                 hidden: !(isOnFloor && canResolve),
@@ -1705,8 +1741,8 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                               {
                                 key: 'edit',
                                 label: isReworked || isScrapped
-                                  ? (isAr ? 'التعديل مغلق (مكتمل)' : 'Cannot edit (completed)')
-                                  : (isAr ? 'تعديل الإشعار' : 'Edit Return Voucher'),
+                                  ? (isAr ? 'مغلق' : 'Locked')
+                                  : (isAr ? 'تعديل' : 'Edit'),
                                 icon: Edit3,
                                 tone: 'info',
                                 disabled: isReworked || isScrapped,
@@ -1718,14 +1754,14 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                               },
                               {
                                 key: 'print',
-                                label: isAr ? 'طباعة استيكرات حرارية' : 'Print Thermal Labels',
+                                label: isAr ? 'طباعة ملصقات' : 'Print Labels',
                                 icon: Printer,
                                 tone: 'warning',
                                 onClick: () => handleOpenVoucherPrint(voucher),
                               },
                               {
                                 key: 'view',
-                                label: isAr ? 'عرض التفاصيل والصور' : 'View details',
+                                label: isAr ? 'التفاصيل' : 'Details',
                                 icon: Eye,
                                 onClick: () => {
                                   setActiveVoucher(voucher);
@@ -1757,17 +1793,24 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                 <div className={`p-2.5 rounded-2xl border ${editingVoucher ? 'bg-blue-100 text-blue-700 border-blue-200' : 'bg-rose-100 text-rose-700 border-rose-200'}`}>
                   {editingVoucher ? <Edit3 className="h-5 w-5" /> : <AlertOctagon className="h-5 w-5" />}
                 </div>
-                <div>
-                  <h3 className="text-base font-black text-slate-900">
-                    {editingVoucher
-                      ? (isAr ? `تعديل إشعار المرتجع (${editingVoucher.id})` : `Edit Return Voucher (${editingVoucher.id})`)
-                      : (isAr ? 'تسجيل إشعار مرتجع منتجات معيبة للصالة' : 'New Faulty FG Return Voucher')}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 font-medium">
-                    {editingVoucher
-                      ? (isAr ? 'تعديل بيانات المصدر والأصناف والكميات وتصنيفات العيوب' : 'Modify return source, products, quantities, and fault tags')
-                      : (isAr ? 'تحويل المنتجات التامة المعيبة إلى عهدة صالة الإنتاج بانتظار إعادة التشغيل' : 'Submit defective finished goods to production floor custody')}
-                  </p>
+                <div
+                  title={editingVoucher
+                    ? (isAr ? 'تعديل بيانات المصدر والأصناف والكميات وتصنيفات العيوب' : 'Modify return source, products, quantities, and fault tags')
+                    : (isAr ? 'تحويل المنتجات التامة المعيبة إلى عهدة صالة الإنتاج بانتظار إعادة التشغيل' : 'Submit defective finished goods to production floor custody')}
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base font-black text-slate-900">
+                      {editingVoucher
+                        ? (isAr ? 'تعديل إشعار' : 'Edit Return')
+                        : (isAr ? 'إشعار مرتجع جديد' : 'New Faulty Return')}
+                    </h3>
+                    {editingVoucher && (
+                      <CopyableCode
+                        code={editingVoucher.id}
+                        className="bg-white px-1.5 py-0.5 rounded border border-blue-200 text-blue-700"
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
               <button
@@ -1788,31 +1831,27 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
               <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200 space-y-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1.5">
-                    {isAr ? 'مصدر الارتجاع *' : 'Return Source *'}
+                    {isAr ? 'المصدر *' : 'Source *'}
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => setSourceType('sales_return')}
+                      title={isAr ? 'سيارات التوزيع / مرتجعات العملاء' : 'Distribution vans & clients'}
                       className={`p-3 rounded-xl border text-start flex items-center gap-2.5 transition ${sourceType === 'sales_return' ? 'border-rose-500 bg-rose-50 text-rose-950 font-bold ring-1 ring-rose-500' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                     >
                       <Truck className={`h-5 w-5 ${sourceType === 'sales_return' ? 'text-rose-600' : 'text-slate-400'}`} />
-                      <div>
-                        <div>{isAr ? 'مرتجع مبيعات (إذن ارتجاع)' : 'Sales Return Note'}</div>
-                        <div className="text-[10px] text-slate-500 font-normal">{isAr ? 'سيارات التوزيع / مرتجعات العملاء' : 'Distribution vans & clients'}</div>
-                      </div>
+                      <span className="font-bold">{isAr ? 'مرتجع مبيعات' : 'Sales Return'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSourceType('fg_warehouse')}
+                      title={isAr ? 'توالف أو معيب رصيد المستودع' : 'Defects found in warehouse'}
                       className={`p-3 rounded-xl border text-start flex items-center gap-2.5 transition ${sourceType === 'fg_warehouse' ? 'border-rose-500 bg-rose-50 text-rose-950 font-bold ring-1 ring-rose-500' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                     >
                       <Warehouse className={`h-5 w-5 ${sourceType === 'fg_warehouse' ? 'text-rose-600' : 'text-slate-400'}`} />
-                      <div>
-                        <div>{isAr ? 'مستودع المنتج التام' : 'FG Warehouse'}</div>
-                        <div className="text-[10px] text-slate-500 font-normal">{isAr ? 'توالف أو معيب رصيد المستودع' : 'Defects found in warehouse'}</div>
-                      </div>
+                      <span className="font-bold">{isAr ? 'المستودع التام' : 'FG Warehouse'}</span>
                     </button>
                   </div>
                 </div>
@@ -1821,27 +1860,27 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   <div className="p-3 rounded-xl bg-purple-50/60 border border-purple-200/80 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
                       <label className="block font-bold text-purple-950 mb-1">
-                        {isAr ? 'رقم إذن الارتجاع *' : 'Return Note # *'}
+                        {isAr ? 'رقم الإذن *' : 'Note # *'}
                       </label>
                       <input
                         type="text"
                         required
                         value={returnNoteNo}
                         onChange={(e) => setReturnNoteNo(e.target.value)}
-                        placeholder="e.g. RN-202609-001"
+                        placeholder="RN-202609-001"
                         className="w-full p-2 bg-white border border-purple-200 rounded-xl font-mono text-xs focus:ring-1 focus:ring-purple-500 focus:outline-none"
                       />
                     </div>
 
                     <div>
                       <label className="block font-bold text-purple-950 mb-1">
-                        {isAr ? 'اسم العميل' : 'Client Name'}
+                        {isAr ? 'العميل' : 'Client'}
                       </label>
                       <input
                         type="text"
                         value={clientName}
                         onChange={(e) => setClientName(e.target.value)}
-                        placeholder={isAr ? 'اسم العميل / الشركة' : 'Customer or company name'}
+                        placeholder={isAr ? 'اسم العميل' : 'Client name'}
                         className="w-full p-2 bg-white border border-purple-200 rounded-xl text-xs focus:ring-1 focus:ring-purple-500 focus:outline-none"
                       />
                     </div>
@@ -1854,7 +1893,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                         type="text"
                         value={vehicleOrDriver}
                         onChange={(e) => setVehicleOrDriver(e.target.value)}
-                        placeholder={isAr ? 'رقم اللوحة أو اسم السائق' : 'Van plate or driver name'}
+                        placeholder={isAr ? 'اللوحة أو السائق' : 'Plate or driver'}
                         className="w-full p-2 bg-white border border-purple-200 rounded-xl text-xs focus:ring-1 focus:ring-purple-500 focus:outline-none"
                       />
                     </div>
@@ -1863,7 +1902,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'تاريخ الارتجاع *' : 'Return Date *'}
+                    {isAr ? 'التاريخ *' : 'Date *'}
                   </label>
                   <input
                     type="date"
@@ -1881,11 +1920,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   <div className="flex items-center justify-between font-bold text-emerald-950">
                     <span className="flex items-center gap-1.5">
                       <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      <span>{isAr ? `الأصناف المدرجة بالإشعار (${stagedItems.length}):` : `Staged Products (${stagedItems.length}):`}</span>
+                      <span>{isAr ? `الأصناف المدرجة (${stagedItems.length})` : `Staged Items (${stagedItems.length})`}</span>
                     </span>
                     <span className="text-[11px] font-mono text-emerald-800">
                       {isAr
-                        ? `إجمالي: ${stagedItems.reduce((s, i) => s + i.qtyLarge, 0)} كرتونة`
+                        ? `الإجمالي: ${stagedItems.reduce((s, i) => s + i.qtyLarge, 0)} كرتونة`
                         : `Total: ${stagedItems.reduce((s, i) => s + i.qtyLarge, 0)} Cases`}
                     </span>
                   </div>
@@ -1896,23 +1935,25 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                         <div className="flex-1 min-w-0">
                           <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
                             <span>{item.productNameAr}</span>
-                            <span className="font-mono text-[10px] text-slate-500">[{item.packagingOptionCode || item.productCode}]</span>
+                            <CopyableCode code={item.packagingOptionCode || item.productCode} />
                             {item.packagingOptionNameAr && !isBannedDefaultPackingLabel(item.packagingOptionNameAr) && (
                               <span className="px-1.5 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded text-[10px] font-bold">
                                 {item.packagingOptionNameAr}
                               </span>
                             )}
                           </div>
-                          <div className="text-[10px] text-slate-600 flex flex-wrap gap-2 mt-0.5">
+                          <div className="text-[10px] text-slate-600 flex flex-wrap items-center gap-2 mt-0.5">
                             <span className="font-bold text-rose-600">
                               {item.qtyLarge} {item.largeUnit} ({item.qtySmall} {item.smallUnit})
                             </span>
                             {item.packagingRatio && (
                               <span className="font-mono text-slate-500">
-                                (شدة: {item.packagingRatio})
+                                ({isAr ? 'الشدة:' : 'Ratio:'} {item.packagingRatio})
                               </span>
                             )}
-                            {item.printedBatchNo && <span>• تشغيلة: {item.printedBatchNo}</span>}
+                            {item.printedBatchNo && (
+                              <CopyableCode code={item.printedBatchNo} prefix={isAr ? 'تشغيلة:' : 'Batch:'} />
+                            )}
                             <span>• {item.faultTags.join('، ')}</span>
                           </div>
                         </div>
@@ -1946,11 +1987,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                 <div className="flex items-center justify-between pb-2 border-b border-rose-100">
                   <h4 className="font-extrabold text-slate-800 flex items-center gap-1.5">
                     <Package className="h-4 w-4 text-rose-600" />
-                    <span>{isAr ? 'بيانات الصنف المعيب المراد إدراجه:' : 'Product Information to Add:'}</span>
+                    <span>{isAr ? 'إضافة صنف' : 'Add Product'}</span>
                   </h4>
                   {stagedItems.length > 0 && (
                     <span className="text-[10px] text-slate-500 font-bold">
-                      {isAr ? `الصنف رقم (${stagedItems.length + 1})` : `Item #${stagedItems.length + 1}`}
+                      {isAr ? `صنف #${stagedItems.length + 1}` : `Item #${stagedItems.length + 1}`}
                     </span>
                   )}
                 </div>
@@ -1958,7 +1999,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                 {/* Finished Good Selection */}
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'المنتج التام المستهدف *' : 'Target Finished Good *'}
+                    {isAr ? 'المنتج التام *' : 'Finished Good *'}
                   </label>
                   <SearchableSelect
                     value={selectedProductId}
@@ -1968,7 +2009,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       label: isAr ? prod.nameAr : (prod.nameEn || prod.nameAr),
                       sublabel: prod.code,
                     }))}
-                    placeholder={isAr ? '-- اختر المنتج التام --' : '-- Select Finished Good --'}
+                    placeholder={isAr ? '-- اختر المنتج --' : '-- Select Product --'}
                     isAr={isAr}
                   />
                 </div>
@@ -1979,10 +2020,10 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     <div className="flex items-center justify-between">
                       <label className="block font-bold text-indigo-950 text-xs flex items-center gap-1.5">
                         <Layers className="h-4 w-4 text-indigo-600" />
-                        <span>{isAr ? 'تحديد خيار وتصميم العبوة / الشدة المرتجعة *' : 'Specify Packaging / Design Option *'}</span>
+                        <span>{isAr ? 'خيار التعبئة *' : 'Packaging Option *'}</span>
                       </label>
                       <span className="text-[10px] text-indigo-700 font-bold">
-                        {isAr ? `(${availablePackagingOptions.length}) خيارات متاحة` : `(${availablePackagingOptions.length}) options available`}
+                        {isAr ? `${availablePackagingOptions.length} خيارات` : `${availablePackagingOptions.length} options`}
                       </span>
                     </div>
 
@@ -2013,7 +2054,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                                 {isAr ? opt.nameAr || `خيار ${opt.suffix}` : opt.nameEn || opt.nameAr || `Option ${opt.suffix}`}
                               </div>
                               <div className={`text-[10px] font-medium mt-0.5 flex items-center gap-2 ${isSelected ? 'text-indigo-100' : 'text-slate-500'}`}>
-                                <span>{isAr ? `معيار الشدة: ${optRatio} عبوة` : `Ratio: ${optRatio} units`}</span>
+                                <span>{isAr ? `الشدة: ${optRatio}` : `Ratio: ${optRatio}`}</span>
                                 {opt.optionCode && <span className="font-mono">[{opt.optionCode}]</span>}
                               </div>
                             </div>
@@ -2030,13 +2071,13 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                 {/* Quantities with Bi-directional Auto-sync */}
                 <div className="p-3 bg-slate-50/80 rounded-xl border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
-                    <span>{isAr ? 'الكمية المرتجعة' : 'Return Quantity'}</span>
+                    <span>{isAr ? 'الكمية' : 'Quantity'}</span>
                     {activeProduct && (
                       <span className="text-rose-600 font-mono font-bold">
                         {isAr
-                          ? `معيار التعبئة: ${packagingRatio} ${activeProduct?.smallUnit || 'عبوة'} / ${activeProduct?.largeUnitName || 'كرتونة'}`
-                          : `Ratio: ${packagingRatio} units/case`}
-                        {activePackagingOption?.suffix ? ` [خيار ${activePackagingOption.suffix}]` : ''}
+                          ? `${packagingRatio} ${activeProduct?.smallUnit || 'عبوة'} / ${activeProduct?.largeUnitName || 'كرتونة'}`
+                          : `${packagingRatio} / case`}
+                        {activePackagingOption?.suffix ? ` [${activePackagingOption.suffix}]` : ''}
                       </span>
                     )}
                   </div>
@@ -2044,7 +2085,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        {isAr ? `بالوحدة الكبرى (${activeProduct?.largeUnitName || 'كرتونة'})` : 'Large Units (Cases)'}
+                        {isAr ? `كبرى (${activeProduct?.largeUnitName || 'كرتونة'})` : 'Large (Cases)'}
                       </label>
                       <input
                         type="number"
@@ -2059,7 +2100,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        {isAr ? `بالوحدة الصغرى (${activeProduct?.smallUnit || 'عبوة'}) *` : 'Small Units (Bottles) *'}
+                        {isAr ? `صغرى (${activeProduct?.smallUnit || 'عبوة'}) *` : 'Small (Units) *'}
                       </label>
                       <input
                         type="number"
@@ -2076,11 +2117,19 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                 {/* Inkjet Printed Batch Code & Instant Translation Engine */}
                 <div className="p-3 bg-slate-50/80 rounded-xl border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between">
-                    <label className="font-bold text-slate-800 flex items-center gap-1.5">
+                    <label
+                      className="font-bold text-slate-800 flex items-center gap-1.5"
+                      title={isAr ? 'كود التشغيلة المطبوع على المنتج (8 أرقام: DDMMHHMM)' : 'Printed 8-digit inkjet batch code (DDMMHHMM)'}
+                    >
                       <Printer className="h-4 w-4 text-slate-500" />
-                      <span>{isAr ? 'كود التشغيلة المطبوع على المنتج (DDMMHHMM)' : 'Printed Inkjet Batch (DDMMHHMM)'}</span>
+                      <span>{isAr ? 'كود التشغيلة' : 'Batch Code'}</span>
                     </label>
-                    <span className="text-[10px] text-slate-500 font-mono">DD=اليوم MM=الشهر HH=الساعة MM=الدقيقة</span>
+                    <span
+                      className="text-[10px] text-slate-500 font-mono"
+                      title={isAr ? 'DD=اليوم MM=الشهر HH=الساعة MM=الدقيقة' : 'DD=Day MM=Month HH=Hour MM=Minute'}
+                    >
+                      DDMMHHMM
+                    </span>
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -2092,16 +2141,17 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                         setPrintedBatchNo(e.target.value);
                         setBatchTranslationResult(null);
                       }}
-                      placeholder="e.g. 21091045"
+                      placeholder="21091045"
                       className="flex-1 p-2 bg-white border border-slate-300 rounded-xl font-mono text-xs font-bold text-slate-900 focus:ring-1 focus:ring-rose-500 focus:outline-none uppercase"
                     />
                     <button
                       type="button"
                       onClick={handleTranslateBatch}
+                      title={isAr ? 'ترجمة كود التشغيلة إلى الباليتات المطابقة' : 'Translate batch code to matching pallets'}
                       className="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-xs shadow-xs transition flex items-center gap-1.5 shrink-0"
                     >
                       <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                      <span>{isAr ? 'ترجمة الكود للباليتات' : 'Translate Batch'}</span>
+                      <span>{isAr ? 'ترجمة الكود' : 'Translate'}</span>
                     </button>
                   </div>
 
@@ -2114,8 +2164,9 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       {batchTranslationResult.matchedPallets.length > 0 && (
                         <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                           {batchTranslationResult.matchedPallets.map((mp, idx) => (
-                            <div key={idx} className="p-1.5 bg-white rounded-lg border border-emerald-200 text-[10px] font-mono">
-                              <span className="font-bold text-emerald-800">{mp.palletId}</span> • {mp.startTime}-{mp.endTime}
+                            <div key={idx} className="p-1.5 bg-white rounded-lg border border-emerald-200 text-[10px] font-mono flex items-center gap-1.5">
+                              <CopyableCode code={mp.palletId} className="text-emerald-800 font-bold" />
+                              <span>• {mp.startTime}-{mp.endTime}</span>
                             </div>
                           ))}
                         </div>
@@ -2129,7 +2180,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   <div className="flex items-center justify-between mb-1">
                     <label className="font-bold text-slate-700 flex items-center gap-1">
                       <Tag className="h-3.5 w-3.5 text-rose-500" />
-                      <span>{isAr ? 'تصنيف ونوع العيب (Fault Tags) *' : 'Fault Type Tags *'}</span>
+                      <span>{isAr ? 'تصنيف العيب *' : 'Fault Tags *'}</span>
                     </label>
                   </div>
 
@@ -2161,7 +2212,8 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                           handleAddCustomTag();
                         }
                       }}
-                      placeholder={isAr ? 'اكتب تصنيف عيب جديد واضغط إضافة...' : 'Type custom tag and click add...'}
+                      placeholder={isAr ? 'وسم جديد...' : 'New tag...'}
+                      title={isAr ? 'اكتب تصنيف عيب جديد واضغط إضافة' : 'Type a custom fault tag and click Add'}
                       className="flex-1 p-2 bg-white border border-slate-300 rounded-xl text-xs focus:ring-1 focus:ring-rose-500 focus:outline-none"
                     />
                     <button
@@ -2169,7 +2221,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       onClick={handleAddCustomTag}
                       className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs transition"
                     >
-                      {isAr ? '+ إضافة وسم' : '+ Add Tag'}
+                      {isAr ? 'إضافة' : 'Add'}
                     </button>
                   </div>
                 </div>
@@ -2178,13 +2230,13 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'ملاحظات وتفاصيل العيب' : 'Defect Notes'}
+                      {isAr ? 'ملاحظات' : 'Notes'}
                     </label>
                     <textarea
                       rows={2}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder={isAr ? 'توضيح سبب الارتجاع...' : 'Describe defect reasons...'}
+                      placeholder={isAr ? 'سبب الارتجاع...' : 'Defect reason...'}
                       className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 focus:outline-none"
                     ></textarea>
                   </div>
@@ -2193,11 +2245,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     <div className="flex items-center justify-between mb-1">
                       <label className="font-bold text-slate-700 flex items-center gap-1.5">
                         <ImageIcon className="h-4 w-4 text-slate-500" />
-                        <span>{isAr ? 'صور العيب' : 'Photos'}</span>
+                        <span>{isAr ? 'الصور' : 'Photos'}</span>
                       </label>
                       <label className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg font-bold text-[10px] hover:bg-rose-100 transition cursor-pointer flex items-center gap-1">
                         <Plus className="h-3 w-3" />
-                        <span>{isAr ? 'إرفاق صور' : 'Attach'}</span>
+                        <span>{isAr ? 'إرفاق' : 'Attach'}</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -2232,10 +2284,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   <button
                     type="button"
                     onClick={handleStageCurrentProduct}
+                    title={isAr ? 'حفظ الصنف الحالي وإضافة صنف آخر للإشعار' : 'Save current item and add another product to this voucher'}
                     className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl font-bold text-xs shadow-2xs hover:shadow-xs transition cursor-pointer"
                   >
                     <Plus className="h-4 w-4 text-indigo-600" />
-                    <span>{isAr ? '+ حفظ هذا الصنف وإضافة صنف آخر للإشعار' : '+ Save Item & Add Another Product'}</span>
+                    <span>{isAr ? 'إضافة صنف آخر' : 'Add Another'}</span>
                   </button>
                 </div>
               </div>
@@ -2244,8 +2297,8 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
               <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
                 <div className="text-[11px] text-slate-500 font-bold">
                   {stagedItems.length > 0
-                    ? (isAr ? `إجمالي الأصناف الجاهزة للاعتماد: (${stagedItems.length + (selectedProductId ? 1 : 0)})` : `Ready to submit: (${stagedItems.length + (selectedProductId ? 1 : 0)}) products`)
-                    : (isAr ? 'سيتم اعتماد الصنف الحالي' : 'Current item will be submitted')}
+                    ? (isAr ? `الأصناف: ${stagedItems.length + (selectedProductId ? 1 : 0)}` : `Items: ${stagedItems.length + (selectedProductId ? 1 : 0)}`)
+                    : (isAr ? 'صنف واحد' : '1 item')}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -2269,7 +2322,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     ) : (
                       <>
                         <Check className="h-4 w-4" />
-                        <span>{editingVoucher ? (isAr ? 'حفظ تعديلات الإشعار' : 'Save Changes') : (isAr ? 'اعتماد وإرسال إشعار المرتجع للصالة' : 'Submit Return to Floor')}</span>
+                        <span>{editingVoucher ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'إرسال الإشعار' : 'Submit Return')}</span>
                       </>
                     )}
                   </button>
@@ -2292,14 +2345,14 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                 <div className="p-2.5 bg-amber-100 text-amber-800 rounded-2xl border border-amber-200">
                   <Printer className="h-5 w-5" />
                 </div>
-                <div>
+                <div title={isAr ? 'طباعة استيكرات الرول الحراري' : 'Thermal roll label printing'}>
                   <h3 className="text-base font-black text-slate-900">
-                    {isAr ? 'طباعة استيكرات الرول الحراري (Thermal Labels)' : 'Thermal Roll Label Printing'}
+                    {isAr ? 'طباعة الملصقات' : 'Print Labels'}
                   </h3>
                   <p className="text-[11px] text-slate-500 font-medium">
                     {isAr
-                      ? `إجمالي الملصقات المجهزة للطباعة: (${generatedStickers.length}) ملصق حراري`
-                      : `Total labels ready to print: (${generatedStickers.length}) stickers`}
+                      ? `الملصقات: ${generatedStickers.length}`
+                      : `Labels: ${generatedStickers.length}`}
                   </p>
                 </div>
               </div>
@@ -2312,7 +2365,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   title={isAr ? 'إعدادات مقاس رول الطباعة الحرارية' : 'Thermal Roll Page Setup'}
                 >
                   <Settings className="h-4 w-4 text-amber-700" />
-                  <span className="hidden sm:inline">{isAr ? 'إعدادات المقاس' : 'Page Setup'}</span>
+                  <span className="hidden sm:inline">{isAr ? 'المقاس' : 'Setup'}</span>
                 </button>
 
                 <button
@@ -2333,7 +2386,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   <div className="flex items-center justify-between border-b border-amber-200/70 pb-2">
                     <span className="font-bold text-amber-950 flex items-center gap-1.5">
                       <Sliders className="h-4 w-4 text-amber-700" />
-                      <span>{isAr ? 'إعدادات رول الاستيكر الحراري (Thermal Roll Page Setup):' : 'Thermal Roll Setup:'}</span>
+                      <span>{isAr ? 'إعدادات الرول' : 'Roll Setup'}</span>
                     </span>
                     <button
                       type="button"
@@ -2343,7 +2396,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       }}
                       className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-[11px] shadow-2xs transition"
                     >
-                      {isAr ? 'حفظ كافتراضي للمحطة' : 'Save as Default'}
+                      {isAr ? 'حفظ افتراضي' : 'Save Default'}
                     </button>
                   </div>
 
@@ -2381,13 +2434,13 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                         onChange={(e) => setThermalConfig({ ...thermalConfig, orientation: e.target.value })}
                         className="w-full p-1.5 bg-white border border-amber-300 rounded-lg font-bold"
                       >
-                        <option value="landscape">{isAr ? 'أفقي (Landscape)' : 'Landscape'}</option>
-                        <option value="portrait">{isAr ? 'رأسي (Portrait)' : 'Portrait'}</option>
+                        <option value="landscape">{isAr ? 'أفقي' : 'Landscape'}</option>
+                        <option value="portrait">{isAr ? 'رأسي' : 'Portrait'}</option>
                       </select>
                     </div>
 
                     <div>
-                      <label className="block text-slate-700 font-bold mb-1">{isAr ? 'فاصل الحساس (Gap)' : 'Sensor Gap'}</label>
+                      <label className="block text-slate-700 font-bold mb-1">{isAr ? 'الفاصل (mm)' : 'Gap (mm)'}</label>
                       <input
                         type="number"
                         placeholder="0"
@@ -2424,7 +2477,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
               {/* PRINT MODE SELECTION */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1.5">
-                  {isAr ? 'طريقة توزيع طباعة الاستيكرات *' : 'Label Quantity Print Mode *'}
+                  {isAr ? 'وضع الطباعة *' : 'Print Mode *'}
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
@@ -2434,7 +2487,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     className={`p-2.5 rounded-xl border text-start transition ${printMode === 'per_large_unit' ? 'border-amber-500 bg-amber-50 text-amber-950 font-bold ring-1 ring-amber-500' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold">{isAr ? 'ملصق لكل كرتونة' : 'Per Large Unit'}</span>
+                      <span className="font-bold">{isAr ? 'لكل كرتونة' : 'Per Case'}</span>
                       <span className="text-[10px] px-1.5 py-0.2 bg-amber-200 text-amber-900 rounded font-bold">1/N</span>
                     </div>
                   </button>
@@ -2446,7 +2499,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     className={`p-2.5 rounded-xl border text-start transition ${printMode === 'single_consolidated' ? 'border-amber-500 bg-amber-50 text-amber-950 font-bold ring-1 ring-amber-500' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold">{isAr ? 'ملصق واحد مجمع' : 'Consolidated Label'}</span>
+                      <span className="font-bold">{isAr ? 'ملصق مجمع' : 'Consolidated'}</span>
                       <span className="text-[10px] px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded font-bold">1</span>
                     </div>
                   </button>
@@ -2458,7 +2511,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     className={`p-2.5 rounded-xl border text-start transition ${printMode === 'per_small_unit' ? 'border-amber-500 bg-amber-50 text-amber-950 font-bold ring-1 ring-amber-500' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold">{isAr ? 'ملصق لكل عبوة' : 'Per Small Unit'}</span>
+                      <span className="font-bold">{isAr ? 'لكل عبوة' : 'Per Unit'}</span>
                       <span className="text-[10px] px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded font-bold">All</span>
                     </div>
                   </button>
@@ -2468,7 +2521,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
               {/* REAL-TIME THERMAL STICKER PREVIEW (WYSIWYG) */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="font-bold text-slate-700">{isAr ? 'معاينة شكل الملصق الحراري:' : 'Thermal Label Preview:'}</span>
+                  <span className="font-bold text-slate-700">{isAr ? 'معاينة الملصق' : 'Preview'}</span>
                   <span className="text-[10px] text-slate-400 font-mono">
                     {thermalConfig.widthMm}mm × {thermalConfig.heightMm}mm ({thermalConfig.orientation}) {thermalConfig.flip180 ? '· ↻180°' : ''}
                   </span>
@@ -2535,8 +2588,8 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
             <div className="p-4 sm:p-5 border-t border-slate-100 flex items-center justify-between">
               <div className="text-xs text-slate-500 font-bold">
                 {isAr
-                  ? `جاهز لطباعة (${generatedStickers.length}) ملصق حراري متتابع`
-                  : `Ready to print (${generatedStickers.length}) continuous labels`}
+                  ? `${generatedStickers.length} ملصق جاهز`
+                  : `${generatedStickers.length} ready`}
               </div>
 
               <div className="flex items-center gap-2">
@@ -2554,7 +2607,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   className="px-5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl font-extrabold text-xs shadow-md transition flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="h-4 w-4" />
-                  <span>{isPrinting ? (isAr ? 'جاري إرسال الأمر...' : 'Printing...') : (isAr ? `طباعة الملصقات (${generatedStickers.length})` : `Print Labels (${generatedStickers.length})`)}</span>
+                  <span>{isPrinting ? (isAr ? 'جاري الطباعة...' : 'Printing...') : (isAr ? `طباعة (${generatedStickers.length})` : `Print (${generatedStickers.length})`)}</span>
                 </button>
               </div>
             </div>
@@ -2700,11 +2753,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                 </div>
                 <div>
                   <h3 className="text-base font-black text-slate-900">
-                    {isAr ? 'تأكيد استلام المرتجع بصالة الإنتاج' : 'Confirm Floor Receipt'}
+                    {isAr ? 'تأكيد الاستلام' : 'Confirm Receipt'}
                   </h3>
-                  <p className="text-[11px] text-slate-500 font-medium font-mono">
-                    {activeVoucher.id}
-                  </p>
+                  <div className="mt-0.5">
+                    <CopyableCode code={activeVoucher.id} />
+                  </div>
                 </div>
               </div>
               <button
@@ -2720,9 +2773,12 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
               {/* Reconfirmation Alert Banner */}
               {activeVoucher.reconfirmationRequired && (
                 <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-300 text-amber-950 text-xs space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                  <div
+                    className="flex items-center gap-1.5 font-bold text-amber-900"
+                    title={isAr ? 'تم تعديل هذا الإشعار بعد تأكيد استلامه سابقاً - يتطلب إعادة تأكيد الاستلام بناءً على التعديلات التالية' : 'This voucher was edited after previous receipt; re-confirmation is required for the changes below'}
+                  >
                     <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                    <span>{isAr ? 'تنبيه: تم تعديل هذا الإشعار بعد تأكيد استلامه سابقاً - يتطلب إعادة تأكيد الاستلام بناءً على التعديلات التالية:' : 'Notice: This voucher was edited after previous receipt. Re-confirmation required:'}</span>
+                    <span>{isAr ? 'يتطلب إعادة تأكيد:' : 'Re-confirmation required:'}</span>
                   </div>
                   {Array.isArray(activeVoucher.reconfirmationNotice) && activeVoucher.reconfirmationNotice.length > 0 && (
                     <ul className="list-disc list-inside ps-2 space-y-0.5 text-[11px] text-amber-800">
@@ -2736,36 +2792,40 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
               <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-1.5">
                 <div className="flex justify-between">
-                  <span className="text-slate-500 font-bold">{isAr ? 'إجمالي الكمية:' : 'Total Qty:'}</span>
+                  <span className="text-slate-500 font-bold">{isAr ? 'الكمية:' : 'Qty:'}</span>
                   <span className="font-bold text-rose-600 font-mono">
                     {activeVoucher.qtyLarge} {activeVoucher.largeUnit} ({activeVoucher.qtySmall} {activeVoucher.smallUnit})
                   </span>
                 </div>
                 {activeVoucher.salesReturnDetails?.returnNoteNo && (
-                  <div className="flex justify-between">
+                  <div className="flex justify-between items-center">
                     <span className="text-slate-500 font-bold">{isAr ? 'إذن الارتجاع:' : 'Return Note:'}</span>
-                    <span className="font-bold text-purple-700 font-mono">#{activeVoucher.salesReturnDetails.returnNoteNo}</span>
+                    <CopyableCode
+                      code={activeVoucher.salesReturnDetails.returnNoteNo}
+                      prefix="#"
+                      className="text-purple-700 font-bold"
+                    />
                   </div>
                 )}
               </div>
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'ملاحظات الاستلام والفحص بالصالة' : 'Receipt & Inspection Notes'}
+                  {isAr ? 'ملاحظات' : 'Notes'}
                 </label>
                 <textarea
                   rows={2}
                   value={confirmNotes}
                   onChange={(e) => setConfirmNotes(e.target.value)}
-                  placeholder={isAr ? 'مثال: تم الاستلام وفحص الكمية، جاهزة لإعادة التشغيل...' : 'Receipt remarks...'}
+                  placeholder={isAr ? 'ملاحظات الاستلام...' : 'Receipt notes...'}
                   className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 focus:outline-none"
                 ></textarea>
               </div>
 
               <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-[11px] leading-relaxed">
                 {isAr
-                  ? '💡 بالضغط على تأكيد، تنتقل عهدة المنتجات رسمياً من مستودع المنتج التام إلى عهدة صالة الإنتاج وتبقى في وضع الاستعداد (Standby) بانتظار إعادة التشغيل أو التخريد.'
-                  : 'By confirming, physical custody transfers to the production floor under Standby status for rework or scrap.'}
+                  ? 'بالتأكيد، تنتقل العهدة رسمياً إلى صالة الإنتاج بوضع الاستعداد بانتظار إعادة التشغيل أو التخريد.'
+                  : 'Confirming transfers custody to the production floor under Standby status for rework or scrap.'}
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2">
@@ -2780,10 +2840,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   type="button"
                   onClick={handleConfirmFloorReceipt}
                   disabled={isConfirming}
+                  title={isAr ? 'تأكيد استلام المنتجات بصالة الإنتاج ونقل العهدة رسمياً' : 'Confirm receipt and officially transfer custody to production floor'}
                   className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Check className="h-4 w-4" />
-                  <span>{isConfirming ? (isAr ? 'جاري التأكيد...' : 'Confirming...') : (activeVoucher.reconfirmationRequired ? (isAr ? 'إعادة تأكيد استلام الصالة بعد التعديل' : 'Re-confirm Receipt') : (isAr ? 'تأكيد استلام الصالة ونقل العهدة' : 'Confirm Custody Transfer'))}</span>
+                  <span>{isConfirming ? (isAr ? 'جاري التأكيد...' : 'Confirming...') : (activeVoucher.reconfirmationRequired ? (isAr ? 'إعادة التأكيد' : 'Re-confirm') : (isAr ? 'تأكيد الاستلام' : 'Confirm Receipt'))}</span>
                 </button>
               </div>
             </div>
@@ -2804,11 +2865,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                 </div>
                 <div>
                   <h3 className="text-base font-black text-slate-900">
-                    {isAr ? 'توثيق معالجة المنتجات المعيبة' : 'Resolve Faulty Goods'}
+                    {isAr ? 'معالجة المرتجع' : 'Resolve Return'}
                   </h3>
-                  <p className="text-[11px] text-slate-500 font-medium font-mono">
-                    {activeVoucher.id}
-                  </p>
+                  <div className="mt-0.5">
+                    <CopyableCode code={activeVoucher.id} />
+                  </div>
                 </div>
               </div>
               <button
@@ -2823,44 +2884,40 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
             <div className="p-5 space-y-4">
               <div>
                 <label className="block font-bold text-slate-700 mb-2">
-                  {isAr ? 'طريقة المعالجة والتصرف *' : 'Resolution Action *'}
+                  {isAr ? 'الإجراء *' : 'Action *'}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setResolutionType('reworked')}
+                    title={isAr ? 'تصحيح العيب وإعادة التعبئة بالصالة' : 'Rework and refill on production floor'}
                     className={`p-3 rounded-xl border text-start flex items-center gap-2.5 transition ${resolutionType === 'reworked' ? 'border-emerald-500 bg-emerald-50 text-emerald-950 font-bold ring-1 ring-emerald-500' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                   >
                     <CheckCircle2 className={`h-5 w-5 ${resolutionType === 'reworked' ? 'text-emerald-600' : 'text-slate-400'}`} />
-                    <div>
-                      <div>{isAr ? 'إعادة تشغيل وتعبئة' : 'Rework & Refill'}</div>
-                      <div className="text-[10px] text-slate-500 font-normal">{isAr ? 'تصحيح العيب بالصالة' : 'Rework on floor'}</div>
-                    </div>
+                    <span className="font-bold">{isAr ? 'إعادة تشغيل' : 'Rework'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setResolutionType('scrapped')}
+                    title={isAr ? 'تخريد وإعدام معتمد (غير قابل للإصلاح)' : 'Authorized scrap (beyond rework)'}
                     className={`p-3 rounded-xl border text-start flex items-center gap-2.5 transition ${resolutionType === 'scrapped' ? 'border-rose-500 bg-rose-50 text-rose-950 font-bold ring-1 ring-rose-500' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                   >
                     <AlertOctagon className={`h-5 w-5 ${resolutionType === 'scrapped' ? 'text-rose-600' : 'text-slate-400'}`} />
-                    <div>
-                      <div>{isAr ? 'تخريد وإعدام معتمد' : 'Authorized Scrap'}</div>
-                      <div className="text-[10px] text-slate-500 font-normal">{isAr ? 'غير قابل للإصلاح' : 'Beyond rework'}</div>
-                    </div>
+                    <span className="font-bold">{isAr ? 'تخريد وإعدام' : 'Scrap'}</span>
                   </button>
                 </div>
               </div>
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'تفاصيل وملاحظات الإجراء' : 'Resolution Details & Notes'}
+                  {isAr ? 'ملاحظات' : 'Notes'}
                 </label>
                 <textarea
                   rows={2}
                   value={resolutionNotes}
                   onChange={(e) => setResolutionNotes(e.target.value)}
-                  placeholder={isAr ? 'رقم أمر التشغيل الذي تمت إعادة التعبئة عليه أو محضر الإعدام...' : 'Enter rework details or scrap protocol...'}
+                  placeholder={isAr ? 'رقم أمر التشغيل أو محضر الإعدام...' : 'Rework order or scrap ref...'}
                   className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:outline-none"
                 ></textarea>
               </div>
@@ -2880,7 +2937,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Check className="h-4 w-4" />
-                  <span>{isResolving ? (isAr ? 'جاري الإغلاق...' : 'Closing...') : (isAr ? 'إغلاق وتوثيق الإجراء' : 'Close Voucher')}</span>
+                  <span>{isResolving ? (isAr ? 'جاري الإغلاق...' : 'Closing...') : (isAr ? 'اعتماد الإغلاق' : 'Close Voucher')}</span>
                 </button>
               </div>
             </div>
@@ -2897,16 +2954,17 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
             {/* Header */}
             <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-base font-black text-slate-900">
-                    {isAr ? 'تفاصيل إشعار المرتجع' : 'Return Voucher Details'}
+                    {isAr ? 'تفاصيل الإشعار' : 'Return Details'}
                   </h3>
-                  <span className="font-mono text-xs font-black text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
-                    {activeVoucher.id}
-                  </span>
+                  <CopyableCode
+                    code={activeVoucher.id}
+                    className="text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 font-bold"
+                  />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  {isAr ? `تاريخ الارتجاع: ${activeVoucher.returnDate}` : `Date: ${activeVoucher.returnDate}`}
+                  {isAr ? `التاريخ: ${activeVoucher.returnDate}` : `Date: ${activeVoucher.returnDate}`}
                 </p>
               </div>
               <button
@@ -2923,9 +2981,12 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
               {/* Reconfirmation Alert Banner */}
               {activeVoucher.reconfirmationRequired && (
                 <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-300 text-amber-950 text-xs space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                  <div
+                    className="flex items-center gap-1.5 font-bold text-amber-900"
+                    title={isAr ? 'تم تعديل هذا الإشعار بعد تأكيد الاستلام السابق - بانتظار إعادة تأكيد استلام الصالة بناءً على الفروقات التالية' : 'Edited after previous receipt; production re-confirmation pending for the changes below'}
+                  >
                     <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                    <span>{isAr ? 'تنبيه: تم تعديل هذا الإشعار بعد تأكيد الاستلام السابق - بانتظار إعادة تأكيد استلام الصالة بناءً على الفروقات التالية:' : 'Notice: Edited after previous receipt. Production re-confirmation pending for:'}</span>
+                    <span>{isAr ? 'يتطلب إعادة تأكيد:' : 'Re-confirmation pending:'}</span>
                   </div>
                   {Array.isArray(activeVoucher.reconfirmationNotice) && activeVoucher.reconfirmationNotice.length > 0 && (
                     <ul className="list-disc list-inside ps-2 space-y-0.5 text-[11px] text-amber-800">
@@ -2939,20 +3000,24 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
               {/* Source & Sales Return Info */}
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
-                <p className="text-slate-500 font-bold">{isAr ? 'بيانات المصدر:' : 'Source Information:'}</p>
+                <p className="text-slate-500 font-bold">{isAr ? 'المصدر' : 'Source'}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div>
                     <span className="text-slate-400 block text-[10px]">{isAr ? 'نوع المصدر' : 'Source Type'}</span>
                     <span className="font-bold text-slate-800">
                       {activeVoucher.sourceType === 'sales_return'
                         ? (isAr ? 'مرتجع مبيعات' : 'Sales Return')
-                        : (isAr ? 'مستودع المنتج التام' : 'FG Warehouse')}
+                        : (isAr ? 'المستودع التام' : 'FG Warehouse')}
                     </span>
                   </div>
                   {activeVoucher.salesReturnDetails?.returnNoteNo && (
                     <div>
-                      <span className="text-slate-400 block text-[10px]">{isAr ? 'رقم إذن الارتجاع' : 'Return Note #'}</span>
-                      <span className="font-bold text-purple-700 font-mono">#{activeVoucher.salesReturnDetails.returnNoteNo}</span>
+                      <span className="text-slate-400 block text-[10px]">{isAr ? 'رقم الإذن' : 'Note #'}</span>
+                      <CopyableCode
+                        code={activeVoucher.salesReturnDetails.returnNoteNo}
+                        prefix="#"
+                        className="text-purple-700 font-bold"
+                      />
                     </div>
                   )}
                   {activeVoucher.salesReturnDetails?.clientName && (
@@ -2966,14 +3031,14 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
               {/* Items List */}
               <div className="space-y-3">
-                <p className="text-slate-500 font-bold">{isAr ? 'قائمة الأصناف المعيبة المدرجة:' : 'Returned Products List:'}</p>
+                <p className="text-slate-500 font-bold">{isAr ? 'الأصناف' : 'Items'}</p>
                 {(Array.isArray(activeVoucher.items) && activeVoucher.items.length > 0 ? activeVoucher.items : [activeVoucher]).map((item, idx) => (
                   <div key={idx} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
                     <div className="flex items-center justify-between">
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-black text-slate-900 text-sm">{item.productNameAr}</span>
-                          <span className="font-mono text-xs text-slate-500">[{item.packagingOptionCode || item.productCode}]</span>
+                          <CopyableCode code={item.packagingOptionCode || item.productCode} />
                           {item.packagingOptionNameAr && !isBannedDefaultPackingLabel(item.packagingOptionNameAr) && (
                             <span className="px-1.5 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded text-[10px] font-bold font-mono">
                               {item.packagingOptionNameAr}
@@ -2982,7 +3047,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                         </div>
                         {item.packagingRatio && (
                           <div className="text-[10px] text-slate-500 mt-0.5">
-                            {isAr ? `معيار التعبئة: 1 ${item.largeUnit || 'كرتونة'} = ${item.packagingRatio} ${item.smallUnit || 'عبوة'}` : `Ratio: 1 case = ${item.packagingRatio} units`}
+                            {isAr ? `الشدة: 1 ${item.largeUnit || 'كرتونة'} = ${item.packagingRatio} ${item.smallUnit || 'عبوة'}` : `Ratio: 1 case = ${item.packagingRatio} units`}
                           </div>
                         )}
                       </div>
@@ -2994,16 +3059,18 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/60">
-                      <span className="font-bold text-slate-600 text-[10px]">{isAr ? 'تصنيفات العيب:' : 'Fault Tags:'}</span>
+                      <span className="font-bold text-slate-600 text-[10px]">{isAr ? 'العيوب:' : 'Tags:'}</span>
                       {(item.faultTags || []).map((t, tIdx) => (
                         <span key={tIdx} className="px-2 py-0.5 bg-rose-100 text-rose-800 font-bold rounded-lg text-[10px]">
                           {t}
                         </span>
                       ))}
                       {item.printedBatchNo && (
-                        <span className="ms-auto font-mono text-[10px] bg-slate-200 text-slate-800 px-1.5 py-0.5 rounded font-bold">
-                          تشغيلة: {item.printedBatchNo}
-                        </span>
+                        <CopyableCode
+                          code={item.printedBatchNo}
+                          prefix={isAr ? 'تشغيلة:' : 'Batch:'}
+                          className="ms-auto bg-slate-200 text-slate-800 px-1.5 py-0.5 rounded font-bold"
+                        />
                       )}
                     </div>
 
@@ -3028,7 +3095,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
               {/* Custody & Handshake Audit Trail */}
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
-                <p className="text-slate-500 font-bold">{isAr ? 'سجل تتبع العهدة (Handshake Audit):' : 'Custody Handshake Audit:'}</p>
+                <p className="text-slate-500 font-bold">{isAr ? 'سجل العهدة' : 'Audit Trail'}</p>
                 <div className="space-y-1 text-[11px]">
                   <div className="flex items-center gap-2 text-slate-700">
                     <span className="w-2 h-2 rounded-full bg-slate-400"></span>
@@ -3071,7 +3138,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer text-xs"
                 >
                   <Printer className="h-4 w-4" />
-                  <span>{isAr ? 'طباعة استيكرات هذا الإشعار' : 'Print Labels'}</span>
+                  <span>{isAr ? 'طباعة الملصقات' : 'Print Labels'}</span>
                 </button>
 
                 {canEditVoucher(activeVoucher) && (
@@ -3084,7 +3151,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                     className="px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer text-xs"
                   >
                     <Edit3 className="h-4 w-4" />
-                    <span>{isAr ? 'تعديل الإشعار' : 'Edit Voucher'}</span>
+                    <span>{isAr ? 'تعديل' : 'Edit'}</span>
                   </button>
                 )}
               </div>

@@ -26,6 +26,7 @@ import {
 import { db, functions } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
 import SearchableSelect from '../SearchableSelect';
+import CopyableCode from '../CopyableCode';
 import { PRECONFIGURED_COA } from '../../utils/preconfiguredChartOfAccounts';
 import {
   SUSPENSE_GL_CODE,
@@ -276,7 +277,7 @@ export default function GlRoutingHub({
 
   const costCenterOptions = useMemo(() => {
     return [
-      { value: '', label: isAr ? '— بدون مركز تكلفة —' : '— None —', searchText: 'none' },
+      { value: '', label: isAr ? 'بدون مركز' : 'None', searchText: 'none' },
       ...costCenterList.map((cc) => ({
         value: cc.id,
         label: isAr ? cc.nameAr || cc.nameEn || cc.id : cc.nameEn || cc.nameAr || cc.id,
@@ -718,8 +719,11 @@ export default function GlRoutingHub({
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-600">
-              {isAr ? 'بانتظار التوجيه (1020499)' : 'Pending GL Routing (1020499)'}
+            <span
+              className="text-xs font-semibold text-slate-600"
+              title={isAr ? 'بانتظار التوجيه على حساب معلق (1020499)' : 'Pending GL Routing on suspense account (1020499)'}
+            >
+              {isAr ? 'بانتظار التوجيه' : 'Pending Routing'}
             </span>
             <AlertTriangle className="w-4 h-4 text-amber-600" />
           </div>
@@ -736,8 +740,11 @@ export default function GlRoutingHub({
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-600">
-              {isAr ? 'إجمالي المعاملات القابلة للتوجيه' : 'Total Routable Transactions'}
+            <span
+              className="text-xs font-semibold text-slate-600"
+              title={isAr ? 'إجمالي المعاملات القابلة للتوجيه المحاسبي' : 'Total routable transactions'}
+            >
+              {isAr ? 'إجمالي المعاملات' : 'Total Transactions'}
             </span>
             <GitBranch className="w-4 h-4 text-blue-600" />
           </div>
@@ -757,8 +764,11 @@ export default function GlRoutingHub({
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-600">
-              {isAr ? 'معاملات بشهر محاسبي مُعدّل' : 'Period-Shifted Transactions'}
+            <span
+              className="text-xs font-semibold text-slate-600"
+              title={isAr ? 'معاملات بشهر محاسبي مُعدّل عن الشهر الفعلي' : 'Transactions with shifted accounting month'}
+            >
+              {isAr ? 'فترة مُعدّلة' : 'Period Shifted'}
             </span>
             <Calendar className="w-4 h-4 text-indigo-600" />
           </div>
@@ -778,7 +788,7 @@ export default function GlRoutingHub({
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
-              {isAr ? 'بانتظار التوجيه' : 'Pending Queue'}
+              {isAr ? 'قيد الانتظار' : 'Pending'}
               <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${subView === 'pending' ? 'bg-white/25 text-white' : 'bg-amber-100 text-amber-800'}`}>
                 {pendingCount}
               </span>
@@ -791,22 +801,26 @@ export default function GlRoutingHub({
               }`}
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              {isAr ? 'كافة المعاملات' : 'All Transactions'}
+              {isAr ? 'الكل' : 'All'}
             </button>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-500 font-semibold">
+            <span
+              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-500 font-semibold"
+              title={isAr ? 'الطرف النقدي/البنكي ثابت لحماية التسويات' : 'Treasury leg locked to protect reconciliations'}
+            >
               <Lock className="w-3 h-3" />
-              {isAr ? 'الطرف النقدي/البنكي ثابت لحماية التسويات' : 'Treasury leg locked to protect reconciliations'}
+              {isAr ? 'الطرف النقدي مقفل' : 'Treasury Locked'}
             </span>
             {onNavigateToAccounts && (
               <button
                 type="button"
                 onClick={onNavigateToAccounts}
+                title={isAr ? 'فتح دليل الحسابات وميزان المراجعة' : 'Open Chart of Accounts & Trial Balance'}
                 className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
-                {isAr ? 'فتح دليل الحسابات وميزان المراجعة' : 'Open COA & Trial Balance'}
+                {isAr ? 'دليل الحسابات' : 'COA & Balance'}
               </button>
             )}
           </div>
@@ -819,7 +833,7 @@ export default function GlRoutingHub({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'بحث بالبيان، المرجع، الطرف أو رقم الحساب...' : 'Search statement, ref, party, or GL code...'}
+              placeholder={isAr ? 'بحث بالبيان أو الكود...' : 'Search ref, party, or GL...'}
               className="w-full ps-9 pe-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-400 outline-none"
             />
           </div>
@@ -830,9 +844,9 @@ export default function GlRoutingHub({
             className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white outline-none"
           >
             <option value="all">{isAr ? 'كل المصادر' : 'All Sources'}</option>
-            <option value="cash_voucher">{isAr ? 'الخزائن النقدية' : 'Cash Vouchers'}</option>
-            <option value="bank_tx">{isAr ? 'الحركات البنكية' : 'Bank Transactions'}</option>
-            <option value="custody_settlement">{isAr ? 'تسويات العهد' : 'Custody Settlements'}</option>
+            <option value="cash_voucher">{isAr ? 'الخزائن' : 'Cash'}</option>
+            <option value="bank_tx">{isAr ? 'البنوك' : 'Bank'}</option>
+            <option value="custody_settlement">{isAr ? 'العهد' : 'Custody'}</option>
           </select>
 
           <input
@@ -856,7 +870,7 @@ export default function GlRoutingHub({
             onChange={(e) => setCostCenterFilter(e.target.value)}
             className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white outline-none"
           >
-            <option value="">{isAr ? 'كل مراكز التكلفة' : 'All Cost Centers'}</option>
+            <option value="">{isAr ? 'كل المراكز' : 'All Centers'}</option>
             {costCenterList.map((cc) => (
               <option key={cc.id} value={cc.id}>
                 {isAr ? cc.nameAr || cc.nameEn : cc.nameEn || cc.nameAr}
@@ -889,12 +903,12 @@ export default function GlRoutingHub({
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                <th className="text-start py-3 px-3 font-bold min-w-[210px]">{isAr ? 'البيان / المصدر' : 'Statement & Source'}</th>
-                <th className="text-start py-3 px-3 font-bold min-w-[140px]">{isAr ? 'الفعلي / شهر الاستحقاق' : 'Physical / Acct Month'}</th>
-                <th className="text-start py-3 px-3 font-bold min-w-[250px]">{isAr ? 'الحساب المحاسبي / الفرعي' : 'GL Account / Subledger'}</th>
+                <th className="text-start py-3 px-3 font-bold min-w-[210px]" title={isAr ? 'البيان / المصدر والمرجع' : 'Statement, source & reference'}>{isAr ? 'البيان' : 'Statement'}</th>
+                <th className="text-start py-3 px-3 font-bold min-w-[140px]" title={isAr ? 'التاريخ الفعلي / شهر الاستحقاق' : 'Physical date / Accounting month'}>{isAr ? 'التاريخ' : 'Dates'}</th>
+                <th className="text-start py-3 px-3 font-bold min-w-[250px]" title={isAr ? 'الحساب المحاسبي / الفرعي' : 'GL Account / Subledger'}>{isAr ? 'الحساب' : 'GL Account'}</th>
                 <th className="text-start py-3 px-3 font-bold min-w-[165px]">{isAr ? 'مركز التكلفة' : 'Cost Center'}</th>
                 <th className="text-end py-3 px-3 font-bold whitespace-nowrap">{isAr ? 'المبلغ' : 'Amount'}</th>
-                <th className="text-center py-3 px-3 font-bold whitespace-nowrap">{isAr ? 'حفظ / سجل' : 'Save / Audit'}</th>
+                <th className="text-center py-3 px-3 font-bold whitespace-nowrap" title={isAr ? 'حفظ / سجل التدقيق' : 'Save / Audit Trail'}>{isAr ? 'إجراء' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -902,15 +916,21 @@ export default function GlRoutingHub({
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-500">
                     <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-slate-400" />
-                    {isAr ? 'جاري تحميل المعاملات...' : 'Loading transactions...'}
+                    {isAr ? 'جاري التحميل...' : 'Loading...'}
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                  <td
+                    colSpan={6}
+                    className="py-12 text-center text-slate-500"
+                    title={subView === 'pending'
+                      ? (isAr ? 'لا توجد معاملات معلقة بانتظار التوجيه' : 'No pending unclassified transactions')
+                      : (isAr ? 'لا توجد معاملات مطابقة للفلاتر الحالية' : 'No transactions match the active filters')}
+                  >
                     {subView === 'pending'
-                      ? isAr ? 'ممتاز! لا توجد معاملات معلقة بانتظار التوجيه.' : 'All caught up! No pending unclassified transactions.'
-                      : isAr ? 'لا توجد معاملات مطابقة للفلاتر الحالية.' : 'No transactions match the active filters.'}
+                      ? (isAr ? 'لا توجد معاملات معلقة' : 'No pending items')
+                      : (isAr ? 'لا توجد نتائج مطابقة' : 'No matching results')}
                   </td>
                 </tr>
               ) : (
@@ -936,9 +956,10 @@ export default function GlRoutingHub({
                       {/* Statement & Source */}
                       <td className="py-3 px-3 max-w-[260px]">
                         <div className="font-bold text-slate-900 leading-snug">
-                          {row.statement || (isAr ? '— بدون بيان —' : '— No statement —')}
+                          {row.statement || (isAr ? 'بدون بيان' : 'No statement')}
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                          <CopyableCode code={row.reference} />
                           {sourceBadge(row.sourceType, row.isBankSource)}
                           {row.isUnlinkedLegacyBankTx && (
                             <span
@@ -950,10 +971,9 @@ export default function GlRoutingHub({
                               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-300"
                             >
                               <AlertTriangle className="w-2.5 h-2.5" />
-                              {isAr ? 'غير مرتبط بسجل البنك' : 'Unlinked Bank Tx'}
+                              {isAr ? 'غير مرتبط' : 'Unlinked'}
                             </span>
                           )}
-                          <span className="text-[10px] font-mono text-slate-500">{row.reference}</span>
                         </div>
                         <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1">
                           <Lock className="w-2.5 h-2.5 opacity-60 shrink-0" />
@@ -1004,22 +1024,25 @@ export default function GlRoutingHub({
                         )}
 
                         {draft.accountCode === SUSPENSE_GL_CODE && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold"
+                            title={isAr ? 'معلق بانتظار التوجيه (1020499)' : 'Pending GL Classification (1020499)'}
+                          >
                             <AlertTriangle className="w-2.5 h-2.5" />
-                            {isAr ? 'معلق بانتظار التوجيه (1020499)' : 'Pending Classification (1020499)'}
+                            {isAr ? 'معلق (1020499)' : 'Suspense (1020499)'}
                           </span>
                         )}
 
                         {canRoute && subOpts.length > 0 && (
                           <SearchableSelect
                             options={[
-                              { value: '', label: isAr ? '— بدون حساب مساعد —' : '— No Subledger —', searchText: 'none' },
+                              { value: '', label: isAr ? 'بدون فرعي' : 'None', searchText: 'none' },
                               ...subOpts,
                             ]}
                             value={draft.subAccountId || ''}
                             disabled={isSavingRow}
                             onChange={(val) => updateDraft(row, { subAccountId: val || '' })}
-                            placeholder={isAr ? 'الحساب المساعد / الطرف...' : 'Sub-Account / Party...'}
+                            placeholder={isAr ? 'الحساب المساعد...' : 'Subledger...'}
                             isAr={isAr}
                             allowWrap
                           />
@@ -1128,10 +1151,13 @@ export default function GlRoutingHub({
                     <History className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-black text-slate-900">
-                      {isAr ? 'سجل تدقيق التوجيه المحاسبي' : 'GL Routing Audit Trail'}
+                    <h3
+                      className="text-sm font-black text-slate-900"
+                      title={isAr ? 'سجل تدقيق التوجيه المحاسبي' : 'GL Routing Audit Trail'}
+                    >
+                      {isAr ? 'سجل التدقيق' : 'Audit Trail'}
                     </h3>
-                    <p className="text-[11px] text-slate-500 font-mono">{historyRow.reference}</p>
+                    <CopyableCode code={historyRow.reference} />
                   </div>
                 </div>
                 <button
@@ -1155,10 +1181,13 @@ export default function GlRoutingHub({
                 </div>
 
                 {historyRow.glRoutingHistory.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-slate-400">
-                    {isAr
-                      ? 'لا توجد تعديلات توجيه مسجلة على هذه المعاملة حتى الآن.'
-                      : 'No routing changes recorded for this transaction yet.'}
+                  <div
+                    className="py-10 text-center text-xs text-slate-400"
+                    title={isAr
+                      ? 'لا توجد تعديلات توجيه مسجلة على هذه المعاملة حتى الآن'
+                      : 'No routing changes recorded for this transaction yet'}
+                  >
+                    {isAr ? 'لا توجد تعديلات' : 'No changes'}
                   </div>
                 ) : (
                   <div className="space-y-2.5">
@@ -1184,7 +1213,7 @@ export default function GlRoutingHub({
                         )}
                         {(h.fromCostCenter || h.toCostCenter) && h.fromCostCenter !== h.toCostCenter && (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-slate-500">{isAr ? 'مركز التكلفة:' : 'CC:'}</span>
+                            <span className="font-semibold text-slate-500">{isAr ? 'المركز:' : 'CC:'}</span>
                             <span className="text-slate-600">{h.fromCostCenter || '—'}</span>
                             <ArrowRight className="w-3 h-3 text-slate-400" />
                             <span className="font-bold text-indigo-800">{h.toCostCenter || '—'}</span>
@@ -1227,10 +1256,13 @@ export default function GlRoutingHub({
                     <GitBranch className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-black text-slate-900">
-                      {isAr ? 'توجيه الحساب المحاسبي وشهر الاستحقاق' : 'Route GL Account & Accounting Month'}
+                    <h3
+                      className="text-sm font-black text-slate-900"
+                      title={isAr ? 'توجيه الحساب المحاسبي وشهر الاستحقاق' : 'Route GL Account & Accounting Month'}
+                    >
+                      {isAr ? 'توجيه الحساب' : 'Route GL'}
                     </h3>
-                    <p className="text-[11px] text-slate-500 font-mono">{routingRow.reference}</p>
+                    <CopyableCode code={routingRow.reference} />
                   </div>
                 </div>
                 <button
@@ -1252,17 +1284,21 @@ export default function GlRoutingHub({
                   </div>
                   <div className="text-sm font-bold text-slate-900">{routingRow.statement || '—'}</div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
-                    <span>{isAr ? 'الطرف الثابت:' : 'Locked Treasury Leg:'} <strong>{routingRow.sourceName}</strong></span>
+                    <span title={isAr ? 'الطرف النقدي الثابت لحماية التسويات' : 'Locked treasury leg'}>
+                      {isAr ? 'المصدر:' : 'Source:'} <strong>{routingRow.sourceName}</strong>
+                    </span>
                     {routingRow.partyName && (
                       <span>{isAr ? 'الطرف:' : 'Party:'} <strong>{routingRow.partyName}</strong></span>
                     )}
-                    <span>{isAr ? 'التاريخ الفعلي:' : 'Physical Date:'} <strong className="font-mono">{routingRow.physicalDate}</strong></span>
+                    <span title={isAr ? 'التاريخ الفعلي للحركة' : 'Physical cash/value date'}>
+                      {isAr ? 'التاريخ:' : 'Date:'} <strong className="font-mono">{routingRow.physicalDate}</strong>
+                    </span>
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-700">
-                    {isAr ? 'الحساب المحاسبي (GL Account) *' : 'Target GL Account *'}
+                    {isAr ? 'الحساب المحاسبي *' : 'GL Account *'}
                   </label>
                   <SearchableSelect
                     options={coaSelectOptions}
@@ -1271,7 +1307,7 @@ export default function GlRoutingHub({
                       setTargetAccountCode(val);
                       setTargetSubAccountId('');
                     }}
-                    placeholder={isAr ? 'اختر الحساب المحاسبي...' : 'Select GL Account...'}
+                    placeholder={isAr ? 'اختر الحساب...' : 'Select GL...'}
                     isAr={isAr}
                     allowWrap
                   />
@@ -1280,16 +1316,16 @@ export default function GlRoutingHub({
                 {modalSubOptions.length > 0 && (
                   <div className="space-y-1.5">
                     <label className="text-xs font-bold text-slate-700">
-                      {isAr ? 'الحساب المساعد / الأستاذ الفرعي' : 'Sub-Account / Subledger'}
+                      {isAr ? 'الحساب المساعد' : 'Subledger'}
                     </label>
                     <SearchableSelect
                       options={[
-                        { value: '', label: isAr ? '— بدون حساب مساعد —' : '— None —', searchText: 'none' },
+                        { value: '', label: isAr ? 'بدون فرعي' : 'None', searchText: 'none' },
                         ...modalSubOptions,
                       ]}
                       value={targetSubAccountId}
                       onChange={setTargetSubAccountId}
-                      placeholder={isAr ? 'اختر الحساب المساعد (اختياري)...' : 'Select Subledger (optional)...'}
+                      placeholder={isAr ? 'اختر الحساب المساعد...' : 'Select subledger...'}
                       isAr={isAr}
                       allowWrap
                     />
@@ -1298,13 +1334,13 @@ export default function GlRoutingHub({
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-700">
-                    {isAr ? 'مركز التكلفة (Cost Center)' : 'Cost Center'}
+                    {isAr ? 'مركز التكلفة' : 'Cost Center'}
                   </label>
                   <SearchableSelect
                     options={costCenterOptions}
                     value={targetCostCenterId}
                     onChange={(val) => setTargetCostCenterId(val || '')}
-                    placeholder={isAr ? 'بدون مركز تكلفة (اختياري)...' : 'None / Select Cost Center (optional)...'}
+                    placeholder={isAr ? 'اختر المركز...' : 'Select center...'}
                     isAr={isAr}
                     allowWrap
                   />
@@ -1312,10 +1348,13 @@ export default function GlRoutingHub({
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
-                    <span>{isAr ? 'شهر الاستحقاق المحاسبي (Accounting Month)' : 'Assigned Accounting Month'}</span>
+                    <span>{isAr ? 'شهر الاستحقاق' : 'Accounting Month'}</span>
                     {!canChangePeriod && (
-                      <span className="text-[10px] text-amber-700 font-semibold">
-                        {isAr ? 'يتطلب صلاحية تغيير الفترة' : 'Requires canChangePeriod permission'}
+                      <span
+                        className="text-[10px] text-amber-700 font-semibold"
+                        title={isAr ? 'يتطلب صلاحية تغيير الفترة' : 'Requires canChangePeriod permission'}
+                      >
+                        {isAr ? 'صلاحية مطلوبة' : 'Locked'}
                       </span>
                     )}
                   </label>
@@ -1328,13 +1367,13 @@ export default function GlRoutingHub({
                   />
                   <div className="text-[11px] text-slate-600 flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>
-                      {isAr ? 'تاريخ الترحيل في قائمة الدخل وميزان المراجعة:' : 'Effective P&L / Trial Balance Date:'}{' '}
+                    <span title={isAr ? 'تاريخ الترحيل في قائمة الدخل وميزان المراجعة' : 'Effective P&L / Trial Balance Date'}>
+                      {isAr ? 'تاريخ الترحيل:' : 'Effective Date:'}{' '}
                       <strong className="font-mono text-indigo-700">{previewEffectiveDate || '—'}</strong>
                     </span>
                     {hasPeriodOverride(routingRow.physicalDate, targetAccountingMonth) && (
                       <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[10px]">
-                        {isAr ? 'تعديل فترة' : 'Period Override'}
+                        {isAr ? 'تعديل فترة' : 'Shifted'}
                       </span>
                     )}
                   </div>
@@ -1342,13 +1381,13 @@ export default function GlRoutingHub({
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-700">
-                    {isAr ? 'ملاحظات التوجيه المحاسبي' : 'Routing Notes'}
+                    {isAr ? 'ملاحظات' : 'Notes'}
                   </label>
                   <textarea
                     rows={2}
                     value={routingNotes}
                     onChange={(e) => setRoutingNotes(e.target.value)}
-                    placeholder={isAr ? 'سبب إعادة التصنيف أو تعديل الشهر (اختياري)...' : 'Reason for classification or period shift (optional)...'}
+                    placeholder={isAr ? 'ملاحظات التوجيه (اختياري)...' : 'Routing notes (optional)...'}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 outline-none focus:border-blue-400"
                   />
                 </div>
@@ -1366,7 +1405,7 @@ export default function GlRoutingHub({
                     disabled={saving || !targetAccountCode}
                     className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm cursor-pointer"
                   >
-                    {saving ? (isAr ? 'جاري الترحيل...' : 'Saving...') : (isAr ? 'حفظ وتحديث القيد' : 'Save & Update JE')}
+                    {saving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ' : 'Save')}
                   </button>
                 </div>
               </form>

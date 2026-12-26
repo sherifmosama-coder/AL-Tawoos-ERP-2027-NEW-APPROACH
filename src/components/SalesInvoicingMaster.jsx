@@ -36,6 +36,7 @@ import { db, functions } from '../firebase';
 import { openOrArchiveEtaPdf } from '../utils/etaPdfArchiveClient';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import PeacockLoader from './PeacockLoader';
+import CopyableCode from './CopyableCode';
 import ClientProfileModal from './ClientProfileModal';
 import InvoicePreviewModal from './invoicing/InvoicePreviewModal';
 import InternalTaxTransformModal from './invoicing/InternalTaxTransformModal';
@@ -87,30 +88,66 @@ import {
 import { ETA_ENVIRONMENTS, reconcileEtaAlignment } from '../utils/etaInvoicingEngine';
 
 const PENDING_STATUS_FILTERS = [
-  { id: 'ready_to_invoice', labelAr: 'جاهز للفوترة', labelEn: 'Ready to Invoice' },
-  { id: 'pending', labelAr: 'غير مفوتر', labelEn: 'Uninvoiced' },
-  { id: 'partial', labelAr: 'جزئي', labelEn: 'Partial' },
-  { id: 'needs_revision', labelAr: 'يحتاج مراجعة', labelEn: 'Needs Revision' },
-  { id: 'all', labelAr: 'الكل (يتطلب إجراء)', labelEn: 'All (Action Needed)' },
+  {
+    id: 'ready_to_invoice',
+    labelAr: 'جاهز للفوترة',
+    labelEn: 'Ready',
+    titleAr: 'أوامر جاهزة للفوترة أو تحتاج مراجعة',
+    titleEn: 'Orders ready to invoice or needing revision',
+  },
+  {
+    id: 'pending',
+    labelAr: 'غير مفوتر',
+    labelEn: 'Uninvoiced',
+    titleAr: 'أوامر لم تصدر لها مستندات بعد',
+    titleEn: 'Orders with no issued documents yet',
+  },
+  {
+    id: 'partial',
+    labelAr: 'جزئي',
+    labelEn: 'Partial',
+    titleAr: 'أوامر مفوترة جزئياً',
+    titleEn: 'Partially invoiced orders',
+  },
+  {
+    id: 'needs_revision',
+    labelAr: 'مراجعة',
+    labelEn: 'Revision',
+    titleAr: 'تغيّرت بيانات الأمر بعد الإصدار وتحتاج مراجعة',
+    titleEn: 'Orders modified after invoicing that need revision',
+  },
+  {
+    id: 'all',
+    labelAr: 'الكل',
+    labelEn: 'All',
+    titleAr: 'الكل (يتطلب إجراء)',
+    titleEn: 'All orders needing action',
+  },
 ];
 
 const DOC_BADGE_META = {
   [DOC_TYPES.TAWOOS]: {
     prefix: 'INV',
-    labelAr: 'ضريبية (طاووس)',
+    labelAr: 'ضريبية طاووس',
     labelEn: 'Tax (Tawoos)',
+    titleAr: 'فاتورة ضريبية (طاووس)',
+    titleEn: 'Tax Invoice (Tawoos)',
     chipClasses: 'bg-blue-50 text-blue-900 border-blue-200',
   },
   [DOC_TYPES.PL]: {
     prefix: 'PL',
-    labelAr: 'ضريبية (علامة خاصة)',
-    labelEn: 'Tax (Private Label)',
+    labelAr: 'علامة خاصة',
+    labelEn: 'Private Label',
+    titleAr: 'فاتورة ضريبية (علامة خاصة)',
+    titleEn: 'Tax Invoice (Private Label)',
     chipClasses: 'bg-purple-50 text-purple-900 border-purple-200',
   },
   [DOC_TYPES.DELIVERY_NOTE]: {
     prefix: 'DN',
     labelAr: 'إذن تسليم',
     labelEn: 'Delivery Note',
+    titleAr: 'إذن تسليم بضاعة',
+    titleEn: 'Delivery Note',
     chipClasses: 'bg-amber-50 text-amber-900 border-amber-200',
   },
 };
@@ -956,7 +993,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     return (
       <div className="py-16 flex justify-center">
         <PeacockLoader
-          label={isAr ? 'جاري تحميل الفواتير وإذون التسليم...' : 'Loading Sales Invoicing...'}
+          label={isAr ? 'جاري التحميل...' : 'Loading...'}
         />
       </div>
     );
@@ -975,11 +1012,15 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             {
               id: 'pending',
               icon: ClipboardList,
-              label: isAr ? 'بانتظار الإصدار' : 'Pending Issuance',
+              label: isAr ? 'قيد الإصدار' : 'Pending',
+              title: isAr ? 'الأوامر بانتظار الإصدار أو المراجعة' : 'Orders pending issuance or revision',
               count: pendingStatusCounts.all,
               badge:
                 pendingStatusCounts.needs_revision >= 1 ? (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
+                  <span
+                    className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse"
+                    title={isAr ? 'أوامر تحتاج مراجعة وإعادة إصدار' : 'Orders needing revision'}
+                  >
                     <span>{pendingStatusCounts.needs_revision}</span>
                     <span>{isAr ? 'مراجعة' : 'Revise'}</span>
                   </span>
@@ -988,25 +1029,33 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             {
               id: 'tax_issued',
               icon: Receipt,
-              label: isAr ? 'المستندات الضريبية الصادرة' : 'Tax Documents Issued',
+              label: isAr ? 'الفواتير الضريبية' : 'Tax Invoices',
+              title: isAr ? 'المستندات الضريبية الصادرة (طاووس / علامة خاصة)' : 'Tax Documents Issued (Tawoos / Private Label)',
               count: issuedSubCounts.tax,
             },
             {
               id: 'dn_issued',
               icon: FileCheck,
-              label: isAr ? 'إذون التسليم الصادرة' : 'DNs Issued',
+              label: isAr ? 'إذون التسليم' : 'Delivery Notes',
+              title: isAr ? 'إذون التسليم الصادرة' : 'Delivery Notes Issued',
               count: issuedSubCounts.dn,
             },
             {
               id: 'eta_sync',
               icon: Send,
-              label: isAr ? 'توافق ومزامنة الضرائب (ETA)' : 'ETA Alignment & Sync',
+              label: isAr ? 'مزامنة الضرائب' : 'ETA Sync',
+              title: isAr ? 'توافق ومزامنة منظومة الفاتورة الإلكترونية (ETA)' : 'ETA Alignment & Sync',
               count:
                 etaAlignmentCounts.ready + etaAlignmentCounts.invalid > 0
                   ? etaAlignmentCounts.ready + etaAlignmentCounts.invalid
                   : undefined,
               badge: (
                 <span
+                  title={
+                    companyProfile?.etaEnvironment === ETA_ENVIRONMENTS.PRODUCTION
+                      ? isAr ? 'بيئة التشغيل الفعلية (Production)' : 'Production Environment'
+                      : isAr ? 'البيئة التجريبية (Pre-Production)' : 'Pre-Production Environment'
+                  }
                   className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
                     companyProfile?.etaEnvironment === ETA_ENVIRONMENTS.PRODUCTION
                       ? 'bg-emerald-100 text-emerald-900'
@@ -1035,14 +1084,20 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               {/* Subtab Heading Pill (Strict Sequence Isolation) */}
               <div className="flex items-center gap-2">
                 {isTaxIssuedView ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-950 border border-indigo-200 text-xs font-black">
+                  <span
+                    title={isAr ? 'الفواتير الضريبية الصادرة (طاووس / علامة خاصة)' : 'Tax Documents Issued (Tawoos / Private Label)'}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-950 border border-indigo-200 text-xs font-black"
+                  >
                     <Receipt className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>{isAr ? 'الفواتير الضريبية الصادرة (طاووس / خاصة)' : 'Tax Documents Issued (Tawoos / PL)'}</span>
+                    <span>{isAr ? 'الفواتير الضريبية' : 'Tax Invoices'}</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-950 border border-amber-200 text-xs font-black">
+                  <span
+                    title={isAr ? 'إذون التسليم الصادرة' : 'Delivery Notes Issued'}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-950 border border-amber-200 text-xs font-black"
+                  >
                     <FileCheck className="w-3.5 h-3.5 text-amber-600" />
-                    <span>{isAr ? 'إذون التسليم الصادرة' : 'Delivery Notes Issued'}</span>
+                    <span>{isAr ? 'إذون التسليم' : 'Delivery Notes'}</span>
                   </span>
                 )}
               </div>
@@ -1105,6 +1160,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       setHighlightedOrderId('');
                     }}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer"
+                    title={isAr ? 'إعادة ضبط جميع الفلاتر' : 'Reset all filters'}
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>{isAr ? 'ضبط' : 'Reset'}</span>
@@ -1124,8 +1180,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                     onChange={(e) => setSearchTerm(e.target.value)}
                     placeholder={
                       isAr
-                        ? 'بحث بمسلسل المستند، رقم الأمر، العميل، أو PO...'
-                        : 'Search serial #, order #, client, PO...'
+                        ? 'بحث بالمسلسل، الأمر، العميل، أو PO...'
+                        : 'Search serial, order, client, PO...'
                     }
                     className="w-full ps-9 pe-8 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
                   />
@@ -1149,39 +1205,46 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                     <button
                       type="button"
                       onClick={() => applyPeriodPreset('current_month')}
+                      title={
+                        isAr
+                          ? `الشهر الحالي (${currentMonthRange.monthKey})`
+                          : `Current Month (${currentMonthRange.monthKey})`
+                      }
                       className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
                         periodPreset === 'current_month'
                           ? 'bg-indigo-600 text-white border-indigo-700'
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {isAr
-                        ? `الشهر الحالي (${currentMonthRange.monthKey})`
-                        : `Current Month (${currentMonthRange.monthKey})`}
+                      {isAr ? 'هذا الشهر' : 'This Month'}
                     </button>
                     <button
                       type="button"
                       onClick={() => applyPeriodPreset('prev_month')}
+                      title={
+                        isAr
+                          ? `الشهر السابق (${prevMonthRange.monthKey})`
+                          : `Previous Month (${prevMonthRange.monthKey})`
+                      }
                       className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
                         periodPreset === 'prev_month'
                           ? 'bg-indigo-600 text-white border-indigo-700'
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {isAr
-                        ? `الشهر السابق (${prevMonthRange.monthKey})`
-                        : `Previous Month (${prevMonthRange.monthKey})`}
+                      {isAr ? 'الشهر السابق' : 'Prev Month'}
                     </button>
                     <button
                       type="button"
                       onClick={() => applyPeriodPreset('all')}
+                      title={isAr ? 'كل الفترات التاريخية' : 'All historical dates'}
                       className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
                         periodPreset === 'all'
                           ? 'bg-indigo-600 text-white border-indigo-700'
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {isAr ? 'كل الفترات' : 'All Dates'}
+                      {isAr ? 'الكل' : 'All Dates'}
                     </button>
                   </div>
 
@@ -1215,32 +1278,34 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       <select
                         value={taxBrandFilter}
                         onChange={(e) => setTaxBrandFilter(e.target.value)}
+                        title={isAr ? 'النوع الضريبي (طاووس / علامة خاصة)' : 'Tax Brand (Tawoos / Private Label)'}
                         className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
                       >
                         <option value="all">
-                          {isAr ? 'النوع الضريبي: الكل (طاووس + خاصة)' : 'Tax Brand: All (Tawoos + PL)'}
+                          {isAr ? 'كل الأنواع' : 'All Brands'}
                         </option>
                         <option value={DOC_TYPES.TAWOOS}>
-                          {isAr ? 'طاووس فقط (INV)' : 'Tawoos Only (INV)'}
+                          {isAr ? 'طاووس (INV)' : 'Tawoos (INV)'}
                         </option>
                         <option value={DOC_TYPES.PL}>
-                          {isAr ? 'علامة خاصة فقط (PL)' : 'Private Label Only (PL)'}
+                          {isAr ? 'علامة خاصة (PL)' : 'Private Label (PL)'}
                         </option>
                       </select>
 
                       <select
                         value={issuedTaxClassFilter}
                         onChange={(e) => setIssuedTaxClassFilter(e.target.value)}
+                        title={isAr ? 'التصنيف الضريبي للعميل' : 'Tax Classification'}
                         className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
                       >
                         <option value="all">
-                          {isAr ? 'التصنيف الضريبي: الكل' : 'Tax Classification: All'}
+                          {isAr ? 'كل التصنيفات' : 'All Classes'}
                         </option>
                         <option value="named_standard">
-                          {isAr ? 'عميل ببطاقة ضريبية (عادي)' : 'Named Tax Buyer (Standard)'}
+                          {isAr ? 'بطاقة ضريبية' : 'Tax Registered'}
                         </option>
                         <option value="cash_or_internal">
-                          {isAr ? 'بيع نقدي / تحويل ضريبي داخلي' : 'Cash Sales / Internal Tax'}
+                          {isAr ? 'نقدي / داخلي' : 'Cash / Internal'}
                         </option>
                       </select>
                     </>
@@ -1249,13 +1314,14 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                   <select
                     value={issuedFulfillmentFilter}
                     onChange={(e) => setIssuedFulfillmentFilter(e.target.value)}
+                    title={isAr ? 'حالة التنفيذ والشحن' : 'Fulfillment Status'}
                     className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
                   >
                     <option value="all">
-                      {isAr ? 'حالة التنفيذ: الكل' : 'Fulfillment: All Statuses'}
+                      {isAr ? 'كل الحالات' : 'All Statuses'}
                     </option>
                     <option value="not_pending">
-                      {isAr ? 'غير معلق (جاري التجهيز فأعلى)' : 'Active (Exclude Pending)'}
+                      {isAr ? 'قيد التنفيذ+' : 'Active+'}
                     </option>
                     {FULFILLMENT_STATUSES.map((fs) => (
                       <option key={fs.id} value={fs.id}>
@@ -1267,20 +1333,22 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                   <select
                     value={issuedPrintFilter}
                     onChange={(e) => setIssuedPrintFilter(e.target.value)}
+                    title={isAr ? 'حالة طباعة المستند' : 'Document Print Status'}
                     className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
                   >
                     <option value="all">
-                      {isAr ? 'الطباعة: الكل' : 'Print Status: All'}
+                      {isAr ? 'كل الطباعة' : 'All Print'}
                     </option>
                     <option value="not_printed">
-                      {isAr ? 'لم يُطبع بعد' : 'Not Printed Yet'}
+                      {isAr ? 'غير مطبوع' : 'Not Printed'}
                     </option>
                     <option value="printed">
-                      {isAr ? 'تمت الطباعة' : 'Printed'}
+                      {isAr ? 'مطبوع' : 'Printed'}
                     </option>
                   </select>
 
                   <label
+                    title={isAr ? 'عرض المستندات التي تحتاج مراجعة فقط' : 'Show documents needing revision only'}
                     className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer ${
                       needsRevOnlyIssued
                         ? 'bg-amber-50 border-amber-300 text-amber-900'
@@ -1293,10 +1361,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       onChange={(e) => setNeedsRevOnlyIssued(e.target.checked)}
                       className="accent-amber-600"
                     />
-                    <span>{isAr ? 'يحتاج مراجعة فقط' : 'Needs Revision Only'}</span>
+                    <span>{isAr ? 'تحتاج مراجعة' : 'Needs Revision'}</span>
                   </label>
 
                   <label
+                    title={isAr ? 'تضمين المستندات الملغاة (Voided)' : 'Include voided documents'}
                     className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer ${
                       includeVoided
                         ? 'bg-rose-50 border-rose-300 text-rose-900'
@@ -1309,7 +1378,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       onChange={(e) => setIncludeVoided(e.target.checked)}
                       className="accent-rose-600"
                     />
-                    <span>{isAr ? 'عرض الملغاة (Voided)' : 'Include Voided'}</span>
+                    <span>{isAr ? 'إظهار الملغاة' : 'Show Voided'}</span>
                   </label>
                 </div>
 
@@ -1317,32 +1386,38 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 {isTaxIssuedView ? (
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1">
                     <ScorecardTile
-                      label={isAr ? 'صافي 14%' : 'Sub-total (14%)'}
+                      label={isAr ? 'صافي 14%' : 'Net (14%)'}
+                      title={isAr ? 'إجمالي الصافي الخاضع لضريبة 14%' : 'Sub-total subject to 14% VAT'}
                       value={`${fmtMoney(taxScorecards.subtotal14)} EGP`}
                       tone="slate"
                     />
                     <ScorecardTile
-                      label={isAr ? 'صافي معفى 0%' : 'Sub-total (0%)'}
+                      label={isAr ? 'معفى 0%' : 'Exempt (0%)'}
+                      title={isAr ? 'إجمالي الصافي المعفى من الضريبة (0%)' : 'Zero-rated / exempt sub-total (0%)'}
                       value={`${fmtMoney(taxScorecards.subtotal0)} EGP`}
                       tone="slate"
                     />
                     <ScorecardTile
-                      label={isAr ? 'ضريبة القيمة المضافة' : 'VAT (+14%)'}
+                      label={isAr ? 'القيمة المضافة' : 'VAT (+14%)'}
+                      title={isAr ? 'إجمالي ضريبة القيمة المضافة (+14%)' : 'Total Value Added Tax (+14%)'}
                       value={`${fmtMoney(taxScorecards.vatTotal)} EGP`}
                       tone="emerald"
                     />
                     <ScorecardTile
-                      label={isAr ? 'خصم أ.ت.ص (1%)' : 'WHT (-1%)'}
+                      label={isAr ? 'أ.ت.ص (-1%)' : 'WHT (-1%)'}
+                      title={isAr ? 'خصم الأرباح التجارية والصناعية (-1%)' : 'Withholding Tax (-1%)'}
                       value={`${fmtMoney(taxScorecards.whtTotal)} EGP`}
                       tone="amber"
                     />
                     <ScorecardTile
-                      label={isAr ? 'الإجمالي النهائي' : 'Total'}
+                      label={isAr ? 'الإجمالي' : 'Total'}
+                      title={isAr ? 'الإجمالي النهائي شامل الضرائب' : 'Grand total including taxes'}
                       value={`${fmtMoney(taxScorecards.grandTotal)} EGP`}
                       tone="indigo"
                     />
                     <ScorecardTile
-                      label={isAr ? 'عدد الفواتير الضريبية' : 'Taxable Invoices'}
+                      label={isAr ? 'عدد الفواتير' : 'Invoices'}
+                      title={isAr ? 'عدد الفواتير الضريبية غير الملغاة' : 'Count of active taxable invoices'}
                       value={String(taxScorecards.taxableCount)}
                       tone="blue"
                     />
@@ -1350,17 +1425,20 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                     <ScorecardTile
-                      label={isAr ? 'عدد إذون التسليم' : 'Delivery Notes Count'}
+                      label={isAr ? 'عدد الإذون' : 'DN Count'}
+                      title={isAr ? 'عدد إذون التسليم الصادرة' : 'Issued delivery notes count'}
                       value={String(dnScorecards.count)}
                       tone="amber"
                     />
                     <ScorecardTile
-                      label={isAr ? 'إجمالي الكراتين' : 'Total Cartons'}
+                      label={isAr ? 'الكراتين' : 'Cartons'}
+                      title={isAr ? 'إجمالي الكراتين شامل البونص' : 'Total cartons including bonus'}
                       value={dnScorecards.totalCartons.toLocaleString()}
                       tone="slate"
                     />
                     <ScorecardTile
-                      label={isAr ? 'إجمالي قيمة الإذون' : 'Total DN Value'}
+                      label={isAr ? 'القيمة' : 'Total Value'}
+                      title={isAr ? 'إجمالي قيمة إذون التسليم' : 'Total delivery note value'}
                       value={`${fmtMoney(dnScorecards.totalValue)} EGP`}
                       tone="indigo"
                     />
@@ -1377,23 +1455,24 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               <div className="text-sm font-black text-slate-700">
                 {isTaxIssuedView
                   ? isAr
-                    ? 'لا توجد فواتير ضريبية مصدرة في النطاق المحدد'
-                    : 'No issued tax invoices match the current filters'
+                    ? 'لا توجد فواتير ضريبية'
+                    : 'No tax invoices'
                   : isAr
-                    ? 'لا توجد إذون تسليم مصدرة في النطاق المحدد'
-                    : 'No issued delivery notes match the current filters'}
+                    ? 'لا توجد إذون تسليم'
+                    : 'No delivery notes'}
               </div>
               {pendingStatusCounts.ready_to_invoice > 0 && (
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('pending')}
+                  title={isAr ? 'الانتقال إلى الأوامر الجاهزة للإصدار' : 'View orders ready to invoice'}
                   className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer shadow-xs"
                 >
                   <ClipboardList className="w-3.5 h-3.5" />
                   <span>
                     {isAr
-                      ? `عرض ${pendingStatusCounts.ready_to_invoice} أمر جاهز للإصدار`
-                      : `View ${pendingStatusCounts.ready_to_invoice} Order(s) Ready to Invoice`}
+                      ? `جاهز للإصدار (${pendingStatusCounts.ready_to_invoice})`
+                      : `Ready Queue (${pendingStatusCounts.ready_to_invoice})`}
                   </span>
                 </button>
               )}
@@ -1404,25 +1483,43 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 <table className="w-full text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-black text-[11px]">
-                      <th className="py-2.5 px-3 text-start whitespace-nowrap">
-                        {isAr ? 'المسلسل والنوع' : 'Serial & Type'}
+                      <th
+                        className="py-2.5 px-3 text-start whitespace-nowrap"
+                        title={isAr ? 'التاريخ والمسلسل ونوع المستند' : 'Date, serial number & document type'}
+                      >
+                        {isAr ? 'التاريخ والمسلسل' : 'Date & Serial'}
                       </th>
-                      <th className="py-2.5 px-3 text-start whitespace-nowrap">
+                      <th
+                        className="py-2.5 px-3 text-start whitespace-nowrap"
+                        title={isAr ? 'اسم العميل وكود الأمر' : 'Client name & sales order reference'}
+                      >
                         {isAr ? 'العميل والأمر' : 'Client & Order'}
                       </th>
-                      <th className="py-2.5 px-3 text-start whitespace-nowrap">
-                        {isAr ? 'اللوجستيات والكميات' : 'Logistics & Cases'}
+                      <th
+                        className="py-2.5 px-3 text-start whitespace-nowrap"
+                        title={isAr ? 'بيانات الشحن والكميات بالكرتون' : 'Logistics & case quantities'}
+                      >
+                        {isAr ? 'اللوجستيات' : 'Logistics'}
                       </th>
                       {isTaxIssuedView && (
-                        <th className="py-2.5 px-3 text-start whitespace-nowrap">
-                          {isAr ? 'الصافي والضرائب' : 'Tax Breakdown'}
+                        <th
+                          className="py-2.5 px-3 text-start whitespace-nowrap"
+                          title={isAr ? 'الصافي وضريبة القيمة المضافة وخصم أ.ت.ص' : 'Net, VAT & WHT breakdown'}
+                        >
+                          {isAr ? 'الضرائب' : 'Taxes'}
                         </th>
                       )}
-                      <th className="py-2.5 px-3 text-end whitespace-nowrap">
-                        {isAr ? 'الإجمالي (ج.م)' : 'Total (EGP)'}
+                      <th
+                        className="py-2.5 px-3 text-end whitespace-nowrap"
+                        title={isAr ? 'الإجمالي بالجنيه المصري' : 'Grand total in EGP'}
+                      >
+                        {isAr ? 'الإجمالي' : 'Total'}
                       </th>
-                      <th className="py-2.5 px-3 text-start whitespace-nowrap">
-                        {isAr ? 'الحالة والطباعة' : 'Status & Print'}
+                      <th
+                        className="py-2.5 px-3 text-start whitespace-nowrap"
+                        title={isAr ? 'حالة التنفيذ، الترحيل، الدفع، والطباعة' : 'Fulfillment, GL, payment & print status'}
+                      >
+                        {isAr ? 'الحالة' : 'Status'}
                       </th>
                       <th className="py-2.5 px-3 text-center whitespace-nowrap">
                         {isAr ? 'إجراءات' : 'Actions'}
@@ -1512,7 +1609,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                   : 'hover:bg-slate-50/80'
                           }`}
                         >
-                          {/* 1. Serial, Date, Doc Type & Tax Modes */}
+                          {/* 1. Date (bold top) & Copyable Serial / UUID below, Doc Type & Tax Modes */}
                           <td
                             className={`py-3 px-3 whitespace-nowrap border-s-[4px] ${
                               isVoided
@@ -1526,46 +1623,69 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                           >
                             <div className="flex flex-col gap-1 items-start">
                               <div className="flex items-center gap-1.5">
-                                <span className="font-mono font-black text-sm text-slate-900">
-                                  #{formattedSerial}
+                                <span className="font-mono font-black text-xs text-slate-900">
+                                  {docItem.invoiceDate || '—'}
                                 </span>
                                 {verNum > 1 && (
-                                  <span className="text-[10px] font-black px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                  <span
+                                    title={isAr ? `الإصدار رقم ${verNum}` : `Version ${verNum}`}
+                                    className="text-[10px] font-black px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300"
+                                  >
                                     v{verNum}
                                   </span>
                                 )}
                                 {isVoided && (
-                                  <span className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-black">
-                                    VOIDED
+                                  <span
+                                    title={isAr ? 'مستند ملغى' : 'Voided document'}
+                                    className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-black"
+                                  >
+                                    {isAr ? 'ملغى' : 'VOIDED'}
                                   </span>
                                 )}
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-1">
+                              <CopyableCode
+                                code={formattedSerial}
+                                className="text-[11px] font-semibold text-slate-500"
+                              />
+                              {!isDN && docItem.etaUuid && (
+                                <CopyableCode
+                                  code={docItem.etaUuid}
+                                  label={`${String(docItem.etaUuid).slice(0, 8)}…`}
+                                  prefix="UUID:"
+                                  title={isAr ? `نسخ UUID: ${docItem.etaUuid}` : `Copy ETA UUID: ${docItem.etaUuid}`}
+                                />
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-1 pt-0.5">
                                 <span
+                                  title={isAr ? meta.titleAr : meta.titleEn}
                                   className={`px-2 py-0.2 rounded-md border text-[10px] font-black ${meta.chipClasses}`}
                                 >
                                   {isAr ? meta.labelAr : meta.labelEn}
                                 </span>
                                 {docItem.sliceIndex && (
-                                  <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-900 border border-sky-200 font-mono text-[10px] font-black">
+                                  <span
+                                    title={isAr ? 'شريحة ضريبية مجزأة' : 'Split tax slice'}
+                                    className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-900 border border-sky-200 font-mono text-[10px] font-black"
+                                  >
                                     {isAr ? `شريحة ${docItem.sliceIndex}` : `Slice ${docItem.sliceIndex}`}
                                     {docItem.sliceTotal ? `/${docItem.sliceTotal}` : ''}
                                   </span>
                                 )}
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                <span className="font-mono font-bold text-slate-500">
-                                  {docItem.invoiceDate}
-                                </span>
                                 {docItem.cashSales && (
-                                  <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-bold">
+                                  <span
+                                    title={isAr ? 'بيع نقدي' : 'Cash Sales'}
+                                    className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-bold"
+                                  >
                                     {isAr ? 'نقدي' : 'Cash'}
                                   </span>
                                 )}
                                 {docItem.isInternalTaxTransformation && (
-                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black">
+                                  <span
+                                    title={isAr ? 'تحويل ضريبي داخلي من إذن تسليم' : 'Internal tax transformation from DN'}
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black"
+                                  >
                                     <ArrowRightLeft className="w-2.5 h-2.5" />
                                     <span>{isAr ? 'تحويل داخلي' : 'Int. Tax'}</span>
                                   </span>
@@ -1574,9 +1694,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                             </div>
                           </td>
 
-                          {/* 2. Client Profile & Source Order Link */}
+                          {/* 2. Client Profile (bold top) & Copyable Client Code / Source Order Link below */}
                           <td className="py-3 px-3 min-w-[200px] max-w-[300px]">
-                            <div className="flex flex-col gap-1.5 items-start">
+                            <div className="flex flex-col gap-1 items-start">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1587,6 +1707,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                     focusBranchName: docItem.branchName || parentOrder.branchName,
                                   })
                                 }
+                                title={isAr ? 'فتح ملف العميل' : 'Open client profile'}
                                 className="inline-flex items-center gap-1.5 text-start group cursor-pointer max-w-full"
                               >
                                 <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
@@ -1604,20 +1725,32 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                 )}
                               </button>
 
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (typeof window !== 'undefined' && docItem.orderId) {
-                                      window.location.hash = `#sales_orders?highlight=${encodeURIComponent(docItem.orderId)}`;
-                                    }
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold text-[11px] cursor-pointer"
-                                  title={isAr ? 'فتح أمر البيع في تبويب أوامر البيع' : 'Open source Sales Order'}
-                                >
-                                  <Hash className="w-2.5 h-2.5" />
-                                  <span>SO-{docItem.orderNo || docItem.orderId}</span>
-                                </button>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {(client?.code || client?.clientCode) && (
+                                  <CopyableCode
+                                    code={client.code || client.clientCode}
+                                    prefix={isAr ? 'كود:' : 'ID:'}
+                                  />
+                                )}
+                                <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 transition">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (typeof window !== 'undefined' && docItem.orderId) {
+                                        window.location.hash = `#sales_orders?highlight=${encodeURIComponent(docItem.orderId)}`;
+                                      }
+                                    }}
+                                    className="inline-flex items-center text-slate-500 hover:text-indigo-700 cursor-pointer"
+                                    title={isAr ? 'فتح أمر البيع في تبويب أوامر البيع' : 'Open source Sales Order'}
+                                    aria-label={isAr ? 'فتح أمر البيع' : 'Open Sales Order'}
+                                  >
+                                    <Hash className="w-2.5 h-2.5" />
+                                  </button>
+                                  <CopyableCode
+                                    code={`SO-${docItem.orderNo || docItem.orderId}`}
+                                    className="text-slate-600 hover:text-slate-900"
+                                  />
+                                </div>
 
                                 {isDN && !isVoided && isDnAlreadyTaxTransformed && (
                                   <button
@@ -1631,21 +1764,24 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                       setHighlightedOrderId(docItem.orderId);
                                     }}
                                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px] cursor-pointer"
-                                    title={isAr ? 'عرض الفاتورة الضريبية المحولة' : 'View Transformed Tax Invoices'}
+                                    title={isAr ? 'تم التحويل إلى فاتورة ضريبية — اضغط للعرض' : 'Transformed to tax invoice — click to view'}
                                   >
                                     <CheckCircle2 className="w-3 h-3" />
                                     <span>
                                       {isAr
-                                        ? `تم التحويل ضريبياً (${orderTaxDocs.length || 1})`
-                                        : `Tax Transformed (${orderTaxDocs.length || 1})`}
+                                        ? `محوّل ضريبياً (${orderTaxDocs.length || 1})`
+                                        : `Taxed (${orderTaxDocs.length || 1})`}
                                     </span>
                                   </button>
                                 )}
                               </div>
 
                               {isVoided && docItem.voidReason && (
-                                <div className="text-[11px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-md px-2 py-0.5">
-                                  <strong>{isAr ? 'سبب الإلغاء:' : 'Void:'}</strong> {docItem.voidReason}
+                                <div
+                                  title={docItem.voidReason}
+                                  className="text-[11px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-md px-2 py-0.5"
+                                >
+                                  <strong>{isAr ? 'السبب:' : 'Void:'}</strong> {docItem.voidReason}
                                 </div>
                               )}
                             </div>
@@ -1731,15 +1867,18 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                               {!isVoided && docItem.glPosted === true && (
                                 <span
                                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-black"
-                                  title={docItem.glEntryId || 'JE-SINV'}
+                                  title={docItem.glEntryId || (isAr ? 'مرحّل للأستاذ العام' : 'Posted to General Ledger')}
                                 >
                                   <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
-                                  <span>{isAr ? 'مرحّل للأستاذ ✓' : 'GL ✓'}</span>
+                                  <span>{isAr ? 'مرحّل' : 'GL Posted'}</span>
                                 </span>
                               )}
                               {!isVoided && docItem.glSuppressedByTax === true && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">
-                                  <span>{isAr ? 'مُستبدل بضريبية (GL)' : 'GL Superseded'}</span>
+                                <span
+                                  title={isAr ? 'مستبدل بقيد الفاتورة الضريبية في الأستاذ العام' : 'Superseded by tax invoice GL entry'}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold"
+                                >
+                                  <span>{isAr ? 'مستبدل ضريبياً' : 'GL Superseded'}</span>
                                 </span>
                               )}
                               {!isVoided && !docItem.glSuppressedByTax && (docItem.paymentStatus || docItem.glPosted === true) && (
@@ -1757,8 +1896,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                 />
                               )}
                               {printCnt === 0 ? (
-                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold">
-                                  {isAr ? 'لم يُطبع' : 'Not Printed'}
+                                <span
+                                  title={isAr ? 'لم يُطبع المستند بعد' : 'Document not printed yet'}
+                                  className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold"
+                                >
+                                  {isAr ? 'غير مطبوع' : 'Unprinted'}
                                 </span>
                               ) : (
                                 <span
@@ -1766,17 +1908,20 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                   title={
                                     docItem.lastPrintedByName
                                       ? `${isAr ? 'آخر طباعة:' : 'Last printed:'} ${docItem.lastPrintedByName}`
-                                      : ''
+                                      : isAr ? `طُبع ${printCnt} مرة` : `Printed ${printCnt} times`
                                   }
                                 >
                                   <Printer className="w-2.5 h-2.5" />
-                                  <span>{isAr ? `طُبع (${printCnt})` : `Printed (${printCnt})`}</span>
+                                  <span>{isAr ? `مطبوع (${printCnt})` : `Printed (${printCnt})`}</span>
                                 </span>
                               )}
                               {docNeedsRevision && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
+                                <span
+                                  title={isAr ? 'تغيّرت بيانات الأمر — يحتاج إصدار مراجعة' : 'Order changed — needs revised version'}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse"
+                                >
                                   <AlertTriangle className="w-2.5 h-2.5" />
-                                  <span>{isAr ? 'يحتاج مراجعة' : 'Needs Revision'}</span>
+                                  <span>{isAr ? 'مراجعة' : 'Revise'}</span>
                                 </span>
                               )}
                               {!isDN && (
@@ -1838,13 +1983,14 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                       dir={isAr ? 'rtl' : 'ltr'}
                                       zIndexClass="z-[95]"
                                     >
-                                      <div className="w-56 max-w-[90vw] bg-white rounded-xl border border-slate-200 shadow-xl py-1.5 text-xs text-start">
+                                      <div className="w-52 max-w-[90vw] bg-white rounded-xl border border-slate-200 shadow-xl py-1.5 text-xs text-start">
                                         {/* Group 1: View & Output */}
                                         <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                                          {isAr ? 'المعاينة والإخراج' : 'Document & Output'}
+                                          {isAr ? 'العرض والإخراج' : 'Output'}
                                         </div>
                                         <button
                                           type="button"
+                                          title={isAr ? 'معاينة المستند' : 'Preview document'}
                                           onClick={() => {
                                             setOpenActionMenuDocId(null);
                                             openSlotPreview({
@@ -1857,10 +2003,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                           className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
                                         >
                                           <Eye className="w-3.5 h-3.5 text-slate-500" />
-                                          <span>{isAr ? 'معاينة المستند' : 'Preview Document'}</span>
+                                          <span>{isAr ? 'معاينة' : 'Preview'}</span>
                                         </button>
                                         <button
                                           type="button"
+                                          title={isAr ? 'طباعة المستند' : 'Print document'}
                                           onClick={() => {
                                             setOpenActionMenuDocId(null);
                                             handleQuickPrint(docItem);
@@ -1868,11 +2015,20 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                           className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
                                         >
                                           <Printer className="w-3.5 h-3.5 text-slate-500" />
-                                          <span>{isAr ? 'طباعة المستند' : 'Print Document'}</span>
+                                          <span>{isAr ? 'طباعة' : 'Print'}</span>
                                         </button>
                                         {!isDN && (docItem.etaPdfArchived || docItem.etaUuid) && (
                                           <button
                                             type="button"
+                                            title={
+                                              docItem.etaPdfArchived
+                                                ? isAr
+                                                  ? 'فتح PDF المحفوظ من بوابة ETA'
+                                                  : 'Open saved ETA PDF'
+                                                : isAr
+                                                  ? 'حفظ PDF من بوابة ETA'
+                                                  : 'Archive PDF from ETA portal'
+                                            }
                                             onClick={() => {
                                               setOpenActionMenuDocId(null);
                                               openOrArchiveEtaPdf({
@@ -1888,11 +2044,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                             <span>
                                               {docItem.etaPdfArchived
                                                 ? isAr
-                                                  ? 'فتح ETA PDF المحفوظ ✓'
-                                                  : 'Open Saved ETA PDF ✓'
+                                                  ? 'فتح PDF'
+                                                  : 'Open PDF'
                                                 : isAr
-                                                  ? 'حفظ PDF من بوابة ETA'
-                                                  : 'Archive ETA PDF'}
+                                                  ? 'حفظ PDF'
+                                                  : 'Archive PDF'}
                                             </span>
                                           </button>
                                         )}
@@ -1900,12 +2056,21 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                         {/* Group 2: Workflow, Revision (only when needed) & Audit */}
                                         <div className="my-1 border-t border-slate-100" />
                                         <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                                          {isAr ? 'الإجراءات والتدقيق' : 'Workflow & Audit'}
+                                          {isAr ? 'الإجراءات' : 'Workflow'}
                                         </div>
 
                                         {isDN && !isVoided && canIssueInvoice && parentOrder?.id && (
                                           <button
                                             type="button"
+                                            title={
+                                              isDnAlreadyTaxTransformed
+                                                ? isAr
+                                                  ? 'إدارة الشرائح الضريبية المحولة'
+                                                  : 'Manage transformed tax slices'
+                                                : isAr
+                                                  ? 'تحويل إذن التسليم إلى فاتورة ضريبية'
+                                                  : 'Transform delivery note to tax invoice'
+                                            }
                                             onClick={() => {
                                               setOpenActionMenuDocId(null);
                                               setTransformModalOrder(parentOrder);
@@ -1916,11 +2081,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                             <span>
                                               {isDnAlreadyTaxTransformed
                                                 ? isAr
-                                                  ? 'إدارة الشرائح الضريبية'
-                                                  : 'Manage Tax Slices'
+                                                  ? 'الشرائح الضريبية'
+                                                  : 'Tax Slices'
                                                 : isAr
-                                                  ? 'تحويل إلى فاتورة ضريبية'
-                                                  : 'Transform to Taxable'}
+                                                  ? 'تحويل ضريبي'
+                                                  : 'To Taxable'}
                                             </span>
                                           </button>
                                         )}
@@ -1928,6 +2093,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                         {canEditSerialAndDate && (
                                           <button
                                             type="button"
+                                            title={isAr ? 'تعديل المسلسل والتاريخ' : 'Edit serial number & invoice date'}
                                             onClick={() => {
                                               setOpenActionMenuDocId(null);
                                               openSlotPreview({
@@ -1941,13 +2107,18 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                             className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-indigo-800 hover:bg-indigo-50 font-bold cursor-pointer"
                                           >
                                             <Pencil className="w-3.5 h-3.5 text-indigo-600" />
-                                            <span>{isAr ? 'تعديل المسلسل والتاريخ' : 'Edit Serial & Date'}</span>
+                                            <span>{isAr ? 'تعديل المسلسل' : 'Edit Serial'}</span>
                                           </button>
                                         )}
 
                                         {!isVoided && docNeedsRevision && canIssueInvoice && parentOrder?.id && (
                                           <button
                                             type="button"
+                                            title={
+                                              isAr
+                                                ? `إصدار مراجعة مطلوبة (v${Number(docItem.version || 1) + 1})`
+                                                : `Issue required revision (v${Number(docItem.version || 1) + 1})`
+                                            }
                                             onClick={() => {
                                               setOpenActionMenuDocId(null);
                                               openSlotPreview({
@@ -1962,14 +2133,15 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                             <RefreshCw className="w-3.5 h-3.5 text-amber-600" />
                                             <span>
                                               {isAr
-                                                ? `إصدار مراجعة مطلوبة (v${Number(docItem.version || 1) + 1})`
-                                                : `Revise Document (v${Number(docItem.version || 1) + 1})`}
+                                                ? `مراجعة (v${Number(docItem.version || 1) + 1})`
+                                                : `Revise (v${Number(docItem.version || 1) + 1})`}
                                             </span>
                                           </button>
                                         )}
 
                                         <button
                                           type="button"
+                                          title={isAr ? 'عرض سجل التدقيق الكامل' : 'View full audit trail'}
                                           onClick={() => {
                                             setOpenActionMenuDocId(null);
                                             setAuditModalDoc(docItem);
@@ -1977,7 +2149,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                           className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
                                         >
                                           <History className="w-3.5 h-3.5 text-slate-500" />
-                                          <span>{isAr ? 'سجل التدقيق الكامل' : 'Audit Trail'}</span>
+                                          <span>{isAr ? 'سجل التدقيق' : 'Audit Trail'}</span>
                                         </button>
 
                                         {/* Group 3: Void */}
@@ -1986,6 +2158,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                             <div className="my-1 border-t border-slate-100" />
                                             <button
                                               type="button"
+                                              title={isAr ? 'إلغاء المستند (Void)' : 'Void this document'}
                                               onClick={() => {
                                                 setOpenActionMenuDocId(null);
                                                 setVoidModalDoc(docItem);
@@ -1995,7 +2168,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                               className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-rose-600 hover:bg-rose-50 font-semibold cursor-pointer"
                                             >
                                               <Ban className="w-3.5 h-3.5" />
-                                              <span>{isAr ? 'إلغاء المستند (Void)' : 'Void Document'}</span>
+                                              <span>{isAr ? 'إلغاء المستند' : 'Void'}</span>
                                             </button>
                                           </>
                                         )}
@@ -2160,17 +2333,18 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                           <div className="min-w-0">
                             <p className="text-xs font-black text-amber-200">
                               {isAr
-                                ? `${skippedTotal} مسلسل متخطى`
-                                : `${skippedTotal} Skipped Serial${skippedTotal === 1 ? '' : 's'}`}
+                                ? `${skippedTotal} متخطى`
+                                : `${skippedTotal} Skipped`}
                             </p>
-                            <p className="text-[10px] text-slate-400">
-                              {skippedTotal > 5
-                                ? isAr
-                                  ? 'تم تجميع الأرقام المتتالية لسهولة العرض — اضغط للنسخ'
-                                  : 'Sequential numbers grouped automatically — click to copy'
-                                : isAr
-                                  ? 'اضغط على أي مسلسل لنسخه'
-                                  : 'Click any serial to copy'}
+                            <p
+                              title={
+                                isAr
+                                  ? 'تم تجميع الأرقام المتتالية لسهولة العرض — اضغط على أي مسلسل لنسخه'
+                                  : 'Sequential numbers grouped automatically — click any serial to copy'
+                              }
+                              className="text-[10px] text-slate-400"
+                            >
+                              {isAr ? 'اضغط للنسخ' : 'Click to copy'}
                             </p>
                           </div>
                         </div>
@@ -2238,6 +2412,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 return {
                   id: st.id,
                   label: isAr ? st.labelAr : st.labelEn,
+                  title: isAr ? st.titleAr : st.titleEn,
                   count: cnt,
                   badge: isUrgentNeedsRev ? (
                     <span className="relative flex h-2 w-2">
@@ -2255,20 +2430,26 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 {[
                   {
                     id: 'all',
-                    labelAr: 'الكل (ضريبية + إذون)',
-                    labelEn: 'Mix Both',
+                    labelAr: 'الكل',
+                    labelEn: 'All',
+                    titleAr: 'الكل (ضريبية + إذون تسليم)',
+                    titleEn: 'Mix tax invoices & delivery notes',
                     cnt: pendingStatusCounts.all,
                   },
                   {
                     id: 'tax_all',
-                    labelAr: 'ضريبية فقط',
-                    labelEn: 'Taxable Only',
+                    labelAr: 'ضريبية',
+                    labelEn: 'Taxable',
+                    titleAr: 'الفواتير الضريبية فقط',
+                    titleEn: 'Taxable invoices only',
                     cnt: pendingStatusCounts.taxCount,
                   },
                   {
                     id: DOC_TYPES.DELIVERY_NOTE,
-                    labelAr: 'إذون تسليم فقط',
-                    labelEn: 'DNs Only',
+                    labelAr: 'إذون تسليم',
+                    labelEn: 'DNs',
+                    titleAr: 'إذون التسليم فقط',
+                    titleEn: 'Delivery notes only',
                     cnt: pendingStatusCounts.dnCount,
                   },
                 ].map((dtOpt) => {
@@ -2281,6 +2462,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                     <button
                       key={dtOpt.id}
                       type="button"
+                      title={isAr ? dtOpt.titleAr : dtOpt.titleEn}
                       onClick={() => setPendingDocTypeFilter(dtOpt.id)}
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-black transition cursor-pointer ${
                         active
@@ -2300,6 +2482,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               <button
                 type="button"
                 onClick={() => setGlobalSearch((v) => !v)}
+                title={isAr ? 'البحث في جميع الأوامر والتواريخ' : 'Search across all orders and dates'}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
                   globalSearch
                     ? 'bg-sky-600 text-white border-sky-700 shadow-2xs'
@@ -2307,7 +2490,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 }`}
               >
                 <Globe className="w-3.5 h-3.5" />
-                <span>{isAr ? 'بحث شامل (الكل)' : 'Global Search'}</span>
+                <span>{isAr ? 'بحث شامل' : 'Global Search'}</span>
               </button>
 
               {canIssueInvoice && (
@@ -2371,9 +2554,10 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                     setHighlightedOrderId('');
                   }}
                   className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer"
+                  title={isAr ? 'إعادة ضبط جميع الفلاتر' : 'Reset all filters'}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                  <span>{isAr ? 'ضبط' : 'Reset'}</span>
                 </button>
               )}
             </div>
@@ -2388,8 +2572,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                     onChange={(e) => setSearchTerm(e.target.value)}
                     placeholder={
                       isAr
-                        ? 'بحث برقم الأمر، اسم العميل، مسلسل الفاتورة أو الإذن، أو PO...'
-                        : 'Search order #, client, invoice/DN serial, PO...'
+                        ? 'بحث بالأمر، العميل، المسلسل، أو PO...'
+                        : 'Search order, client, serial, PO...'
                     }
                     className="w-full ps-9 pe-8 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
                   />
@@ -2406,36 +2590,39 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                    {isAr ? 'من تاريخ' : 'Date From'}
+                    {isAr ? 'من' : 'From'}
                   </label>
                   <input
                     type="date"
                     value={pendingDateFrom}
                     onChange={(e) => setPendingDateFrom(e.target.value)}
+                    title={isAr ? 'من تاريخ' : 'Date from'}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                    {isAr ? 'إلى تاريخ' : 'Date To'}
+                    {isAr ? 'إلى' : 'To'}
                   </label>
                   <input
                     type="date"
                     value={pendingDateTo}
                     onChange={(e) => setPendingDateTo(e.target.value)}
+                    title={isAr ? 'إلى تاريخ' : 'Date to'}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                    {isAr ? 'المعاملة الضريبية' : 'VAT Mode'}
+                    {isAr ? 'الضريبة' : 'VAT Mode'}
                   </label>
                   <select
                     value={pendingVatModeFilter}
                     onChange={(e) => setPendingVatModeFilter(e.target.value)}
+                    title={isAr ? 'المعاملة الضريبية' : 'VAT Mode'}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
                   >
-                    <option value="all">{isAr ? 'الكل' : 'All Modes'}</option>
+                    <option value="all">{isAr ? 'الكل' : 'All'}</option>
                     {VAT_MODES.map((v) => (
                       <option key={v.id} value={v.id}>
                         {isAr ? v.labelAr : v.labelEn}
@@ -2445,16 +2632,17 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                    {isAr ? 'حالة التنفيذ' : 'Fulfillment Status'}
+                    {isAr ? 'التنفيذ' : 'Fulfillment'}
                   </label>
                   <select
                     value={pendingFulfillmentFilter}
                     onChange={(e) => setPendingFulfillmentFilter(e.target.value)}
+                    title={isAr ? 'حالة التنفيذ والشحن' : 'Fulfillment Status'}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
                   >
-                    <option value="all">{isAr ? 'الكل' : 'All Statuses'}</option>
+                    <option value="all">{isAr ? 'الكل' : 'All'}</option>
                     <option value="not_pending">
-                      {isAr ? 'غير معلق (جاري التجهيز فأعلى)' : 'Active (Exclude Pending)'}
+                      {isAr ? 'قيد التنفيذ+' : 'Active+'}
                     </option>
                     {FULFILLMENT_STATUSES.map((fs) => (
                       <option key={fs.id} value={fs.id}>
@@ -2465,19 +2653,20 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                    {isAr ? 'التحويل الضريبي الداخلي' : 'Internal Tax Filter'}
+                    {isAr ? 'التصنيف الداخلي' : 'Tax Type'}
                   </label>
                   <select
                     value={pendingInternalTaxFilter}
                     onChange={(e) => setPendingInternalTaxFilter(e.target.value)}
+                    title={isAr ? 'التصفية حسب التحويل الضريبي الداخلي' : 'Internal Tax Transformation Filter'}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
                   >
-                    <option value="all">{isAr ? 'الكل' : 'All Orders'}</option>
+                    <option value="all">{isAr ? 'الكل' : 'All'}</option>
                     <option value="internal_only">
-                      {isAr ? 'محوّل ضريبياً داخلياً فقط' : 'Internal Tax Only'}
+                      {isAr ? 'داخلي فقط' : 'Internal Only'}
                     </option>
                     <option value="standard_only">
-                      {isAr ? 'طلبات قياسية فقط' : 'Standard Orders Only'}
+                      {isAr ? 'قياسي فقط' : 'Standard Only'}
                     </option>
                   </select>
                 </div>
@@ -2492,17 +2681,18 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               <ClipboardList className="w-10 h-10 text-slate-300 mx-auto" />
               <div className="text-sm font-black text-slate-700">
                 {isAr
-                  ? 'لا توجد أوامر بانتظار الإصدار مطابقة للفلاتر الحالية'
-                  : 'No orders pending issuance match the active filters'}
+                  ? 'لا توجد أوامر بانتظار الإصدار'
+                  : 'No orders pending issuance'}
               </div>
               {!globalSearch && (
                 <button
                   type="button"
                   onClick={() => setGlobalSearch(true)}
+                  title={isAr ? 'البحث عبر جميع الأوامر والتواريخ' : 'Search across all orders and dates'}
                   className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-50 text-sky-800 border border-sky-200 text-xs font-bold hover:bg-sky-100 cursor-pointer"
                 >
                   <Globe className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'تفعيل البحث الشامل' : 'Enable Global Search'}</span>
+                  <span>{isAr ? 'بحث شامل' : 'Global Search'}</span>
                 </button>
               )}
             </div>
@@ -2553,81 +2743,97 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                           : 'border-slate-200'
                     }`}
                   >
-                    {/* Header Row */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono font-black text-sm text-slate-900">
-                          SO-#{orderSerial}
-                        </span>
-                        <span className="text-[11px] font-mono text-slate-500">
-                          {order.invoiceDate || order.loadingDate || '—'}
-                        </span>
-                        {renderFulfillmentPill(resolveOrderEffectiveFulfillmentStatus(order, orders), isAr)}
-                        {order.isSplitParent && order.invoiceSplitMode === 'merged_on_parent' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-900 border border-amber-300">
-                            <span>
-                              {isAr
-                                ? `فاتورة موحدة (${order.splitTotal || order.splitChildren?.length || ''} شحنات)`
-                                : `Merged Invoice (${order.splitTotal || order.splitChildren?.length || ''} trips)`}
+                    {/* Header Row: Client & Date bold top, Copyable SO # / Client Code subtle below */}
+                    <div className="flex flex-wrap items-start justify-between gap-2 pb-2 border-b border-slate-100">
+                      <div className="flex flex-col gap-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProfileModalTarget({
+                                client,
+                                clientId: order.clientId,
+                                focusBranchId: order.branchId,
+                                focusBranchName: order.branchName,
+                              })
+                            }
+                            title={isAr ? 'فتح ملف العميل' : 'Open client profile'}
+                            className="inline-flex items-center gap-1.5 text-start group cursor-pointer min-w-0"
+                          >
+                            <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                            <span className="font-black text-xs text-slate-900 group-hover:text-indigo-700 group-hover:underline truncate">
+                              {client?.tradeNameAr || client?.name || order.clientName || '—'}
                             </span>
+                            {branchLabel && (
+                              <span className="text-[11px] font-semibold text-slate-500 shrink-0">
+                                ({branchLabel})
+                              </span>
+                            )}
+                          </button>
+                          <span className="text-[11px] font-mono font-bold text-slate-500">
+                            {order.invoiceDate || order.loadingDate || '—'}
                           </span>
-                        )}
-                        {renderVatAbbrChip(order.vatMode, order.orderType, isAr)}
-                        {isOrderInternallyTransformed(order) && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-900 border border-indigo-300">
-                            <ArrowRightLeft className="w-3 h-3" />
-                            <span>
-                              {isAr ? 'تحويل ضريبي داخلي' : 'Internal Tax'}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <CopyableCode
+                            code={`SO-${orderSerial}`}
+                            className="text-[11px] text-slate-500"
+                          />
+                          {(client?.code || client?.clientCode) && (
+                            <CopyableCode
+                              code={client.code || client.clientCode}
+                              prefix={isAr ? 'كود:' : 'ID:'}
+                            />
+                          )}
+                          {renderFulfillmentPill(resolveOrderEffectiveFulfillmentStatus(order, orders), isAr)}
+                          {order.isSplitParent && order.invoiceSplitMode === 'merged_on_parent' && (
+                            <span
+                              title={
+                                isAr
+                                  ? `فاتورة موحدة لعدد ${order.splitTotal || order.splitChildren?.length || ''} شحنات`
+                                  : `Merged invoice for ${order.splitTotal || order.splitChildren?.length || ''} trips`
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-900 border border-amber-300"
+                            >
+                              <span>
+                                {isAr
+                                  ? `موحدة (${order.splitTotal || order.splitChildren?.length || ''})`
+                                  : `Merged (${order.splitTotal || order.splitChildren?.length || ''})`}
+                              </span>
                             </span>
-                          </span>
-                        )}
+                          )}
+                          {renderVatAbbrChip(order.vatMode, order.orderType, isAr)}
+                          {isOrderInternallyTransformed(order) && (
+                            <span
+                              title={isAr ? 'تحويل ضريبي داخلي' : 'Internal Tax Transformation'}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-900 border border-indigo-300"
+                            >
+                              <ArrowRightLeft className="w-3 h-3" />
+                              <span>{isAr ? 'تحويل داخلي' : 'Int. Tax'}</span>
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
-                        <RowCommentButton
-                          docId={order.id}
-                          docNumber={`SO-${orderSerial}`}
-                          tab="sales_orders"
-                          module="sales"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Client + Single Clutter-Free Logistics Chip + Total */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setProfileModalTarget({
-                            client,
-                            clientId: order.clientId,
-                            focusBranchId: order.branchId,
-                            focusBranchName: order.branchName,
-                          })
-                        }
-                        className="inline-flex items-center gap-1.5 text-start group cursor-pointer"
-                      >
-                        <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
-                        <span className="font-black text-xs text-slate-900 group-hover:text-indigo-700 group-hover:underline">
-                          {client?.tradeNameAr || client?.name || order.clientName || '—'}
-                        </span>
-                        {branchLabel && (
-                          <span className="text-[11px] font-semibold text-slate-500">
-                            ({branchLabel})
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-black text-xs text-slate-900">
+                            {fmtMoney(order.grandTotal || 0)} EGP
                           </span>
-                        )}
-                      </button>
-
-                      <div className="flex items-center gap-2">
+                          <RowCommentButton
+                            docId={order.id}
+                            docNumber={`SO-${orderSerial}`}
+                            tab="sales_orders"
+                            module="sales"
+                          />
+                        </div>
                         <InvoiceLogisticsChip
                           order={order}
                           vehicleObj={vehicleObj}
                           dispatchDoc={dispatchDoc}
                           isAr={isAr}
                         />
-                        <span className="font-mono font-black text-xs text-slate-900">
-                          {fmtMoney(order.grandTotal || 0)} EGP
-                        </span>
                       </div>
                     </div>
 
@@ -2656,8 +2862,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                               });
                             }}
                             className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] cursor-pointer"
+                            title={isAr ? 'معاينة وإصدار مراجعة جديدة' : 'Preview and issue revised version'}
                           >
-                            {isAr ? 'معاينة وإصدار مراجعة' : 'Preview & Revise'}
+                            {isAr ? 'إصدار مراجعة' : 'Revise'}
                           </button>
                         )}
                       </div>
@@ -2729,6 +2936,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span
+                                  title={isAr ? meta.titleAr : meta.titleEn}
                                   className={`px-2 py-0.5 rounded-md border text-[11px] font-black ${meta.chipClasses}`}
                                 >
                                   {isAr ? meta.labelAr : meta.labelEn}
@@ -2739,14 +2947,17 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
                                 {committedDoc ? (
                                   <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono font-black">
-                                      <Lock className="w-3 h-3" />
-                                      <span>
-                                        #{formatSerialWithPrefix(committedDoc.serialNo, dt, companyProfile)}
-                                        {Number(committedDoc.version || 1) > 1
-                                          ? ` (v${committedDoc.version})`
-                                          : ''}
-                                      </span>
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                      <Lock className="w-3 h-3 shrink-0" />
+                                      <CopyableCode
+                                        code={formatSerialWithPrefix(committedDoc.serialNo, dt, companyProfile)}
+                                        className="text-emerald-900 hover:text-emerald-950 font-bold text-[11px]"
+                                      />
+                                      {Number(committedDoc.version || 1) > 1 && (
+                                        <span className="font-mono font-black text-[10px]">
+                                          v{committedDoc.version}
+                                        </span>
+                                      )}
                                     </span>
                                     <button
                                       type="button"
@@ -2810,9 +3021,10 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                           })
                                         }
                                         className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-black text-[11px] cursor-pointer shadow-2xs"
+                                        title={isAr ? 'معاينة واعتماد المستند' : 'Preview & Commit document'}
                                       >
                                         <Eye className="w-3 h-3" />
-                                        <span>{isAr ? 'معاينة واعتماد' : 'Preview & Commit'}</span>
+                                        <span>{isAr ? 'اعتماد' : 'Commit'}</span>
                                       </button>
                                     )}
                                   </div>
@@ -3054,42 +3266,51 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-rose-700 font-black text-sm">
+              <div
+                className="flex items-center gap-2 text-rose-700 font-black text-sm"
+                title={isAr ? 'إلغاء مستند فاتورة أو إذن تسليم' : 'Void invoice or delivery note document'}
+              >
                 <Ban className="w-5 h-5" />
-                <span>
-                  {isAr
-                    ? 'إلغاء مستند فاتورة / إذن تسليم (Void)'
-                    : 'Void Invoice Document'}
-                </span>
+                <span>{isAr ? 'إلغاء مستند' : 'Void Document'}</span>
               </div>
               <button
                 type="button"
                 disabled={isVoiding}
                 onClick={() => setVoidModalDoc(null)}
+                aria-label={isAr ? 'إغلاق' : 'Close'}
                 className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1">
-              <div>
-                <strong>{isAr ? 'المستند:' : 'Document:'}</strong>{' '}
-                <span className="font-mono font-black">
-                  #{voidModalDoc.serialNo} (v{voidModalDoc.version || 1})
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <strong>{isAr ? 'المستند:' : 'Document:'}</strong>
+                <CopyableCode
+                  code={formatSerialWithPrefix(voidModalDoc.serialNo, voidModalDoc.docType, companyProfile)}
+                  className="text-rose-900 hover:text-rose-950 font-bold text-xs"
+                />
+                <span className="font-mono font-bold text-[11px]">
+                  (v{voidModalDoc.version || 1})
                 </span>
               </div>
-              <div>
-                <strong>{isAr ? 'الأمر / العميل:' : 'Order / Client:'}</strong>{' '}
-                #{voidModalDoc.orderNo || voidModalDoc.orderId} — {voidModalDoc.clientName}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <strong>{isAr ? 'الأمر:' : 'Order:'}</strong>
+                <CopyableCode
+                  code={`SO-${voidModalDoc.orderNo || voidModalDoc.orderId}`}
+                  className="text-rose-900 hover:text-rose-950 font-bold text-xs"
+                />
+                <span className="text-rose-800">— {voidModalDoc.clientName}</span>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                {isAr
-                  ? 'سبب الإلغاء (إلزامي للتدقيق):'
-                  : 'Void Reason (Mandatory for Audit Trail):'}
+              <label
+                title={isAr ? 'إلزامي للتدقيق (3 أحرف على الأقل)' : 'Mandatory for audit trail (min 3 characters)'}
+                className="block text-xs font-bold text-slate-700 mb-1"
+              >
+                {isAr ? 'سبب الإلغاء' : 'Void Reason'}
               </label>
               <textarea
                 rows={3}
@@ -3117,7 +3338,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 onClick={() => setVoidModalDoc(null)}
                 className="px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
-                {isAr ? 'تراجع' : 'Cancel'}
+                {isAr ? 'إلغاء' : 'Cancel'}
               </button>
               <button
                 type="button"
@@ -3130,7 +3351,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 ) : (
                   <Trash2 className="w-3.5 h-3.5" />
                 )}
-                <span>{isAr ? 'تأكيد إلغاء المستند' : 'Confirm Void'}</span>
+                <span>{isAr ? 'تأكيد الإلغاء' : 'Confirm Void'}</span>
               </button>
             </div>
           </div>
@@ -3196,7 +3417,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   );
 }
 
-function ScorecardTile({ label, value, tone = 'slate' }) {
+function ScorecardTile({ label, value, tone = 'slate', title = '' }) {
   const toneClasses = {
     slate: 'bg-slate-50 border-slate-200 text-slate-900',
     emerald: 'bg-emerald-50 border-emerald-200 text-emerald-900',
@@ -3206,7 +3427,7 @@ function ScorecardTile({ label, value, tone = 'slate' }) {
   }[tone] || 'bg-slate-50 border-slate-200 text-slate-900';
 
   return (
-    <div className={`rounded-xl border px-3 py-2 ${toneClasses}`}>
+    <div title={title || undefined} className={`rounded-xl border px-3 py-2 ${toneClasses}`}>
       <div className="text-[11px] font-bold opacity-80 truncate">{label}</div>
       <div className="font-mono font-black text-xs sm:text-sm mt-0.5 truncate">{value}</div>
     </div>
@@ -3273,17 +3494,25 @@ function SequenceHistoryPopover({ isOpen, anchorRef, title, audit, isAr, onClose
                 ? `${pfx}${docItem.serialNo}`
                 : docItem.serialNo;
             return (
-              <button
+              <div
                 key={docItem.docId || docItem.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => onSelectDoc(docItem)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectDoc(docItem);
+                  }
+                }}
                 className="w-full px-3 py-2 text-start hover:bg-indigo-50/60 transition flex items-center justify-between gap-2 cursor-pointer"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono font-black text-xs text-slate-900">
-                      #{displaySerial}
-                    </span>
+                    <CopyableCode
+                      code={displaySerial}
+                      className="text-xs font-bold text-slate-900"
+                    />
                     {Number(docItem.version || 1) > 1 && (
                       <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800">
                         v{docItem.version}
@@ -3293,12 +3522,16 @@ function SequenceHistoryPopover({ isOpen, anchorRef, title, audit, isAr, onClose
                       {docItem.invoiceDate}
                     </span>
                   </div>
-                  <div className="text-[11px] font-bold text-slate-600 truncate">
-                    #{docItem.orderNo || docItem.orderId} • {docItem.clientName || '—'}
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 truncate">
+                    <CopyableCode
+                      code={`SO-${docItem.orderNo || docItem.orderId}`}
+                      className="text-slate-500"
+                    />
+                    <span className="truncate">{docItem.clientName || '—'}</span>
                   </div>
                 </div>
                 <Eye className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              </button>
+              </div>
             );
           })
         )}

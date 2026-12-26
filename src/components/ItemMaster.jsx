@@ -52,6 +52,7 @@ import {
 } from 'lucide-react';
 import { RowCommentButton, useRecordComments } from './comments';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import { useNotification } from '../context/NotificationContext';
 
 export default function ItemMaster({ currentUser = {}, permissions = null }) {
@@ -1281,7 +1282,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
               title={isAr ? 'إدارة تصنيفات ومجموعات التكويد (للمسؤول العام فقط)' : 'Manage ERP Categories (Admin)'}
             >
               <FolderCog className="h-4 w-4 text-slate-600" />
-              <span className="hidden md:inline">{isAr ? 'إدارة التصنيفات' : 'Categories'}</span>
+              <span className="hidden md:inline">{isAr ? 'التصنيفات' : 'Categories'}</span>
             </button>
           )}
 
@@ -1290,14 +1291,18 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
             <button
               onClick={handleOpenCreate}
               className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-bold transition cursor-pointer shadow-xs"
+              title={isAr ? 'تعريف وتكويد خامة جديدة' : 'Define and code a new material'}
             >
               <Plus className="h-4 w-4" />
-              <span>{isAr ? 'تعريف وتكويد خامة جديدة' : 'Add New Material'}</span>
+              <span>{isAr ? 'إضافة خامة' : 'Add Material'}</span>
             </button>
           ) : (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+            <div
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium"
+              title={isAr ? 'وضع القراءة فقط — لا توجد صلاحية إضافة' : 'Read-Only mode — no create permission'}
+            >
               <Lock className="h-3.5 w-3.5" />
-              <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+              <span>{isAr ? 'قراءة فقط' : 'Read-Only'}</span>
             </div>
           )}
         </div>
@@ -1309,7 +1314,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
             <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
             <input
               type="text"
-              placeholder={isAr ? 'بحث بالكود، اسم الخامة، المورد، أو المواصفات...' : 'Search code, name, supplier, or specs...'}
+              placeholder={isAr ? 'بحث بالكود، الاسم، المورد، المواصفات...' : 'Search code, name, supplier, specs...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
@@ -1319,11 +1324,12 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
+            title={isAr ? 'تصفية حسب حالة الخامة' : 'Filter by material status'}
             className="p-2 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 font-medium"
           >
-            <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-            <option value="active">{isAr ? 'خامات نشطة' : 'Active Materials'}</option>
-            <option value="inactive">{isAr ? 'خامات موقوفة / بدون تنوعات' : 'Inactive Materials'}</option>
+            <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+            <option value="active">{isAr ? 'نشطة' : 'Active'}</option>
+            <option value="inactive">{isAr ? 'غير نشطة' : 'Inactive'}</option>
           </select>
         </div>
       )}
@@ -1334,11 +1340,11 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
           <thead>
             <tr className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200 text-xs">
               <th className="p-3 text-start w-10"></th>
-              <th className="p-3 text-start">{isAr ? 'الكود والتصنيف' : 'Code & Category'}</th>
-              <th className="p-3 text-start">{isAr ? 'اسم الخامة والاستخدام' : 'Material Name & Usage'}</th>
-              <th className="p-3 text-start">{isAr ? 'الوحدات الأساسية' : 'Master Units'}</th>
-              <th className="p-3 text-start">{isAr ? 'التنوعات والموردين' : 'Variations & Vendors'}</th>
-              <th className="p-3 text-center">{isAr ? 'الرصيد المتاح للتشغيل' : 'Usable Stock'}</th>
+              <th className="p-3 text-start">{isAr ? 'الخامة' : 'Material'}</th>
+              <th className="p-3 text-start">{isAr ? 'التصنيف' : 'Category'}</th>
+              <th className="p-3 text-start">{isAr ? 'الوحدات' : 'Units'}</th>
+              <th className="p-3 text-start">{isAr ? 'التنوعات' : 'Variations'}</th>
+              <th className="p-3 text-center">{isAr ? 'الرصيد المتاح' : 'Usable Stock'}</th>
               <th className="p-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
               <th className="p-3 text-center">{isAr ? 'إجراء' : 'Action'}</th>
             </tr>
@@ -1347,7 +1353,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
             {filteredItems.length === 0 ? (
               <tr>
                 <td colSpan={8} className="p-8 text-center text-slate-400 text-sm">
-                  {isAr ? 'لا توجد خامات مطابقة للبحث.' : 'No materials found.'}
+                  {isAr ? 'لا توجد خامات.' : 'No materials found.'}
                 </td>
               </tr>
             ) : (
@@ -1361,8 +1367,8 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                   ...(canEdit ? [
                     {
                       id: 'edit',
-                      label: 'تعديل بيانات الخامة',
-                      labelAr: 'تعديل بيانات الخامة',
+                      label: 'تعديل الخامة',
+                      labelAr: 'تعديل الخامة',
                       labelEn: 'Edit Material',
                       icon: Edit3,
                       onClick: () => handleOpenEdit(item)
@@ -1371,8 +1377,8 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                   ...(hasVariations ? [
                     {
                       id: 'toggle_variations',
-                      label: isExpanded ? 'طي التنوعات' : 'عرض التنوعات والموردين',
-                      labelAr: isExpanded ? 'طي التنوعات' : 'عرض التنوعات والموردين',
+                      label: isExpanded ? 'طي التنوعات' : 'عرض التنوعات',
+                      labelAr: isExpanded ? 'طي التنوعات' : 'عرض التنوعات',
                       labelEn: isExpanded ? 'Collapse Variations' : 'Expand Variations',
                       icon: Layers,
                       onClick: () => toggleItemExpand(item.code)
@@ -1381,8 +1387,8 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                   ...(canDelete ? [
                     {
                       id: 'delete',
-                      label: 'حذف الخامة نهائياً',
-                      labelAr: 'حذف الخامة نهائياً',
+                      label: 'حذف الخامة',
+                      labelAr: 'حذف الخامة',
                       labelEn: 'Delete Material',
                       icon: Trash2,
                       variant: 'danger',
@@ -1418,20 +1424,11 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                         )}
                       </td>
 
-                      {/* Master Code & Category */}
-                      <td className="p-3">
-                        <span className="font-mono text-xs font-bold text-slate-800 bg-slate-100 border border-slate-300 px-2.5 py-0.5 rounded block w-max">
-                          {item.code}
-                        </span>
-                        <span className="text-[11px] text-slate-400 block mt-0.5">
-                          {isAr ? catObj?.nameAr : catObj?.nameEn}
-                        </span>
-                      </td>
-
-                      {/* Name & Flags */}
+                      {/* First-Column Hierarchy: Material Name bold on top, CopyableCode & flags subtle below */}
                       <td className="p-3">
                         <div className="font-bold text-slate-900">{isAr ? item.nameAr : item.nameEn}</div>
-                        <div className="flex items-center gap-1.5 mt-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                          <CopyableCode code={item.code} />
                           {item.flags?.map((f) => (
                             <span
                               key={f}
@@ -1446,9 +1443,16 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                             </span>
                           ))}
                           {item.shortName && (
-                            <span className="text-xs text-slate-400">({item.shortName})</span>
+                            <span className="text-[10px] text-slate-400">({item.shortName})</span>
                           )}
                         </div>
+                      </td>
+
+                      {/* Category */}
+                      <td className="p-3">
+                        <span className="text-xs text-slate-600">
+                          {isAr ? catObj?.nameAr : catObj?.nameEn}
+                        </span>
                       </td>
 
                       {/* Units */}
@@ -1462,15 +1466,19 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                         {hasVariations ? (
                           <button
                             onClick={() => toggleItemExpand(item.code)}
+                            title={isAr ? 'عرض التنوعات والموردين' : 'Show variations & vendors'}
                             className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold transition cursor-pointer"
                           >
                             <Layers className="h-3.5 w-3.5 text-emerald-600" />
-                            <span>{item.variations.length} {isAr ? 'تنوعات معتمدة' : 'Variations'}</span>
+                            <span>{item.variations.length} {isAr ? 'تنوع' : 'Vars'}</span>
                           </button>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded text-xs font-medium">
+                          <span
+                            title={isAr ? 'لا توجد تنوعات مضافة لهذه الخامة' : 'No variations added to this material'}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded text-xs font-medium"
+                          >
                             <AlertCircle className="h-3 w-3" />
-                            <span>{isAr ? 'بدون تنوعات' : 'No Variations'}</span>
+                            <span>{isAr ? 'بدون تنوع' : 'None'}</span>
                           </span>
                         )}
                       </td>
@@ -1478,9 +1486,12 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                       {/* Usable Stock Level (Calculated across all usable warehouses) */}
                       <td className="p-3 text-center">
                         {item.isStocklessUtility ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-50 text-cyan-900 border border-cyan-300">
+                          <span
+                            title={isAr ? 'خامة خدمية متجددة بدون رصيد مخزني' : 'Stockless utility material'}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-50 text-cyan-900 border border-cyan-300"
+                          >
                             <span>∞</span>
-                            <span>{isAr ? 'خامة خدمية (بدون رصيد)' : 'Stockless Utility'}</span>
+                            <span>{isAr ? 'خدمية' : 'Stockless'}</span>
                           </span>
                         ) : (() => {
                           const totalUsable = (item.variations || []).reduce((sum, v) => {
@@ -1525,9 +1536,12 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                       {/* Active / Inactive Status */}
                       <td className="p-3">
                         {item.status === 'inactive' || !hasVariations ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-300">
+                          <span
+                            title={isAr ? 'خامة موقوفة أو بدون تنوعات معتمدة' : 'Inactive or no approved variations'}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-300"
+                          >
                             <Ban className="h-3 w-3 text-slate-400" />
-                            {isAr ? 'موقوف / غير نشط' : 'Inactive'}
+                            {isAr ? 'غير نشط' : 'Inactive'}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-300">
@@ -1579,13 +1593,14 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                         <td colSpan={8} className="p-3 ps-12 pe-6">
                           <div className="bg-white border border-emerald-200 rounded-xl p-3 shadow-2xs space-y-2">
                             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                              <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                              <span
+                                className="text-xs font-bold text-emerald-900 flex items-center gap-1.5"
+                                title={isAr ? `تنوعات وموردي الخامة (${item.nameAr})` : `Approved Variations for (${item.nameEn})`}
+                              >
                                 <Boxes className="h-4 w-4 text-emerald-600" />
-                                <span>{isAr ? `تنوعات وموردي الخامة (${item.nameAr})` : `Approved Variations for (${item.nameEn})`}</span>
+                                <span>{isAr ? 'التنوعات المعتمدة' : 'Variations'}</span>
                               </span>
-                              <span className="text-[11px] text-slate-400 font-mono">
-                                Base SKU: {item.code}
-                              </span>
+                              <CopyableCode code={item.code} prefix="SKU:" />
                             </div>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
@@ -1610,7 +1625,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                                 subtitle: vCode
                                               })}
                                               className="w-full h-full object-contain cursor-pointer hover:scale-110 transition duration-150"
-                                              title={isAr ? 'انقر لمعاينة صورة الخامة' : 'Click to preview material image'}
+                                              title={isAr ? 'معاينة الصورة' : 'Preview image'}
                                             />
                                           </div>
                                         ) : (
@@ -1620,16 +1635,22 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                         )}
                                         <div>
                                           <div className="flex items-center gap-1.5 flex-wrap">
-                                            <span className="font-mono font-bold text-slate-900 bg-white border border-slate-300 px-2 py-0.5 rounded text-xs">
-                                              {vCode}
+                                            <span className="font-bold text-slate-900 text-xs">
+                                              {isAr ? `تنوع (${v.suffix})` : `Variant (${v.suffix})`}
                                             </span>
                                             <VariantIdentifierChip variant={v} size="sm" />
                                           </div>
+                                          <div className="mt-0.5">
+                                            <CopyableCode code={vCode} />
+                                          </div>
                                           <div className="mt-1">
                                             {v.supplierId === 'IN_HOUSE' || v.supplierName === 'إنتاج داخلي' || v.supplierName === 'In-House Production' ? (
-                                              <span className="inline-flex items-center gap-1 font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[10px]">
+                                              <span
+                                                title={isAr ? 'إنتاج أو تشغيل داخلي' : 'In-House Production'}
+                                                className="inline-flex items-center gap-1 font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[10px]"
+                                              >
                                                 <Factory className="h-3 w-3 text-amber-600" />
-                                                <span>{isAr ? 'إنتاج / تشغيل داخلي' : 'In-House Production'}</span>
+                                                <span>{isAr ? 'إنتاج داخلي' : 'In-House'}</span>
                                               </span>
                                             ) : (
                                               <div className="text-[11px] text-slate-600 font-semibold flex items-center gap-1">
@@ -1646,7 +1667,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                           1 {v.largeUnitName || item.largeUnitName} = {v.packagingRatio} {v.smallUnit || item.smallUnit}
                                         </span>
                                         <span className="text-[11px] font-mono font-extrabold text-slate-900 block mt-1">
-                                          {isAr ? 'الرصيد المتاح:' : 'Usable:'} {vStockData.usableStock.toLocaleString()} {v.smallUnit || item.smallUnit}
+                                          {isAr ? 'المتاح:' : 'Usable:'} {vStockData.usableStock.toLocaleString()} {v.smallUnit || item.smallUnit}
                                         </span>
                                       </div>
                                     </div>
@@ -1678,7 +1699,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                     </div>
 
                                     <div className="text-[11px] text-slate-600 bg-white p-2 rounded-lg border border-slate-200">
-                                      <span className="text-slate-400 font-medium block mb-0.5">{isAr ? 'المواصفات الفنية المعتمدة:' : 'Technical Specs:'}</span>
+                                      <span className="text-slate-400 font-medium block mb-0.5">{isAr ? 'المواصفات الفنية:' : 'Specs:'}</span>
                                       <span>{v.mergedSpecs || <span className="text-slate-400 italic">—</span>}</span>
                                     </div>
                                   </div>
@@ -1703,18 +1724,25 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
           <div className="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             {/* Sticky Modal Header & Step Indicator */}
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex flex-wrap items-center justify-between gap-3 pb-3 mb-5 border-b border-slate-100">
-              <div>
+              <div
+                title={
+                  modalStep === 1
+                    ? (isAr ? 'الخطوة ١: البيانات الأساسية، وحدات القياس، والمواصفات الفنية المعتمدة' : 'Step 1: Master Catalog, Units & Technical Specs')
+                    : (isAr ? 'الخطوة ٢: تخصيص تنوعات الخامة، الموردين، ومعدل التعبئة (الشدة)' : 'Step 2: Assign Variations, Vendors & Packaging Ratios')
+                }
+              >
                 <h3 className="text-lg font-bold text-slate-900">
-                  {editingItemCode 
-                    ? (isAr ? `تعديل الخامة (${editingItemCode})` : `Edit Material (${editingItemCode})`)
-                    : (isAr ? 'تعريف وتكويد خامة جديدة' : 'Define Master Material & Variations')
+                  {editingItemCode
+                    ? (isAr ? 'تعديل الخامة' : 'Edit Material')
+                    : (isAr ? 'إضافة خامة' : 'Add Material')
                   }
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {modalStep === 1 
-                    ? (isAr ? 'الخطوة ١: البيانات الأساسية، وحدات القياس، والمواصفات الفنية المعتمدة' : 'Step 1: Master Catalog, Units & Technical Specs')
-                    : (isAr ? 'الخطوة ٢: تخصيص تنوعات الخامة، الموردين، ومعدل التعبئة (الشدة)' : 'Step 2: Assign Variations, Vendors & Packaging Ratios')}
-                </p>
+                <div className="mt-0.5">
+                  <CopyableCode
+                    code={editingItemCode || `${getPrefix()}-${getNextNumber(selectedCatId)}`}
+                    className="text-xs"
+                  />
+                </div>
               </div>
 
               {/* Step Navigation Pill & Quick-Close X Button */}
@@ -1723,26 +1751,24 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                   <button
                     type="button"
                     onClick={() => setModalStep(1)}
+                    title={isAr ? 'الخطوة ١: البيانات الأساسية، وحدات القياس، والمواصفات الفنية المعتمدة' : 'Step 1: Master Catalog, Units & Technical Specs'}
                     className={`px-3 py-1 rounded-lg transition cursor-pointer ${
                       modalStep === 1 ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {isAr ? '١- البيانات والمواصفات' : '1- Master Specs'}
+                    {isAr ? '١- المواصفات' : '1- Specs'}
                   </button>
                   <button
                     type="button"
                     onClick={handleProceedToStep2}
+                    title={isAr ? 'الخطوة ٢: تخصيص تنوعات الخامة، الموردين، ومعدل التعبئة (الشدة)' : 'Step 2: Assign Variations, Vendors & Packaging Ratios'}
                     className={`px-3 py-1 rounded-lg transition cursor-pointer ${
                       modalStep === 2 ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {isAr ? '٢- التنوعات والشدة' : '2- Variations'}
+                    {isAr ? '٢- التنوعات' : '2- Variations'}
                   </button>
                 </div>
-
-                <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 border border-slate-300 px-3 py-1 rounded-md">
-                  {editingItemCode || `${getPrefix()}-${getNextNumber(selectedCatId)}`}
-                </span>
 
                 <button
                   type="button"
@@ -1762,13 +1788,16 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                 <div className="space-y-3">
                   <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
                     <Layers className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? '١- التصنيف وطريقة الاستخدام' : '1. Category & Usage Scope'}</span>
+                    <span>{isAr ? '١- التصنيف والاستخدام' : '1. Category & Scope'}</span>
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {isAr ? 'التصنيف الرئيسي (مجموعات التكويد) *' : 'Master Category *'}
+                      <label
+                        title={isAr ? 'التصنيف الرئيسي (مجموعات التكويد)' : 'Master Category (Coding Series)'}
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        {isAr ? 'التصنيف *' : 'Category *'}
                       </label>
                       <select
                         value={selectedCatId}
@@ -1777,35 +1806,50 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                       >
                         {categories.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {isAr ? c.nameAr : c.nameEn} ({c.base} Series)
+                            {isAr ? c.nameAr : c.nameEn} ({c.base})
                           </option>
                         ))}
                       </select>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {isAr ? 'طريقة الاستخدام في المصنع *' : 'Usage Scope in Operations *'}
+                      <label
+                        title={isAr ? 'طريقة الاستخدام في المصنع' : 'Usage Scope in Operations'}
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        {isAr ? 'الاستخدام *' : 'Usage *'}
                       </label>
                       <div className="grid grid-cols-2 gap-1.5 text-xs">
-                        <label className={`flex items-center gap-2 p-2 border rounded-lg cursor-pointer transition select-none ${flags.F ? 'bg-emerald-50 border-emerald-400 font-bold text-emerald-900 shadow-2xs' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                        <label
+                          title={isAr ? 'مباشر — يُستخدم مباشرة في التجميع النهائي' : 'Final — used directly in final assembly'}
+                          className={`flex items-center gap-2 p-2 border rounded-lg cursor-pointer transition select-none ${flags.F ? 'bg-emerald-50 border-emerald-400 font-bold text-emerald-900 shadow-2xs' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                        >
                           <input type="checkbox" checked={flags.F} onChange={() => handleFlagToggle('F')} className="accent-emerald-600" />
-                          <span>F: مباشر (Final)</span>
+                          <span>{isAr ? 'F: مباشر' : 'F: Final'}</span>
                         </label>
 
-                        <label className={`flex items-center gap-2 p-2 border rounded-lg cursor-pointer transition select-none ${flags.M ? 'bg-blue-50 border-blue-400 font-bold text-blue-900 shadow-2xs' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                        <label
+                          title={isAr ? 'تصنيع داخلي — نصف مصنّع' : 'Made — manufactured in-house'}
+                          className={`flex items-center gap-2 p-2 border rounded-lg cursor-pointer transition select-none ${flags.M ? 'bg-blue-50 border-blue-400 font-bold text-blue-900 shadow-2xs' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                        >
                           <input type="checkbox" checked={flags.M} onChange={() => handleFlagToggle('M')} className="accent-blue-600" />
-                          <span>M: تصنيع (Made)</span>
+                          <span>{isAr ? 'M: تصنيع' : 'M: Made'}</span>
                         </label>
 
-                        <label className={`flex items-center gap-2 p-2 border rounded-lg cursor-pointer transition select-none ${flags.R ? 'bg-red-50 border-red-400 font-bold text-red-900 shadow-2xs' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                        <label
+                          title={isAr ? 'خامة أولية — مدخل في معادلات التصنيع' : 'Raw — recipe/BOM input material'}
+                          className={`flex items-center gap-2 p-2 border rounded-lg cursor-pointer transition select-none ${flags.R ? 'bg-red-50 border-red-400 font-bold text-red-900 shadow-2xs' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                        >
                           <input type="checkbox" checked={flags.R} onChange={() => handleFlagToggle('R')} className="accent-red-600" />
-                          <span>R: خامة (Raw)</span>
+                          <span>{isAr ? 'R: خامة' : 'R: Raw'}</span>
                         </label>
 
-                        <label className={`flex items-center gap-2 p-2 border rounded-lg cursor-pointer transition select-none ${flags.X ? 'bg-purple-50 border-purple-400 font-bold text-purple-900 shadow-2xs' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                        <label
+                          title={isAr ? 'مستهلكات أو قطع غيار غير تصنيعية' : 'Non-production / consumables / spare parts'}
+                          className={`flex items-center gap-2 p-2 border rounded-lg cursor-pointer transition select-none ${flags.X ? 'bg-purple-50 border-purple-400 font-bold text-purple-900 shadow-2xs' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                        >
                           <input type="checkbox" checked={flags.X} onChange={() => handleFlagToggle('X')} className="accent-purple-600" />
-                          <span>X: غير تصنيعي</span>
+                          <span>{isAr ? 'X: غير تصنيعي' : 'X: Non-Prod'}</span>
                         </label>
                       </div>
 
@@ -1821,7 +1865,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                             className="accent-cyan-600 h-4 w-4 rounded"
                           />
                           <span className="text-xs">
-                            {isAr ? 'خامة خدمية متجددة (بدون رصيد)' : 'Stockless Utility'}
+                            {isAr ? 'خدمية بدون رصيد' : 'Stockless Utility'}
                           </span>
                         </div>
                         <span className="font-mono text-xs font-extrabold text-cyan-700 bg-white px-2 py-0.5 rounded border border-cyan-200">
@@ -1843,18 +1887,21 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                               className="accent-amber-600 h-4 w-4 rounded"
                             />
                             <span className="text-xs font-bold text-slate-800">
-                              {isAr ? 'ضخ عبر المواسير / تانكات (بدون تحويل عادي)' : 'Piped / Bulk Tank (Skip Transfer)'}
+                              {isAr ? 'ضخ عبر تانكات' : 'Piped / Bulk'}
                             </span>
                           </div>
                           <span className="font-mono text-[10px] font-bold text-amber-800 bg-white px-2 py-0.5 rounded border border-amber-200">
-                            Piped M-Item
+                            Piped
                           </span>
                         </label>
 
                         {formData.skipOrdinaryStockTransfer && (
                           <div className="mt-2 pt-2 border-t border-amber-200 flex items-center gap-2">
-                            <span className="text-[11px] font-bold text-amber-950 shrink-0">
-                              {isAr ? 'مخزن سحب الخامات (المصدر): *' : 'Raw Materials Source WH: *'}
+                            <span
+                              title={isAr ? 'مخزن سحب الخامات (المصدر)' : 'Raw Materials Source Warehouse'}
+                              className="text-[11px] font-bold text-amber-950 shrink-0"
+                            >
+                              {isAr ? 'مخزن المصدر *' : 'Source WH *'}
                             </span>
                             <select
                               value={formData.rawMaterialSourceWh}
@@ -1862,7 +1909,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                               className="w-full p-1.5 bg-white border border-amber-300 rounded-lg text-xs font-bold text-slate-900 focus:ring-2 focus:ring-amber-500"
                               required={formData.skipOrdinaryStockTransfer}
                             >
-                              <option value="">{isAr ? '-- اختر مخزن سحب الخامات --' : '-- Select Source WH --'}</option>
+                              <option value="">{isAr ? 'اختر المخزن...' : 'Select WH...'}</option>
                               {warehousesList.map((w) => (
                                 <option key={w.id || w.code} value={w.id || w.code}>
                                   {w.code ? `${w.code} - ` : ''}{isAr ? w.nameAr : w.nameEn || w.nameAr}
@@ -1886,11 +1933,11 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                             className="accent-indigo-600 h-4 w-4 rounded"
                           />
                           <span className="text-xs">
-                            {isAr ? 'فحص جودة وتتبع بسيريال التانك' : 'Requires QA & Serial Tracking'}
+                            {isAr ? 'فحص جودة' : 'Requires QA'}
                           </span>
                         </div>
                         <span className="font-mono text-[10px] font-extrabold text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200">
-                          QA Gated
+                          QA
                         </span>
                       </label>
                     </div>
@@ -1901,18 +1948,18 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                 <div className="space-y-3 pt-3 border-t border-slate-100">
                   <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
                     <FileText className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? '٢- بيانات التوصيف والتسمية الأساسية' : '2. Nomenclature & Item Names'}</span>
+                    <span>{isAr ? '٢- التسمية' : '2. Names'}</span>
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {isAr ? 'اسم الخامة (بالعربية) *' : 'Arabic Name *'}
+                        {isAr ? 'الاسم عربي *' : 'Arabic Name *'}
                       </label>
                       <input
                         type="text"
                         required
-                        placeholder={isAr ? 'مثال: زجاجة بولي إيثيلين 1 لتر' : 'e.g. 1L HDPE Bottle'}
+                        placeholder={isAr ? 'مثال: زجاجة 1 لتر' : 'e.g. 1L HDPE Bottle'}
                         value={formData.nameAr}
                         onChange={(e) => setFormData({ ...formData, nameAr: e.target.value })}
                         className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -1921,7 +1968,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {isAr ? 'اسم الخامة (بالإنجليزية)' : 'English Name'}
+                        {isAr ? 'الاسم إنجليزي' : 'English Name'}
                       </label>
                       <input
                         type="text"
@@ -1934,7 +1981,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {isAr ? 'الاسم المختصر (Short Name)' : 'Short Convention Name'}
+                        {isAr ? 'الاسم المختصر' : 'Short Name'}
                       </label>
                       <input
                         type="text"
@@ -1951,18 +1998,21 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                 <div className="space-y-3 pt-3 border-t border-slate-100">
                   <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
                     <Scale className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? '٣- وحدات القياس الافتراضية للخامة' : '3. Master Units of Measure'}</span>
+                    <span>{isAr ? '٣- وحدات القياس' : '3. Units'}</span>
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
-                      <label className="block text-xs font-bold text-slate-800">
-                        {isAr ? 'الوحدة الصغرى (وحدة الخصم والمعادلات) *' : 'Default Small Unit *'}
+                      <label
+                        title={isAr ? 'وحدة الخصم والمعادلات الافتراضية' : 'Default deduction & recipe unit'}
+                        className="block text-xs font-bold text-slate-800"
+                      >
+                        {isAr ? 'الوحدة الصغرى *' : 'Small Unit *'}
                       </label>
                       <input
                         type="text"
                         required
-                        placeholder={isAr ? 'مثال: عبوة / كجم / لتر / قطعة' : 'e.g. Piece / Kg / Liter'}
+                        placeholder={isAr ? 'عبوة / كجم / لتر' : 'Piece / Kg / Liter'}
                         value={formData.smallUnit}
                         onChange={(e) => handleParentSmallUnitChange(e.target.value)}
                         className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
@@ -1970,13 +2020,16 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                     </div>
 
                     <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
-                      <label className="block text-xs font-bold text-slate-800">
-                        {isAr ? 'اسم الوحدة الكبرى الافتراضية (وحدة التوريد والتعبئة) *' : 'Default Large Unit Name *'}
+                      <label
+                        title={isAr ? 'وحدة التوريد والتعبئة الافتراضية' : 'Default purchasing & packaging unit'}
+                        className="block text-xs font-bold text-slate-800"
+                      >
+                        {isAr ? 'الوحدة الكبرى *' : 'Large Unit *'}
                       </label>
                       <input
                         type="text"
                         required
-                        placeholder={isAr ? 'مثال: كرتونة / شيكارة / برميل / تانك' : 'e.g. Carton / Bag / Drum'}
+                        placeholder={isAr ? 'كرتونة / شيكارة / برميل' : 'Carton / Bag / Drum'}
                         value={formData.largeUnitName}
                         onChange={(e) => handleParentLargeUnitChange(e.target.value)}
                         className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
@@ -2028,41 +2081,44 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                 <div className="space-y-3 pt-3 border-t border-slate-100">
                   <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
                     <Receipt className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? '٤- الضرائب وحد إعادة الطلب' : '4. Taxes & Inventory Threshold'}</span>
+                    <span>{isAr ? '٤- الضرائب وحد الطلب' : '4. Taxes & Reorder'}</span>
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {isAr ? 'ضريبة القيمة المضافة (VAT)' : 'VAT Rate'}
+                      <label title="VAT" className="block text-xs font-semibold text-slate-700 mb-1">
+                        {isAr ? 'قيمة مضافة' : 'VAT Rate'}
                       </label>
                       <select
                         value={formData.vatRate}
                         onChange={(e) => setFormData({ ...formData, vatRate: e.target.value })}
                         className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
                       >
-                        <option value="14%">14% (خاضع للضريبة)</option>
-                        <option value="0%">0% (معفى)</option>
+                        <option value="14%">{isAr ? '14% (خاضع)' : '14% (Taxable)'}</option>
+                        <option value="0%">{isAr ? '0% (معفى)' : '0% (Exempt)'}</option>
                       </select>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {isAr ? 'ضريبة الخصم والإضافة (WHT)' : 'WHT Rate'}
+                      <label title="WHT" className="block text-xs font-semibold text-slate-700 mb-1">
+                        {isAr ? 'خصم وإضافة' : 'WHT Rate'}
                       </label>
                       <select
                         value={formData.whtRate}
                         onChange={(e) => setFormData({ ...formData, whtRate: e.target.value })}
                         className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
                       >
-                        <option value="1%">1% (توريد سلع وخامات)</option>
-                        <option value="3%">3% (خدمات ومقاولات وتشغيل)</option>
+                        <option value="1%">{isAr ? '1% (سلع)' : '1% (Goods)'}</option>
+                        <option value="3%">{isAr ? '3% (خدمات)' : '3% (Services)'}</option>
                       </select>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {isAr ? 'حد إعادة الطلب (Reorder Level)' : 'Reorder Alert Level'}
+                      <label
+                        title={isAr ? 'حد إعادة الطلب للتنبيه المخزني' : 'Inventory reorder alert threshold'}
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        {isAr ? 'حد الطلب' : 'Reorder Level'}
                       </label>
                       <input
                         type="number"
@@ -2074,9 +2130,10 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                       />
                       <a
                         href="#stock?module=materials&subTab=thresholds"
+                        title={isAr ? 'تعديل جماعي لكل المستويات (مراقبة / طلب / حرج)' : 'Batch edit all levels (Watch / Reorder / Critical)'}
                         className="inline-block mt-1 text-[10px] font-bold text-brand-600 hover:underline"
                       >
-                        {isAr ? 'تعديل جماعي لكل المستويات (مراقبة / طلب / حرج) ←' : 'Batch edit all levels (Watch / Reorder / Critical) →'}
+                        {isAr ? 'تعديل المستويات ←' : 'Edit Levels →'}
                       </a>
                     </div>
                   </div>
@@ -2087,7 +2144,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                   <div className="flex justify-between items-center">
                     <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
                       <SlidersHorizontal className="h-4 w-4 text-emerald-600" />
-                      <span>{isAr ? '٥- المواصفات الفنية الرئيسية المعتمدة للخامة' : '5. Master Technical Specifications'}</span>
+                      <span>{isAr ? '٥- المواصفات الفنية' : '5. Specifications'}</span>
                     </h4>
                     <button
                       type="button"
@@ -2106,7 +2163,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                           <input
                             type="text"
                             list="category-spec-suggestions"
-                            placeholder={isAr ? 'اسم المواصفة (مثال: الجراماج / العنق)' : 'Spec Label (e.g. Weight / Neck)'}
+                            placeholder={isAr ? 'اسم المواصفة' : 'Spec Label'}
                             value={spec.label}
                             onChange={(e) => handleMasterSpecChange(index, 'label', e.target.value)}
                             className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
@@ -2116,7 +2173,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                         <div className="flex-1">
                           <input
                             type="text"
-                            placeholder={isAr ? 'القيمة (مثال: 24 جرام / 28 مم)' : 'Value (e.g. 24g / 28mm)'}
+                            placeholder={isAr ? 'القيمة' : 'Value'}
                             value={spec.value}
                             onChange={(e) => handleMasterSpecChange(index, 'value', e.target.value)}
                             className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
@@ -2156,15 +2213,16 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                       className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm font-semibold cursor-pointer border border-slate-300"
                       title={isAr ? 'حفظ البيانات الأساسية بدون تنوعات كخامة غير نشطة' : 'Save as Inactive without variations'}
                     >
-                      {isAr ? 'حفظ كخامة موقوفة (تخطي التنوعات)' : 'Save as Inactive (Skip Step 2)'}
+                      {isAr ? 'حفظ كموقوف' : 'Save Inactive'}
                     </button>
 
                     {/* Proceed to Step 2 */}
                     <button
                       type="submit"
+                      title={isAr ? 'متابعة لتخصيص التنوعات والموردين (الخطوة ٢)' : 'Proceed to assign variations & suppliers (Step 2)'}
                       className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-bold cursor-pointer shadow-xs flex items-center gap-1.5"
                     >
-                      <span>{isAr ? 'متابعة لتخصيص التنوعات والموردين (الخطوة ٢)' : 'Proceed to Variations (Step 2)'}</span>
+                      <span>{isAr ? 'التالي: التنوعات' : 'Next: Variations'}</span>
                       <ChevronLeft className={`h-4 w-4 ${isAr ? '' : 'rotate-180'}`} />
                     </button>
                   </div>
@@ -2179,18 +2237,24 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                 <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div>
                     <span className="font-bold text-emerald-950 block text-sm">{formData.nameAr}</span>
-                    <span className="text-slate-500">{formData.nameEn || formData.nameAr} • SKU: <b className="font-mono text-slate-800">{activeItemCode || editingItemCode}</b></span>
+                    <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                      <span className="text-slate-500">{formData.nameEn || formData.nameAr}</span>
+                      <CopyableCode code={activeItemCode || editingItemCode} prefix="SKU:" />
+                    </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-emerald-900 bg-white px-2.5 py-1 rounded-md border border-emerald-200 font-semibold">
-                      {isAr ? `الوحدات: ${formData.smallUnit} / ${formData.largeUnitName}` : `Units: ${formData.smallUnit} / ${formData.largeUnitName}`}
+                    <span
+                      title={isAr ? 'الوحدات الصغرى / الكبرى' : 'Small / Large units'}
+                      className="text-emerald-900 bg-white px-2.5 py-1 rounded-md border border-emerald-200 font-semibold"
+                    >
+                      {formData.smallUnit} / {formData.largeUnitName}
                     </span>
                     <button
                       type="button"
                       onClick={() => setModalStep(1)}
                       className="px-2.5 py-1 text-emerald-700 hover:bg-emerald-100 rounded-md font-bold transition cursor-pointer"
                     >
-                      {isAr ? 'تعديل البيانات الأساسية' : 'Edit Master'}
+                      {isAr ? 'تعديل الأساسيات' : 'Edit Master'}
                     </button>
                   </div>
                 </div>
@@ -2217,7 +2281,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                       className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-bold cursor-pointer transition shadow-2xs"
                     >
                       <PlusCircle className="h-4 w-4 text-emerald-600" />
-                      <span>{isAr ? 'إضافة تنوع جديد' : 'Add Variation'}</span>
+                      <span>{isAr ? 'إضافة تنوع' : 'Add Variation'}</span>
                     </button>
                   </div>
 
@@ -2225,14 +2289,14 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                     <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
-                        <span>{isAr ? 'لم تتم إضافة أي تنوعات. سيتم حفظ الخامة كـ "غير نشطة".' : 'No variations added. Item will be saved as Inactive.'}</span>
+                        <span>{isAr ? 'لا توجد تنوعات — ستُحفظ غير نشطة.' : 'No variations — saved as Inactive.'}</span>
                       </div>
                       <button
                         type="button"
                         onClick={handleAddVariation}
                         className="px-3 py-1 bg-amber-600 text-white rounded-md font-bold text-[11px]"
                       >
-                        {isAr ? 'إضافة تنوع الآن' : 'Add Variation Now'}
+                        {isAr ? 'إضافة تنوع' : 'Add Variation'}
                       </button>
                     </div>
                   ) : (
@@ -2246,15 +2310,16 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                             {/* Variation Header */}
                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-mono text-xs font-bold text-slate-800 bg-white border border-slate-300 px-2.5 py-0.5 rounded">
-                                  {variantCode}
-                                </span>
-                                <span className="text-xs font-bold text-emerald-900">
-                                  {isAr ? `تنوع (${variant.suffix})` : `Variation (${variant.suffix})`}
-                                </span>
-
-                                {/* Live Identifier Badge */}
-                                <VariantIdentifierChip variant={variant} size="sm" />
+                                <div>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-xs font-bold text-emerald-900">
+                                      {isAr ? `تنوع (${variant.suffix})` : `Variation (${variant.suffix})`}
+                                    </span>
+                                    {/* Live Identifier Badge */}
+                                    <VariantIdentifierChip variant={variant} size="sm" />
+                                  </div>
+                                  <CopyableCode code={variantCode} />
+                                </div>
 
                                 {/* Color Picker Dropdown */}
                                 <div className="relative">
@@ -2268,13 +2333,13 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                       className="w-3 h-3 rounded-full border border-black/15 shrink-0 shadow-2xs"
                                       style={{ backgroundColor: variant.colorCode || DEFAULT_VARIANT_COLOR }}
                                     />
-                                    <span>{isAr ? 'لون التمييز' : 'Color'}</span>
+                                    <span>{isAr ? 'اللون' : 'Color'}</span>
                                   </button>
 
                                   {activeColorPickerIndex === vIdx && (
                                     <div className="absolute z-30 mt-1 start-0 p-2.5 bg-white border border-slate-200 rounded-xl shadow-xl w-64 space-y-2 animate-in fade-in duration-100">
                                       <div className="text-[11px] font-bold text-slate-800 border-b border-slate-100 pb-1 flex items-center justify-between">
-                                        <span>{isAr ? 'اختر لون التمييز البصري' : 'Variant Color Palette'}</span>
+                                        <span>{isAr ? 'لون التمييز' : 'Variant Color'}</span>
                                         <button
                                           type="button"
                                           onClick={() => setActiveColorPickerIndex(null)}
@@ -2332,7 +2397,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                               {/* Designated Supplier / In-House Searchable Select */}
                               <div className="sm:col-span-5">
                                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                  {isAr ? (flags.M ? 'جهة التوريد / التشغيل *' : 'المورد المعتمد للتنوع *') : (flags.M ? 'Source / Supplier *' : 'Designated Supplier *')}
+                                  {isAr ? (flags.M ? 'المصدر / المورد *' : 'المورد *') : (flags.M ? 'Source *' : 'Supplier *')}
                                 </label>
                                 <SearchableSelect
                                   value={variant.supplierId}
@@ -2342,7 +2407,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                       ? [
                                           {
                                             value: 'IN_HOUSE',
-                                            label: isAr ? '🏭 تشغيل / إنتاج داخلي' : '🏭 In-House Production',
+                                            label: isAr ? 'إنتاج داخلي' : 'In-House Production',
                                             sublabel: 'IN-HOUSE',
                                           },
                                         ]
@@ -2353,7 +2418,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                       sublabel: sup.id,
                                     })),
                                   ]}
-                                  placeholder={isAr ? (flags.M ? '-- اختر جهة التشغيل / المورد --' : '-- اختر المورد المعتمد --') : '-- Select Supplier --'}
+                                  placeholder={isAr ? 'اختر المورد...' : 'Select supplier...'}
                                   isAr={isAr}
                                   required
                                 />
@@ -2361,8 +2426,11 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
                               {/* Packaging Conversion Factor (الشدة) */}
                               <div className="sm:col-span-3">
-                                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                  {isAr ? 'معدل التعبئة (الشدة) *' : 'Packaging Ratio (الشدة) *'}
+                                <label
+                                  title={isAr ? 'معدل التعبئة (الشدة): عدد الوحدات الصغرى في الوحدة الكبرى' : 'Packaging Ratio: small units per large unit'}
+                                  className="block text-[11px] font-semibold text-slate-700 mb-1"
+                                >
+                                  {isAr ? 'الشدة *' : 'Ratio *'}
                                 </label>
                                 <input
                                   type="number"
@@ -2427,11 +2495,14 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                   </div>
                                 )}
                                 <div>
-                                  <span className="text-[11px] font-bold text-slate-700 block">
-                                    {isAr ? 'صورة توضيحية للتنوع (اختياري):' : 'Variant Image (Optional):'}
+                                  <span
+                                    title={isAr ? 'صورة توضيحية اختيارية للتنوع' : 'Optional image for this variation'}
+                                    className="text-[11px] font-bold text-slate-700 block"
+                                  >
+                                    {isAr ? 'صورة التنوع' : 'Variant Image'}
                                   </span>
                                   <span className="text-[10px] text-slate-400">
-                                    {variant.imageFile ? (isAr ? 'تم إرفاق الصورة' : 'Image Attached') : (isAr ? 'JPG / PNG' : 'JPG / PNG')}
+                                    {variant.imageFile ? (isAr ? 'مرفقة' : 'Attached') : 'JPG / PNG'}
                                   </span>
                                 </div>
                               </div>
@@ -2443,12 +2514,12 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                     onClick={() => handleVariationChange(vIdx, 'imageFile', '')}
                                     className="px-2.5 py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-semibold transition cursor-pointer"
                                   >
-                                    {isAr ? 'إزالة الصورة' : 'Remove'}
+                                    {isAr ? 'إزالة' : 'Remove'}
                                   </button>
                                 ) : (
                                   <label className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs">
                                     <UploadCloud className="h-3.5 w-3.5" />
-                                    <span>{isAr ? 'رفع صورة التنوع' : 'Upload Image'}</span>
+                                    <span>{isAr ? 'رفع صورة' : 'Upload'}</span>
                                     <input
                                       type="file"
                                       accept="image/*"
@@ -2471,10 +2542,8 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
                             {/* Live Packaging Ratio Indicator */}
                             <div className="text-[11px] text-slate-500 bg-white/80 p-2 rounded-lg border border-slate-200 flex items-center justify-between">
-                              <span>
-                                {isAr
-                                  ? `📦 معادلة التعبئة: 1 ${variant.largeUnitName || formData.largeUnitName} = ${variant.packagingRatio || 1} ${variant.smallUnit || formData.smallUnit}`
-                                  : `📦 Ratio: 1 ${variant.largeUnitName || formData.largeUnitName} = ${variant.packagingRatio || 1} ${variant.smallUnit || formData.smallUnit}`}
+                              <span title={isAr ? 'معادلة التعبئة (الشدة)' : 'Packaging ratio'}>
+                                1 {variant.largeUnitName || formData.largeUnitName} = {variant.packagingRatio || 1} {variant.smallUnit || formData.smallUnit}
                               </span>
                               <button
                                 type="button"
@@ -2482,26 +2551,29 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                 className="text-emerald-700 hover:text-emerald-800 font-bold flex items-center gap-1 cursor-pointer"
                               >
                                 <PlusCircle className="h-3 w-3" />
-                                <span>{isAr ? 'إضافة خاصية فنية للتنوع' : 'Add Variant Spec'}</span>
+                                <span>{isAr ? 'إضافة خاصية' : 'Add Spec'}</span>
                               </button>
                             </div>
 
                             {/* In-Flow Opening Stock / Initial Balance Card (Phase 4) */}
                             <div className="p-3 bg-emerald-50/50 border border-emerald-300/80 rounded-xl space-y-2 text-xs">
                               <div className="flex items-center justify-between border-b border-emerald-200 pb-1.5">
-                                <span className="font-extrabold text-emerald-950 flex items-center gap-1.5">
+                                <span
+                                  title={isAr ? 'تسجيل رصيد افتتاحي أولي للتنوع (اختياري) — يُرحّل لسجل المخزون بنظام FIFO' : 'Optional initial opening balance ingested into FIFO ledger'}
+                                  className="font-extrabold text-emerald-950 flex items-center gap-1.5"
+                                >
                                   <Boxes className="h-3.5 w-3.5 text-emerald-700" />
-                                  <span>{isAr ? 'تسجيل رصيد افتتاحي أولي للتنوع (Opening Balance - اختياري):' : 'Initial Opening Balance (Optional):'}</span>
+                                  <span>{isAr ? 'رصيد افتتاحي' : 'Opening Balance'}</span>
                                 </span>
                                 <span className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-200 font-mono">
-                                  OB FIFO Ingest
+                                  OB FIFO
                                 </span>
                               </div>
 
                               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                                 <div>
                                   <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                                    {isAr ? 'المستودع المستلم:' : 'Target Warehouse:'}
+                                    {isAr ? 'المستودع' : 'Warehouse'}
                                   </label>
                                   <select
                                     value={variant.openingWarehouse || ''}
@@ -2518,7 +2590,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
                                 <div>
                                   <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                                    {isAr ? `الكمية بالوحدة الصغرى (${variant.smallUnit || formData.smallUnit}):` : `Qty (${variant.smallUnit || formData.smallUnit}):`}
+                                    {isAr ? `كمية (${variant.smallUnit || formData.smallUnit})` : `Qty (${variant.smallUnit || formData.smallUnit})`}
                                   </label>
                                   <input
                                     type="number"
@@ -2539,7 +2611,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
                                 <div>
                                   <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                                    {isAr ? `الكمية بالوحدة الكبرى (${variant.largeUnitName || formData.largeUnitName}):` : `Large Qty:`}
+                                    {isAr ? `كمية (${variant.largeUnitName || formData.largeUnitName})` : 'Large Qty'}
                                   </label>
                                   <input
                                     type="number"
@@ -2560,8 +2632,11 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                 </div>
 
                                 <div>
-                                  <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                                    {isAr ? 'تكلفة الوحدة بالجنيه (EGP) *:' : 'Unit Cost (EGP) *: '}
+                                  <label
+                                    title={isAr ? 'تكلفة الوحدة بالجنيه المصري (إلزامي عند وجود كمية افتتاحية)' : 'Unit cost in EGP (required if opening qty > 0)'}
+                                    className="block text-[10px] font-bold text-slate-700 mb-0.5"
+                                  >
+                                    {isAr ? 'تكلفة الوحدة *' : 'Unit Cost *'}
                                   </label>
                                   <input
                                     type="number"
@@ -2583,7 +2658,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-emerald-100">
                                 <div>
                                   <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                    {isAr ? 'رقم تشغيلة / لوط المورد (اختياري):' : 'Batch / Lot # (Optional):'}
+                                    {isAr ? 'رقم اللوط' : 'Batch #'}
                                   </label>
                                   <input
                                     type="text"
@@ -2595,7 +2670,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                 </div>
                                 <div>
                                   <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                    {isAr ? 'تاريخ الإنتاج (اختياري):' : 'Production Date:'}
+                                    {isAr ? 'تاريخ الإنتاج' : 'Prod Date'}
                                   </label>
                                   <input
                                     type="date"
@@ -2606,7 +2681,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                 </div>
                                 <div>
                                   <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                    {isAr ? 'تاريخ الصلاحية (اختياري):' : 'Expiry Date:'}
+                                    {isAr ? 'تاريخ الصلاحية' : 'Expiry Date'}
                                   </label>
                                   <input
                                     type="date"
@@ -2640,14 +2715,14 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                     <input
                                       type="text"
                                       list="category-spec-suggestions"
-                                      placeholder={isAr ? 'اسم الخاصية (مثال: اللون / الجراماج)' : 'Spec Label (e.g. Color / Weight)'}
+                                      placeholder={isAr ? 'الخاصية' : 'Spec'}
                                       value={spec.label}
                                       onChange={(e) => handleVariantSpecChange(vIdx, sIdx, 'label', e.target.value)}
                                       className="w-5/12 p-1.5 border border-slate-300 rounded text-xs bg-white font-medium"
                                     />
                                     <input
                                       type="text"
-                                      placeholder={isAr ? 'القيمة (مثال: شفاف / 24 جرام)' : 'Value (e.g. Clear / 24g)'}
+                                      placeholder={isAr ? 'القيمة' : 'Value'}
                                       value={spec.value}
                                       onChange={(e) => handleVariantSpecChange(vIdx, sIdx, 'value', e.target.value)}
                                       className="w-5/12 p-1.5 border border-slate-300 rounded text-xs bg-white font-medium"
@@ -2673,7 +2748,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                       }`}
                                       title={isAr ? 'تحديد كعلامة تمييز فارقة للتنوع' : 'Toggle Unique Identifier Spec'}
                                     >
-                                      {isAr ? (isIdentifier ? 'علامة فارقة' : 'تمييز') : (isIdentifier ? 'Identifier' : 'Mark ID')}
+                                      {isAr ? (isIdentifier ? 'فارقة' : 'تمييز') : (isIdentifier ? 'ID' : 'Mark')}
                                     </button>
 
                                     {variant.specs.length > 1 && (
@@ -2703,14 +2778,14 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                     onClick={() => setModalStep(1)}
                     className="px-4 py-2 border border-slate-300 rounded-lg text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
                   >
-                    {isAr ? 'رجوع للخطوة ١' : 'Back to Step 1'}
+                    {isAr ? 'رجوع' : 'Back'}
                   </button>
 
                   <button
                     type="submit"
                     className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-bold cursor-pointer shadow-xs"
                   >
-                    {isAr ? 'حفظ التنوعات وإنهاء' : 'Save Variations & Finish'}
+                    {isAr ? 'حفظ وإنهاء' : 'Save & Finish'}
                   </button>
                 </div>
               </form>
@@ -2725,17 +2800,17 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-5">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
+              <div
+                className="flex items-center gap-2"
+                title={isAr ? 'تعديل أسماء المجموعات وسلسلة الأرقام أو إضافة تصنيفات جديدة سحابياً' : 'Edit category names, series numbers, or add new groups'}
+              >
                 <div className="p-2 bg-slate-100 text-slate-800 rounded-xl">
                   <FolderCog className="h-5 w-5" />
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold text-slate-900">
-                    {isAr ? 'إدارة تصنيفات الخامات ومجموعات التكويد' : 'Master Categories Management'}
+                    {isAr ? 'إدارة التصنيفات' : 'Categories'}
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    {isAr ? 'تعديل أسماء المجموعات وسلسلة الأرقام أو إضافة تصنيفات جديدة سحابياً' : 'Edit category names, series numbers, or add new groups'}
-                  </p>
                 </div>
               </div>
 
@@ -2754,10 +2829,10 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                 <thead>
                   <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
                     <th className="p-2.5 text-center w-12">#</th>
-                    <th className="p-2.5 text-start">{isAr ? 'اسم التصنيف (عربي)' : 'Name (Arabic)'}</th>
-                    <th className="p-2.5 text-start">{isAr ? 'اسم التصنيف (إنجليزي)' : 'Name (English)'}</th>
-                    <th className="p-2.5 text-center">{isAr ? 'سلسلة التكويد' : 'Base Series'}</th>
-                    <th className="p-2.5 text-center w-20">{isAr ? 'إجراء' : 'Actions'}</th>
+                    <th className="p-2.5 text-start">{isAr ? 'عربي' : 'Arabic'}</th>
+                    <th className="p-2.5 text-start">{isAr ? 'إنجليزي' : 'English'}</th>
+                    <th className="p-2.5 text-center">{isAr ? 'السلسلة' : 'Series'}</th>
+                    <th className="p-2.5 text-center w-20">{isAr ? 'إجراء' : 'Action'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -2767,7 +2842,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                       <td className="p-2.5 font-bold text-slate-900">{cat.nameAr}</td>
                       <td className="p-2.5 text-slate-500">{cat.nameEn || '—'}</td>
                       <td className="p-2.5 text-center font-mono font-bold text-indigo-700 bg-indigo-50/40">
-                        {cat.base} Series
+                        {cat.base}
                       </td>
                       <td className="p-2.5 text-center">
                         <div className="flex items-center justify-center gap-1">
@@ -2799,9 +2874,9 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
             <form onSubmit={handleSaveCategory} className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3 text-xs">
               <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
                 <span className="font-bold text-slate-800">
-                  {editingCatId 
-                    ? (isAr ? `تعديل التصنيف رقم (${editingCatId})` : `Edit Category #${editingCatId}`) 
-                    : (isAr ? 'إضافة تصنيف جديد' : 'Add New Category')}
+                  {editingCatId
+                    ? (isAr ? `تعديل #${editingCatId}` : `Edit #${editingCatId}`)
+                    : (isAr ? 'تصنيف جديد' : 'New Category')}
                 </span>
                 {editingCatId && (
                   <button
@@ -2809,7 +2884,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                     onClick={handleStartAddCategory}
                     className="text-xs text-indigo-600 font-bold hover:underline cursor-pointer"
                   >
-                    {isAr ? '+ إنشاء تصنيف جديد بدلاً من ذلك' : '+ Create new instead'}
+                    {isAr ? '+ جديد' : '+ New'}
                   </button>
                 )}
               </div>
@@ -2817,7 +2892,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                    {isAr ? 'رقم المعرف (ID) *' : 'Category ID *'}
+                    {isAr ? 'المعرف *' : 'ID *'}
                   </label>
                   <input
                     type="number"
@@ -2835,7 +2910,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
                 <div>
                   <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                    {isAr ? 'سلسلة التكويد (Base) *' : 'Base Series *'}
+                    {isAr ? 'السلسلة *' : 'Base *'}
                   </label>
                   <input
                     type="number"
@@ -2850,7 +2925,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
                 <div className="sm:col-span-2">
                   <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                    {isAr ? 'اسم التصنيف بالعربية *' : 'Arabic Name *'}
+                    {isAr ? 'الاسم عربي *' : 'Arabic Name *'}
                   </label>
                   <input
                     type="text"
@@ -2865,7 +2940,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
               <div>
                 <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                  {isAr ? 'اسم التصنيف بالإنجليزية (اختياري)' : 'English Name (Optional)'}
+                  {isAr ? 'الاسم إنجليزي' : 'English Name'}
                 </label>
                 <input
                   type="text"
@@ -2883,7 +2958,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                   className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow-xs disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isSavingCategory ? <PeacockLoader size="xxs" inline variant="white" /> : null}
-                  <span>{editingCatId ? (isAr ? 'حفظ التعديل السحابي' : 'Update Category') : (isAr ? 'إضافة وحفظ التصنيف' : 'Save New Category')}</span>
+                  <span>{editingCatId ? (isAr ? 'تحديث' : 'Update') : (isAr ? 'حفظ' : 'Save')}</span>
                 </button>
               </div>
             </form>
@@ -2908,9 +2983,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
               <div>
                 <h4 className="text-sm font-extrabold text-slate-900">{imagePreviewModal.title}</h4>
                 {imagePreviewModal.subtitle && (
-                  <span className="text-[11px] font-mono text-emerald-700 font-bold block mt-0.5">
-                    {imagePreviewModal.subtitle}
-                  </span>
+                  <CopyableCode code={imagePreviewModal.subtitle} className="mt-0.5" />
                 )}
               </div>
               <button

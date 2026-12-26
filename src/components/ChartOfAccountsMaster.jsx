@@ -8,6 +8,7 @@ import { hasPeriodOverride } from '../utils/glRoutingHelpers';
 import PeacockLoader from './PeacockLoader';
 import FolderTabs from './FolderTabs';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import {
   BadgeDollarSign,
   BookOpen,
@@ -2401,15 +2402,15 @@ export default function ChartOfAccountsMaster({
       <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200">
-            <span className="text-slate-500 font-medium">{isAr ? 'إجمالي الحسابات:' : 'Total:'}</span>
+            <span className="text-slate-500 font-medium">{isAr ? 'الإجمالي:' : 'Total:'}</span>
             <strong className="font-mono font-bold text-slate-900">{metrics.total}</strong>
           </div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50/60 border border-emerald-200 text-emerald-800">
-            <span className="font-medium">{isAr ? 'أستاذ عام:' : 'Main GL:'}</span>
+            <span className="font-medium">{isAr ? 'عام:' : 'Main GL:'}</span>
             <strong className="font-mono font-bold text-emerald-700">{metrics.mainCount}</strong>
           </div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50/60 border border-indigo-200 text-indigo-800">
-            <span className="font-medium">{isAr ? 'أستاذ مساعد:' : 'Sub-Ledgers:'}</span>
+            <span className="font-medium">{isAr ? 'مساعد:' : 'Sub-Ledgers:'}</span>
             <strong className="font-mono font-bold text-indigo-700">{metrics.subCount}</strong>
           </div>
         </div>
@@ -2429,31 +2430,31 @@ export default function ChartOfAccountsMaster({
       <div>
         <FolderTabs
           size="md"
-          ariaLabel={isAr ? 'أقسام الحسابات العامة وميزان المراجعة' : 'Accounting & General Ledger Subtabs'}
+          ariaLabel={isAr ? 'أقسام الحسابات العامة' : 'General Ledger Subtabs'}
           activeId={activeSubTab}
           onChange={setActiveSubTab}
           tabs={[
             {
               id: 'journal',
               icon: FileText,
-              label: isAr ? '١. قيود وسجل اليومية' : '1. Journal Ledger',
+              label: isAr ? 'قيود اليومية' : 'Journal Ledger',
               count: unifiedJournalList.length,
             },
             {
               id: 'trial_balance',
               icon: Scale,
-              label: isAr ? '٢. ميزان المراجعة' : '2. Trial Balance',
+              label: isAr ? 'ميزان المراجعة' : 'Trial Balance',
               dotClass: trialBalanceData.isBalanced ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-amber-500 ring-2 ring-amber-200',
             },
             {
               id: 'directory',
               icon: FolderTree,
-              label: isAr ? '٣. دليل وشجرة الحسابات' : '3. COA Directory & Tree',
+              label: isAr ? 'دليل الحسابات' : 'COA Directory',
             },
             {
               id: 'master_links',
               icon: Link2,
-              label: isAr ? '٤. ربط الحسابات العامة بالقوائم' : '4. GL & Master Mapping',
+              label: isAr ? 'ربط الحسابات' : 'GL Mapping',
             },
           ]}
         />
@@ -2478,10 +2479,17 @@ export default function ChartOfAccountsMaster({
           <div className="flex items-start gap-2 min-w-0">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
             <div className="space-y-0.5">
-              <div className="font-black">
+              <div
+                className="font-black"
+                title={
+                  isAr
+                    ? 'تم رصد حسابات مسجلة في قاعدة البيانات بمستوى غير مطابق (مثل L1) بدلاً من تدرجها الأبوي الصحيح.'
+                    : 'Accounts in database have missing parent or L1 level instead of their hierarchy parent.'
+                }
+              >
                 {isAr
-                  ? `تنبيه هيكلة الشجرة: تم رصد ${misplacedAccounts.length} حساب مسجل في قاعدة البيانات بمستوى غير مطابق (مثل المستوى الأول L1) بدلاً من تدرجه الأبوي الصحيح:`
-                  : `COA Hierarchy Alert: ${misplacedAccounts.length} account(s) in database have missing parent or L1 level instead of their hierarchy parent:`}
+                  ? `تنبيه هيكلة الشجرة (${misplacedAccounts.length})`
+                  : `Hierarchy Alert (${misplacedAccounts.length})`}
               </div>
               <div className="text-[11px] font-bold text-amber-800">
                 {misplacedAccounts
@@ -2496,11 +2504,12 @@ export default function ChartOfAccountsMaster({
             type="button"
             disabled={isFixingHierarchy}
             onClick={handleFixMisplacedHierarchy}
+            title={isAr ? 'إصلاح الترابط الشجري مع حفظ أسماء الحسابات وأرصدتها' : 'Fix hierarchy placement without modifying names or balances'}
             className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-2xs transition cursor-pointer shrink-0 disabled:opacity-50"
           >
             {isFixingHierarchy
-              ? (isAr ? 'جاري التصحيح...' : 'Fixing...')
-              : (isAr ? 'إصلاح الترابط الشجري (حفظ الأسماء)' : 'Fix Hierarchy Placement')}
+              ? (isAr ? 'جاري الإصلاح...' : 'Fixing...')
+              : (isAr ? 'إصلاح التدرج' : 'Fix Hierarchy')}
           </button>
         </div>
       )}
@@ -2524,7 +2533,7 @@ export default function ChartOfAccountsMaster({
                         : 'Configuring statement, category, cash flow, and nature allows automatic, zero-friction financial statement preparation.'
                     }
                   >
-                    {isAr ? 'دليل إعداد شجرة الحسابات' : 'Chart of Accounts Setup Guide'}
+                    {isAr ? 'دليل الشجرة' : 'COA Guide'}
                   </h4>
                 </div>
               </div>
@@ -2534,7 +2543,7 @@ export default function ChartOfAccountsMaster({
                 className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition cursor-pointer shrink-0"
               >
                 <Info className="h-3.5 w-3.5 text-emerald-400" />
-                <span>{showGuide ? (isAr ? 'إخفاء الشرح' : 'Hide Guide') : (isAr ? 'شرح التبويبات' : 'Show Guide')}</span>
+                <span>{showGuide ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'الدليل' : 'Guide')}</span>
                 {showGuide ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
               </button>
             </div>
@@ -2635,7 +2644,7 @@ export default function ChartOfAccountsMaster({
                         className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer shadow-2xs"
                       >
                         <Sliders className="h-3.5 w-3.5 text-brand-600" />
-                        <span>{isAr ? 'أدوات واستيراد / تصدير' : 'Tools & Import/Export'}</span>
+                        <span>{isAr ? 'الأدوات' : 'Tools'}</span>
                         <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
                       </button>
 
@@ -2656,10 +2665,11 @@ export default function ChartOfAccountsMaster({
                                 setIsCoaToolsMenuOpen(false);
                                 handleExportCurrentCOA();
                               }}
+                              title={isAr ? 'تصدير شجرة الحسابات الحالية كملف CSV' : 'Export current live COA as CSV'}
                               className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-bold cursor-pointer text-start"
                             >
                               <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                              <span>{isAr ? 'تصدير الشجرة الحالية' : 'Export Live COA'}</span>
+                              <span>{isAr ? 'تصدير الشجرة' : 'Export COA'}</span>
                             </button>
 
                             <button
@@ -2673,11 +2683,12 @@ export default function ChartOfAccountsMaster({
                               className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-bold cursor-pointer text-start"
                             >
                               <Download className="h-3.5 w-3.5 text-brand-600 shrink-0" />
-                              <span>{isAr ? 'تحميل نموذج الدليل (CSV)' : 'Download Standard Template'}</span>
+                              <span>{isAr ? 'نموذج CSV' : 'CSV Template'}</span>
                             </button>
 
                             <label
                               role="menuitem"
+                              title={isAr ? 'استيراد دليل الحسابات من ملف CSV' : 'Import Chart of Accounts from CSV'}
                               className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-bold cursor-pointer text-start"
                             >
                               <Upload className="h-3.5 w-3.5 text-brand-600 shrink-0" />
@@ -2697,7 +2708,7 @@ export default function ChartOfAccountsMaster({
                               <>
                                 <div className="my-1 border-t border-slate-100" />
                                 <div className="px-3 py-1 text-[10px] font-extrabold text-slate-400">
-                                  {isAr ? 'أدوات صيانة الإدارة العامة' : 'Admin Maintenance'}
+                                  {isAr ? 'صيانة الإدارة' : 'Admin Tools'}
                                 </div>
                                 <button
                                   type="button"
@@ -2707,6 +2718,7 @@ export default function ChartOfAccountsMaster({
                                     setIsCoaToolsMenuOpen(false);
                                     handleSyncMissingSystemAccounts();
                                   }}
+                                  title={isAr ? 'إضافة الحسابات القياسية الناقصة فقط دون تعديل الحسابات القائمة' : 'Add missing standard accounts without altering existing ones'}
                                   className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-brand-50 text-brand-800 font-bold cursor-pointer text-start disabled:opacity-50"
                                 >
                                   {isSyncingMissingCoa ? (
@@ -2714,7 +2726,7 @@ export default function ChartOfAccountsMaster({
                                   ) : (
                                     <RefreshCw className="h-3.5 w-3.5 text-brand-600 shrink-0" />
                                   )}
-                                  <span>{isAr ? 'مزامنة الحسابات الناقصة' : 'Sync Missing Accounts'}</span>
+                                  <span>{isAr ? 'مزامنة الناقص' : 'Sync Missing'}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -2723,10 +2735,11 @@ export default function ChartOfAccountsMaster({
                                     setIsCoaToolsMenuOpen(false);
                                     handlePreviewPreconfigured127();
                                   }}
+                                  title={isAr ? 'معاينة ومزامنة الدليل القياسي الكامل (127 حساب)' : 'Preview & sync full standard chart (127 accounts)'}
                                   className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-bold cursor-pointer text-start"
                                 >
                                   <RefreshCw className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                                  <span>{isAr ? 'مزامنة الدليل القياسي' : 'Sync Standard Chart'}</span>
+                                  <span>{isAr ? 'الدليل القياسي' : 'Standard Chart'}</span>
                                 </button>
                               </>
                             )}
@@ -2742,7 +2755,7 @@ export default function ChartOfAccountsMaster({
                         className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs transition cursor-pointer shadow-xs"
                       >
                         <PlusCircle className="h-3.5 w-3.5" />
-                        <span>{isAr ? '+ حساب جديد' : '+ New Account'}</span>
+                        <span>{isAr ? 'حساب جديد' : 'New Account'}</span>
                       </button>
                     )}
                   </div>
@@ -2775,20 +2788,20 @@ export default function ChartOfAccountsMaster({
                           onClick={() => setFilterType('main')}
                           className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'main' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                         >
-                          {isAr ? 'الأستاذ العام' : 'Main GL'}
+                          {isAr ? 'عام' : 'Main GL'}
                         </button>
                         <button
                           type="button"
                           onClick={() => setFilterType('sub')}
                           className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'sub' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                         >
-                          {isAr ? 'المساعد' : 'Sub-Ledger'}
+                          {isAr ? 'مساعد' : 'Sub-Ledger'}
                         </button>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 pt-2 border-t border-slate-200/70 text-xs">
-                      <span className="text-slate-400 font-bold text-[11px]">{isAr ? 'القائمة المالية:' : 'Statement:'}</span>
+                      <span className="text-slate-400 font-bold text-[11px]">{isAr ? 'القائمة:' : 'Statement:'}</span>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <button
                           type="button"
@@ -2797,25 +2810,27 @@ export default function ChartOfAccountsMaster({
                             filterStatement === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
                           }`}
                         >
-                          {isAr ? 'جميع القوائم' : 'All Statements'}
+                          {isAr ? 'الكل' : 'All'}
                         </button>
                         <button
                           type="button"
                           onClick={() => setFilterStatement('balance_sheet')}
+                          title={isAr ? 'قائمة المركز المالي (الميزانية العمومية)' : 'Balance Sheet'}
                           className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
                             filterStatement === 'balance_sheet' ? 'bg-blue-700 text-white' : 'bg-white border border-blue-200 text-blue-800 hover:bg-blue-50'
                           }`}
                         >
-                          {isAr ? 'قائمة المركز المالي (الميزانية العمومية)' : 'Balance Sheet'}
+                          {isAr ? 'المركز المالي' : 'Balance Sheet'}
                         </button>
                         <button
                           type="button"
                           onClick={() => setFilterStatement('income_statement')}
+                          title={isAr ? 'قائمة الدخل (الأرباح والخسائر)' : 'Income Statement (P&L)'}
                           className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
                             filterStatement === 'income_statement' ? 'bg-brand-600 text-white' : 'bg-white border border-brand-200 text-brand-800 hover:bg-brand-50'
                           }`}
                         >
-                          {isAr ? 'قائمة الدخل (الأرباح والخسائر)' : 'Income Statement (P&L)'}
+                          {isAr ? 'قائمة الدخل' : 'Income Statement'}
                         </button>
                       </div>
                     </div>
@@ -2831,9 +2846,8 @@ export default function ChartOfAccountsMaster({
               <table className="w-full text-xs text-start">
                 <thead className="bg-slate-100/90 text-slate-700 font-bold sticky top-0 z-10 border-b border-slate-200">
                   <tr>
-                    <th className="py-3 px-3 text-start">{isAr ? 'الكود والمستوى' : 'Code & Level'}</th>
-                    <th className="py-3 px-3 text-start">{isAr ? 'اسم الحساب المحاسبي' : 'Account Name'}</th>
-                    <th className="py-3 px-3 text-start">{isAr ? 'القائمة والتبويب والتأثير' : 'Statement, Section & Effect'}</th>
+                    <th className="py-3 px-3 text-start">{isAr ? 'الحساب / الكود' : 'Account / Code'}</th>
+                    <th className="py-3 px-3 text-start">{isAr ? 'القائمة والتبويب' : 'Statement & Effect'}</th>
                     <th className="py-3 px-3 text-start">{isAr ? 'التدفق النقدي' : 'Cash Flow'}</th>
                     <th className="py-3 px-3 text-start">{isAr ? 'الطبيعة' : 'Nature'}</th>
                     <th className="py-3 px-3 text-start">{isAr ? 'الأستاذ المساعد' : 'Sub-Ledger'}</th>
@@ -2843,14 +2857,9 @@ export default function ChartOfAccountsMaster({
                 <tbody className="divide-y divide-slate-100">
                   {filteredAccounts.length === 0 ? (
                     <tr>
-                      <td colSpan="7" className="py-12 text-center text-slate-400">
+                      <td colSpan="6" className="py-12 text-center text-slate-400">
                         <BookOpen className="h-10 w-10 mx-auto mb-2 text-slate-300" />
-                        <p className="font-bold text-sm">{isAr ? 'لا توجد حسابات مطابقة لمعايير البحث' : 'No matching accounts found'}</p>
-                        <p className="text-xs mt-1 text-slate-500">
-                          {isAr
-                            ? 'يمكنك تحميل النموذج وملؤه واستيراده أو إضافة حسابات جديدة.'
-                            : 'Download the template, fill it in, and import it, or add new accounts manually.'}
-                        </p>
+                        <p className="font-bold text-sm">{isAr ? 'لا توجد حسابات مطابقة' : 'No matching accounts'}</p>
                       </td>
                     </tr>
                   ) : (
@@ -2866,40 +2875,43 @@ export default function ChartOfAccountsMaster({
 
                       return (
                         <tr key={acc.id || acc.code} className="hover:bg-slate-50 transition">
-                          <td className="py-3 px-3 font-mono font-bold text-slate-900">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span>{acc.code || acc.id}</span>
-                              <span className={`px-1.5 py-0.2 rounded text-[10px] font-black border ${
-                                accLevel === 1 ? 'bg-slate-900 text-white border-slate-900'
-                                : accLevel === 2 ? 'bg-blue-100 text-blue-900 border-blue-200'
-                                : accLevel === 3 ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
-                                : 'bg-slate-100 text-slate-600 border-slate-200'
-                              }`}>
-                                L{accLevel}
-                              </span>
-                            </div>
-                            {acc.parentCode && (
-                              <div className="text-[10px] text-slate-400 font-sans mt-0.5">
-                                {isAr ? `الأب: ${acc.parentCode}` : `Parent: ${acc.parentCode}`}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3 px-3 max-w-[260px]">
+                          <td className="py-3 px-3 max-w-[300px]">
                             <div
-                              className="font-extrabold text-slate-800 leading-snug"
-                              style={{ paddingInlineStart: `${Math.max(0, accLevel - 1) * 8}px` }}
+                              className="space-y-0.5"
+                              style={{ paddingInlineStart: `${Math.max(0, accLevel - 1) * 10}px` }}
                             >
-                              {accLevel > 1 && <span className="text-slate-300 me-1">└</span>}
-                              {acc.nameAr}
-                            </div>
-                            {acc.nameEn && acc.nameEn !== acc.nameAr && (
-                              <div className="text-[10px] text-slate-400 font-sans">{acc.nameEn}</div>
-                            )}
-                            {(acc.descriptionAr || acc.descriptionEn) && (
-                              <div className="text-[10px] text-slate-500 whitespace-normal break-words leading-relaxed mt-0.5" title={isAr ? acc.descriptionAr : acc.descriptionEn}>
-                                {isAr ? acc.descriptionAr : (acc.descriptionEn || acc.descriptionAr)}
+                              <div
+                                className="font-extrabold text-slate-900 leading-snug"
+                                title={
+                                  (isAr ? (acc.descriptionAr || acc.nameEn) : (acc.descriptionEn || acc.nameAr)) || undefined
+                                }
+                              >
+                                {accLevel > 1 && <span className="text-slate-300 me-1">└</span>}
+                                {isAr ? acc.nameAr : (acc.nameEn || acc.nameAr)}
                               </div>
-                            )}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <CopyableCode code={acc.code || acc.id} />
+                                <span
+                                  className={`px-1.5 py-0.2 rounded text-[9px] font-black border ${
+                                    accLevel === 1 ? 'bg-slate-900 text-white border-slate-900'
+                                    : accLevel === 2 ? 'bg-blue-100 text-blue-900 border-blue-200'
+                                    : accLevel === 3 ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                                  }`}
+                                  title={isAr ? `المستوى ${accLevel}` : `Level ${accLevel}`}
+                                >
+                                  L{accLevel}
+                                </span>
+                                {acc.parentCode && (
+                                  <span
+                                    className="text-[10px] text-slate-400 font-mono"
+                                    title={isAr ? `الحساب الأب: ${acc.parentCode}` : `Parent: ${acc.parentCode}`}
+                                  >
+                                    ← {acc.parentCode}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </td>
                           <td className="py-3 px-3">
                             <div className="space-y-1">
@@ -2907,11 +2919,11 @@ export default function ChartOfAccountsMaster({
                                 <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-black ${
                                   isBalanceSheet ? 'bg-blue-50 text-blue-800 border border-blue-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                                 }`}>
-                                  {isBalanceSheet ? (isAr ? 'المركز المالي' : 'Balance Sheet') : (isAr ? 'قائمة الدخل' : 'Income Statement')}
+                                  {isBalanceSheet ? (isAr ? 'المركز المالي' : 'BS') : (isAr ? 'قائمة الدخل' : 'P&L')}
                                 </span>
                                 {isSectionHeader ? (
                                   <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                                    {isAr ? 'عنوان تجميعي' : 'Section Header'}
+                                    {isAr ? 'عنوان باب' : 'Header'}
                                   </span>
                                 ) : (
                                   <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-black border ${
@@ -2919,7 +2931,7 @@ export default function ChartOfAccountsMaster({
                                       ? 'bg-rose-50 text-rose-700 border-rose-200'
                                       : 'bg-emerald-50/70 text-emerald-800 border-emerald-200'
                                   }`}>
-                                    {isContra ? (isAr ? '(-) يخصم / عكسي' : '(-) Deduct') : (isAr ? '(+) يضاف' : '(+) Add')}
+                                    {isContra ? (isAr ? '(-) يخصم' : '(-) Deduct') : (isAr ? '(+) يضاف' : '(+) Add')}
                                   </span>
                                 )}
                               </div>
@@ -2976,10 +2988,10 @@ export default function ChartOfAccountsMaster({
                                       type="button"
                                       onClick={() => setSubLedgerModal({ isOpen: true, account: acc, targetRole: masterRole, searchTerm: '', selectedEntity: null })}
                                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[10px] border border-indigo-200 cursor-pointer shadow-2xs transition"
-                                      title={isAr ? 'عرض كشف حساب الأستاذ المساعد التفاعلي للمسجلين' : 'View interactive sub-ledger register'}
+                                      title={isAr ? 'عرض كشف حساب الأستاذ المساعد التفاعلي' : 'View interactive sub-ledger register'}
                                     >
                                       <Users className="h-2.5 w-2.5 text-indigo-600" />
-                                      <span>{isAr ? `الأستاذ المساعد (${masterCount}) 🔍` : `Sub-Ledger (${masterCount}) 🔍`}</span>
+                                      <span>{isAr ? `مساعد (${masterCount})` : `Sub-Ledger (${masterCount})`}</span>
                                     </button>
                                   </div>
                                 );
@@ -2994,7 +3006,7 @@ export default function ChartOfAccountsMaster({
                                 items={[
                                   {
                                     key: 'add_child',
-                                    label: isAr ? 'إضافة حساب فرعي' : 'Add Child Account',
+                                    label: isAr ? 'حساب فرعي' : 'Add Child',
                                     icon: PlusCircle,
                                     tone: 'success',
                                     hidden: !isGeneralAdmin,
@@ -3002,7 +3014,7 @@ export default function ChartOfAccountsMaster({
                                   },
                                   {
                                     key: 'edit',
-                                    label: isAr ? 'تعديل الحساب' : 'Edit Account',
+                                    label: isAr ? 'تعديل' : 'Edit',
                                     icon: Edit2,
                                     tone: 'info',
                                     hidden: !isGeneralAdmin,
@@ -3010,7 +3022,7 @@ export default function ChartOfAccountsMaster({
                                   },
                                   {
                                     key: 'delete',
-                                    label: isAr ? 'حذف الحساب' : 'Delete Account',
+                                    label: isAr ? 'حذف' : 'Delete',
                                     icon: Trash2,
                                     tone: 'danger',
                                     dividerBefore: true,
@@ -3092,10 +3104,13 @@ export default function ChartOfAccountsMaster({
                           {isAr ? popRow.nameAr : (popRow.nameEn || popRow.nameAr)}
                         </span>
                       </div>
-                      <span className="text-[10px] text-slate-500 font-medium block">
+                      <span
+                        className="text-[10px] text-slate-500 font-medium block"
+                        title={isAr ? 'اضغط على أي صف لعرض الحركات التفصيلية' : 'Click any row for detailed transactions'}
+                      >
                         {isAr
-                          ? `${popRow.subledgerCount} حساب فرعي مساعد • اضغط لعرض الحركات التفصيلية`
-                          : `${popRow.subledgerCount} sub-ledger(s) • Click any row for detailed transactions`}
+                          ? `${popRow.subledgerCount} حساب مساعد`
+                          : `${popRow.subledgerCount} sub-ledger(s)`}
                       </span>
                     </div>
                   </div>
@@ -3168,7 +3183,7 @@ export default function ChartOfAccountsMaster({
                               {sub.netBalance.toLocaleString()} ج.م
                             </span>
                             <span className="text-[10px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
-                              <span>{isAr ? 'تفاصيل الحركات' : 'Transactions'}</span>
+                              <span>{isAr ? 'الحركات' : 'Txns'}</span>
                               <ExternalLink className="h-2.5 w-2.5" />
                             </span>
                           </div>
@@ -3191,7 +3206,7 @@ export default function ChartOfAccountsMaster({
                     onClick={() => openSubledgerEntityModal(null)}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-sky-700 font-extrabold text-[10px] transition cursor-pointer"
                   >
-                    <span>{isAr ? 'فتح القائمة الكاملة' : 'Full List'}</span>
+                    <span>{isAr ? 'القائمة الكاملة' : 'Full List'}</span>
                     <ExternalLink className="h-2.5 w-2.5" />
                   </button>
                 </div>
@@ -3219,7 +3234,7 @@ export default function ChartOfAccountsMaster({
                       : 'Complete audit trail of posted cash vouchers and 4-leg procurement accrual entries, with authorized reversal actions.'
                   }
                 >
-                  {isAr ? 'سجل قيود اليومية العامة' : 'General Ledger & Journal Stream'}
+                  {isAr ? 'اليومية العامة' : 'Journal Ledger'}
                 </h4>
               </div>
 
@@ -3238,21 +3253,21 @@ export default function ChartOfAccountsMaster({
                     onClick={() => setJournalStreamFilter('cash')}
                     className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${journalStreamFilter === 'cash' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                   >
-                    {isAr ? `سندات النقدية (${ledgerScopedJournalCounts.cash})` : `Cash Vouchers (${ledgerScopedJournalCounts.cash})`}
+                    {isAr ? `النقدية (${ledgerScopedJournalCounts.cash})` : `Cash (${ledgerScopedJournalCounts.cash})`}
                   </button>
                   <button
                     type="button"
                     onClick={() => setJournalStreamFilter('accrual')}
                     className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${journalStreamFilter === 'accrual' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                   >
-                    {isAr ? `قيود التوريد (${ledgerScopedJournalCounts.accrual})` : `Procurement Accruals (${ledgerScopedJournalCounts.accrual})`}
+                    {isAr ? `التوريد (${ledgerScopedJournalCounts.accrual})` : `Accruals (${ledgerScopedJournalCounts.accrual})`}
                   </button>
                   <button
                     type="button"
                     onClick={() => setJournalStreamFilter('manual')}
                     className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${journalStreamFilter === 'manual' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
                   >
-                    {isAr ? `قيود التسوية (${ledgerScopedJournalCounts.manual})` : `Manual Adjustments (${ledgerScopedJournalCounts.manual})`}
+                    {isAr ? `التسوية (${ledgerScopedJournalCounts.manual})` : `Manual (${ledgerScopedJournalCounts.manual})`}
                   </button>
                 </div>
 
@@ -3263,6 +3278,7 @@ export default function ChartOfAccountsMaster({
                       onClick={() => setIsGlMaintMenuOpen((v) => !v)}
                       aria-expanded={isGlMaintMenuOpen}
                       aria-haspopup="menu"
+                      title={isAr ? 'أدوات ترحيل ومزامنة الأستاذ العام للإدارة' : 'Admin GL sync & backfill tools'}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
                     >
                       {isSyncingOpeningTreasuryGl || isSyncingOpeningFgGl || isBackfillingSalesGl ? (
@@ -3270,7 +3286,7 @@ export default function ChartOfAccountsMaster({
                       ) : (
                         <Database className="h-3.5 w-3.5 text-brand-600" />
                       )}
-                      <span>{isAr ? 'صيانة الأستاذ العام' : 'GL Maintenance'}</span>
+                      <span>{isAr ? 'صيانة الأستاذ' : 'GL Tools'}</span>
                       <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
                     </button>
 
@@ -3285,7 +3301,7 @@ export default function ChartOfAccountsMaster({
                           className="absolute end-0 top-full mt-1.5 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 z-40 space-y-0.5 text-xs"
                         >
                           <div className="px-3 py-1 text-[10px] font-extrabold text-amber-700 bg-amber-50 rounded-lg mb-1">
-                            {isAr ? 'أدوات ترحيل ومزامنة للإدارة العامة فقط' : 'Admin-only ledger sync tools'}
+                            {isAr ? 'للإدارة فقط' : 'Admin Only'}
                           </div>
                           <button
                             type="button"
@@ -3295,6 +3311,7 @@ export default function ChartOfAccountsMaster({
                               setIsGlMaintMenuOpen(false);
                               handleSyncOpeningTreasuryGl();
                             }}
+                            title={isAr ? 'مزامنة القيد الافتتاحي للخزائن والبنوك' : 'Sync opening safe & bank balances to GL'}
                             className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold cursor-pointer text-start disabled:opacity-50"
                           >
                             {isSyncingOpeningTreasuryGl ? (
@@ -3302,7 +3319,7 @@ export default function ChartOfAccountsMaster({
                             ) : (
                               <Database className="h-3.5 w-3.5 text-brand-600 shrink-0" />
                             )}
-                            <span>{isAr ? 'مزامنة الخزائن والبنوك الافتتاحية' : 'Sync Opening Treasury GL'}</span>
+                            <span>{isAr ? 'مزامنة الخزائن' : 'Opening Treasury'}</span>
                           </button>
                           <button
                             type="button"
@@ -3312,6 +3329,7 @@ export default function ChartOfAccountsMaster({
                               setIsGlMaintMenuOpen(false);
                               handleSyncOpeningFgGl();
                             }}
+                            title={isAr ? 'مزامنة القيد الافتتاحي لمخزون الإنتاج التام' : 'Sync opening finished goods inventory to GL'}
                             className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold cursor-pointer text-start disabled:opacity-50"
                           >
                             {isSyncingOpeningFgGl ? (
@@ -3319,7 +3337,7 @@ export default function ChartOfAccountsMaster({
                             ) : (
                               <Database className="h-3.5 w-3.5 text-brand-600 shrink-0" />
                             )}
-                            <span>{isAr ? 'مزامنة رصيد مخزون التام الافتتاحي' : 'Sync Opening FG GL'}</span>
+                            <span>{isAr ? 'مزامنة المخزون' : 'Opening FG'}</span>
                           </button>
                           <button
                             type="button"
@@ -3329,6 +3347,7 @@ export default function ChartOfAccountsMaster({
                               setIsGlMaintMenuOpen(false);
                               handleBackfillDeliveredSalesGl();
                             }}
+                            title={isAr ? 'ترحيل قيود المبيعات والمستحقات التاريخية للأوامر المُسلّمة' : 'Backfill GL entries for delivered orders'}
                             className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold cursor-pointer text-start disabled:opacity-50"
                           >
                             {isBackfillingSalesGl ? (
@@ -3336,7 +3355,7 @@ export default function ChartOfAccountsMaster({
                             ) : (
                               <Database className="h-3.5 w-3.5 text-brand-600 shrink-0" />
                             )}
-                            <span>{isAr ? 'ترحيل قيود المبيعات المُسلّمة' : 'Backfill Delivered GL'}</span>
+                            <span>{isAr ? 'ترحيل المبيعات' : 'Sales Backfill'}</span>
                           </button>
                         </div>
                       </>
@@ -3359,10 +3378,11 @@ export default function ChartOfAccountsMaster({
                 <button
                   type="button"
                   onClick={() => setIsManualEntryModalOpen(true)}
+                  title={isAr ? 'إنشاء قيد تسوية وتصحيح يدوي' : 'Create manual adjustment journal entry'}
                   className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs transition cursor-pointer shadow-xs"
                 >
                   <PlusCircle className="h-4 w-4" />
-                  <span>{isAr ? '+ قيد تسوية وتصحيح يدوي' : '+ Manual Adjustment'}</span>
+                  <span>{isAr ? 'قيد يدوي' : 'Manual Entry'}</span>
                 </button>
               </div>
             </div>
@@ -3411,9 +3431,9 @@ export default function ChartOfAccountsMaster({
                   onChange={(e) => setJournalStatusFilter(e.target.value)}
                   className="px-3 py-1.5 border border-slate-200 rounded-xl text-xs bg-white text-slate-700 font-bold focus:ring-2 focus:ring-slate-900 focus:outline-none cursor-pointer"
                 >
-                  <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-                  <option value="posted">{isAr ? 'ساري ومعتمد فقط' : 'Posted Only'}</option>
-                  <option value="reversed">{isAr ? 'ملغي ومعكوس فقط' : 'Reversed Only'}</option>
+                  <option value="all">{isAr ? 'الكل' : 'All'}</option>
+                  <option value="posted">{isAr ? 'ساري' : 'Posted'}</option>
+                  <option value="reversed">{isAr ? 'معكوس' : 'Reversed'}</option>
                 </select>
 
                 {/* Date Range Picker */}
@@ -3459,35 +3479,38 @@ export default function ChartOfAccountsMaster({
             {/* Live Financial Summary Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-200/80">
               <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-                <span className="text-slate-400 block text-[10px] font-bold mb-0.5">{isAr ? 'إجمالي المدين (ساري):' : 'Total Debit:'}</span>
+                <span className="text-slate-400 block text-[10px] font-bold mb-0.5">{isAr ? 'إجمالي المدين' : 'Total Debit'}</span>
                 <span className="font-mono font-black text-slate-900 text-xs md:text-sm">
                   {journalFilteredTotals.debit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'}
                 </span>
               </div>
               <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-                <span className="text-slate-400 block text-[10px] font-bold mb-0.5">{isAr ? 'إجمالي الدائن (ساري):' : 'Total Credit:'}</span>
+                <span className="text-slate-400 block text-[10px] font-bold mb-0.5">{isAr ? 'إجمالي الدائن' : 'Total Credit'}</span>
                 <span className="font-mono font-black text-slate-900 text-xs md:text-sm">
                   {journalFilteredTotals.credit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'}
                 </span>
               </div>
               <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-                <span className="text-slate-400 block text-[10px] font-bold mb-0.5">{isAr ? 'حالة التوازن الدفتري:' : 'Double-Entry Balance:'}</span>
+                <span className="text-slate-400 block text-[10px] font-bold mb-0.5">{isAr ? 'التوازن' : 'Balance'}</span>
                 {journalFilteredTotals.isBalanced ? (
-                  <span className="text-emerald-700 font-extrabold flex items-center gap-1 text-[11px] pt-0.5">
+                  <span
+                    className="text-emerald-700 font-extrabold flex items-center gap-1 text-[11px] pt-0.5"
+                    title={isAr ? 'الفرق 0.00 ج.م' : 'Variance 0.00 EGP'}
+                  >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'متزن 100% (الفرق 0.00)' : 'Balanced 100%'}</span>
+                    <span>{isAr ? 'متزن' : 'Balanced'}</span>
                   </span>
                 ) : (
                   <span className="text-rose-700 font-extrabold flex items-center gap-1 text-[11px] pt-0.5">
                     <AlertTriangle className="h-3.5 w-3.5" />
-                    <span>{isAr ? `فرق: ${journalFilteredTotals.diff.toLocaleString()} ج.م` : `Variance: ${journalFilteredTotals.diff}`}</span>
+                    <span>{isAr ? `فرق: ${journalFilteredTotals.diff.toLocaleString()}` : `Diff: ${journalFilteredTotals.diff}`}</span>
                   </span>
                 )}
               </div>
               <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-                <span className="text-slate-400 block text-[10px] font-bold mb-0.5">{isAr ? 'عدد القيود المعروضة:' : 'Entries Count:'}</span>
+                <span className="text-slate-400 block text-[10px] font-bold mb-0.5">{isAr ? 'القيود' : 'Entries'}</span>
                 <span className="font-mono font-bold text-slate-800 text-xs md:text-sm block pt-0.5">
-                  {filteredJournalList.length} {isAr ? 'قيد' : 'Entries'}
+                  {filteredJournalList.length}
                 </span>
               </div>
             </div>
@@ -3498,23 +3521,22 @@ export default function ChartOfAccountsMaster({
               <table className="w-full text-xs text-start">
                 <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0 border-b border-slate-200 z-10">
                   <tr>
-                    <th className="py-2.5 px-3 text-start">{isAr ? 'رقم القيد / السند' : 'Entry / Voucher ID'}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? 'المصدر والنوع' : 'Source & Type'}</th>
-                    <th className="py-2.5 px-3 text-center">{isAr ? 'المستندات والمرفقات' : 'Documents & Attachments'}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? 'المرجع والطرف المقابل' : 'Reference & Counterparty'}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? 'البيان والملاحظات' : 'Description'}</th>
-                    <th className="py-2.5 px-3 text-end">{isAr ? 'مدين (ج.م)' : 'Debit (EGP)'}</th>
-                    <th className="py-2.5 px-3 text-end">{isAr ? 'دائن (ج.م)' : 'Credit (EGP)'}</th>
-                    <th className="py-2.5 px-3 text-center">{isAr ? 'التفاصيل' : 'Details'}</th>
-                    <th className="py-2.5 px-3 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
+                    <th className="py-2.5 px-3 text-start">{isAr ? 'التاريخ / القيد' : 'Date / Entry'}</th>
+                    <th className="py-2.5 px-3 text-start">{isAr ? 'المصدر' : 'Source'}</th>
+                    <th className="py-2.5 px-3 text-center">{isAr ? 'المستندات' : 'Docs'}</th>
+                    <th className="py-2.5 px-3 text-start">{isAr ? 'الطرف المقابل' : 'Counterparty'}</th>
+                    <th className="py-2.5 px-3 text-start">{isAr ? 'البيان' : 'Description'}</th>
+                    <th className="py-2.5 px-3 text-end">{isAr ? 'مدين' : 'Debit'}</th>
+                    <th className="py-2.5 px-3 text-end">{isAr ? 'دائن' : 'Credit'}</th>
+                    <th className="py-2.5 px-3 text-center">{isAr ? 'الأطراف' : 'Legs'}</th>
+                    <th className="py-2.5 px-3 text-center">{isAr ? 'إجراء' : 'Action'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredJournalList.length === 0 ? (
                     <tr>
-                      <td colSpan="10" className="py-12 text-center text-slate-400 font-bold">
-                        {isAr ? 'لا توجد قيود يومية مطابقة لمعايير البحث والتصفية المحددة' : 'No journal entries match the specified filters'}
+                      <td colSpan="9" className="py-12 text-center text-slate-400 font-bold">
+                        {isAr ? 'لا توجد قيود مطابقة' : 'No matching entries'}
                       </td>
                     </tr>
                   ) : (
@@ -3527,34 +3549,38 @@ export default function ChartOfAccountsMaster({
                       return (
                         <React.Fragment key={entry.id}>
                           <tr className={`hover:bg-slate-50 transition ${isReversed ? 'opacity-60 bg-rose-50/20' : ''}`}>
-                            <td className="py-2.5 px-3 font-mono font-bold text-slate-900">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span>{entry.entryNumber || entry.id}</span>
-                                {isReversed && (
-                                  <span className="px-1.5 py-0.2 rounded text-[10px] bg-rose-100 text-rose-800 font-bold">
-                                    {isAr ? 'ملغي' : 'Reversed'}
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <div className="space-y-0.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono font-extrabold text-slate-900 text-xs">
+                                    {entry.entryDate || entry.createdAt?.slice(0, 10) || '-'}
                                   </span>
-                                )}
-                                {activeLedgerMode === LEDGER_MODES.MASTER && !isTransactionTaxOfficial(entry) && (
-                                  <span
-                                    className="px-1.5 py-0.2 rounded text-[10px] bg-slate-100 text-slate-600 border border-slate-300 font-bold"
-                                    title={isAr ? 'قيد تشغيلي' : 'Operational entry'}
-                                  >
-                                    {isAr ? 'تشغيلي' : 'Ops'}
-                                  </span>
-                                )}
+                                  {isReversed && (
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] bg-rose-100 text-rose-800 font-bold">
+                                      {isAr ? 'معكوس' : 'Rev'}
+                                    </span>
+                                  )}
+                                  {activeLedgerMode === LEDGER_MODES.MASTER && !isTransactionTaxOfficial(entry) && (
+                                    <span
+                                      className="px-1.5 py-0.2 rounded text-[9px] bg-slate-100 text-slate-600 border border-slate-300 font-bold"
+                                      title={isAr ? 'قيد تشغيلي' : 'Operational entry'}
+                                    >
+                                      {isAr ? 'تشغيلي' : 'Ops'}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <CopyableCode code={entry.entryNumber || entry.id} />
+                                  {hasPeriodOverride(entry.physicalDate || entry.rawTx?.date || '', entry.accountingMonth || entry.rawTx?.accountingMonth || '') && (
+                                    <span
+                                      className="inline-block px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                      title={isAr ? `تاريخ الدفع الفعلي: ${entry.physicalDate || entry.rawTx?.date}` : `Physical Date: ${entry.physicalDate || entry.rawTx?.date}`}
+                                    >
+                                      {isAr ? `مُرحّل (${entry.accountingMonth || entry.rawTx?.accountingMonth})` : `Shifted (${entry.accountingMonth || entry.rawTx?.accountingMonth})`}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                            </td>
-                            <td className="py-2.5 px-3 text-slate-500 font-mono text-[11px] whitespace-nowrap">
-                              <div>{entry.entryDate || entry.createdAt?.slice(0, 10)}</div>
-                              {hasPeriodOverride(entry.physicalDate || entry.rawTx?.date || '', entry.accountingMonth || entry.rawTx?.accountingMonth || '') && (
-                                <span
-                                  className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200"
-                                  title={isAr ? `تاريخ الدفع الفعلي: ${entry.physicalDate || entry.rawTx?.date}` : `Physical Date: ${entry.physicalDate || entry.rawTx?.date}`}
-                                >
-                                  {isAr ? `مُرحّل (${entry.accountingMonth || entry.rawTx?.accountingMonth})` : `Shifted (${entry.accountingMonth || entry.rawTx?.accountingMonth})`}
-                                </span>
-                              )}
                             </td>
                             <td className="py-2.5 px-3">
                               <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
@@ -3595,7 +3621,7 @@ export default function ChartOfAccountsMaster({
                                     ) : (
                                       <>
                                         <Printer className="h-3 w-3 text-slate-500 group-hover:scale-110 transition-transform" />
-                                        <span>{isAr ? 'إذن معتمد' : 'Slips'}</span>
+                                        <span>{isAr ? 'مستند' : 'Slips'}</span>
                                       </>
                                     )}
                                   </button>
@@ -3627,8 +3653,9 @@ export default function ChartOfAccountsMaster({
                                   type="button"
                                   onClick={() => setExpandedJournalEntries((prev) => ({ ...prev, [entry.id]: !prev[entry.id] }))}
                                   className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold transition cursor-pointer"
+                                  title={isAr ? 'عرض أو إخفاء أطراف القيد' : 'Toggle journal entry legs'}
                                 >
-                                  {isExpanded ? (isAr ? 'إخفاء ▲' : 'Hide ▲') : (isAr ? `أطراف القيد (${entry.lines.length}) ▼` : `Legs (${entry.lines.length}) ▼`)}
+                                  {isExpanded ? (isAr ? 'إخفاء' : 'Hide') : `${entry.lines.length} ${isAr ? 'أطراف' : 'legs'}`}
                                 </button>
                               )}
                             </td>
@@ -3658,7 +3685,7 @@ export default function ChartOfAccountsMaster({
                           {/* Multi-Leg Journal Details Breakdown */}
                           {isExpanded && entry.lines && (
                             <tr className="bg-slate-50/70 border-b border-slate-200">
-                              <td colSpan="10" className="p-3">
+                              <td colSpan="9" className="p-3">
                                 <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-3">
                                   {isReversed && (
                                     <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between flex-wrap gap-2">
@@ -3677,19 +3704,19 @@ export default function ChartOfAccountsMaster({
                                     </div>
                                   )}
                                   <div className="flex items-center justify-between text-[11px] font-black text-slate-700 pb-1.5 border-b border-slate-100">
-                                    <span>{isAr ? 'تفاصيل أطراف القيد المحاسبي المزدوج:' : 'Double-Entry Legs Breakdown:'}</span>
+                                    <span>{isAr ? 'أطراف القيد:' : 'Entry Legs:'}</span>
                                     <span className="text-emerald-700">
-                                      {isAr ? 'القيد متزن دفترياً ✓' : 'Balanced Double-Entry ✓'}
+                                      {isAr ? 'متزن' : 'Balanced'}
                                     </span>
                                   </div>
                                   <table className="w-full text-[11px] text-start">
                                     <thead>
                                       <tr className="text-slate-400 font-bold border-b border-slate-100">
-                                        <th className="py-1 px-2 text-start">{isAr ? 'كود الحساب' : 'Account'}</th>
-                                        <th className="py-1 px-2 text-start">{isAr ? 'اسم الحساب المحاسبي' : 'Account Name'}</th>
-                                        <th className="py-1 px-2 text-start">{isAr ? 'الأستاذ المساعد / البيان' : 'Sub-Ledger / Notes'}</th>
-                                        <th className="py-1 px-2 text-end text-emerald-700">{isAr ? 'مدين (ج.م)' : 'Debit'}</th>
-                                        <th className="py-1 px-2 text-end text-indigo-700">{isAr ? 'دائن (ج.م)' : 'Credit'}</th>
+                                        <th className="py-1 px-2 text-start">{isAr ? 'الكود' : 'Code'}</th>
+                                        <th className="py-1 px-2 text-start">{isAr ? 'الحساب' : 'Account'}</th>
+                                        <th className="py-1 px-2 text-start">{isAr ? 'المساعد / البيان' : 'Sub-Ledger / Notes'}</th>
+                                        <th className="py-1 px-2 text-end text-emerald-700">{isAr ? 'مدين' : 'Debit'}</th>
+                                        <th className="py-1 px-2 text-end text-indigo-700">{isAr ? 'دائن' : 'Credit'}</th>
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-50 font-mono">
@@ -3837,10 +3864,13 @@ export default function ChartOfAccountsMaster({
                           {isAr ? popRow.nameAr : (popRow.nameEn || popRow.nameAr)}
                         </span>
                       </div>
-                      <span className="text-[10px] text-slate-500 font-medium block">
+                      <span
+                        className="text-[10px] text-slate-500 font-medium block"
+                        title={isAr ? 'اضغط على أي صف لعرض الحركات التفصيلية' : 'Click any row for detailed transactions'}
+                      >
                         {isAr
-                          ? `${popRow.subledgerCount} حساب فرعي مساعد • اضغط لعرض الحركات التفصيلية`
-                          : `${popRow.subledgerCount} sub-ledger(s) • Click any row for detailed transactions`}
+                          ? `${popRow.subledgerCount} حساب مساعد`
+                          : `${popRow.subledgerCount} sub-ledger(s)`}
                       </span>
                     </div>
                   </div>
@@ -3913,7 +3943,7 @@ export default function ChartOfAccountsMaster({
                               {sub.netBalance.toLocaleString()} ج.م
                             </span>
                             <span className="text-[10px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
-                              <span>{isAr ? 'تفاصيل الحركات' : 'Transactions'}</span>
+                              <span>{isAr ? 'الحركات' : 'Txns'}</span>
                               <ExternalLink className="h-2.5 w-2.5" />
                             </span>
                           </div>
@@ -3936,7 +3966,7 @@ export default function ChartOfAccountsMaster({
                     onClick={() => openSubledgerEntityModal(null)}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-sky-700 font-extrabold text-[10px] transition cursor-pointer"
                   >
-                    <span>{isAr ? 'فتح القائمة الكاملة' : 'Full List'}</span>
+                    <span>{isAr ? 'القائمة الكاملة' : 'Full List'}</span>
                     <ExternalLink className="h-2.5 w-2.5" />
                   </button>
                 </div>
@@ -3960,30 +3990,37 @@ export default function ChartOfAccountsMaster({
               <Scale className={`h-5 w-5 ${trialBalanceData.isBalanced ? 'text-emerald-600' : 'text-rose-600'}`} />
               <div>
                 <div className="flex items-center gap-2">
-                  <h4 className="font-extrabold text-sm">
-                    {isAr ? 'ميزان المراجعة بالأرصدة والمجاميع (Trial Balance)' : 'Trial Balance Report'}
+                  <h4
+                    className="font-extrabold text-sm"
+                    title={
+                      trialBalanceData.isBalanced
+                        ? (isAr ? 'ميزان المراجعة متطابق ومتزن دفترياً: إجمالي المدين = إجمالي الدائن' : 'Trial balance perfectly balanced: Total Debits == Total Credits')
+                        : (isAr ? `يوجد عدم اتزان بمقدار ${Math.abs(trialBalanceData.totalDebits - trialBalanceData.totalCredits).toLocaleString()} ج.م` : 'Variance detected between debits and credits')
+                    }
+                  >
+                    {isAr ? 'ميزان المراجعة' : 'Trial Balance'}
                   </h4>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-white/80 border border-slate-200 text-slate-700">
-                    {isAr ? `${trialBalanceData.filteredCount} من ${trialBalanceData.allAccountsCount} حساب` : `${trialBalanceData.filteredCount} of ${trialBalanceData.allAccountsCount} accounts`}
+                    {isAr ? `${trialBalanceData.filteredCount} / ${trialBalanceData.allAccountsCount}` : `${trialBalanceData.filteredCount} / ${trialBalanceData.allAccountsCount}`}
                   </span>
                 </div>
-                <p className="text-[11px] opacity-80 mt-0.5">
+                <p className="text-[11px] opacity-80 mt-0.5 font-bold">
                   {trialBalanceData.isBalanced
-                    ? (isAr ? 'ميزان المراجعة متطابق ومتزن دفترياً: إجمالي المدين = إجمالي الدائن ✓' : 'Trial balance perfectly balanced: Total Debits == Total Credits ✓')
-                    : (isAr ? `يوجد عدم اتزان بمقدار ${Math.abs(trialBalanceData.totalDebits - trialBalanceData.totalCredits).toLocaleString()} ج.م` : 'Variance detected between debits and credits')}
+                    ? (isAr ? 'متزن دفترياً' : 'Balanced')
+                    : (isAr ? `فرق: ${Math.abs(trialBalanceData.totalDebits - trialBalanceData.totalCredits).toLocaleString()} ج.م` : `Diff: ${Math.abs(trialBalanceData.totalDebits - trialBalanceData.totalCredits).toLocaleString()}`)}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-4 text-xs font-mono font-bold flex-wrap">
               <div>
-                <span className="block text-[10px] text-slate-500 font-sans">{isAr ? 'إجمالي المدين:' : 'Total Debits:'}</span>
+                <span className="block text-[10px] text-slate-500 font-sans">{isAr ? 'مدين:' : 'Debits:'}</span>
                 <span className="text-emerald-700 font-black text-sm">
                   {(trialBalanceData.isDateFiltered ? trialBalanceData.totalPeriodDebits : trialBalanceData.totalDebits).toLocaleString()} ج.م
                 </span>
               </div>
               <div>
-                <span className="block text-[10px] text-slate-500 font-sans">{isAr ? 'إجمالي الدائن:' : 'Total Credits:'}</span>
+                <span className="block text-[10px] text-slate-500 font-sans">{isAr ? 'دائن:' : 'Credits:'}</span>
                 <span className="text-indigo-700 font-black text-sm">
                   {(trialBalanceData.isDateFiltered ? trialBalanceData.totalPeriodCredits : trialBalanceData.totalCredits).toLocaleString()} ج.م
                 </span>
@@ -3992,10 +4029,11 @@ export default function ChartOfAccountsMaster({
                 <button
                   type="button"
                   onClick={() => setIsDiagnosticModalOpen(true)}
+                  title={isAr ? 'تشخيص وتحليل سبب الفرق في ميزان المراجعة' : 'Diagnose trial balance imbalance'}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition shadow-sm cursor-pointer font-sans animate-pulse"
                 >
                   <AlertTriangle className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'تشخيص وتحليل سبب الفرق' : 'Diagnose Imbalance'}</span>
+                  <span>{isAr ? 'تشخيص الفرق' : 'Diagnose'}</span>
                 </button>
               )}
               <button
@@ -4005,15 +4043,16 @@ export default function ChartOfAccountsMaster({
                 title={isAr ? 'فحص تدقيق سلامة واتزان ميزان المراجعة' : 'Audit balance health'}
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
-                <span>{isAr ? 'فاحص الاتزان' : 'Audit Health'}</span>
+                <span>{isAr ? 'فاحص الاتزان' : 'Audit'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedTrialBalanceForPrint(trialBalanceData)}
+                title={isAr ? 'طباعة ميزان المراجعة A4' : 'Print Trial Balance A4'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-2xs cursor-pointer font-sans active:scale-95"
               >
                 <Printer className="h-3.5 w-3.5" />
-                <span>{isAr ? 'طباعة الميزان (A4)' : 'Print (A4)'}</span>
+                <span>{isAr ? 'طباعة A4' : 'Print A4'}</span>
               </button>
             </div>
           </div>
@@ -4022,19 +4061,19 @@ export default function ChartOfAccountsMaster({
           <div>
             <FolderTabs
               size="sm"
-              ariaLabel={isAr ? 'طريقة عرض ميزان المراجعة' : 'Trial Balance View Mode'}
+              ariaLabel={isAr ? 'عرض ميزان المراجعة' : 'Trial Balance View'}
               activeId={tbViewMode}
               onChange={setTbViewMode}
               tabs={[
                 {
                   id: 'hierarchy',
                   icon: FolderTree,
-                  label: isAr ? 'عرض شجري تجميعي (Rollup)' : 'Tree Rollup',
+                  label: isAr ? 'شجري تجميعي' : 'Tree Rollup',
                 },
                 {
                   id: 'flat',
                   icon: FileSpreadsheet,
-                  label: isAr ? 'عرض تحليلي (Flat)' : 'Flat',
+                  label: isAr ? 'تحليلي' : 'Flat',
                 },
               ]}
             />
@@ -4042,10 +4081,10 @@ export default function ChartOfAccountsMaster({
             <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-3 relative z-10">
               <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
                 <div className="flex items-center gap-2 text-slate-700 font-extrabold">
-                  <span>{isAr ? 'ميزان المراجعة التفصيلي' : 'Trial Balance'}</span>
+                  <span>{isAr ? 'ميزان المراجعة' : 'Trial Balance'}</span>
                   {hasActiveTbFilters && (
                     <span className="px-2 py-0.2 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800">
-                      {isAr ? 'فلاتر مخصصة مفعلة' : 'Filters Active'}
+                      {isAr ? 'فلاتر مفعلة' : 'Filtered'}
                     </span>
                   )}
                 </div>
@@ -4059,7 +4098,7 @@ export default function ChartOfAccountsMaster({
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition cursor-pointer"
                       >
                         <ChevronsUpDown className="h-3 w-3" />
-                        <span>{isAr ? 'توسيع الكل' : 'Expand All'}</span>
+                        <span>{isAr ? 'توسيع' : 'Expand'}</span>
                       </button>
                       <button
                         type="button"
@@ -4068,7 +4107,7 @@ export default function ChartOfAccountsMaster({
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
                       >
                         <ChevronsDownUp className="h-3 w-3" />
-                        <span>{isAr ? 'طي الكل' : 'Collapse All'}</span>
+                        <span>{isAr ? 'طي' : 'Collapse'}</span>
                       </button>
                     </div>
                   )}
@@ -4110,7 +4149,7 @@ export default function ChartOfAccountsMaster({
               {/* 1. Search Code/Name */}
               <div className="lg:col-span-2">
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'بحث بالكود أو الاسم:' : 'Search Code or Name:'}
+                  {isAr ? 'بحث' : 'Search'}
                 </label>
                 <div className="relative">
                   <Search className="h-3.5 w-3.5 text-slate-400 absolute start-2.5 top-2.5" />
@@ -4118,7 +4157,7 @@ export default function ChartOfAccountsMaster({
                     type="text"
                     value={tbSearchTerm}
                     onChange={(e) => setTbSearchTerm(e.target.value)}
-                    placeholder={isAr ? 'ابحث بكود الحساب أو اسمه...' : 'Search by code or name...'}
+                    placeholder={isAr ? 'كود أو اسم الحساب...' : 'Code or name...'}
                     className="w-full ps-8 pe-7 py-1.5 border border-slate-300 rounded-xl font-bold text-xs bg-slate-50/50 focus:bg-white focus:ring-1 focus:ring-indigo-600 focus:outline-none"
                   />
                   {tbSearchTerm && (
@@ -4136,67 +4175,67 @@ export default function ChartOfAccountsMaster({
               {/* 2. Account Level Filter */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'المستوى المحاسبي:' : 'Account Level:'}
+                  {isAr ? 'المستوى' : 'Level'}
                 </label>
                 <select
                   value={tbLevelFilter}
                   onChange={(e) => setTbLevelFilter(e.target.value)}
                   className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl font-bold text-xs bg-white focus:ring-1 focus:ring-indigo-600 focus:outline-none cursor-pointer"
                 >
-                  <option value="all">{isAr ? 'كافة المستويات (All)' : 'All Levels'}</option>
-                  <option value="1">{isAr ? 'المستوى 1 (رئيسي كبرى)' : 'Level 1 (Major Class)'}</option>
-                  <option value="2">{isAr ? 'المستوى 2 (مجموعات عامة)' : 'Level 2 (General Group)'}</option>
-                  <option value="3">{isAr ? 'المستوى 3 (حسابات فرعية)' : 'Level 3 (Control Acc)'}</option>
-                  <option value="4">{isAr ? 'المستوى 4 (حسابات الحركة)' : 'Level 4 (Posting Acc)'}</option>
+                  <option value="all">{isAr ? 'الكل' : 'All'}</option>
+                  <option value="1">{isAr ? 'مستوى 1' : 'Level 1'}</option>
+                  <option value="2">{isAr ? 'مستوى 2' : 'Level 2'}</option>
+                  <option value="3">{isAr ? 'مستوى 3' : 'Level 3'}</option>
+                  <option value="4">{isAr ? 'مستوى 4' : 'Level 4'}</option>
                 </select>
               </div>
 
               {/* 3. Statement Filter */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'القائمة المالية:' : 'Financial Statement:'}
+                  {isAr ? 'القائمة' : 'Statement'}
                 </label>
                 <select
                   value={tbStatementFilter}
                   onChange={(e) => setTbStatementFilter(e.target.value)}
                   className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl font-bold text-xs bg-white focus:ring-1 focus:ring-indigo-600 focus:outline-none cursor-pointer"
                 >
-                  <option value="all">{isAr ? 'كافة القوائم (All)' : 'All Statements'}</option>
-                  <option value="balance_sheet">{isAr ? 'المركز المالي (BS)' : 'Balance Sheet'}</option>
-                  <option value="income_statement">{isAr ? 'قائمة الدخل (P&L)' : 'Income Statement'}</option>
+                  <option value="all">{isAr ? 'الكل' : 'All'}</option>
+                  <option value="balance_sheet">{isAr ? 'المركز المالي' : 'Balance Sheet'}</option>
+                  <option value="income_statement">{isAr ? 'قائمة الدخل' : 'Income Statement'}</option>
                 </select>
               </div>
 
               {/* 4. Balance & Activity Filter */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'حالة الرصيد والحركة:' : 'Balance & Activity:'}
+                  {isAr ? 'الرصيد' : 'Balance'}
                 </label>
                 <select
                   value={tbBalanceFilter}
                   onChange={(e) => setTbBalanceFilter(e.target.value)}
                   className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl font-bold text-xs bg-white focus:ring-1 focus:ring-indigo-600 focus:outline-none cursor-pointer"
                 >
-                  <option value="all">{isAr ? 'كافة الحسابات' : 'All Accounts'}</option>
-                  <option value="with_movement">{isAr ? 'حسابات بها حركة (> 0)' : 'With Movement (> 0)'}</option>
-                  <option value="non_zero">{isAr ? 'أرصدة غير صفرية فقط' : 'Non-Zero Balance'}</option>
-                  <option value="zero_only">{isAr ? 'أرصدة صفرية فقط' : 'Zero Balance Only'}</option>
-                  <option value="debit_only">{isAr ? 'أرصدة مدينة فقط' : 'Debit Balances Only'}</option>
-                  <option value="credit_only">{isAr ? 'أرصدة دائنة فقط' : 'Credit Balances Only'}</option>
+                  <option value="all">{isAr ? 'الكل' : 'All'}</option>
+                  <option value="with_movement">{isAr ? 'بها حركة' : 'With Movement'}</option>
+                  <option value="non_zero">{isAr ? 'غير صفري' : 'Non-Zero'}</option>
+                  <option value="zero_only">{isAr ? 'صفري فقط' : 'Zero Only'}</option>
+                  <option value="debit_only">{isAr ? 'مدين فقط' : 'Debit Only'}</option>
+                  <option value="credit_only">{isAr ? 'دائن فقط' : 'Credit Only'}</option>
                 </select>
               </div>
 
               {/* 5. Cost Center Filter */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'مركز التكلفة:' : 'Cost Center:'}
+                  {isAr ? 'مركز التكلفة' : 'Cost Center'}
                 </label>
                 <select
                   value={tbCostCenterFilter}
                   onChange={(e) => setTbCostCenterFilter(e.target.value)}
                   className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl font-bold text-xs bg-white focus:ring-1 focus:ring-indigo-600 focus:outline-none cursor-pointer"
                 >
-                  <option value="all">{isAr ? 'كافة مراكز التكلفة' : 'All Cost Centers'}</option>
+                  <option value="all">{isAr ? 'الكل' : 'All'}</option>
                   {availableCostCenters.map((cc) => (
                     <option key={cc.id} value={cc.id}>
                       {isAr ? (cc.nameAr || cc.id) : (cc.nameEn || cc.nameAr || cc.id)}
@@ -4211,15 +4250,15 @@ export default function ChartOfAccountsMaster({
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-[11px] font-bold text-slate-500 flex items-center gap-1">
                   <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                  <span>{isAr ? 'الفترة المالية:' : 'Period:'}</span>
+                  <span>{isAr ? 'الفترة:' : 'Period:'}</span>
                 </span>
                 {[
-                  { id: 'all_time', labelAr: 'كافة الفترات (الكل)', labelEn: 'All Time' },
+                  { id: 'all_time', labelAr: 'الكل', labelEn: 'All Time' },
                   { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
-                  { id: 'this_month', labelAr: 'هذا الشهر', labelEn: 'This Month' },
-                  { id: 'this_quarter', labelAr: 'الربع الحالي', labelEn: 'This Quarter' },
-                  { id: 'this_year', labelAr: 'العام الحالي', labelEn: 'This Year' },
-                  { id: 'custom', labelAr: 'فترة مخصصة...', labelEn: 'Custom...' }
+                  { id: 'this_month', labelAr: 'الشهر', labelEn: 'Month' },
+                  { id: 'this_quarter', labelAr: 'الربع', labelEn: 'Quarter' },
+                  { id: 'this_year', labelAr: 'العام', labelEn: 'Year' },
+                  { id: 'custom', labelAr: 'مخصص', labelEn: 'Custom' }
                 ].map((p) => (
                   <button
                     key={p.id}
@@ -4278,39 +4317,37 @@ export default function ChartOfAccountsMaster({
                 <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0 border-b border-slate-200 z-10">
                   {trialBalanceData.isDateFiltered ? (
                     <tr>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'كود الحساب' : 'Account Code'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'اسم الحساب المحاسبي' : 'Account Name'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'الحساب / الكود' : 'Account / Code'}</th>
                       <th className="py-2.5 px-2 text-center">{isAr ? 'القائمة' : 'Statement'}</th>
                       <th className="py-2.5 px-2 text-center">{isAr ? 'الطبيعة' : 'Nature'}</th>
-                      <th className="py-2.5 px-3 text-end text-slate-600">{isAr ? 'رصيد افتتاحي' : 'Opening'}</th>
-                      <th className="py-2.5 px-3 text-end text-emerald-800">{isAr ? 'مدين الفترة' : 'Period Debit'}</th>
-                      <th className="py-2.5 px-3 text-end text-indigo-800">{isAr ? 'دائن الفترة' : 'Period Credit'}</th>
-                      <th className="py-2.5 px-3 text-end">{isAr ? 'صافي رصيد الإقفال' : 'Ending Net Balance'}</th>
+                      <th className="py-2.5 px-3 text-end text-slate-600">{isAr ? 'افتتاحي' : 'Opening'}</th>
+                      <th className="py-2.5 px-3 text-end text-emerald-800">{isAr ? 'مدين الفترة' : 'Period Dr'}</th>
+                      <th className="py-2.5 px-3 text-end text-indigo-800">{isAr ? 'دائن الفترة' : 'Period Cr'}</th>
+                      <th className="py-2.5 px-3 text-end">{isAr ? 'الإقفال' : 'Ending'}</th>
                     </tr>
                   ) : (
                     <tr>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'كود الحساب' : 'Account Code'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'اسم الحساب المحاسبي' : 'Account Name'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'الحساب / الكود' : 'Account / Code'}</th>
                       <th className="py-2.5 px-3 text-start">{isAr ? 'القائمة' : 'Statement'}</th>
                       <th className="py-2.5 px-3 text-start">{isAr ? 'الطبيعة' : 'Nature'}</th>
-                      <th className="py-2.5 px-3 text-end text-emerald-800">{isAr ? 'حركات مدينة (ج.م)' : 'Debit Movements'}</th>
-                      <th className="py-2.5 px-3 text-end text-indigo-800">{isAr ? 'حركات دائنة (ج.م)' : 'Credit Movements'}</th>
-                      <th className="py-2.5 px-3 text-end">{isAr ? 'صافي الرصيد الدفتري' : 'Net Book Balance'}</th>
+                      <th className="py-2.5 px-3 text-end text-emerald-800">{isAr ? 'مدين' : 'Debit'}</th>
+                      <th className="py-2.5 px-3 text-end text-indigo-800">{isAr ? 'دائن' : 'Credit'}</th>
+                      <th className="py-2.5 px-3 text-end">{isAr ? 'الرصيد' : 'Balance'}</th>
                     </tr>
                   )}
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-mono">
                   {trialBalanceData.rows.length === 0 ? (
                     <tr>
-                      <td colSpan={trialBalanceData.isDateFiltered ? 8 : 7} className="py-8 text-center text-slate-400 font-sans">
+                      <td colSpan={trialBalanceData.isDateFiltered ? 7 : 6} className="py-8 text-center text-slate-400 font-sans">
                         <FolderTree className="h-8 w-8 mx-auto text-slate-300 mb-2" />
-                        <p>{isAr ? 'لا توجد حسابات تطابق معايير الفلترة الحالية' : 'No accounts match the current filter criteria'}</p>
+                        <p>{isAr ? 'لا توجد حسابات مطابقة' : 'No matching accounts'}</p>
                         <button
                           type="button"
                           onClick={handleResetTbFilters}
                           className="mt-2 text-indigo-600 font-bold hover:underline"
                         >
-                          {isAr ? 'إعادة ضبط الفلاتر' : 'Reset filters'}
+                          {isAr ? 'إعادة ضبط' : 'Reset'}
                         </button>
                       </td>
                     </tr>
@@ -4357,13 +4394,13 @@ export default function ChartOfAccountsMaster({
                           key={row.code}
                           className={`bg-white transition hover:bg-slate-50/80 ${borderTopClass}`}
                         >
-                          <td className="py-2 px-3 whitespace-nowrap">
+                          <td className="py-2 px-3 font-sans">
                             <div
-                              className="flex items-center gap-1.5"
+                              className="flex items-start gap-1.5"
                               style={{ [isAr ? 'paddingRight' : 'paddingLeft']: `${indentPx}px` }}
                             >
                               {isHierarchy && isParentWithChildren ? (
-                                <>
+                                <div className="flex items-center gap-1 shrink-0 pt-0.5">
                                   {!isL1 && (
                                     <span className="text-slate-300 font-mono text-xs select-none">├──</span>
                                   )}
@@ -4392,88 +4429,78 @@ export default function ChartOfAccountsMaster({
                                       <FolderOpen className={isL1 ? 'h-4 w-4 text-indigo-700' : 'h-3.5 w-3.5 text-indigo-600'} />
                                     )}
                                   </button>
-                                </>
+                                </div>
                               ) : isHierarchy ? (
-                                <>
+                                <div className="flex items-center gap-1 shrink-0 pt-1.5">
                                   {!isL1 && (
                                     <span className="text-slate-300 font-mono text-xs select-none">└──</span>
                                   )}
                                   <span className="h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0 mx-1" />
-                                </>
+                                </div>
                               ) : null}
-                              <span
-                                onClick={() => {
-                                  if (isHierarchy && isParentWithChildren) handleToggleTbNode(row.code);
-                                }}
-                                className={`${fontClass} ${isHierarchy && isParentWithChildren ? 'cursor-pointer hover:text-indigo-700' : ''}`}
-                              >
-                                {row.code}
-                              </span>
-                              <span
-                                className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
-                                  isL1
-                                    ? 'bg-slate-100 text-slate-800 border border-slate-300'
-                                    : isL2
-                                    ? 'bg-slate-100 text-slate-700 border border-slate-200'
-                                    : isL3
-                                    ? 'bg-slate-50 text-slate-600 border border-slate-200'
-                                    : 'bg-slate-50 text-slate-400 border border-slate-100'
-                                }`}
-                                title={isAr ? `مستوى الحساب: L${levelNum}` : `Account Level: L${levelNum}`}
-                              >
-                                L{levelNum}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-2 px-3 font-sans">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span
-                                onClick={() => {
-                                  if (isHierarchy && isParentWithChildren) handleToggleTbNode(row.code);
-                                }}
-                                className={`${fontClass} ${isHierarchy && isParentWithChildren ? 'cursor-pointer hover:text-indigo-700' : ''}`}
-                              >
-                                {row.nameAr}
-                              </span>
-                              {isParentWithChildren && (
-                                <span className="text-[10px] text-slate-400 font-sans font-medium">
-                                  ({isAr ? `تجميعي: ${row.childrenCount} فرعي` : `Rollup: ${row.childrenCount}`})
-                                </span>
-                              )}
-                              {!isParentWithChildren && row.subledgerCount > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const rect = e.currentTarget.getBoundingClientRect();
-                                    setTbSubledgerPopover((prev) =>
-                                      prev?.accountCode === row.code
-                                        ? null
-                                        : { accountCode: row.code, rect, search: '' }
-                                    );
-                                  }}
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
-                                    tbSubledgerPopover?.accountCode === row.code
-                                      ? 'bg-sky-100 text-sky-900 border-sky-300 shadow-2xs ring-2 ring-sky-200/70'
-                                      : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100 hover:border-sky-300'
-                                  }`}
-                                  title={
-                                    isAr
-                                      ? 'عرض أرصدة الحسابات الفرعية المساعدة والتنقل لكشف حركاتها'
-                                      : 'Inspect subledger net balances & open detailed transactions'
-                                  }
-                                >
-                                  <Users className="h-3 w-3 text-sky-600 shrink-0" />
-                                  <span className="font-mono font-black">{row.subledgerCount}</span>
-                                  <span>
-                                    {isAr
-                                      ? 'أستاذ مساعد'
-                                      : row.subledgerCount === 1
-                                      ? 'Sub-ledger'
-                                      : 'Sub-ledgers'}
+
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span
+                                    onClick={() => {
+                                      if (isHierarchy && isParentWithChildren) handleToggleTbNode(row.code);
+                                    }}
+                                    className={`${fontClass} ${isHierarchy && isParentWithChildren ? 'cursor-pointer hover:text-indigo-700' : ''}`}
+                                  >
+                                    {isAr ? row.nameAr : (row.nameEn || row.nameAr)}
                                   </span>
-                                </button>
-                              )}
+                                  {isParentWithChildren && (
+                                    <span className="text-[10px] text-slate-400 font-sans font-medium">
+                                      ({row.childrenCount})
+                                    </span>
+                                  )}
+                                  {!isParentWithChildren && row.subledgerCount > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const rect = e.currentTarget.getBoundingClientRect();
+                                        setTbSubledgerPopover((prev) =>
+                                          prev?.accountCode === row.code
+                                            ? null
+                                            : { accountCode: row.code, rect, search: '' }
+                                        );
+                                      }}
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                                        tbSubledgerPopover?.accountCode === row.code
+                                          ? 'bg-sky-100 text-sky-900 border-sky-300 shadow-2xs ring-2 ring-sky-200/70'
+                                          : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100 hover:border-sky-300'
+                                      }`}
+                                      title={
+                                        isAr
+                                          ? 'عرض أرصدة الحسابات الفرعية المساعدة والتنقل لكشف حركاتها'
+                                          : 'Inspect subledger net balances & open detailed transactions'
+                                      }
+                                    >
+                                      <Users className="h-3 w-3 text-sky-600 shrink-0" />
+                                      <span className="font-mono font-black">{row.subledgerCount}</span>
+                                      <span>{isAr ? 'مساعد' : 'Sub'}</span>
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <CopyableCode code={row.code} />
+                                  <span
+                                    className={`px-1.5 py-0.2 rounded text-[9px] font-bold font-mono ${
+                                      isL1
+                                        ? 'bg-slate-100 text-slate-800 border border-slate-300'
+                                        : isL2
+                                        ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                                        : isL3
+                                        ? 'bg-slate-50 text-slate-600 border border-slate-200'
+                                        : 'bg-slate-50 text-slate-400 border border-slate-100'
+                                    }`}
+                                    title={isAr ? `مستوى الحساب: L${levelNum}` : `Account Level: L${levelNum}`}
+                                  >
+                                    L{levelNum}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
                           </td>
                           <td className="py-2 px-2 text-center font-sans">
@@ -4529,8 +4556,8 @@ export default function ChartOfAccountsMaster({
                 <tfoot className="bg-slate-100 font-mono font-black border-t-2 border-slate-300 sticky bottom-0 z-10">
                   {trialBalanceData.isDateFiltered ? (
                     <tr>
-                      <td colSpan="4" className="py-2.5 px-3 text-slate-900 font-sans">
-                        {isAr ? 'إجمالي ميزان المراجعة العام (حسابات الحركة المستقلة):' : 'Grand Total (Posting Leaf Accounts):'}
+                      <td colSpan="3" className="py-2.5 px-3 text-slate-900 font-sans" title={isAr ? 'مجموع حسابات الحركة المستقلة فقط' : 'Posting leaf accounts only'}>
+                        {isAr ? 'الإجمالي' : 'Grand Total'}
                       </td>
                       <td className="py-2.5 px-3 text-end text-slate-700">
                         {(trialBalanceData.totalOpeningDebits - trialBalanceData.totalOpeningCredits).toLocaleString()} ج
@@ -4547,8 +4574,8 @@ export default function ChartOfAccountsMaster({
                     </tr>
                   ) : (
                     <tr>
-                      <td colSpan="4" className="py-2.5 px-3 text-slate-900 font-sans">
-                        {isAr ? 'إجمالي ميزان المراجعة العام (حسابات الحركة المستقلة):' : 'Grand Total (Posting Leaf Accounts):'}
+                      <td colSpan="3" className="py-2.5 px-3 text-slate-900 font-sans" title={isAr ? 'مجموع حسابات الحركة المستقلة فقط' : 'Posting leaf accounts only'}>
+                        {isAr ? 'الإجمالي' : 'Grand Total'}
                       </td>
                       <td className="py-2.5 px-3 text-end text-emerald-800 text-sm">
                         {trialBalanceData.totalDebits.toLocaleString()} ج.م
@@ -4628,10 +4655,13 @@ export default function ChartOfAccountsMaster({
                           {isAr ? popRow.nameAr : (popRow.nameEn || popRow.nameAr)}
                         </span>
                       </div>
-                      <span className="text-[10px] text-slate-500 font-medium block">
+                      <span
+                        className="text-[10px] text-slate-500 font-medium block"
+                        title={isAr ? 'اضغط على أي صف لعرض الحركات التفصيلية' : 'Click any row for detailed transactions'}
+                      >
                         {isAr
-                          ? `${popRow.subledgerCount} حساب فرعي مساعد • اضغط لعرض الحركات التفصيلية`
-                          : `${popRow.subledgerCount} sub-ledger(s) • Click any row for detailed transactions`}
+                          ? `${popRow.subledgerCount} حساب مساعد`
+                          : `${popRow.subledgerCount} sub-ledger(s)`}
                       </span>
                     </div>
                   </div>
@@ -4704,7 +4734,7 @@ export default function ChartOfAccountsMaster({
                               {sub.netBalance.toLocaleString()} ج.م
                             </span>
                             <span className="text-[10px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
-                              <span>{isAr ? 'تفاصيل الحركات' : 'Transactions'}</span>
+                              <span>{isAr ? 'الحركات' : 'Txns'}</span>
                               <ExternalLink className="h-2.5 w-2.5" />
                             </span>
                           </div>
@@ -4727,7 +4757,7 @@ export default function ChartOfAccountsMaster({
                     onClick={() => openSubledgerEntityModal(null)}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-sky-700 font-extrabold text-[10px] transition cursor-pointer"
                   >
-                    <span>{isAr ? 'فتح القائمة الكاملة' : 'Full List'}</span>
+                    <span>{isAr ? 'القائمة الكاملة' : 'Full List'}</span>
                     <ExternalLink className="h-2.5 w-2.5" />
                   </button>
                 </div>
@@ -4748,16 +4778,18 @@ export default function ChartOfAccountsMaster({
             <div className="space-y-1 max-w-2xl">
               <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/30">
                 <Link2 className="h-3.5 w-3.5" />
-                <span>{isAr ? 'ربط القوائم وحركات النظام بالأستاذ العام' : 'GL & Master Integration'}</span>
+                <span>{isAr ? 'تكامل الأستاذ' : 'GL Integration'}</span>
               </div>
-              <h3 className="text-lg font-black">
-                {isAr ? 'إعدادات ربط الحسابات العامة بالقوائم الرئيسية (GL & Master Mapping)' : 'General Ledger & Master Entity Mapping'}
+              <h3
+                className="text-lg font-black"
+                title={
+                  isAr
+                    ? 'تخصيص وربط كل قائمة رئيسية (الموردين، العملاء، عهد العاملين، الخزائن، البنوك، المخازن، والضرائب) بحساب الأستاذ العام المقابل لتوجيه القيود الآلية فورياً.'
+                    : 'Configure which General Ledger control accounts link to Master Registries and ERP automatic posting functions.'
+                }
+              >
+                {isAr ? 'ربط الحسابات العامة' : 'GL & Master Mapping'}
               </h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                {isAr
-                  ? 'بصفتك مسؤولاً عاماً، يمكنك هنا تخصيص وربط كل قائمة رئيسية (الموردين، العملاء، عهد العاملين، الخزائن، البنوك، المخازن، والضرائب) بحساب الأستاذ العام المقابل لها في شجرة الحسابات. هذا الربط يوجه قيود اليومية الآلية لتغذية القوائم والأستاذ المساعد فورياً.'
-                  : 'Configure which General Ledger control accounts link to Master Registries and ERP automatic posting functions.'}
-              </p>
             </div>
 
             {isGeneralAdmin && (
@@ -4765,10 +4797,11 @@ export default function ChartOfAccountsMaster({
                 <button
                   type="button"
                   onClick={handleResetAccountingLinks}
+                  title={isAr ? 'استعادة تعيينات الربط الافتراضية وفق الدليل القياسي' : 'Reset mappings to standard defaults'}
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-bold transition cursor-pointer border border-white/10"
                 >
                   <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
-                  <span>{isAr ? 'استعادة الافتراضيات' : 'Reset Defaults'}</span>
+                  <span>{isAr ? 'الافتراضيات' : 'Reset Defaults'}</span>
                 </button>
                 <button
                   type="button"
@@ -4777,7 +4810,7 @@ export default function ChartOfAccountsMaster({
                   className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black shadow-md transition cursor-pointer disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" />
-                  <span>{isSavingLinks ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ وتفعيل التعيينات ✓' : 'Save Mappings ✓')}</span>
+                  <span>{isSavingLinks ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ التعيينات' : 'Save Mappings')}</span>
                 </button>
               </div>
             )}
@@ -4821,35 +4854,34 @@ export default function ChartOfAccountsMaster({
                           {roleIcon}
                         </div>
                         <div>
-                          <h4 className="font-extrabold text-xs text-slate-900 leading-tight">
+                          <h4
+                            className="font-extrabold text-xs text-slate-900 leading-tight"
+                            title={isAr ? linkConfig.descAr : linkConfig.descEn}
+                          >
                             {isAr ? linkConfig.labelAr : linkConfig.labelEn}
                           </h4>
                           {linkConfig.masterCollection && (
                             <span className="text-[10px] text-slate-400 font-mono">
-                              collection: {linkConfig.masterCollection}
+                              {linkConfig.masterCollection}
                             </span>
                           )}
                         </div>
                       </div>
                       {entityCount !== null && (
                         <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
-                          {entityCount} {isAr ? 'عنصر' : 'items'}
+                          {entityCount}
                         </span>
                       )}
                     </div>
-
-                    <p className="text-[11px] text-slate-500 leading-relaxed">
-                      {isAr ? linkConfig.descAr : linkConfig.descEn}
-                    </p>
                   </div>
 
                   <div className="space-y-2 pt-2 border-t border-slate-100">
                     <div className="flex items-center justify-between">
                       <label className="block text-[10px] font-bold text-slate-500">
-                        {isAr ? 'حسابات الأستاذ العام المربوطة:' : 'Linked GL Accounts:'}
+                        {isAr ? 'الحسابات المربوطة' : 'Linked GL'}
                       </label>
                       <span className="text-[10px] text-slate-400 font-mono font-bold">
-                        ({linkedCodes.length} {isAr ? 'حساب' : 'accounts'})
+                        ({linkedCodes.length})
                       </span>
                     </div>
 
@@ -4858,7 +4890,7 @@ export default function ChartOfAccountsMaster({
                       {linkedCodes.length === 0 && (
                         <div className="p-3 rounded-xl border border-dashed border-amber-300 bg-amber-50/50 text-center">
                           <p className="text-[11px] text-amber-900 font-bold">
-                            {isAr ? 'لم يتم ربط أي حساب بعد — اختر حساباً من القائمة أدناه لربطه' : 'No accounts linked yet — select one below to link'}
+                            {isAr ? 'لا يوجد ربط' : 'Not linked'}
                           </p>
                         </div>
                       )}
@@ -4993,7 +5025,7 @@ export default function ChartOfAccountsMaster({
                             });
                             setErrorMsg('');
                           }}
-                          placeholder={isAr ? '+ إضافة حساب أستاذ عام للقائمة...' : '+ Add GL Account to List...'}
+                          placeholder={isAr ? '+ إضافة حساب...' : '+ Link GL Account...'}
                           isAr={isAr}
                           className="w-full text-xs font-bold"
                         />
@@ -5009,10 +5041,15 @@ export default function ChartOfAccountsMaster({
             <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-between flex-wrap gap-3">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
-                <p className="text-xs text-emerald-900 font-bold">
-                  {isAr
-                    ? 'أي تعديل في هذه الروابط ينعكس فورياً على قيود فواتير التوريد الجديدة وميزان المراجعة وكشوف الأستاذ المساعد.'
-                    : 'Any modification here takes immediate effect on GRN journal entries, trial balance, and auxiliary sub-ledgers.'}
+                <p
+                  className="text-xs text-emerald-900 font-bold"
+                  title={
+                    isAr
+                      ? 'أي تعديل في هذه الروابط ينعكس فورياً على قيود فواتير التوريد الجديدة وميزان المراجعة وكشوف الأستاذ المساعد.'
+                      : 'Any modification here takes immediate effect on GRN journal entries, trial balance, and auxiliary sub-ledgers.'
+                  }
+                >
+                  {isAr ? 'التغييرات تُفعّل فورياً' : 'Changes apply immediately'}
                 </p>
               </div>
               <button
@@ -5022,7 +5059,7 @@ export default function ChartOfAccountsMaster({
                 className="flex items-center gap-1.5 px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-black text-xs shadow-xs transition cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
-                <span>{isSavingLinks ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ وتفعيل التعيينات' : 'Save Mappings')}</span>
+                <span>{isSavingLinks ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ التعيينات' : 'Save Mappings')}</span>
               </button>
             </div>
           )}
@@ -5046,24 +5083,24 @@ export default function ChartOfAccountsMaster({
                 <div>
                   <div className="flex items-center gap-2">
                     <h4 className="text-base font-black">
-                      {isAr ? 'كشف حساب الأستاذ المساعد (Auxiliary Sub-Ledger)' : 'Auxiliary Sub-Ledger'}
+                      {isAr ? 'الأستاذ المساعد' : 'Sub-Ledger'}
                     </h4>
                     <span className="px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-200 text-[10px] font-mono font-bold">
                       {subLedgerModal.account?.code || ''}
                     </span>
                   </div>
                   <p className="text-xs text-slate-300">
-                    {subLedgerModal.account?.nameAr} — {isAr ? 'القائمة المرتبطة ديناميكياً:' : 'Linked Master Registry:'} {' '}
+                    {subLedgerModal.account?.nameAr} —{' '}
                     <strong className="text-white">
-                      {subLedgerModal.targetRole === 'supplier' ? (isAr ? 'سجل الموردين المعتمدين' : 'Suppliers Master')
-                        : subLedgerModal.targetRole === 'client' ? (isAr ? 'سجل العملاء والموزعين' : 'Clients Master')
-                        : subLedgerModal.targetRole === 'worker' ? (isAr ? 'سجل عمالة الإنتاج والموظفين (العهد والسلف)' : 'Workers Master')
-                        : subLedgerModal.targetRole === 'safe' ? (isAr ? 'خزائن النقدية الفعلية' : 'Cash Safes')
-                        : subLedgerModal.targetRole === 'bank' ? (isAr ? 'الحسابات البنكية والتسهيلات' : 'Corporate Banks & Facilities')
-                        : subLedgerModal.targetRole === 'notes_payable' ? (isAr ? 'أوراق الدفع والشيكات الصادرة' : 'Notes Payable / Cheques')
-                        : subLedgerModal.targetRole === 'notes_receivable' ? (isAr ? 'أوراق القبض والشيكات الواردة' : 'Notes Receivable / Cheques')
-                        : subLedgerModal.targetRole === 'inventory' ? (isAr ? 'المخازن والمستودعات' : 'Warehouses Master')
-                        : (isAr ? 'الحسابات الفرعية المساعدة' : 'Auxiliary Sub-Ledgers')}
+                      {subLedgerModal.targetRole === 'supplier' ? (isAr ? 'الموردين' : 'Suppliers')
+                        : subLedgerModal.targetRole === 'client' ? (isAr ? 'العملاء' : 'Clients')
+                        : subLedgerModal.targetRole === 'worker' ? (isAr ? 'العاملين' : 'Workers')
+                        : subLedgerModal.targetRole === 'safe' ? (isAr ? 'الخزائن' : 'Safes')
+                        : subLedgerModal.targetRole === 'bank' ? (isAr ? 'البنوك' : 'Banks')
+                        : subLedgerModal.targetRole === 'notes_payable' ? (isAr ? 'أوراق الدفع' : 'Notes Payable')
+                        : subLedgerModal.targetRole === 'notes_receivable' ? (isAr ? 'أوراق القبض' : 'Notes Receivable')
+                        : subLedgerModal.targetRole === 'inventory' ? (isAr ? 'المخازن' : 'Warehouses')
+                        : (isAr ? 'الحسابات الفرعية' : 'Sub-Ledgers')}
                     </strong>
                   </p>
                 </div>
@@ -5089,12 +5126,12 @@ export default function ChartOfAccountsMaster({
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold transition cursor-pointer text-xs"
                     >
                       <ArrowRight className="h-4 w-4" />
-                      <span>{isAr ? '← العودة لقائمة المسجلين بالأستاذ المساعد' : '← Back to Sub-Ledger List'}</span>
+                      <span>{isAr ? 'عودة للقائمة' : 'Back'}</span>
                     </button>
 
                     <div className="flex items-center gap-3">
                       <div className="text-end">
-                        <span className="text-[10px] text-slate-400 block">{isAr ? 'صافي الرصيد الحالي:' : 'Current Balance:'}</span>
+                        <span className="text-[10px] text-slate-400 block">{isAr ? 'الرصيد' : 'Balance'}</span>
                         <strong className={`text-sm font-black ${(subLedgerModal.selectedEntity.netBalance || 0) >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
                           {(subLedgerModal.selectedEntity.netBalance || 0).toLocaleString()} ج.م
                         </strong>
@@ -5107,16 +5144,16 @@ export default function ChartOfAccountsMaster({
                     <div>
                       <h3 className="text-sm font-black text-slate-900">{subLedgerModal.selectedEntity.name}</h3>
                       <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                        {isAr ? 'كود/معرف:' : 'ID:'} {subLedgerModal.selectedEntity.id} | {subLedgerModal.selectedEntity.identifier}
+                        {subLedgerModal.selectedEntity.id} | {subLedgerModal.selectedEntity.identifier}
                       </div>
                     </div>
                     <div className="flex items-center gap-4 text-xs font-mono font-bold">
                       <div>
-                        <span className="block text-[10px] text-slate-400">{isAr ? 'إجمالي المدين (المدفوع/المصروف):' : 'Total Debits:'}</span>
+                        <span className="block text-[10px] text-slate-400">{isAr ? 'مدين' : 'Debits'}</span>
                         <span className="text-slate-800 font-black">{(subLedgerModal.selectedEntity.debit || 0).toLocaleString()} ج.م</span>
                       </div>
                       <div>
-                        <span className="block text-[10px] text-slate-400">{isAr ? 'إجمالي الدائن (المستحق/الفواتير):' : 'Total Credits:'}</span>
+                        <span className="block text-[10px] text-slate-400">{isAr ? 'دائن' : 'Credits'}</span>
                         <span className="text-slate-800 font-black">{(subLedgerModal.selectedEntity.credit || 0).toLocaleString()} ج.م</span>
                       </div>
                     </div>
@@ -5128,13 +5165,13 @@ export default function ChartOfAccountsMaster({
                       <table className="w-full text-start text-xs">
                         <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0 border-b border-slate-200">
                           <tr>
-                            <th className="py-2 px-3 text-start">{isAr ? 'رقم المستند' : 'Doc ID'}</th>
+                            <th className="py-2 px-3 text-start">{isAr ? 'المستند' : 'Doc ID'}</th>
                             <th className="py-2 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
-                            <th className="py-2 px-3 text-start">{isAr ? 'نوع الحركة' : 'Type'}</th>
-                            <th className="py-2 px-3 text-start">{isAr ? 'المرجع والبيان' : 'Ref & Description'}</th>
-                            <th className="py-2 px-3 text-end text-emerald-700">{isAr ? 'مدين (ج.م)' : 'Debit'}</th>
-                            <th className="py-2 px-3 text-end text-indigo-700">{isAr ? 'دائن (ج.م)' : 'Credit'}</th>
-                            <th className="py-2 px-3 text-end text-slate-700">{isAr ? 'الرصيد التراكمي' : 'Running Bal.'}</th>
+                            <th className="py-2 px-3 text-start">{isAr ? 'النوع' : 'Type'}</th>
+                            <th className="py-2 px-3 text-start">{isAr ? 'البيان' : 'Description'}</th>
+                            <th className="py-2 px-3 text-end text-emerald-700">{isAr ? 'مدين' : 'Debit'}</th>
+                            <th className="py-2 px-3 text-end text-indigo-700">{isAr ? 'دائن' : 'Credit'}</th>
+                            <th className="py-2 px-3 text-end text-slate-700">{isAr ? 'الرصيد' : 'Balance'}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -5180,23 +5217,23 @@ export default function ChartOfAccountsMaster({
                   {/* Summary Bar */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block font-bold">{isAr ? 'إجمالي المسجلين' : 'Total Registered'}</span>
+                      <span className="text-[10px] text-slate-400 block font-bold">{isAr ? 'المسجلون' : 'Total'}</span>
                       <strong className="text-base font-black text-slate-800">{subLedgerEntities.length}</strong>
                     </div>
                     <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200">
-                      <span className="text-[10px] text-emerald-600 block font-bold">{isAr ? 'إجمالي الحركات المدينة' : 'Total Debits'}</span>
+                      <span className="text-[10px] text-emerald-600 block font-bold">{isAr ? 'المدين' : 'Debits'}</span>
                       <strong className="text-base font-black text-emerald-700">
                         {subLedgerEntities.reduce((sum, e) => sum + (e.debit || 0), 0).toLocaleString()} ج.م
                       </strong>
                     </div>
                     <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200">
-                      <span className="text-[10px] text-indigo-600 block font-bold">{isAr ? 'إجمالي الحركات الدائنة' : 'Total Credits'}</span>
+                      <span className="text-[10px] text-indigo-600 block font-bold">{isAr ? 'الدائن' : 'Credits'}</span>
                       <strong className="text-base font-black text-indigo-700">
                         {subLedgerEntities.reduce((sum, e) => sum + (e.credit || 0), 0).toLocaleString()} ج.م
                       </strong>
                     </div>
                     <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200">
-                      <span className="text-[10px] text-slate-500 block font-bold">{isAr ? 'صافي رصيد الأستاذ' : 'Net Total Balance'}</span>
+                      <span className="text-[10px] text-slate-500 block font-bold">{isAr ? 'الصافي' : 'Net'}</span>
                       <strong className="text-base font-black text-slate-900">
                         {subLedgerEntities.reduce((sum, e) => sum + (e.netBalance || 0), 0).toLocaleString()} ج.م
                       </strong>
@@ -5209,7 +5246,7 @@ export default function ChartOfAccountsMaster({
                       type="text"
                       value={subLedgerModal.searchTerm}
                       onChange={(e) => setSubLedgerModal((prev) => ({ ...prev, searchTerm: e.target.value }))}
-                      placeholder={isAr ? 'بحث بالاسم، الكود، رقم التسجيل الضريبي، أو الهاتف...' : 'Search by name, ID, tax number, or phone...'}
+                      placeholder={isAr ? 'بحث بالاسم، الكود، الضريبة، الهاتف...' : 'Search name, ID, tax, phone...'}
                       className="w-full px-3 py-2 ps-8 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-slate-900 font-bold"
                     />
                     <Search className="h-3.5 w-3.5 text-slate-400 absolute start-2.5 top-3" />
@@ -5221,20 +5258,20 @@ export default function ChartOfAccountsMaster({
                       <table className="w-full text-start text-xs">
                         <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0 border-b border-slate-200">
                           <tr>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'كود المعرف' : 'Entity ID'}</th>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'الاسم / المنشأة' : 'Name'}</th>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'البيانات والتعريف' : 'Details / Tax'}</th>
-                            <th className="py-2.5 px-3 text-end text-emerald-700">{isAr ? 'إجمالي المدين (ج.م)' : 'Debits'}</th>
-                            <th className="py-2.5 px-3 text-end text-indigo-700">{isAr ? 'إجمالي الدائن (ج.م)' : 'Credits'}</th>
-                            <th className="py-2.5 px-3 text-end text-slate-900">{isAr ? 'صافي الرصيد المستحق' : 'Net Balance'}</th>
-                            <th className="py-2.5 px-3 text-center">{isAr ? 'الإجراء' : 'Action'}</th>
+                            <th className="py-2.5 px-3 text-start">{isAr ? 'المعرف' : 'ID'}</th>
+                            <th className="py-2.5 px-3 text-start">{isAr ? 'الاسم' : 'Name'}</th>
+                            <th className="py-2.5 px-3 text-start">{isAr ? 'التفاصيل' : 'Details'}</th>
+                            <th className="py-2.5 px-3 text-end text-emerald-700">{isAr ? 'مدين' : 'Debits'}</th>
+                            <th className="py-2.5 px-3 text-end text-indigo-700">{isAr ? 'دائن' : 'Credits'}</th>
+                            <th className="py-2.5 px-3 text-end text-slate-900">{isAr ? 'الصافي' : 'Net'}</th>
+                            <th className="py-2.5 px-3 text-center">{isAr ? 'إجراء' : 'Action'}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {subLedgerEntities.length === 0 ? (
                             <tr>
                               <td colSpan="7" className="py-8 text-center text-slate-400 font-bold">
-                                {isAr ? 'لا توجد عناصر مطابقة لمعايير البحث في القائمة الرئيسية' : 'No entities found in this master list'}
+                                {isAr ? 'لا توجد عناصر مطابقة' : 'No matching entities'}
                               </td>
                             </tr>
                           ) : (
@@ -5258,7 +5295,7 @@ export default function ChartOfAccountsMaster({
                                     onClick={() => setSubLedgerModal((prev) => ({ ...prev, selectedEntity: ent }))}
                                     className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[10px] border border-indigo-200 transition cursor-pointer"
                                   >
-                                    {isAr ? 'كشف الحساب ↗' : 'Statement ↗'}
+                                    {isAr ? 'كشف حساب' : 'Statement'}
                                   </button>
                                 </td>
                               </tr>
@@ -5285,8 +5322,13 @@ export default function ChartOfAccountsMaster({
               <div className="flex items-center gap-2">
                 <FileSpreadsheet className="h-5 w-5 text-emerald-400" />
                 <div>
-                  <h4 className="text-sm font-extrabold">{isAr ? 'معاينة استيراد وتحديث دليل الحسابات (الهيكل القياسي ١٦ عمود)' : 'Chart of Accounts Import Preview'}</h4>
-                  <p className="text-[11px] text-slate-400">{importPreview.fileName} — {importPreview.accounts.length} {isAr ? 'حساب جاهز للاستيراد' : 'Accounts ready'}</p>
+                  <h4
+                    className="text-sm font-extrabold"
+                    title={isAr ? 'معاينة استيراد وتحديث دليل الحسابات (الهيكل القياسي 16 عمود)' : 'Preview Chart of Accounts CSV import'}
+                  >
+                    {isAr ? 'معاينة الاستيراد' : 'Import Preview'}
+                  </h4>
+                  <p className="text-[11px] text-slate-400">{importPreview.fileName} — {importPreview.accounts.length} {isAr ? 'حساب' : 'accounts'}</p>
                 </div>
               </div>
               <button type="button" onClick={() => setImportPreview(null)} className="text-slate-400 hover:text-white p-1 cursor-pointer">
@@ -5367,7 +5409,7 @@ export default function ChartOfAccountsMaster({
                 onClick={handleConfirmImport}
                 className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow-xs cursor-pointer disabled:opacity-50"
               >
-                {isImporting ? (isAr ? 'جاري الاستيراد...' : 'Importing...') : (isAr ? `تأكيد استيراد وتحديث (${importPreview.accounts.length}) حساب ✓` : `Confirm Import (${importPreview.accounts.length}) Accounts ✓`)}
+                {isImporting ? (isAr ? 'جاري الاستيراد...' : 'Importing...') : (isAr ? `تأكيد الاستيراد (${importPreview.accounts.length})` : `Confirm Import (${importPreview.accounts.length})`)}
               </button>
             </div>
           </div>
@@ -5391,14 +5433,18 @@ export default function ChartOfAccountsMaster({
                 <div className="flex items-center gap-2.5">
                   {accountModal.isEdit ? <Edit2 className="h-5 w-5 text-blue-400" /> : <PlusCircle className="h-5 w-5 text-emerald-400" />}
                   <div>
-                    <h4 className="text-sm font-extrabold">
+                    <h4
+                      className="text-sm font-extrabold"
+                      title={
+                        isAr
+                          ? 'تحكم كامل في التموضع والطبيعة والتأثير الحسابي داخل القوائم المالية'
+                          : 'Configure statement placement, hierarchy level, and mathematical effect'
+                      }
+                    >
                       {accountModal.isEdit
-                        ? (isAr ? `تعديل بيانات وإعدادات الحساب (${accountModal.originalCode})` : `Edit Account (${accountModal.originalCode})`)
-                        : (isAr ? 'إضافة حساب جديد إلى شجرة الحسابات' : 'Add New Account to Chart')}
+                        ? (isAr ? `تعديل حساب (${accountModal.originalCode})` : `Edit Account (${accountModal.originalCode})`)
+                        : (isAr ? 'حساب جديد' : 'New Account')}
                     </h4>
-                    <p className="text-[11px] text-slate-400">
-                      {isAr ? 'تحكم كامل 100% في التموضع والطبيعة والتأثير الحسابي داخل القوائم المالية' : '100% setup-driven statement placement, hierarchy level, and mathematical effect'}
-                    </p>
                   </div>
                 </div>
                 <button type="button" onClick={() => setAccountModal((prev) => ({ ...prev, isOpen: false }))} className="text-slate-400 hover:text-white p-1 cursor-pointer">
@@ -5463,32 +5509,32 @@ export default function ChartOfAccountsMaster({
                       />
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تصنيف الحساب:' : 'Account Type:'}</label>
+                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'التصنيف' : 'Type'}</label>
                       <select
                         value={accountModal.type}
                         onChange={(e) => setAccountModal((prev) => ({ ...prev, type: e.target.value }))}
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white focus:outline-none cursor-pointer"
                       >
-                        <option value="main">{isAr ? 'عام / تجميعي (Main)' : 'Main GL'}</option>
-                        <option value="sub">{isAr ? 'فرعي / تحليلي (Sub)' : 'Sub-Ledger'}</option>
+                        <option value="main">{isAr ? 'عام' : 'Main GL'}</option>
+                        <option value="sub">{isAr ? 'فرعي' : 'Sub-Ledger'}</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المستوى الشجري:' : 'Tree Level:'}</label>
+                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المستوى' : 'Level'}</label>
                       <select
                         value={accountModal.level || 1}
                         onChange={(e) => setAccountModal((prev) => ({ ...prev, level: Number(e.target.value) || 1 }))}
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white focus:outline-none cursor-pointer"
                       >
-                        <option value={1}>{isAr ? 'المستوى 1 (جذر باب)' : 'Level 1 (Root)'}</option>
-                        <option value={2}>{isAr ? 'المستوى 2 (مجموعة عامة)' : 'Level 2 (Group)'}</option>
-                        <option value={3}>{isAr ? 'المستوى 3 (حساب رئيسي)' : 'Level 3 (Main Line)'}</option>
-                        <option value={4}>{isAr ? 'المستوى 4 (حساب تحليلي)' : 'Level 4 (Analytical)'}</option>
-                        <option value={5}>{isAr ? 'المستوى 5 (فرعي تفصيلي)' : 'Level 5 (Sub-Detail)'}</option>
+                        <option value={1}>{isAr ? 'مستوى 1' : 'Level 1'}</option>
+                        <option value={2}>{isAr ? 'مستوى 2' : 'Level 2'}</option>
+                        <option value={3}>{isAr ? 'مستوى 3' : 'Level 3'}</option>
+                        <option value={4}>{isAr ? 'مستوى 4' : 'Level 4'}</option>
+                        <option value={5}>{isAr ? 'مستوى 5' : 'Level 5'}</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'ترتيب العرض:' : 'Display Order:'}</label>
+                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الترتيب' : 'Order'}</label>
                       <input
                         type="number"
                         value={accountModal.displayOrder ? accountModal.displayOrder : ''}
@@ -5501,8 +5547,11 @@ export default function ChartOfAccountsMaster({
 
                   {/* Row 2: Parent Account Selector (Enabled for all levels) */}
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'الحساب الأب (Parent Account) — لتجميع الرصيد تلقائياً في المستويات الأعلى:' : 'Parent Account (For Automatic Hierarchy Roll-up):'}
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'لتجميع الرصيد تلقائياً في المستويات الأعلى' : 'For automatic hierarchy roll-up'}
+                    >
+                      {isAr ? 'الحساب الأب' : 'Parent Account'}
                     </label>
                     <select
                       value={accountModal.parentCode || ''}
@@ -5519,7 +5568,7 @@ export default function ChartOfAccountsMaster({
                       }}
                       className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white focus:outline-none cursor-pointer"
                     >
-                      <option value="">{isAr ? '— بدون حساب أب (حساب جذر بالمستوى الأول L1) —' : '— No Parent (Level 1 Root Account) —'}</option>
+                      <option value="">{isAr ? 'بدون أب (L1)' : 'No Parent (L1)'}</option>
                       {accountsList
                         .filter((a) => (a.code || a.id) !== accountModal.code && (a.code || a.id) !== accountModal.originalCode)
                         .sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)))
@@ -5556,14 +5605,17 @@ export default function ChartOfAccountsMaster({
 
                   {/* Row 4: Financial Statement Placement & Mathematical Effect */}
                   <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-                    <div className="text-[11px] font-black text-slate-800 flex items-center gap-1.5">
+                    <div
+                      className="text-[11px] font-black text-slate-800 flex items-center gap-1.5"
+                      title={isAr ? 'تحديد التوجيه والتموضع والتأثير الحسابي في القوائم المالية' : 'Configure statement placement and mathematical effect'}
+                    >
                       <Layers className="h-3.5 w-3.5 text-indigo-600" />
-                      <span>{isAr ? 'التوجيه والتموضع والتأثير في القوائم المالية (بدون أي توجيه صلب بالكود)' : 'Financial Statement Routing & Mathematical Effect'}</span>
+                      <span>{isAr ? 'التوجيه بالقوائم' : 'Statement Routing'}</span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block font-extrabold text-slate-800 mb-1">{isAr ? 'القائمة المالية المستهدفة *:' : 'Target Statement *:'}</label>
+                        <label className="block font-extrabold text-slate-800 mb-1">{isAr ? 'القائمة *' : 'Statement *'}</label>
                         <select
                           value={accountModal.statement}
                           onChange={(e) => {
@@ -5586,7 +5638,7 @@ export default function ChartOfAccountsMaster({
                         </select>
                       </div>
                       <div>
-                        <label className="block font-extrabold text-slate-800 mb-1">{isAr ? 'البند / القسم داخل القائمة المالية *:' : 'Report Category / Section *:'}</label>
+                        <label className="block font-extrabold text-slate-800 mb-1">{isAr ? 'القسم / التبويب *' : 'Category *'}</label>
                         <select
                           value={accountModal.reportCategory}
                           onChange={(e) => {
@@ -5616,7 +5668,7 @@ export default function ChartOfAccountsMaster({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block font-extrabold text-slate-800 mb-1">{isAr ? 'طبيعة الحساب المحاسبية *:' : 'Account Normal Nature *:'}</label>
+                        <label className="block font-extrabold text-slate-800 mb-1">{isAr ? 'الطبيعة *' : 'Nature *'}</label>
                         <select
                           value={accountModal.nature}
                           onChange={(e) => {
@@ -5637,7 +5689,7 @@ export default function ChartOfAccountsMaster({
                         </select>
                       </div>
                       <div>
-                        <label className="block font-extrabold text-slate-800 mb-1">{isAr ? 'تأثير الحساب على إجمالي القسم *:' : 'Effect on Section Total *:'}</label>
+                        <label className="block font-extrabold text-slate-800 mb-1">{isAr ? 'التأثير *' : 'Effect *'}</label>
                         <select
                           disabled={isSectionHeader}
                           value={accountModal.statementEffect || 'add'}
@@ -5698,7 +5750,7 @@ export default function ChartOfAccountsMaster({
                   {/* Row 5: Cash Flow Category, Sub-Ledger, Cost Center */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تصنيف التدفقات النقدية:' : 'Cash Flow Category:'}</label>
+                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'التدفق النقدي' : 'Cash Flow'}</label>
                       <select
                         value={accountModal.cashFlowCategory}
                         onChange={(e) => setAccountModal((prev) => ({ ...prev, cashFlowCategory: e.target.value }))}
@@ -5710,7 +5762,7 @@ export default function ChartOfAccountsMaster({
                       </select>
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'ربط الأستاذ المساعد:' : 'Sub-Ledger:'}</label>
+                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الأستاذ المساعد' : 'Sub-Ledger'}</label>
                       <select
                         value={accountModal.subType}
                         onChange={(e) => setAccountModal((prev) => ({ ...prev, subType: e.target.value }))}
@@ -5722,17 +5774,17 @@ export default function ChartOfAccountsMaster({
                       </select>
                     </div>
                     <div className="flex flex-col justify-center">
-                      <label className="flex items-center gap-2 p-2 border border-slate-200 rounded-xl bg-slate-50 cursor-pointer hover:bg-slate-100 transition mt-auto">
+                      <label
+                        className="flex items-center gap-2 p-2 border border-slate-200 rounded-xl bg-slate-50 cursor-pointer hover:bg-slate-100 transition mt-auto"
+                        title={isAr ? 'إلزامي لمصروفات المصنع والتشغيل' : 'Required for factory & OPEX'}
+                      >
                         <input
                           type="checkbox"
                           checked={accountModal.requiresCostCenter}
                           onChange={(e) => setAccountModal((prev) => ({ ...prev, requiresCostCenter: e.target.checked }))}
                           className="h-4 w-4 rounded text-emerald-600 focus:ring-emerald-500"
                         />
-                        <div>
-                          <span className="font-bold text-slate-800 block text-[11px]">{isAr ? 'يتطلب مركز تكلفة' : 'Requires Cost Center'}</span>
-                          <span className="text-[10px] text-slate-500 block">{isAr ? 'لمصروفات المصنع والتشغيل' : 'For factory & OPEX'}</span>
-                        </div>
+                        <span className="font-bold text-slate-800 block text-[11px]">{isAr ? 'مركز تكلفة' : 'Cost Center'}</span>
                       </label>
                     </div>
                   </div>
@@ -5765,7 +5817,7 @@ export default function ChartOfAccountsMaster({
                     {isAr ? 'إلغاء' : 'Cancel'}
                   </button>
                   <button type="submit" className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow-md cursor-pointer">
-                    {accountModal.isEdit ? (isAr ? 'حفظ تعديلات الحساب ✓' : 'Update Account ✓') : (isAr ? 'إنشاء وتفعيل الحساب ✓' : 'Create Account ✓')}
+                    {accountModal.isEdit ? (isAr ? 'حفظ التعديلات' : 'Update Account') : (isAr ? 'إنشاء الحساب' : 'Create Account')}
                   </button>
                 </div>
               </form>
@@ -5809,10 +5861,10 @@ export default function ChartOfAccountsMaster({
                   <div>
                     <div className="flex items-center gap-2">
                       <h3 className="font-extrabold text-sm md:text-base text-white">
-                        {isAr ? 'المستندات والوثائق المؤيدة للقيد المحاسبي' : 'Supporting Audit Documents & Slips'}
+                        {isAr ? 'مستندات القيد' : 'Entry Documents'}
                       </h3>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-purple-500/30 text-purple-200 border border-purple-400/30">
-                        {systemDocs.length + uploadedDocs.length} {isAr ? 'وثيقة' : 'Docs'}
+                        {systemDocs.length + uploadedDocs.length}
                       </span>
                     </div>
                     <p className="text-xs text-slate-400 font-mono mt-0.5">
@@ -5837,10 +5889,10 @@ export default function ChartOfAccountsMaster({
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-xs text-slate-700 flex items-center gap-1.5">
                       <FileCheck className="h-4 w-4 text-emerald-600" />
-                      <span>{isAr ? 'المستندات النظامية المعتمدة (قابلة للطباعة A4)' : 'System Printouts (A4 Slips)'}</span>
+                      <span>{isAr ? 'السندات النظامية' : 'System Slips'}</span>
                     </span>
                     <span className="text-[10px] text-slate-400 font-medium">
-                      {systemDocs.length} {isAr ? 'مستند نظامي معتمد' : 'Slips'}
+                      {systemDocs.length}
                     </span>
                   </div>
 
@@ -5875,7 +5927,7 @@ export default function ChartOfAccountsMaster({
                           className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-purple-700 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                         >
                           <Printer className="h-3.5 w-3.5" />
-                          <span>{isAr ? 'معاينة وطباعة السند' : 'Preview & Print Slip'}</span>
+                          <span>{isAr ? 'معاينة وطباعة' : 'Print Slip'}</span>
                         </button>
                       </div>
                     ))}
@@ -5887,10 +5939,10 @@ export default function ChartOfAccountsMaster({
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-xs text-slate-700 flex items-center gap-1.5">
                       <Paperclip className="h-4 w-4 text-purple-600" />
-                      <span>{isAr ? 'المرفقات والوثائق المسحوبة ضوئياً (فواتير، إيصالات، صور)' : 'Uploaded Audit Files (Invoices, Receipts, Photos)'}</span>
+                      <span>{isAr ? 'المرفقات المرفوعة' : 'Uploaded Files'}</span>
                     </span>
                     <span className="text-[10px] text-slate-400 font-medium">
-                      {uploadedDocs.length} {isAr ? 'ملف مرفق' : 'Files'}
+                      {uploadedDocs.length}
                     </span>
                   </div>
 
@@ -6005,7 +6057,7 @@ export default function ChartOfAccountsMaster({
                 </div>
                 <div>
                   <h3 className="font-black text-sm tracking-wide">
-                    {isAr ? 'عكس وإلغاء القيد المحاسبي' : 'Reverse Journal Entry'}
+                    {isAr ? 'عكس القيد' : 'Reverse Entry'}
                   </h3>
                   <p className="text-[11px] text-rose-100 font-mono">
                     {reversalModal.entry.entryNumber || reversalModal.entry.id}
@@ -6072,8 +6124,11 @@ export default function ChartOfAccountsMaster({
 
                 {/* Reversal Reason Input */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
-                    {isAr ? 'سبب العكس والإلغاء (إلزامي للتوثيق والرقابة)' : 'Reversal Reason (Mandatory for audit)'}{' '}
+                  <label
+                    className="block text-xs font-bold text-slate-700"
+                    title={isAr ? 'إلزامي للتوثيق والرقابة' : 'Mandatory for audit trail'}
+                  >
+                    {isAr ? 'سبب العكس' : 'Reversal Reason'}{' '}
                     <span className="text-rose-500">*</span>
                   </label>
                   <textarea
@@ -6118,7 +6173,7 @@ export default function ChartOfAccountsMaster({
                   ) : (
                     <>
                       <RotateCcw className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'تأكيد عكس القيد دفترياً' : 'Confirm Reversal'}</span>
+                      <span>{isAr ? 'تأكيد العكس' : 'Confirm Reversal'}</span>
                     </>
                   )}
                 </button>

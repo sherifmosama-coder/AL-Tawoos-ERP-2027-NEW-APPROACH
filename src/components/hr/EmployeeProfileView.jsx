@@ -17,6 +17,7 @@ import { normalizeHrProfile } from '../../utils/hrHelpers';
 import { getRecordDepartmentIds, DEPARTMENT_COLOR_MAP } from '../../utils/personnelDirectory';
 import EmployeeProfileSections from './EmployeeProfileSections';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 
 export function formatTenure(joinDateIso, isAr = true) {
   if (!joinDateIso) return '—';
@@ -106,10 +107,11 @@ export default function EmployeeProfileView({
         <button
           type="button"
           onClick={onBack}
+          title={isAr ? 'العودة إلى جدول الموظفين' : 'Back to Employees'}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
-          <span>{isAr ? 'العودة إلى جدول الموظفين' : 'Back to Employees'}</span>
+          <span>{isAr ? 'العودة' : 'Back'}</span>
         </button>
 
         <div className="flex items-center gap-2">
@@ -117,9 +119,10 @@ export default function EmployeeProfileView({
             <button
               type="button"
               onClick={() => onEditBasic?.(employee)}
+              title={isAr ? 'تعديل البيانات الأساسية' : 'Edit Basic Info'}
               className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
             >
-              {isAr ? 'تعديل البيانات الأساسية' : 'Edit Basic Info'}
+              {isAr ? 'تعديل البيانات' : 'Edit Info'}
             </button>
           )}
           {canEdit && (
@@ -127,10 +130,11 @@ export default function EmployeeProfileView({
               type="button"
               disabled={isSaving || !dirty}
               onClick={handleSaveProfile}
+              title={isAr ? 'حفظ الملف الوظيفي' : 'Save employee profile'}
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-extrabold cursor-pointer"
             >
               {isSaving ? <PeacockLoader size="xxs" variant="white" inline /> : <Save className="w-3.5 h-3.5" />}
-              <span>{isAr ? 'حفظ الملف' : 'Save Profile'}</span>
+              <span>{isAr ? 'حفظ' : 'Save'}</span>
             </button>
           )}
         </div>
@@ -147,9 +151,10 @@ export default function EmployeeProfileView({
               <h2 className="text-lg font-black text-slate-900">
                 {isAr ? employee.nameAr || employee.nameEn : employee.nameEn || employee.nameAr}
               </h2>
-              <span className="font-mono text-[11px] font-bold text-slate-400">
-                {employee.employeeCode || employee.id}
-              </span>
+              <CopyableCode
+                code={employee.employeeCode || employee.id}
+                className="!text-[11px] !font-bold"
+              />
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
                   isInactive
@@ -219,11 +224,10 @@ export default function EmployeeProfileView({
             }}
             className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer disabled:bg-slate-100"
           >
-            <option value="">{isAr ? '— بدون مدير محدد —' : '— No Direct Manager —'}</option>
+            <option value="">{isAr ? 'بدون مدير' : 'No Manager'}</option>
             {managerOptions.map((m) => (
               <option key={m.id} value={m.id}>
                 {isAr ? m.nameAr || m.nameEn : m.nameEn || m.nameAr}
-                {m.jobTitle ? ` (${m.jobTitle})` : ''}
               </option>
             ))}
           </select>

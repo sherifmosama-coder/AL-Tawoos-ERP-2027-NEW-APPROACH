@@ -38,6 +38,7 @@ import {
 import { useRecordComments } from '../context/CommentContext.jsx';
 import FolderTabs from './FolderTabs';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import {
   collection,
   onSnapshot,
@@ -798,7 +799,7 @@ export default function CashSafesMaster({
       <div>
         <FolderTabs
           size="md"
-          ariaLabel={isAr ? 'الخزائن النقدية والعهد' : 'Cash Safes & Custodies Subtabs'}
+          ariaLabel={isAr ? 'الخزائن والعهد' : 'Safes & Custodies'}
           activeId={activeMainTab === 'custodies' ? 'custodies' : selectedSafeId}
           onChange={(tabId) => {
             if (tabId === 'custodies') {
@@ -825,7 +826,8 @@ export default function CashSafesMaster({
             {
               id: 'custodies',
               icon: UserCheck,
-              label: isAr ? 'سجل العهد والسلف' : 'Custodies & Advances',
+              label: isAr ? 'العهد والسلف' : 'Custodies & Advances',
+              title: isAr ? 'سجل العهد والسلف' : 'Custodies & Advances Register',
               count: custodyRecords.length,
             },
           ]}
@@ -845,16 +847,15 @@ export default function CashSafesMaster({
                   <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-brand-50 text-brand-600 border border-brand-200/70 shrink-0">
                     <Vault className="h-3.5 w-3.5" />
                   </span>
-                  <span className="font-extrabold text-slate-900 text-sm">
-                    {isAr ? activeSafe.nameAr : (activeSafe.nameEn || activeSafe.nameAr)}
-                  </span>
-                  <span className="text-slate-300">•</span>
-                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
-                    {activeSafe.id}
-                  </span>
+                  <div className="min-w-0 leading-tight">
+                    <div className="font-extrabold text-slate-900 text-sm truncate">
+                      {isAr ? activeSafe.nameAr : (activeSafe.nameEn || activeSafe.nameAr)}
+                    </div>
+                    <CopyableCode code={activeSafe.id} />
+                  </div>
                   <span className="text-slate-300">•</span>
                   <span className="text-slate-500">
-                    {isAr ? 'أمين الخزينة:' : 'Vault Custodian:'}{' '}
+                    {isAr ? 'أمين الخزينة:' : 'Custodian:'}{' '}
                     <strong className="text-slate-800 font-bold">{custodianName}</strong>
                   </span>
                 </div>
@@ -863,8 +864,11 @@ export default function CashSafesMaster({
                   <span className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-slate-900">
                     {currentSafeBal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
-                  <span className="text-sm sm:text-base font-black text-brand-600">
-                    {isAr ? 'جنيه مصري (EGP)' : 'Egyptian Pound (EGP)'}
+                  <span
+                    className="text-sm sm:text-base font-black text-brand-600"
+                    title={isAr ? 'جنيه مصري (EGP)' : 'Egyptian Pound (EGP)'}
+                  >
+                    {isAr ? 'ج.م' : 'EGP'}
                   </span>
                   <RowCommentButton
                     docId={activeSafe.id}
@@ -877,7 +881,9 @@ export default function CashSafesMaster({
                 {/* Safety Ceiling Limit Progress Bar */}
                 <div className="mt-3.5 max-w-md">
                   <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
-                    <span>{isAr ? 'نسبة الإشغال من حد الأمان:' : 'Safety Limit Utilization:'}</span>
+                    <span title={isAr ? 'نسبة الإشغال من حد الأمان الأقصى للخزينة' : 'Percentage utilization of maximum safe safety limit'}>
+                      {isAr ? 'حد الأمان:' : 'Safety Limit:'}
+                    </span>
                     <span className="font-mono font-bold text-slate-800">
                       {limitPercentage}% ({currentSafeBal.toLocaleString()} / {maxLimit.toLocaleString()} {isAr ? 'ج.م' : 'EGP'})
                     </span>
@@ -891,13 +897,14 @@ export default function CashSafesMaster({
                     />
                   </div>
                   {isOverLimit && (
-                    <span className="text-[11px] text-rose-700 font-bold mt-1.5 flex items-center gap-1.5 bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-200">
+                    <span
+                      className="text-[11px] text-rose-700 font-bold mt-1.5 inline-flex items-center gap-1.5 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200"
+                      title={isAr
+                        ? 'تنبيه: تجاوزت النقدية بالخزينة حد الأمان الأقصى! يرجى توريد الفائض للبنك.'
+                        : 'Warning: Safe balance exceeds max safety limit! Please deposit surplus to bank.'}
+                    >
                       <AlertTriangle className="h-3.5 w-3.5 text-rose-600 shrink-0" />
-                      <span>
-                        {isAr
-                          ? 'تنبيه: تجاوزت النقدية بالخزينة حد الأمان الأقصى! يرجى توريد الفائض للبنك.'
-                          : 'Warning: Safe balance exceeds max safety limit! Please deposit surplus to bank.'}
-                      </span>
+                      <span>{isAr ? 'تجاوز حد الأمان' : 'Over Limit'}</span>
                     </span>
                   )}
                 </div>
@@ -910,18 +917,20 @@ export default function CashSafesMaster({
                     type="button"
                     onClick={() => setVoucherModal({ isOpen: true, initialType: 'disbursement' })}
                     className="flex items-center justify-center py-2.5 px-4 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl font-black text-xs sm:text-sm transition cursor-pointer gap-2 border border-rose-200 shadow-2xs"
+                    title={isAr ? 'إنشاء سند صرف نقدية جديد' : 'Create new cash disbursement voucher'}
                   >
                     <ArrowUpRight className="h-4 w-4 shrink-0" />
-                    <span>{isAr ? '+ سند صرف نقدية' : '+ Disbursement'}</span>
+                    <span>{isAr ? 'سند صرف' : 'Disbursement'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setVoucherModal({ isOpen: true, initialType: 'collection' })}
                     className="flex items-center justify-center py-2.5 px-4 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-black text-xs sm:text-sm transition cursor-pointer gap-2 border border-brand-600 shadow-xs"
+                    title={isAr ? 'إنشاء سند تحصيل نقدية جديد' : 'Create new cash receipt voucher'}
                   >
                     <ArrowDownLeft className="h-4 w-4 shrink-0" />
-                    <span>{isAr ? '+ سند تحصيل نقدية' : '+ Cash Receipt'}</span>
+                    <span>{isAr ? 'سند تحصيل' : 'Cash Receipt'}</span>
                   </button>
                 </div>
 
@@ -934,7 +943,7 @@ export default function CashSafesMaster({
                     title={isAr ? 'تحويل نقدية بين الخزائن' : 'Inter-Safe Cash Transfer'}
                   >
                     <ArrowLeftRight className="h-3.5 w-3.5 text-brand-600 shrink-0" />
-                    <span className="truncate">{isAr ? 'تحويل بين الخزائن' : 'Safe Transfer'}</span>
+                    <span className="truncate">{isAr ? 'تحويل خزائن' : 'Safe Transfer'}</span>
                   </button>
 
                   <button
@@ -944,7 +953,7 @@ export default function CashSafesMaster({
                     title={isAr ? 'عملية فكة وتظبيط فئات' : 'Change Exchange'}
                   >
                     <Coins className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                    <span className="truncate">{isAr ? 'فكة وتظبيط' : 'Change Notes'}</span>
+                    <span className="truncate">{isAr ? 'فكة فئات' : 'Change Notes'}</span>
                   </button>
 
                   <button
@@ -976,7 +985,7 @@ export default function CashSafesMaster({
                         ? 'تم خصم النقدية من الخزينة المصدر وبانتظار عد الفئات وتأكيد الاستلام لإيداعها في رصيد هذه الخزينة'
                         : 'Cash has been dispatched from source vault. Verify note counts and confirm receipt to credit this vault.'}
                     >
-                      <span>{isAr ? 'تحويلات نقدية واردة بانتظار الاعتماد' : 'Incoming Transfers Awaiting Confirmation'}</span>
+                      <span>{isAr ? 'تحويلات واردة معلقة' : 'Pending Transfers'}</span>
                       <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-amber-200/80 text-amber-900 border border-amber-300">
                         {pendingIncomingTransfers.length}
                       </span>
@@ -995,11 +1004,11 @@ export default function CashSafesMaster({
                   >
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="font-mono text-xs font-bold text-slate-500">{tr.id}</span>
-                          <h5 className="font-bold text-sm text-slate-900 mt-0.5">
+                        <div className="min-w-0 leading-tight">
+                          <h5 className="font-bold text-sm text-slate-900 truncate">
                             {isAr ? `من: ${tr.sourceSafeNameAr || tr.sourceSafeId}` : `From: ${tr.sourceSafeNameEn || tr.sourceSafeId}`}
                           </h5>
+                          <CopyableCode code={tr.id} className="mt-0.5" />
                         </div>
                         <div className="text-end">
                           <span className="text-base font-black font-mono text-emerald-700">
@@ -1057,9 +1066,10 @@ export default function CashSafesMaster({
                           })
                         }
                         className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                        title={isAr ? 'تأكيد واستلام النقدية وإيداعها بالخزينة' : 'Confirm physical receipt and credit this vault'}
                       >
                         <CheckCircle2 className="h-4 w-4" />
-                        <span>{isAr ? 'تأكيد واستلام النقدية' : 'Confirm & Receive'}</span>
+                        <span>{isAr ? 'تأكيد الاستلام' : 'Confirm Receipt'}</span>
                       </button>
                       <button
                         type="button"
@@ -1089,12 +1099,17 @@ export default function CashSafesMaster({
           {/* Pending Outgoing Transfers Status Strip */}
           {pendingOutgoingTransfers.length > 0 && (
             <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-3 flex items-center justify-between flex-wrap gap-2 text-xs">
-              <div className="flex items-center gap-2 text-blue-900 font-bold">
+              <div
+                className="flex items-center gap-2 text-blue-900 font-bold"
+                title={isAr
+                  ? `يوجد ${pendingOutgoingTransfers.length} تحويل صادر من هذه الخزينة تم خصمه وبانتظار استلام واعتماد الخزينة المستلمة.`
+                  : `${pendingOutgoingTransfers.length} outgoing transfer(s) dispatched and awaiting target custodian confirmation.`}
+              >
                 <Clock className="h-4 w-4 text-blue-600 shrink-0" />
                 <span>
                   {isAr
-                    ? `يوجد ${pendingOutgoingTransfers.length} تحويل صادر من هذه الخزينة تم خصمه وبانتظار استلام واعتماد الخزينة المستلمة.`
-                    : `${pendingOutgoingTransfers.length} outgoing transfer(s) dispatched and awaiting target custodian confirmation.`}
+                    ? `تحويلات صادرة معلقة (${pendingOutgoingTransfers.length})`
+                    : `Outgoing Pending (${pendingOutgoingTransfers.length})`}
                 </span>
               </div>
               <span className="font-mono font-black text-blue-800">
@@ -1110,9 +1125,9 @@ export default function CashSafesMaster({
                 <Coins className={`h-5 w-5 ${safeTheme.breakdownIcon}`} />
                 <h4
                   className="font-extrabold text-sm text-slate-800"
-                  title={isAr ? 'تحديث لحظي مع كل حركة' : 'Real-time ledger balance'}
+                  title={isAr ? 'جرد الفئات النقدية الحالية — تحديث لحظي مع كل حركة' : 'Current banknote breakdown — real-time ledger balance'}
                 >
-                  {isAr ? 'جرد الفئات النقدية الحالية' : 'Current Banknote Breakdown'}
+                  {isAr ? 'الفئات النقدية' : 'Banknote Inventory'}
                 </h4>
               </div>
             </div>
@@ -1136,7 +1151,7 @@ export default function CashSafesMaster({
                         {count.toLocaleString()}
                       </span>
                       <span className="text-[10px] text-slate-400 font-normal">
-                        {isAr ? 'ورقة نقدية' : 'Bills'}
+                        {isAr ? 'ورقة' : 'Notes'}
                       </span>
                     </div>
                     <div className={`text-[11px] font-mono font-bold ${count > 0 ? safeTheme.breakdownActiveValue : 'text-slate-400'} border-t border-slate-200/60 pt-1`}>
@@ -1163,11 +1178,14 @@ export default function CashSafesMaster({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
                     <div className="flex items-center gap-2">
                       <Receipt className="h-5 w-5 text-slate-700" />
-                      <h4 className="font-extrabold text-sm text-slate-900">
-                        {isAr ? 'سجل وحركات الخزينة الدفترية (Transactions Ledger)' : 'Transactions Ledger Stream'}
+                      <h4
+                        className="font-extrabold text-sm text-slate-900"
+                        title={isAr ? 'سجل وحركات الخزينة الدفترية' : 'Chronological safe transactions ledger stream'}
+                      >
+                        {isAr ? 'سجل الحركات' : 'Transactions Ledger'}
                       </h4>
                       <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full font-bold">
-                        {filteredTransactions.length} {isAr ? 'حركة' : 'Records'}
+                        {filteredTransactions.length} {isAr ? 'حركة' : 'Rows'}
                       </span>
                     </div>
 
@@ -1182,6 +1200,7 @@ export default function CashSafesMaster({
                             setFilterStatus('all');
                           }}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                          title={isAr ? 'إعادة ضبط البحث والفلاتر' : 'Reset search and filters'}
                         >
                           <RotateCcw className="h-3 w-3" />
                           <span>{isAr ? 'ضبط' : 'Reset'}</span>
@@ -1205,7 +1224,8 @@ export default function CashSafesMaster({
                           type="text"
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder={isAr ? 'بحث برقم السند، البيان، المستفيد...' : 'Search voucher #, payee, note...'}
+                          placeholder={isAr ? 'بحث بالسند أو البيان...' : 'Search voucher, note...'}
+                          title={isAr ? 'بحث برقم السند، البيان، المستفيد...' : 'Search voucher #, payee, note...'}
                           className={`w-full ${isAr ? 'pr-8 pl-3' : 'pl-8 pr-3'} py-1.5 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-slate-900`}
                         />
                       </div>
@@ -1214,9 +1234,10 @@ export default function CashSafesMaster({
                       <select
                         value={filterType}
                         onChange={(e) => setFilterType(e.target.value)}
+                        title={isAr ? 'تصفية حسب نوع الحركة' : 'Filter by transaction type'}
                         className="px-2.5 py-1.5 border border-slate-300 rounded-xl text-xs font-bold bg-white text-slate-700 cursor-pointer"
                       >
-                        <option value="all">{isAr ? 'كافة أنواع الحركات' : 'All Transaction Types'}</option>
+                        <option value="all">{isAr ? 'كل الأنواع' : 'All Types'}</option>
                         {CASH_TRANSACTION_TYPES.map((t) => (
                           <option key={t.id} value={t.id}>{isAr ? t.labelAr : t.labelEn}</option>
                         ))}
@@ -1226,9 +1247,10 @@ export default function CashSafesMaster({
                       <select
                         value={filterAccount}
                         onChange={(e) => setFilterAccount(e.target.value)}
+                        title={isAr ? 'تصفية حسب حساب الأستاذ العام' : 'Filter by ledger account'}
                         className="px-2.5 py-1.5 border border-slate-300 rounded-xl text-xs font-bold bg-white text-slate-700 cursor-pointer"
                       >
-                        <option value="all">{isAr ? 'كافة حسابات الأستاذ' : 'All Ledger Accounts'}</option>
+                        <option value="all">{isAr ? 'كل الحسابات' : 'All Accounts'}</option>
                         {availableAccountsForFilter.map((a) => (
                           <option key={a.value} value={a.value}>{a.label}</option>
                         ))}
@@ -1238,14 +1260,15 @@ export default function CashSafesMaster({
                       <select
                         value={filterStatus}
                         onChange={(e) => setFilterStatus(e.target.value)}
+                        title={isAr ? 'تصفية حسب حالة السند' : 'Filter by voucher status'}
                         className="px-2.5 py-1.5 border border-slate-300 rounded-xl text-xs font-bold bg-white text-slate-700 cursor-pointer"
                       >
-                        <option value="all">{isAr ? 'كافة الحالات' : 'All Statuses'}</option>
-                        <option value="posted">{isAr ? 'معتمد (Posted)' : 'Posted'}</option>
-                        <option value="draft_pending_banknotes">{isAr ? 'نهائي — بانتظار الفئات' : 'Final — Notes Pending'}</option>
-                        <option value="draft">{isAr ? 'مسودة مستقبلية (Draft)' : 'Future Draft'}</option>
-                        <option value="pending_approval">{isAr ? 'معلق للاعتماد' : 'Pending Approval'}</option>
-                        <option value="cancelled">{isAr ? 'ملغي (Void)' : 'Void / Cancelled'}</option>
+                        <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+                        <option value="posted">{isAr ? 'معتمد' : 'Posted'}</option>
+                        <option value="draft_pending_banknotes">{isAr ? 'بانتظار الفئات' : 'Notes Pending'}</option>
+                        <option value="draft">{isAr ? 'مسودة' : 'Draft'}</option>
+                        <option value="pending_approval">{isAr ? 'بانتظار الاعتماد' : 'Pending Approval'}</option>
+                        <option value="cancelled">{isAr ? 'ملغي' : 'Void'}</option>
                       </select>
                     </div>
                   )}
@@ -1265,16 +1288,15 @@ export default function CashSafesMaster({
                     <div className="p-2 bg-purple-600 text-white rounded-xl shadow-xs">
                       <Coins className="h-5 w-5" />
                     </div>
-                    <div>
+                    <div
+                      title={isAr
+                        ? 'قم بمطابقة الفئات الورقية عند توفرها لإغلاق السند وخصم الأوراق نهائياً.'
+                        : 'Align exact banknote denominations when ready to finalize into Posted status.'}
+                    >
                       <span className="font-extrabold text-sm text-purple-950 block">
                         {isAr
-                          ? `يوجد (${draftVouchers.length}) سند بحالة مسودة / بانتظار مطابقة الفئات الورقية`
-                          : `(${draftVouchers.length}) voucher(s) saved as Draft awaiting banknote alignment`}
-                      </span>
-                      <span className="text-[11px] text-purple-800 font-normal">
-                        {isAr
-                          ? 'قم بمطابقة الفئات الورقية عند توفرها لإغلاق السند وخصم الأوراق نهائياً.'
-                          : 'Align exact banknote denominations when ready to finalize into Posted status.'}
+                          ? `مسودات بانتظار الفئات (${draftVouchers.length})`
+                          : `Drafts Awaiting Notes (${draftVouchers.length})`}
                       </span>
                     </div>
                   </div>
@@ -1282,9 +1304,10 @@ export default function CashSafesMaster({
                     type="button"
                     onClick={() => openAlignDraftModal(draftVouchers[0])}
                     className="px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-xl font-black text-xs shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+                    title={isAr ? 'مطابقة الفئات الورقية والترحيل النهائي' : 'Align banknote denominations and finalize into Posted status'}
                   >
                     <Coins className="h-4 w-4" />
-                    <span>{isAr ? 'مطابقة الفئات والترحيل النهائي' : 'Align Notes & Finalize'}</span>
+                    <span>{isAr ? 'مطابقة الفئات' : 'Align Notes'}</span>
                   </button>
                 </div>
               );
@@ -1301,16 +1324,15 @@ export default function CashSafesMaster({
                     <div className="p-2 bg-amber-500 text-white rounded-xl shadow-xs">
                       <Clock className="h-5 w-5" />
                     </div>
-                    <div>
+                    <div
+                      title={isAr
+                        ? 'يمكن اعتماد وصرف السند بواسطة معتمد الخزينة أو المعتمدين العموميين أو المسؤول العام.'
+                        : 'Can be authorized by safe authorizer, general authorizers, or general admin.'}
+                    >
                       <span className="font-extrabold text-sm text-amber-950 block">
                         {isAr
-                          ? `يوجد (${pendingVouchers.length}) سند معلق بانتظار الاعتماد المالي في هذه الخزينة`
-                          : `There are (${pendingVouchers.length}) vouchers awaiting financial authorization in this safe`}
-                      </span>
-                      <span className="text-[11px] text-amber-800 font-normal">
-                        {isAr
-                          ? 'يمكن اعتماد وصرف السند بواسطة معتمد الخزينة أو المعتمدين العموميين أو المسؤول العام.'
-                          : 'Can be authorized by safe authorizer, general authorizers, or general admin.'}
+                          ? `سندات بانتظار الاعتماد (${pendingVouchers.length})`
+                          : `Pending Approvals (${pendingVouchers.length})`}
                       </span>
                     </div>
                   </div>
@@ -1319,9 +1341,10 @@ export default function CashSafesMaster({
                       type="button"
                       onClick={() => setApprovalModal({ isOpen: true, voucher: pendingVouchers[0], initialMode: 'approve' })}
                       className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl font-black text-xs shadow-md transition flex items-center gap-1.5 cursor-pointer"
+                      title={isAr ? 'مراجعة واعتماد وصرف السند المالي' : 'Review and authorize pending cash voucher'}
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      <span>{isAr ? 'مراجعة واعتماد السند' : 'Review & Authorize'}</span>
+                      <span>{isAr ? 'مراجعة واعتماد' : 'Review & Approve'}</span>
                     </button>
                   )}
                 </div>
@@ -1333,22 +1356,30 @@ export default function CashSafesMaster({
               <table className={`w-full text-xs ${isAr ? 'text-right' : 'text-left'}`}>
                 <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold">
                   <tr>
-                    <th className="py-3 px-3">{isAr ? 'التاريخ ورقم السند والمستند' : 'Date, Voucher & Doc'}</th>
-                    <th className="py-3 px-3 text-center">{isAr ? 'نوع الحركة' : 'Type'}</th>
+                    <th className="py-3 px-3" title={isAr ? 'التاريخ ورقم السند والمستند الضريبي' : 'Date, Voucher ID & Tax Document'}>
+                      {isAr ? 'التاريخ والسند' : 'Date & Voucher'}
+                    </th>
+                    <th className="py-3 px-3 text-center">{isAr ? 'النوع' : 'Type'}</th>
                     <th className="py-3 px-3 text-center">{isAr ? 'المبلغ' : 'Amount'}</th>
-                    <th className="py-3 px-3">{isAr ? 'الأستاذ العام والمساعد' : 'GL & Sub-Account'}</th>
-                    <th className="py-3 px-3">{isAr ? 'البيان والشرح' : 'Description'}</th>
+                    <th className="py-3 px-3" title={isAr ? 'الأستاذ العام والحساب المساعد' : 'GL Main Account & Sub-Account'}>
+                      {isAr ? 'الحساب' : 'Account'}
+                    </th>
+                    <th className="py-3 px-3">{isAr ? 'البيان' : 'Description'}</th>
                     <th className="py-3 px-3 text-center">{isAr ? 'المرفقات' : 'Attachments'}</th>
                     <th className="py-3 px-3 text-center">{isAr ? 'الرصيد بعدها' : 'Balance After'}</th>
                     <th className="py-3 px-3 text-center">{isAr ? 'الحالة' : 'Status'}</th>
-                    <th className="py-3 px-3 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
+                    <th className="py-3 px-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredTransactions.length === 0 ? (
                     <tr>
-                      <td colSpan="9" className="py-12 text-center text-slate-400">
-                        {isAr ? 'لا توجد حركات مسجلة تطابق محددات البحث الحالية' : 'No transactions recorded matching the current filter criteria'}
+                      <td
+                        colSpan="9"
+                        className="py-12 text-center text-slate-400"
+                        title={isAr ? 'لا توجد حركات مسجلة تطابق محددات البحث الحالية' : 'No transactions recorded matching the current filter criteria'}
+                      >
+                        {isAr ? 'لا توجد حركات مطابقة' : 'No matching transactions'}
                       </td>
                     </tr>
                   ) : (
@@ -1362,20 +1393,20 @@ export default function CashSafesMaster({
                       let typeLabel = isAr ? (tx.typeAr || tx.type) : (tx.typeEn || tx.typeAr || tx.type);
                       if (isTransfer) {
                         typeLabel = isTargetSafe
-                          ? (isAr ? 'تحويل وارد (استلام)' : 'Inter-Safe Transfer (In)')
-                          : (isAr ? 'تحويل صادر (إرسال)' : 'Inter-Safe Transfer (Out)');
+                          ? (isAr ? 'تحويل وارد' : 'Transfer In')
+                          : (isAr ? 'تحويل صادر' : 'Transfer Out');
                       }
 
                       let mainAccLabel = isAr ? (tx.mainAccountAr || tx.mainAccount) : (tx.mainAccountEn || tx.mainAccountAr || tx.mainAccount);
                       let subAccLabel = tx.subAccountName;
                       if (isTransfer) {
                         if (isTargetSafe) {
-                          mainAccLabel = isAr ? 'تحويل وارد من خزينة' : 'Transfer from Safe';
+                          mainAccLabel = isAr ? 'تحويل وارد' : 'Transfer In';
                           subAccLabel = tx.sourceSafeNameAr || tx.sourceSafeNameEn || tx.sourceSafeId
                             ? `${isAr ? 'من' : 'From'}: ${tx.sourceSafeNameAr || tx.sourceSafeNameEn || tx.sourceSafeId}`
                             : '';
                         } else {
-                          mainAccLabel = isAr ? 'تحويل صادر إلى خزينة' : 'Transfer to Safe';
+                          mainAccLabel = isAr ? 'تحويل صادر' : 'Transfer Out';
                           subAccLabel = tx.targetSafeNameAr || tx.targetSafeNameEn || tx.targetSafeId
                             ? `${isAr ? 'إلى' : 'To'}: ${tx.targetSafeNameAr || tx.targetSafeNameEn || tx.targetSafeId}`
                             : '';
@@ -1389,9 +1420,9 @@ export default function CashSafesMaster({
                         ...(tx.status === 'pending_approval' && authCheck.canAuthorize ? [
                           {
                             id: 'approve',
-                            label: 'اعتماد وصرف السند',
-                            labelAr: 'اعتماد وصرف السند',
-                            labelEn: 'Approve & Post',
+                            label: 'اعتماد السند',
+                            labelAr: 'اعتماد السند',
+                            labelEn: 'Approve',
                             icon: CheckCircle2,
                             onClick: () => setApprovalModal({ isOpen: true, voucher: tx, initialMode: 'approve' })
                           },
@@ -1399,7 +1430,7 @@ export default function CashSafesMaster({
                             id: 'reject',
                             label: 'رفض السند',
                             labelAr: 'رفض السند',
-                            labelEn: 'Reject Voucher',
+                            labelEn: 'Reject',
                             icon: X,
                             variant: 'danger',
                             onClick: () => setApprovalModal({ isOpen: true, voucher: tx, initialMode: 'reject' })
@@ -1408,9 +1439,9 @@ export default function CashSafesMaster({
                         ...(tx.status === 'pending_receiver_approval' && tx.targetSafeId === activeSafe?.id && canConfirmTransfer ? [
                           {
                             id: 'confirm_transfer',
-                            label: 'تأكيد واستلام النقدية',
-                            labelAr: 'تأكيد واستلام النقدية',
-                            labelEn: 'Confirm & Receive',
+                            label: 'تأكيد الاستلام',
+                            labelAr: 'تأكيد الاستلام',
+                            labelEn: 'Confirm Receipt',
                             icon: CheckCircle2,
                             onClick: () => setTransferHandshakeModal({ isOpen: true, transfer: tx, mode: 'confirm', rejectReason: '', isSubmitting: false })
                           },
@@ -1427,33 +1458,33 @@ export default function CashSafesMaster({
                         ...((tx.status === 'draft' || tx.status === 'draft_pending_banknotes') ? [
                           {
                             id: 'align_draft',
-                            label: 'مطابقة الفئات والاعتماد النهائي',
-                            labelAr: 'مطابقة الفئات والاعتماد النهائي',
-                            labelEn: 'Align Banknotes & Finalize',
+                            label: 'مطابقة الفئات',
+                            labelAr: 'مطابقة الفئات',
+                            labelEn: 'Align Notes',
                             icon: Coins,
                             onClick: () => openAlignDraftModal(tx)
                           }
                         ] : []),
                         {
                           id: 'print',
-                          label: 'طباعة سند A4',
-                          labelAr: 'طباعة سند A4',
-                          labelEn: 'Print Voucher Slip',
+                          label: 'طباعة سند',
+                          labelAr: 'طباعة سند',
+                          labelEn: 'Print Slip',
                           icon: Printer,
                           onClick: () => setSelectedVoucherForPrint(tx)
                         },
                         {
                           id: 'audit',
-                          label: 'سجل الرقابة والتتبع',
-                          labelAr: 'سجل الرقابة والتتبع',
-                          labelEn: 'Audit Trail & Log',
+                          label: 'سجل الرقابة',
+                          labelAr: 'سجل الرقابة',
+                          labelEn: 'Audit Log',
                           icon: ShieldCheck,
                           onClick: () => setSelectedVoucherForAudit(tx)
                         },
                         {
                           id: 'edit',
-                          label: 'تعديل بيانات السند',
-                          labelAr: 'تعديل بيانات السند',
+                          label: 'تعديل السند',
+                          labelAr: 'تعديل السند',
                           labelEn: 'Edit Voucher',
                           icon: Edit,
                           onClick: () => setSelectedVoucherForEdit(tx)
@@ -1461,8 +1492,8 @@ export default function CashSafesMaster({
                         ...((['posted', 'draft', 'draft_pending_banknotes'].includes(tx.status)) && (currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') ? [
                           {
                             id: 'reverse',
-                            label: tx.status === 'draft' ? 'إلغاء المسودة' : 'إلغاء وعكس السند',
-                            labelAr: tx.status === 'draft' ? 'إلغاء المسودة' : 'إلغاء وعكس السند',
+                            label: tx.status === 'draft' ? 'إلغاء المسودة' : 'عكس السند',
+                            labelAr: tx.status === 'draft' ? 'إلغاء المسودة' : 'عكس السند',
                             labelEn: tx.status === 'draft' ? 'Cancel Draft' : 'Void & Reverse',
                             icon: RotateCcw,
                             variant: 'danger',
@@ -1545,22 +1576,16 @@ export default function CashSafesMaster({
                                 </div>
 
                                 {/* Trx Number Subtle with Quick 1-Click Copy */}
-                                <div className="flex items-center gap-1 mt-0.5">
-                                  <span className="font-mono text-[10px] text-slate-400 truncate max-w-[130px]" title={tx.id}>
-                                    {tx.id}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleCopyTxId(e, tx.id)}
-                                    className="p-0.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded transition cursor-pointer shrink-0"
-                                    title={isAr ? 'نسخ رقم السند' : 'Copy Voucher ID'}
-                                  >
-                                    {copiedTxId === tx.id ? (
-                                      <Check className="h-3 w-3 text-emerald-600" />
-                                    ) : (
-                                      <Copy className="h-3 w-3" />
-                                    )}
-                                  </button>
+                                <div className="flex flex-col items-start gap-0.5 mt-0.5">
+                                  <CopyableCode code={tx.id} className="max-w-[140px]" />
+                                  {tx.taxDetails?.invoiceNumber && (
+                                    <CopyableCode
+                                      code={tx.taxDetails.invoiceNumber}
+                                      prefix={isAr ? 'ف:' : 'INV:'}
+                                      className="max-w-[140px]"
+                                      title={isAr ? `رقم الفاتورة: ${tx.taxDetails.invoiceNumber}` : `Invoice #: ${tx.taxDetails.invoiceNumber}`}
+                                    />
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -1603,9 +1628,14 @@ export default function CashSafesMaster({
                                     new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'dues_tracking' } })
                                   );
                                 }}
-                                className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-mono font-extrabold cursor-pointer"
+                                className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer"
+                                title={isAr ? 'فتح دفعة المستحقات' : 'Open Dues Batch'}
                               >
-                                Batch: {tx.duesBatchId}
+                                <CopyableCode
+                                  code={tx.duesBatchId}
+                                  prefix={isAr ? 'دفعة:' : 'Batch:'}
+                                  className="text-amber-800 hover:text-amber-950 font-bold"
+                                />
                               </button>
                             )}
                             {isClientCashReceipt(tx) &&
@@ -1636,13 +1666,13 @@ export default function CashSafesMaster({
                                   >
                                     <span>
                                       {isAr
-                                        ? `تخصيص (${unalloc.toLocaleString()} ج)`
+                                        ? `تخصيص (${unalloc.toLocaleString()})`
                                         : `Allocate (${unalloc.toLocaleString()})`}
                                     </span>
                                   </button>
                                 ) : alloc > 0.01 ? (
-                                  <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
-                                    {isAr ? 'مُخصص بالكامل ✓' : 'Settled ✓'}
+                                  <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
+                                    {isAr ? 'مُخصص بالكامل' : 'Settled'}
                                   </span>
                                 ) : null;
                               })()}
@@ -1682,13 +1712,13 @@ export default function CashSafesMaster({
                                   >
                                     <span>
                                       {isAr
-                                        ? `تخصيص للمورد (${unalloc.toLocaleString()} ج)`
-                                        : `Allocate Supplier (${unalloc.toLocaleString()})`}
+                                        ? `تخصيص (${unalloc.toLocaleString()})`
+                                        : `Allocate (${unalloc.toLocaleString()})`}
                                     </span>
                                   </button>
                                 ) : alloc > 0.01 ? (
-                                  <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
-                                    {isAr ? 'مُخصص للمورد ✓' : 'Allocated ✓'}
+                                  <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
+                                    {isAr ? 'مُخصص للمورد' : 'Allocated'}
                                   </span>
                                 ) : null;
                               })()}
@@ -1784,29 +1814,41 @@ export default function CashSafesMaster({
                                 <span>{isAr ? 'معتمد' : 'Posted'}</span>
                               </span>
                             ) : tx.status === 'draft_pending_banknotes' ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                              <span
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200"
+                                title={isAr ? 'مُرحّل محاسبياً — بانتظار مطابقة الفئات الورقية' : 'GL-posted — awaiting physical banknote alignment'}
+                              >
                                 <Coins className="h-3 w-3" />
-                                <span>{isAr ? 'نهائي (بانتظار الفئات)' : 'Final (Notes Pending)'}</span>
+                                <span>{isAr ? 'بانتظار الفئات' : 'Notes Pending'}</span>
                               </span>
                             ) : tx.status === 'draft' ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
+                              <span
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200"
+                                title={isAr ? 'مسودة مستقبلية غير مُرحّلة' : 'Future draft — not yet posted'}
+                              >
                                 <Clock className="h-3 w-3" />
-                                <span>{isAr ? 'مسودة مستقبلية' : 'Future Draft'}</span>
+                                <span>{isAr ? 'مسودة' : 'Draft'}</span>
                               </span>
                             ) : tx.status === 'pending_receiver_approval' ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                              <span
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200"
+                                title={isAr ? 'بانتظار تأكيد استلام الخزينة المستلمة' : 'Awaiting receiving vault confirmation'}
+                              >
                                 <Clock className="h-3 w-3" />
-                                <span>{isAr ? 'بانتظار تأكيد المستلم' : 'Pending Receipt'}</span>
+                                <span>{isAr ? 'بانتظار الاستلام' : 'Pending Receipt'}</span>
                               </span>
                             ) : tx.status === 'pending_approval' ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
                                 <Clock className="h-3 w-3" />
-                                <span>{isAr ? 'معلق للاعتماد' : 'Pending Approval'}</span>
+                                <span>{isAr ? 'بانتظار الاعتماد' : 'Pending Approval'}</span>
                               </span>
                             ) : tx.status === 'rejected' ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                              <span
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200"
+                                title={isAr ? 'تم رفض الاستلام وإعادة النقدية للخزينة المصدر' : 'Transfer rejected and returned to source vault'}
+                              >
                                 <X className="h-3 w-3" />
-                                <span>{isAr ? 'مرفوض الاستلام' : 'Rejected'}</span>
+                                <span>{isAr ? 'مرفوض' : 'Rejected'}</span>
                               </span>
                             ) : (
                               <span className="text-[11px] font-bold text-slate-400 line-through">
@@ -1882,7 +1924,7 @@ export default function CashSafesMaster({
                                               className="w-full px-3 py-2 text-start flex items-center gap-2 hover:bg-emerald-50 transition cursor-pointer font-bold text-emerald-800"
                                             >
                                               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                                              <span>{isAr ? 'اعتماد وصرف السند' : 'Approve & Post'}</span>
+                                              <span>{isAr ? 'اعتماد السند' : 'Approve'}</span>
                                             </button>
                                             <button
                                               type="button"
@@ -1893,7 +1935,7 @@ export default function CashSafesMaster({
                                               className="w-full px-3 py-2 text-start flex items-center gap-2 hover:bg-rose-50 transition cursor-pointer font-bold text-rose-700"
                                             >
                                               <X className="h-4 w-4 text-rose-600" />
-                                              <span>{isAr ? 'رفض السند' : 'Reject Voucher'}</span>
+                                              <span>{isAr ? 'رفض السند' : 'Reject'}</span>
                                             </button>
                                           </div>
                                         )}
@@ -1915,7 +1957,7 @@ export default function CashSafesMaster({
                                         className="w-full px-3 py-2 text-start flex items-center gap-2 hover:bg-emerald-50 transition cursor-pointer font-bold text-emerald-800"
                                       >
                                         <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                                        <span>{isAr ? 'تأكيد واستلام النقدية' : 'Confirm & Receive'}</span>
+                                        <span>{isAr ? 'تأكيد الاستلام' : 'Confirm Receipt'}</span>
                                       </button>
                                       <button
                                         type="button"
@@ -1948,7 +1990,7 @@ export default function CashSafesMaster({
                                       className="w-full px-3 py-2 text-start flex items-center gap-2 hover:bg-purple-50 transition cursor-pointer font-extrabold text-purple-700 border-b border-slate-100"
                                     >
                                       <Coins className="h-4 w-4 text-purple-600" />
-                                      <span>{isAr ? 'مطابقة الفئات والاعتماد' : 'Align Notes & Finalize'}</span>
+                                      <span>{isAr ? 'مطابقة الفئات' : 'Align Notes'}</span>
                                     </button>
                                   )}
 
@@ -1962,7 +2004,7 @@ export default function CashSafesMaster({
                                     className="w-full px-3 py-2 text-start flex items-center gap-2 hover:bg-slate-50 transition cursor-pointer font-bold text-slate-700"
                                   >
                                     <Printer className="h-4 w-4 text-slate-500" />
-                                    <span>{isAr ? 'طباعة سند A4' : 'Print Voucher Slip'}</span>
+                                    <span>{isAr ? 'طباعة سند' : 'Print Slip'}</span>
                                   </button>
 
                                   {/* 2. Audit Trail Log */}
@@ -1975,7 +2017,7 @@ export default function CashSafesMaster({
                                     className="w-full px-3 py-2 text-start flex items-center gap-2 hover:bg-indigo-50 transition cursor-pointer font-bold text-indigo-700"
                                   >
                                     <ShieldCheck className="h-4 w-4 text-indigo-600" />
-                                    <span>{isAr ? 'سجل الرقابة والتتبع' : 'Audit Trail & Log'}</span>
+                                    <span>{isAr ? 'سجل الرقابة' : 'Audit Log'}</span>
                                   </button>
 
                                   {/* 3. Edit Voucher (Role-governed) */}
@@ -1988,7 +2030,7 @@ export default function CashSafesMaster({
                                     className="w-full px-3 py-2 text-start flex items-center gap-2 hover:bg-amber-50 transition cursor-pointer font-bold text-amber-700"
                                   >
                                     <Edit className="h-4 w-4 text-amber-600" />
-                                    <span>{isAr ? 'تعديل بيانات السند' : 'Edit Voucher'}</span>
+                                    <span>{isAr ? 'تعديل السند' : 'Edit Voucher'}</span>
                                   </button>
 
                                   {/* 4. Reversal Trigger (Posted or Draft, General Admin) */}
@@ -2006,7 +2048,7 @@ export default function CashSafesMaster({
                                         <span>
                                           {tx.status === 'draft'
                                             ? (isAr ? 'إلغاء المسودة' : 'Cancel Draft')
-                                            : (isAr ? 'إلغاء وعكس السند' : 'Void & Reverse')}
+                                            : (isAr ? 'عكس السند' : 'Void & Reverse')}
                                         </span>
                                       </button>
                                     </div>
@@ -2189,12 +2231,15 @@ export default function CashSafesMaster({
                 <div>
                   <h3 className="text-base font-extrabold">
                     {transferHandshakeModal.mode === 'confirm'
-                      ? (isAr ? 'تأكيد استلام النقدية بالخزينة' : 'Confirm Cash Receipt')
-                      : (isAr ? 'رفض التحويل النقدي وإعادته' : 'Reject & Return Transfer')}
+                      ? (isAr ? 'تأكيد الاستلام' : 'Confirm Receipt')
+                      : (isAr ? 'رفض التحويل' : 'Reject Transfer')}
                   </h3>
-                  <p className="text-xs text-white/80 mt-0.5">
-                    {transferHandshakeModal.transfer.id}
-                  </p>
+                  <div className="mt-0.5">
+                    <CopyableCode
+                      code={transferHandshakeModal.transfer.id}
+                      className="text-white/85 hover:text-white [&_button]:text-white/70 [&_button:hover]:text-white [&_button:hover]:bg-white/15"
+                    />
+                  </div>
                 </div>
               </div>
               <button
@@ -2210,19 +2255,19 @@ export default function CashSafesMaster({
               {/* Transfer Summary */}
               <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500">{isAr ? 'الخزينة المصدر:' : 'Source Vault:'}</span>
+                  <span className="text-slate-500">{isAr ? 'المصدر:' : 'Source:'}</span>
                   <span className="font-bold text-slate-800">
                     {transferHandshakeModal.transfer.sourceSafeNameAr || transferHandshakeModal.transfer.sourceSafeId}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500">{isAr ? 'الخزينة المستلمة:' : 'Target Vault:'}</span>
+                  <span className="text-slate-500">{isAr ? 'المستلمة:' : 'Target:'}</span>
                   <span className="font-bold text-slate-800">
                     {activeSafe.nameAr || activeSafe.id}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200">
-                  <span className="text-slate-500 font-bold">{isAr ? 'مبلغ التحويل:' : 'Amount:'}</span>
+                  <span className="text-slate-500 font-bold">{isAr ? 'المبلغ:' : 'Amount:'}</span>
                   <span className="text-base font-black font-mono text-emerald-700">
                     {Number(transferHandshakeModal.transfer.amount).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
                   </span>
@@ -2232,8 +2277,11 @@ export default function CashSafesMaster({
               {/* Denominations Verification Breakdown */}
               {transferHandshakeModal.transfer.denominations && (
                 <div className="space-y-2">
-                  <h5 className="text-xs font-extrabold text-slate-700">
-                    {isAr ? 'تفقيط الفئات الورقية المطلوب مطابقتها:' : 'Banknotes to physically verify:'}
+                  <h5
+                    className="text-xs font-extrabold text-slate-700"
+                    title={isAr ? 'تفقيط الفئات الورقية المطلوب مطابقتها فعلياً' : 'Banknotes to physically verify'}
+                  >
+                    {isAr ? 'الفئات الورقية:' : 'Banknotes:'}
                   </h5>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     {Object.entries(transferHandshakeModal.transfer.denominations)
@@ -2262,8 +2310,11 @@ export default function CashSafesMaster({
               {/* Rejection reason if in reject mode */}
               {transferHandshakeModal.mode === 'reject' && (
                 <div className="space-y-1.5">
-                  <label className="text-xs font-extrabold text-slate-700">
-                    {isAr ? 'سبب الرفض (إلزامي):' : 'Rejection Reason (Required):'}
+                  <label
+                    className="text-xs font-extrabold text-slate-700"
+                    title={isAr ? 'سبب الرفض إلزامي لتوثيق إرجاع التحويل' : 'Rejection reason is required for return audit'}
+                  >
+                    {isAr ? 'سبب الرفض:' : 'Rejection Reason:'}
                   </label>
                   <textarea
                     rows={3}
@@ -2286,8 +2337,8 @@ export default function CashSafesMaster({
                       : 'By rejecting, funds and banknotes will be refunded back to the source vault immediately.')}
               >
                 {transferHandshakeModal.mode === 'confirm'
-                  ? (isAr ? 'سيتم إيداع الفئات فوراً بهذه الخزينة.' : 'Notes will be credited immediately.')
-                  : (isAr ? 'سيتم رد الفئات للخزينة المصدر.' : 'Notes will be refunded to source.')}
+                  ? (isAr ? 'تُودع الفئات فوراً' : 'Credited immediately')
+                  : (isAr ? 'تُرد للخزينة المصدر' : 'Refunded to source')}
               </p>
             </div>
 
@@ -2308,7 +2359,7 @@ export default function CashSafesMaster({
                   className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-extrabold text-xs shadow-md transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>{transferHandshakeModal.isSubmitting ? (isAr ? 'جاري التأكيد...' : 'Confirming...') : (isAr ? 'تأكيد واستلام النقدية' : 'Confirm & Receive')}</span>
+                  <span>{transferHandshakeModal.isSubmitting ? (isAr ? 'جاري التأكيد...' : 'Confirming...') : (isAr ? 'تأكيد الاستلام' : 'Confirm Receipt')}</span>
                 </button>
               ) : (
                 <button
@@ -2318,7 +2369,7 @@ export default function CashSafesMaster({
                   className="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-extrabold text-xs shadow-md transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   <X className="h-4 w-4" />
-                  <span>{transferHandshakeModal.isSubmitting ? (isAr ? 'جاري الرفض...' : 'Rejecting...') : (isAr ? 'تأكيد الرفض والإعادة' : 'Confirm Rejection')}</span>
+                  <span>{transferHandshakeModal.isSubmitting ? (isAr ? 'جاري الرفض...' : 'Rejecting...') : (isAr ? 'تأكيد الرفض' : 'Confirm Rejection')}</span>
                 </button>
               )}
             </div>
@@ -2335,12 +2386,20 @@ export default function CashSafesMaster({
               <div className="flex items-center gap-2.5">
                 <Coins className="h-5 w-5 text-purple-300" />
                 <div>
-                  <h3 className="text-sm font-extrabold">
-                    {isAr ? 'مطابقة الفئات الورقية والترحيل النهائي' : 'Align Banknotes & Finalize Voucher'}
+                  <h3
+                    className="text-sm font-extrabold"
+                    title={isAr ? 'مطابقة الفئات الورقية والترحيل النهائي للسند' : 'Align banknote denominations & finalize voucher'}
+                  >
+                    {isAr ? 'مطابقة الفئات' : 'Align Banknotes'}
                   </h3>
-                  <p className="text-[11px] text-slate-300 font-mono">
-                    {alignDraftModal.voucher.id} • {Number(alignDraftModal.voucher.amount || 0).toLocaleString()} {alignDraftModal.voucher.currency || 'EGP'}
-                  </p>
+                  <div className="flex items-center gap-1.5 text-[11px] text-slate-300 font-mono mt-0.5">
+                    <CopyableCode
+                      code={alignDraftModal.voucher.id}
+                      className="text-slate-300 hover:text-white [&_button]:text-slate-300 [&_button:hover]:text-white [&_button:hover]:bg-white/15"
+                    />
+                    <span>•</span>
+                    <span>{Number(alignDraftModal.voucher.amount || 0).toLocaleString()} {alignDraftModal.voucher.currency || 'EGP'}</span>
+                  </div>
                 </div>
               </div>
               <button
@@ -2353,19 +2412,24 @@ export default function CashSafesMaster({
             </div>
 
             <div className="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
-              <div className={`p-3 rounded-xl border ${
-                alignDraftModal.voucher.status === 'draft_pending_banknotes'
-                  ? 'bg-indigo-50 border-indigo-200 text-indigo-950'
-                  : 'bg-purple-50 border-purple-200 text-purple-950'
-              }`}>
+              <div
+                className={`p-3 rounded-xl border ${
+                  alignDraftModal.voucher.status === 'draft_pending_banknotes'
+                    ? 'bg-indigo-50 border-indigo-200 text-indigo-950'
+                    : 'bg-purple-50 border-purple-200 text-purple-950'
+                }`}
+                title={alignDraftModal.voucher.status === 'draft_pending_banknotes'
+                  ? (isAr
+                      ? 'هذا السند مُرحّل محاسبياً ومخصوم من الرصيد الرقمي للخزينة بالفعل — سيتم خصم الفئات الورقية أدناه فقط واعتماد السند (Posted).'
+                      : 'Already GL-posted and deducted from numeric safe balance — confirming below will deduct the physical banknotes only and mark it Posted.')
+                  : (isAr
+                      ? 'هذا السند مسودة مستقبلية — تأكيده سيخصم الرصيد والفئات الورقية ويرحّل القيد المحاسبي فوراً (Posted).'
+                      : 'This is a future draft — confirming below will post GL, deduct safe balance, and deduct the exact banknotes into Posted status.')}
+              >
                 <p className="font-bold">
                   {alignDraftModal.voucher.status === 'draft_pending_banknotes'
-                    ? (isAr
-                        ? 'هذا السند مُرحّل محاسبياً ومخصوم من الرصيد الرقمي للخزينة بالفعل — سيتم خصم الفئات الورقية أدناه فقط واعتماد السند (Posted).'
-                        : 'Already GL-posted and deducted from numeric safe balance — confirming below will deduct the physical banknotes only and mark it Posted.')
-                    : (isAr
-                        ? 'هذا السند مسودة مستقبلية — تأكيده سيخصم الرصيد والفئات الورقية ويرحّل القيد المحاسبي فوراً (Posted).'
-                        : 'This is a future draft — confirming below will post GL, deduct safe balance, and deduct the exact banknotes into Posted status.')}
+                    ? (isAr ? 'خصم الفئات فقط' : 'Deduct Notes Only')
+                    : (isAr ? 'ترحيل وخصم نهائي' : 'Post & Deduct')}
                 </p>
               </div>
 
@@ -2377,8 +2441,11 @@ export default function CashSafesMaster({
               )}
 
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-700">
-                  {isAr ? 'أدخل تفقيط الفئات الورقية المنصرفة:' : 'Enter Paid Banknote Denominations:'}
+                <span
+                  className="font-bold text-slate-700"
+                  title={isAr ? 'أدخل تفقيط الفئات الورقية المنصرفة' : 'Enter paid banknote denominations'}
+                >
+                  {isAr ? 'الفئات الورقية:' : 'Banknotes:'}
                 </span>
                 <button
                   type="button"
@@ -2398,8 +2465,9 @@ export default function CashSafesMaster({
                     setAlignDraftModal((p) => ({ ...p, denominations: optimal, errorMsg: '' }));
                   }}
                   className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
+                  title={isAr ? 'تعبئة تلقائية من الفئات المتاحة بالخزينة' : 'Auto-fill from available vault denominations'}
                 >
-                  {isAr ? 'تعبئة تلقائية من المتاح' : 'Auto-fill from Vault'}
+                  {isAr ? 'تعبئة تلقائية' : 'Auto-fill'}
                 </button>
               </div>
 
@@ -2447,7 +2515,7 @@ export default function CashSafesMaster({
                   <div className={`p-3 rounded-xl border flex items-center justify-between font-bold ${
                     Math.abs(diff) < 0.005 ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'
                   }`}>
-                    <span>{isAr ? 'إجمالي الفئات المختارة:' : 'Selected Notes Total:'}</span>
+                    <span>{isAr ? 'الإجمالي المختار:' : 'Selected Total:'}</span>
                     <span className="font-mono">
                       {counted.toLocaleString()} / {expected.toLocaleString()} {alignDraftModal.voucher.currency || 'EGP'}
                     </span>
@@ -2469,10 +2537,11 @@ export default function CashSafesMaster({
                 disabled={alignDraftModal.isSubmitting}
                 onClick={handleConfirmAlignDraft}
                 className="px-5 py-2.5 bg-purple-700 hover:bg-purple-800 text-white rounded-xl font-extrabold text-xs shadow-md transition cursor-pointer disabled:opacity-50"
+                title={isAr ? 'اعتماد الفئات وتحويل السند إلى نهائي (Posted)' : 'Confirm banknotes and finalize voucher into Posted status'}
               >
                 {alignDraftModal.isSubmitting
                   ? (isAr ? 'جاري الترحيل...' : 'Finalizing...')
-                  : (isAr ? 'اعتماد الفئات وتحويله إلى نهائي (Posted)' : 'Confirm Banknotes & Finalize')}
+                  : (isAr ? 'اعتماد وترحيل' : 'Confirm & Finalize')}
               </button>
             </div>
           </div>
@@ -2487,9 +2556,18 @@ export default function CashSafesMaster({
             <div className="bg-rose-600 px-6 py-4 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <RotateCcw className="h-5 w-5" />
-                <h3 className="text-sm font-extrabold">
-                  {isAr ? 'تأكيد إلغاء وعكس السند المالي' : 'Confirm Voucher Reversal & Void'}
-                </h3>
+                <div>
+                  <h3
+                    className="text-sm font-extrabold"
+                    title={isAr ? 'تأكيد إلغاء وعكس السند المالي' : 'Confirm voucher reversal & void'}
+                  >
+                    {isAr ? 'عكس السند' : 'Reverse Voucher'}
+                  </h3>
+                  <CopyableCode
+                    code={reversalDialog.voucher.id}
+                    className="text-rose-100 hover:text-white [&_button]:text-rose-100 [&_button:hover]:text-white [&_button:hover]:bg-white/15 mt-0.5"
+                  />
+                </div>
               </div>
               <button
                 type="button"
@@ -2504,32 +2582,40 @@ export default function CashSafesMaster({
               <p className="text-slate-700 leading-relaxed">
                 {isAr ? (
                   <>
-                    هل أنت متأكد من إلغاء السند <strong className="font-mono text-rose-700">{reversalDialog.voucher.id}</strong> بمبلغ{' '}
+                    تأكيد إلغاء السند <CopyableCode code={reversalDialog.voucher.id} className="text-rose-700 font-bold" /> بمبلغ{' '}
                     <strong className="font-mono font-bold">{reversalDialog.voucher.amount.toLocaleString()} {reversalDialog.voucher.currency || 'EGP'}</strong>؟
                   </>
                 ) : (
                   <>
-                    Are you sure you want to void voucher <strong className="font-mono text-rose-700">{reversalDialog.voucher.id}</strong> for{' '}
+                    Void voucher <CopyableCode code={reversalDialog.voucher.id} className="text-rose-700 font-bold" /> for{' '}
                     <strong className="font-mono font-bold">{reversalDialog.voucher.amount.toLocaleString()} {reversalDialog.voucher.currency || 'EGP'}</strong>?
                   </>
                 )}
               </p>
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 text-[11px] leading-relaxed">
-                {isAr
+              <div
+                className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 text-[11px] font-medium"
+                title={isAr
                   ? 'سيقوم النظام تلقائياً بعكس الأثر المالي وإعادة/خصم الفئات الورقية من الخزينة لتصحيح الرصيد الدفتري.'
                   : 'The system will automatically post an inverse financial transaction and restore/deduct physical banknotes to re-align the ledger balance.'}
+              >
+                {isAr
+                  ? 'سيتم عكس الأثر المالي والفئات تلقائياً.'
+                  : 'Auto-posts inverse entry and adjusts banknotes.'}
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'سبب الإلغاء والعكس (إلزامي للرقابة):' : 'Reversal Reason (Mandatory for Audit):'}
+                <label
+                  className="block font-bold text-slate-700 mb-1"
+                  title={isAr ? 'سبب الإلغاء والعكس (إلزامي للرقابة)' : 'Reversal reason (mandatory for audit)'}
+                >
+                  {isAr ? 'سبب الإلغاء:' : 'Reversal Reason:'}
                 </label>
                 <input
                   type="text"
                   required
                   value={reversalDialog.reason}
                   onChange={(e) => setReversalDialog((prev) => ({ ...prev, reason: e.target.value }))}
-                  placeholder={isAr ? 'مثال: خطأ في تفقيط الفئات / إلغاء طلب الشراء' : 'e.g., Note count entry error / Cancelled purchase order'}
+                  placeholder={isAr ? 'خطأ في الفئات / إلغاء طلب' : 'Note error / Cancelled order'}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-1 focus:ring-rose-500 focus:outline-none"
                 />
               </div>
@@ -2548,10 +2634,11 @@ export default function CashSafesMaster({
                 disabled={isReversing}
                 onClick={handleConfirmReversal}
                 className="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl shadow-md cursor-pointer disabled:opacity-50"
+                title={isAr ? 'تأكيد إلغاء السند وعكس الرصيد والفئات' : 'Confirm reversal and adjust safe balance and banknotes'}
               >
                 {isReversing
                   ? (isAr ? 'جاري العكس...' : 'Reversing...')
-                  : (isAr ? 'تأكيد إلغاء السند وعكس الرصيد' : 'Confirm Reversal & Adjust Balance')}
+                  : (isAr ? 'تأكيد العكس' : 'Confirm Reversal')}
               </button>
             </div>
           </div>
@@ -2602,7 +2689,7 @@ export default function CashSafesMaster({
             {hoveredAttachmentInfo.name}
           </div>
           <span className="text-[10px] text-slate-400 font-medium">
-            {isAr ? 'اضغط للمعاينة الكاملة' : 'Click to preview full'}
+            {isAr ? 'اضغط للمعاينة' : 'Click to preview'}
           </span>
         </div>
       )}

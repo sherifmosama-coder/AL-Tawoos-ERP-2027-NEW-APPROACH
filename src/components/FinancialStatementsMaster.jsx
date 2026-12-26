@@ -26,6 +26,7 @@ import {
   FileText
 } from 'lucide-react';
 import FilterToggleButton from './FilterToggleButton.jsx';
+import CopyableCode from './CopyableCode';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import {
@@ -1256,10 +1257,14 @@ export default function FinancialStatementsMaster({
     if (items.length === 0) {
       return (
         <tr>
-          <td colSpan={5} className="py-3 px-6 text-center text-xs text-slate-400 italic">
-            {isAr
-              ? 'لا توجد حسابات ذات رصيد مسجل في هذا القسم خلال الفترة (فعّل "إظهار الحسابات الصفرية" لاستعراض كافة حسابات الدليل المربوطة بهذا القسم)'
-              : 'No active balances in this section for the selected period (toggle "Show Zero-Balance Accounts" to inspect all configured accounts)'}
+          <td
+            colSpan={5}
+            className="py-3 px-6 text-center text-xs text-slate-400 italic"
+            title={isAr
+              ? 'فعّل "الحسابات الصفرية" لاستعراض كافة حسابات الدليل المربوطة بهذا القسم'
+              : 'Toggle "Zero Balances" to inspect all configured accounts in this section'}
+          >
+            {isAr ? 'لا توجد أرصدة مسجلة' : 'No balances recorded'}
           </td>
         </tr>
       );
@@ -1275,21 +1280,27 @@ export default function FinancialStatementsMaster({
         return (
           <tr key={`grp-${item.code}`} className="bg-slate-50/90 font-bold text-slate-800 border-t border-slate-200/70">
             <td className="py-2 px-4 ps-8" style={{ paddingInlineStart: `${32 + indentPx}px` }}>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono text-[11px] text-slate-600 bg-slate-200/80 px-1.5 py-0.5 rounded font-black">
-                  {item.code}
-                </span>
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-indigo-100 text-indigo-800">
-                  L{item.level || 1}
-                </span>
-                <span>{isAr ? item.nameAr : (item.nameEn || item.nameAr)}</span>
-                <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-200 text-slate-600">
-                  {isAr ? `مجموعة أب (${item.aggregatedChildrenCount} فرعي)` : `Parent Group (${item.aggregatedChildrenCount})`}
-                </span>
+              <div className="flex flex-col gap-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-bold text-slate-900">{isAr ? item.nameAr : (item.nameEn || item.nameAr)}</span>
+                  <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-indigo-100 text-indigo-800">
+                    L{item.level || 1}
+                  </span>
+                  <span
+                    className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-200 text-slate-600"
+                    title={isAr ? `مجموعة أب تضم ${item.aggregatedChildrenCount} حساب فرعي` : `Parent group aggregating ${item.aggregatedChildrenCount} child accounts`}
+                  >
+                    {isAr ? `مجموعة (${item.aggregatedChildrenCount})` : `Group (${item.aggregatedChildrenCount})`}
+                  </span>
+                </div>
+                <CopyableCode code={item.code} />
               </div>
             </td>
-            <td className="py-2 px-4 text-slate-500 text-[11px]">
-              {isAr ? 'إجمالي تجميعي للحسابات الفرعية التابعة أدناه (غير مكرر في الجمع)' : 'Group subtotal of child accounts below'}
+            <td
+              className="py-2 px-4 text-slate-500 text-[11px]"
+              title={isAr ? 'إجمالي تجميعي للحسابات الفرعية التابعة أدناه (غير مكرر في الجمع)' : 'Group subtotal of child accounts below (not double-counted)'}
+            >
+              {isAr ? 'مجموع فرعي' : 'Group Subtotal'}
             </td>
             <td className="py-2 px-4 text-end font-mono text-xs text-slate-500 font-bold">
               {isNegativeContribution || isContra ? `(${absDisplayAmount})` : absDisplayAmount}
@@ -1301,6 +1312,7 @@ export default function FinancialStatementsMaster({
                   type="button"
                   onClick={() => openDrilldown(item.nameAr, item.nameEn || item.nameAr, item.txs)}
                   className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                  title={isAr ? `عرض الحركات (${item.txs.length})` : `View Vouchers (${item.txs.length})`}
                 >
                   <Eye className="w-3.5 h-3.5 inline" />
                 </button>
@@ -1313,39 +1325,56 @@ export default function FinancialStatementsMaster({
       return (
         <tr key={item.code} className="hover:bg-slate-50 text-slate-700 transition">
           <td className="py-2.5 px-4 ps-8" style={{ paddingInlineStart: `${32 + indentPx}px` }}>
-            <div className="flex items-center gap-2 flex-wrap">
-              {indentPx > 0 && <span className="text-slate-300 font-mono">└</span>}
-              <span className="font-mono text-xs text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded font-bold">
-                {item.code}
-              </span>
-              <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-slate-100 text-slate-600 border border-slate-200">
-                L{item.level || 1}
-              </span>
-              <span className="font-bold text-slate-800">{isAr ? item.nameAr : (item.nameEn || item.nameAr)}</span>
-              {isContra && (
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200">
-                  {isAr ? '(-) حساب عكسي يخصم' : '(-) Contra / Deduct'}
-                </span>
-              )}
-              {item.aggregatedChildrenCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
-                  {isAr ? `شامل ${item.aggregatedChildrenCount} حساب فرعي` : `Includes ${item.aggregatedChildrenCount} sub-accounts`}
-                </span>
-              )}
-              {item.txs?.some((t) => t.isIncomeStatementRolled) && (
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  {isAr ? 'مرحل من قائمة الدخل' : 'Rolled from Income Statement'}
-                </span>
-              )}
-              {item.txs?.some((t) => t.isPriorRetainedRolled) && (
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  {isAr ? 'أرباح مرحلة سابقة' : 'Prior Retained'}
-                </span>
-              )}
+            <div className="flex items-start gap-1.5">
+              {indentPx > 0 && <span className="text-slate-300 font-mono mt-0.5">└</span>}
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-bold text-slate-900">{isAr ? item.nameAr : (item.nameEn || item.nameAr)}</span>
+                  <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-slate-100 text-slate-600 border border-slate-200">
+                    L{item.level || 1}
+                  </span>
+                  {isContra && (
+                    <span
+                      className="px-1.5 py-0.2 rounded text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200"
+                      title={isAr ? 'حساب عكسي يخصم من إجمالي القسم' : 'Contra account deducted from section total'}
+                    >
+                      {isAr ? '(-) عكسي' : '(-) Contra'}
+                    </span>
+                  )}
+                  {item.aggregatedChildrenCount > 0 && (
+                    <span
+                      className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100"
+                      title={isAr ? `شامل ${item.aggregatedChildrenCount} حساب فرعي` : `Includes ${item.aggregatedChildrenCount} sub-accounts`}
+                    >
+                      {isAr ? `${item.aggregatedChildrenCount} فرعي` : `${item.aggregatedChildrenCount} Sub`}
+                    </span>
+                  )}
+                  {item.txs?.some((t) => t.isIncomeStatementRolled) && (
+                    <span
+                      className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      title={isAr ? 'مرحل آلياً من قائمة الدخل' : 'Rolled automatically from Income Statement'}
+                    >
+                      {isAr ? 'مرحل' : 'Rolled'}
+                    </span>
+                  )}
+                  {item.txs?.some((t) => t.isPriorRetainedRolled) && (
+                    <span
+                      className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200"
+                      title={isAr ? 'أرباح / خسائر مرحلة من فترات سابقة' : 'Retained earnings from prior periods'}
+                    >
+                      {isAr ? 'مرحلة سابقة' : 'Prior'}
+                    </span>
+                  )}
+                </div>
+                <CopyableCode code={item.code} />
+              </div>
             </div>
           </td>
-          <td className="py-2.5 px-4 text-slate-500 text-xs">
-            {isAr ? (item.descriptionAr || (item.nature === 'debit' ? 'طبيعة مدينة' : 'طبيعة دائنة')) : (item.descriptionEn || item.nature)}
+          <td
+            className="py-2.5 px-4 text-slate-500 text-xs max-w-[200px] truncate"
+            title={isAr ? (item.descriptionAr || (item.nature === 'debit' ? 'طبيعة مدينة' : 'طبيعة دائنة')) : (item.descriptionEn || item.nature)}
+          >
+            {isAr ? (item.nature === 'debit' ? 'مدين' : 'دائن') : (item.nature === 'debit' ? 'Debit' : 'Credit')}
           </td>
           <td className={`py-2.5 px-4 text-end font-mono font-bold ${
             isNegativeContribution || (isContra && Math.abs(item.amount) > 0) ? 'text-rose-700' : 'text-slate-800'
@@ -1373,19 +1402,19 @@ export default function FinancialStatementsMaster({
       {/* Scope, Actions & Reporting Controls Ribbon */}
       <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className={`px-2.5 py-1 rounded-xl text-xs font-black border ${
-            activeLedgerMode === LEDGER_MODES.MASTER
-              ? 'bg-amber-50 text-amber-900 border-amber-300'
-              : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-          }`}>
+          <span
+            className={`px-2.5 py-1 rounded-xl text-xs font-black border ${
+              activeLedgerMode === LEDGER_MODES.MASTER
+                ? 'bg-amber-50 text-amber-900 border-amber-300'
+                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+            }`}
+            title={activeLedgerMode === LEDGER_MODES.MASTER
+              ? (isAr ? 'نطاق الدفاتر: مجمع شامل • توجيه شجري 100% مستند إلى إعدادات الحسابات' : 'Ledger Scope: Consolidated • 100% setup-driven account placement')
+              : (isAr ? 'نطاق الدفاتر: قياسي رسمي • توجيه شجري 100% مستند إلى إعدادات الحسابات' : 'Ledger Scope: Standard Official • 100% setup-driven account placement')}
+          >
             {activeLedgerMode === LEDGER_MODES.MASTER
-              ? (isAr ? 'نطاق الدفاتر: مجمع شامل (Consolidated)' : 'Ledger Scope: Consolidated')
-              : (isAr ? 'نطاق الدفاتر: قياسي رسمي (Standard)' : 'Ledger Scope: Standard Official')}
-          </span>
-          <span className="text-xs text-slate-400 font-medium hidden sm:inline">
-            {isAr
-              ? 'توجيه شجري 100% مستند إلى إعدادات الحسابات'
-              : '100% setup-driven account placement'}
+              ? (isAr ? 'دفاتر مجمعة' : 'Consolidated')
+              : (isAr ? 'دفاتر رسمية' : 'Official Books')}
           </span>
         </div>
 
@@ -1403,19 +1432,21 @@ export default function FinancialStatementsMaster({
           <button
             type="button"
             onClick={handleExportCSV}
+            title={isAr ? 'تصدير القائمة الحالية إلى ملف إكسيل (CSV)' : 'Export current statement to CSV'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition cursor-pointer shadow-2xs"
           >
             <Download className="w-4 h-4 text-emerald-600" />
-            <span>{isAr ? 'تصدير إكسيل (CSV)' : 'Export CSV'}</span>
+            <span>{isAr ? 'تصدير CSV' : 'Export CSV'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowPrintSlip(true)}
+            title={isAr ? 'طباعة القائمة الرسمية (A4)' : 'Print official statement (A4)'}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition cursor-pointer shadow-2xs active:scale-95"
           >
             <Printer className="w-4 h-4" />
-            <span>{isAr ? 'طباعة القائمة (A4)' : 'Print (A4)'}</span>
+            <span>{isAr ? 'طباعة' : 'Print'}</span>
           </button>
         </div>
       </div>
@@ -1487,22 +1518,23 @@ export default function FinancialStatementsMaster({
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      {isAr ? 'الفترة المحاسبية' : 'Accounting Period'}
+                      {isAr ? 'الفترة' : 'Period'}
                     </label>
                     <select
                       value={periodPreset}
                       onChange={(e) => setPeriodPreset(e.target.value)}
+                      title={isAr ? 'الفترة المحاسبية' : 'Accounting Period'}
                       className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-bold focus:outline-none focus:ring-1 focus:ring-blue-500"
                     >
-                      <option value="all">{isAr ? 'كامل السنة المالية' : 'Full Fiscal Year'}</option>
-                      <option value="ytd">{isAr ? 'من بداية العام حتى اليوم (YTD)' : 'Year to Date (YTD)'}</option>
-                      <option value="q1">{isAr ? 'الربع الأول (Jan - Mar)' : 'Q1 (Jan - Mar)'}</option>
-                      <option value="q2">{isAr ? 'الربع الثاني (Apr - Jun)' : 'Q2 (Apr - Jun)'}</option>
-                      <option value="q3">{isAr ? 'الربع الثالث (Jul - Sep)' : 'Q3 (Jul - Sep)'}</option>
-                      <option value="q4">{isAr ? 'الربع الرابع (Oct - Dec)' : 'Q4 (Oct - Dec)'}</option>
+                      <option value="all">{isAr ? 'كامل السنة' : 'Full Year'}</option>
+                      <option value="ytd">{isAr ? 'بداية العام' : 'YTD'}</option>
+                      <option value="q1">{isAr ? 'الربع الأول' : 'Q1'}</option>
+                      <option value="q2">{isAr ? 'الربع الثاني' : 'Q2'}</option>
+                      <option value="q3">{isAr ? 'الربع الثالث' : 'Q3'}</option>
+                      <option value="q4">{isAr ? 'الربع الرابع' : 'Q4'}</option>
                       <option value="this_month">{isAr ? 'الشهر الحالي' : 'This Month'}</option>
                       <option value="last_month">{isAr ? 'الشهر السابق' : 'Last Month'}</option>
-                      <option value="custom">{isAr ? 'تخصيص يدوي للتواريخ' : 'Custom Range'}</option>
+                      <option value="custom">{isAr ? 'فترة مخصصة' : 'Custom Range'}</option>
                     </select>
                   </div>
 
@@ -1537,20 +1569,23 @@ export default function FinancialStatementsMaster({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-extrabold text-indigo-900 mb-1 flex items-center gap-1">
+                    <label
+                      className="block text-[11px] font-extrabold text-indigo-900 mb-1 flex items-center gap-1"
+                      title={isAr ? 'مستوى عرض شجرة الحسابات' : 'Chart of Accounts display level'}
+                    >
                       <Layers className="w-3 h-3 text-indigo-600" />
-                      <span>{isAr ? 'مستوى عرض شجرة الحسابات' : 'COA Display Level'}</span>
+                      <span>{isAr ? 'مستوى العرض' : 'COA Level'}</span>
                     </label>
                     <select
                       value={displayLevel}
                       onChange={(e) => setDisplayLevel(e.target.value)}
                       className="w-full text-xs bg-indigo-50/70 border border-indigo-200 rounded-xl px-2.5 py-1.5 text-indigo-950 font-black focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                     >
-                      <option value="summary">{isAr ? 'ملخص الأقسام الرئيسية فقط' : 'Section Totals Only'}</option>
-                      <option value="2">{isAr ? 'المستوى ٢ — المجموعات العامة (L2)' : 'Level 2 — General Groups'}</option>
-                      <option value="3">{isAr ? 'المستوى ٣ — الحسابات المجمعة (L3 افتراضي)' : 'Level 3 — Consolidated Lines'}</option>
-                      <option value="4">{isAr ? 'المستوى ٤ — الحسابات التحليلية (L4)' : 'Level 4 — Analytical Sub-Accounts'}</option>
-                      <option value="all">{isAr ? 'كافة المستويات التفصيلية (شامل الفروع)' : 'All Levels (Full Tree)'}</option>
+                      <option value="summary">{isAr ? 'ملخص الأقسام' : 'Summary'}</option>
+                      <option value="2">{isAr ? 'المستوى 2' : 'Level 2'}</option>
+                      <option value="3">{isAr ? 'المستوى 3' : 'Level 3'}</option>
+                      <option value="4">{isAr ? 'المستوى 4' : 'Level 4'}</option>
+                      <option value="all">{isAr ? 'كل المستويات' : 'All Levels'}</option>
                     </select>
                   </div>
 
@@ -1563,7 +1598,7 @@ export default function FinancialStatementsMaster({
                       onChange={(e) => setSelectedCostCenter(e.target.value)}
                       className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
                     >
-                      <option value="all">{isAr ? 'كافة المراكز' : 'All Cost Centers'}</option>
+                      <option value="all">{isAr ? 'الكل' : 'All'}</option>
                       <option value="CC-PROD-01">{isAr ? 'خط الإنتاج 1' : 'Production Line 1'}</option>
                       <option value="CC-PROD-02">{isAr ? 'خط الإنتاج 2' : 'Production Line 2'}</option>
                       <option value="CC-FLEET">{isAr ? 'أسطول النقل' : 'Transport Fleet'}</option>
@@ -1584,14 +1619,14 @@ export default function FinancialStatementsMaster({
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={isAr ? 'بحث بكود أو اسم الحساب داخل القائمة...' : 'Search by account code or name...'}
+                      placeholder={isAr ? 'بحث بالحساب أو الكود...' : 'Search code or name...'}
                       className="w-full ps-8 pe-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     />
                   </div>
 
                   <div className="flex items-center gap-3 flex-wrap">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-slate-500">{isAr ? 'الخزينة/البنك:' : 'Safe/Bank:'}</span>
+                      <span className="text-[11px] font-bold text-slate-500">{isAr ? 'الخزينة/البنك' : 'Safe/Bank'}</span>
                       <select
                         value={selectedSafe}
                         onChange={(e) => setSelectedSafe(e.target.value)}
@@ -1606,11 +1641,14 @@ export default function FinancialStatementsMaster({
                       </select>
                     </div>
 
-                    <label className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition select-none ${
-                      showZeroBalances
-                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}>
+                    <label
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition select-none ${
+                        showZeroBalances
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                      title={isAr ? 'إظهار الحسابات الصفرية لفحص هيكل الدليل' : 'Show zero-balance accounts to inspect COA structure'}
+                    >
                       <input
                         type="checkbox"
                         checked={showZeroBalances}
@@ -1618,7 +1656,7 @@ export default function FinancialStatementsMaster({
                         className="hidden"
                       />
                       <Layers className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'إظهار الحسابات الصفرية (فحص هيكل الدليل)' : 'Show Zero-Balance Accounts'}</span>
+                      <span>{isAr ? 'الحسابات الصفرية' : 'Zero Balances'}</span>
                     </label>
                   </div>
                 </div>
@@ -1639,23 +1677,23 @@ export default function FinancialStatementsMaster({
             {
               id: 'income_statement',
               icon: TrendingUp,
-              label: isAr ? 'قائمة الدخل (الأرباح والخسائر)' : 'Income Statement (P&L)',
+              label: isAr ? 'قائمة الدخل' : 'Income Statement',
             },
             {
               id: 'balance_sheet',
               icon: Scale,
-              label: isAr ? 'الميزانية العمومية الرأسية (المركز المالي)' : 'Vertical Balance Sheet',
+              label: isAr ? 'الميزانية العمومية' : 'Balance Sheet',
               dotClass: balanceSheetData.isBalanced ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-amber-500 ring-2 ring-amber-200',
             },
             {
               id: 'cash_flow',
               icon: ArrowDownUp,
-              label: isAr ? 'قائمة التدفقات النقدية' : 'Statement of Cash Flows',
+              label: isAr ? 'التدفقات النقدية' : 'Cash Flows',
             },
             {
               id: 'cost_centers',
               icon: PieChart,
-              label: isAr ? 'أداء مراكز التكلفة' : 'Cost Centers & Segments',
+              label: isAr ? 'مراكز التكلفة' : 'Cost Centers',
             },
           ]}
         />
@@ -1670,8 +1708,11 @@ export default function FinancialStatementsMaster({
           {/* Executive KPI Summary Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                {isAr ? 'صافي الإيرادات التشغيلية' : 'Net Operating Revenue'}
+              <span
+                className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block"
+                title={isAr ? 'صافي الإيرادات التشغيلية' : 'Net Operating Revenue'}
+              >
+                {isAr ? 'صافي الإيرادات' : 'Net Revenue'}
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
                 <span className="text-xl sm:text-2xl font-black font-mono text-slate-900">
@@ -1687,7 +1728,7 @@ export default function FinancialStatementsMaster({
                 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block"
                 title={isAr ? 'خامات ومستلزمات وتكاليف إنتاج مباشرة' : 'Direct materials & manufacturing costs'}
               >
-                {isAr ? 'تكلفة المبيعات (COGS)' : 'Cost of Goods Sold'}
+                {isAr ? 'تكلفة المبيعات' : 'COGS'}
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
                 <span className="text-xl sm:text-2xl font-black font-mono text-amber-600">
@@ -1718,8 +1759,11 @@ export default function FinancialStatementsMaster({
 
             <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                  {isAr ? 'صافي ربح / (خسارة) الفترة' : 'Net Profit / (Loss)'}
+                <span
+                  className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block"
+                  title={isAr ? 'صافي ربح / (خسارة) الفترة المحاسبية قبل الضريبة' : 'Net profit / (loss) before tax for selected period'}
+                >
+                  {isAr ? 'صافي الربح' : 'Net Profit'}
                 </span>
                 <span className={`text-[11px] font-bold px-2 py-0.5 rounded ${incomeStatementData.netProfit >= 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>
                   {incomeStatementData.netProfitMarginPct}%
@@ -1740,12 +1784,22 @@ export default function FinancialStatementsMaster({
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/60 flex-wrap gap-2">
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-5 h-5 text-emerald-600" />
-                <h3 className="font-bold text-slate-900 text-sm sm:text-base">
-                  {isAr ? 'قائمة الدخل التفصيلية (الأرباح والخسائر عن الفترة)' : 'Detailed Income Statement (P&L)'}
+                <h3
+                  className="font-bold text-slate-900 text-sm sm:text-base"
+                  title={isAr ? 'قائمة الدخل التفصيلية (الأرباح والخسائر عن الفترة)' : 'Detailed Income Statement (P&L)'}
+                >
+                  {isAr ? 'قائمة الدخل' : 'Income Statement'}
                 </h3>
               </div>
-              <span className="text-xs text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full font-bold">
-                {isAr ? `مستوى العرض النشط: ${displayLevel === 'all' ? 'كافة المستويات' : displayLevel === 'summary' ? 'ملخص الأقسام' : `المستوى L${displayLevel}`}` : `Display Level: ${displayLevel}`}
+              <span
+                className="text-xs text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full font-bold"
+                title={isAr ? 'مستوى عرض شجرة الحسابات النشط' : 'Active COA display level'}
+              >
+                {displayLevel === 'all'
+                  ? (isAr ? 'كل المستويات' : 'All Levels')
+                  : displayLevel === 'summary'
+                  ? (isAr ? 'ملخص' : 'Summary')
+                  : `L${displayLevel}`}
               </span>
             </div>
 
@@ -1753,10 +1807,10 @@ export default function FinancialStatementsMaster({
               <table className="w-full text-start text-xs sm:text-sm">
                 <thead>
                   <tr className="bg-slate-100/70 border-b border-slate-200 text-slate-600 font-semibold">
-                    <th className="py-3 px-4 text-start">{isAr ? 'البند المحاسبي / الكود والمستوى' : 'Account Item / Code & Level'}</th>
-                    <th className="py-3 px-4 text-start">{isAr ? 'البيان الوصفي' : 'Description'}</th>
-                    <th className="py-3 px-4 text-end">{isAr ? 'الجزئي (EGP)' : 'Partial (EGP)'}</th>
-                    <th className="py-3 px-4 text-end">{isAr ? 'الكلي (EGP)' : 'Total (EGP)'}</th>
+                    <th className="py-3 px-4 text-start">{isAr ? 'الحساب' : 'Account'}</th>
+                    <th className="py-3 px-4 text-start">{isAr ? 'البيان' : 'Description'}</th>
+                    <th className="py-3 px-4 text-end" title={isAr ? 'القيمة الجزئية (EGP)' : 'Partial Amount (EGP)'}>{isAr ? 'جزئي' : 'Partial'}</th>
+                    <th className="py-3 px-4 text-end" title={isAr ? 'القيمة الكلية (EGP)' : 'Total Amount (EGP)'}>{isAr ? 'كلي' : 'Total'}</th>
                     <th className="py-3 px-4 text-center">{isAr ? 'تدقيق' : 'Audit'}</th>
                   </tr>
                 </thead>
@@ -1766,13 +1820,14 @@ export default function FinancialStatementsMaster({
                     onClick={() => toggleSection('revenues')}
                     className="bg-emerald-50/60 hover:bg-emerald-50 font-bold text-slate-900 cursor-pointer"
                   >
-                    <td className="py-3 px-4 flex items-center gap-2">
+                    <td
+                      className="py-3 px-4 flex items-center gap-2"
+                      title={isAr ? 'الحسابات المربوطة بتبويب (إيرادات النشاط التشغيلي والمبيعات)' : 'Accounts configured as operating_revenue'}
+                    >
                       {expandedSections.revenues ? <ChevronUp className="w-4 h-4 text-emerald-600" /> : <ChevronDown className="w-4 h-4 text-emerald-600" />}
-                      <span>{isAr ? '١- إيرادات النشاط التشغيلي والمبيعات' : '1. Operating Revenues & Sales'}</span>
+                      <span>{isAr ? '1. إيرادات النشاط' : '1. Operating Revenue'}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-normal text-xs">
-                      {isAr ? 'الحسابات المربوطة بتبويب (إيرادات النشاط التشغيلي)' : 'Accounts configured as operating_revenue'}
-                    </td>
+                    <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className="py-3 px-4 text-end text-emerald-700 font-bold font-mono">
                       {formatCurrency(incomeStatementData.totalRevenue)}
@@ -1798,13 +1853,14 @@ export default function FinancialStatementsMaster({
                     onClick={() => toggleSection('cogs')}
                     className="bg-amber-50/60 hover:bg-amber-50 font-bold text-slate-900 cursor-pointer"
                   >
-                    <td className="py-3 px-4 flex items-center gap-2">
+                    <td
+                      className="py-3 px-4 flex items-center gap-2"
+                      title={isAr ? 'الحسابات المربوطة بتبويب (تكلفة المبيعات والإنتاج المباشر)' : 'Accounts configured as cogs_direct'}
+                    >
                       {expandedSections.cogs ? <ChevronUp className="w-4 h-4 text-amber-600" /> : <ChevronDown className="w-4 h-4 text-amber-600" />}
-                      <span>{isAr ? '٢- تكلفة المبيعات والتكاليف المباشرة للإنتاج (COGS)' : '2. Cost of Goods Sold (Direct Costs)'}</span>
+                      <span>{isAr ? '2. تكلفة المبيعات' : '2. COGS'}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-normal text-xs">
-                      {isAr ? 'الحسابات المربوطة بتبويب (تكلفة المبيعات والإنتاج المباشر)' : 'Accounts configured as cogs_direct'}
-                    </td>
+                    <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className="py-3 px-4 text-end text-amber-700 font-bold font-mono">
                       ({formatCurrency(incomeStatementData.totalCogs)})
@@ -1829,9 +1885,9 @@ export default function FinancialStatementsMaster({
                   <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-b-2 border-slate-300">
                     <td className="py-3.5 px-4 text-sm" colSpan={2}>
                       <div className="flex items-center justify-between">
-                        <span>{isAr ? '= مجمل الربح (Gross Profit)' : '= Gross Profit'}</span>
+                        <span>{isAr ? '= مجمل الربح' : '= Gross Profit'}</span>
                         <span className="text-xs font-normal text-slate-500">
-                          {isAr ? 'هامش مجمل الربح:' : 'Gross Margin:'} {incomeStatementData.grossMarginPct}%
+                          {isAr ? 'الهامش:' : 'Margin:'} {incomeStatementData.grossMarginPct}%
                         </span>
                       </div>
                     </td>
@@ -1847,13 +1903,14 @@ export default function FinancialStatementsMaster({
                     onClick={() => toggleSection('opex_selling')}
                     className="bg-blue-50/50 hover:bg-blue-50 font-bold text-slate-900 cursor-pointer"
                   >
-                    <td className="py-3 px-4 flex items-center gap-2">
+                    <td
+                      className="py-3 px-4 flex items-center gap-2"
+                      title={isAr ? 'الحسابات المربوطة بتبويب (مصروفات بيعية وتسويقية وتوزيع)' : 'Accounts configured as selling_expense'}
+                    >
                       {expandedSections.opex_selling ? <ChevronUp className="w-4 h-4 text-blue-600" /> : <ChevronDown className="w-4 h-4 text-blue-600" />}
-                      <span>{isAr ? '٣- المصروفات البيعية والتسويقية والتوزيع' : '3. Selling & Distribution Expenses'}</span>
+                      <span>{isAr ? '3. مصروفات بيعية' : '3. Selling Expenses'}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-normal text-xs">
-                      {isAr ? 'الحسابات المربوطة بتبويب (مصروفات بيعية وتوزيع)' : 'Accounts configured as selling_expense'}
-                    </td>
+                    <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className="py-3 px-4 text-end text-blue-700 font-bold font-mono">
                       ({formatCurrency(incomeStatementData.totalSelling)})
@@ -1879,13 +1936,14 @@ export default function FinancialStatementsMaster({
                     onClick={() => toggleSection('opex_admin')}
                     className="bg-indigo-50/50 hover:bg-indigo-50 font-bold text-slate-900 cursor-pointer"
                   >
-                    <td className="py-3 px-4 flex items-center gap-2">
+                    <td
+                      className="py-3 px-4 flex items-center gap-2"
+                      title={isAr ? 'الحسابات المربوطة بتبويب (مصروفات إدارية وعمومية)' : 'Accounts configured as admin_expense'}
+                    >
                       {expandedSections.opex_admin ? <ChevronUp className="w-4 h-4 text-indigo-600" /> : <ChevronDown className="w-4 h-4 text-indigo-600" />}
-                      <span>{isAr ? '٤- المصروفات العمومية والإدارية' : '4. General & Administrative Expenses'}</span>
+                      <span>{isAr ? '4. مصروفات إدارية' : '4. Admin Expenses'}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-normal text-xs">
-                      {isAr ? 'الحسابات المربوطة بتبويب (مصروفات إدارية وعمومية)' : 'Accounts configured as admin_expense'}
-                    </td>
+                    <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className="py-3 px-4 text-end text-indigo-700 font-bold font-mono">
                       ({formatCurrency(incomeStatementData.totalAdmin)})
@@ -1911,13 +1969,14 @@ export default function FinancialStatementsMaster({
                     onClick={() => toggleSection('financing_expense')}
                     className="bg-purple-50/50 hover:bg-purple-50 font-bold text-slate-900 cursor-pointer"
                   >
-                    <td className="py-3 px-4 flex items-center gap-2">
+                    <td
+                      className="py-3 px-4 flex items-center gap-2"
+                      title={isAr ? 'الحسابات المربوطة بتبويب (مصروفات تمويلية وبنكية)' : 'Accounts configured as financing_expense'}
+                    >
                       {expandedSections.financing_expense ? <ChevronUp className="w-4 h-4 text-purple-600" /> : <ChevronDown className="w-4 h-4 text-purple-600" />}
-                      <span>{isAr ? '٥- المصروفات التمويلية والعمولات البنكية' : '5. Financing & Bank Expenses'}</span>
+                      <span>{isAr ? '5. مصروفات تمويلية' : '5. Financing Expenses'}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-normal text-xs">
-                      {isAr ? 'الحسابات المربوطة بتبويب (مصروفات تمويلية وبنكية)' : 'Accounts configured as financing_expense'}
-                    </td>
+                    <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className="py-3 px-4 text-end text-purple-700 font-bold font-mono">
                       ({formatCurrency(incomeStatementData.totalFinancing)})
@@ -1942,9 +2001,9 @@ export default function FinancialStatementsMaster({
                   <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-b-2 border-slate-300">
                     <td className="py-3.5 px-4 text-sm" colSpan={2}>
                       <div className="flex items-center justify-between">
-                        <span>{isAr ? '= صافي الربح التشغيلي للنشاط (Operating Profit)' : '= Operating Profit'}</span>
+                        <span>{isAr ? '= الربح التشغيلي' : '= Operating Profit'}</span>
                         <span className="text-xs font-normal text-slate-500">
-                          {isAr ? 'الهامش التشغيلي:' : 'Operating Margin:'} {incomeStatementData.operatingMarginPct}%
+                          {isAr ? 'الهامش:' : 'Margin:'} {incomeStatementData.operatingMarginPct}%
                         </span>
                       </div>
                     </td>
@@ -1960,13 +2019,14 @@ export default function FinancialStatementsMaster({
                     onClick={() => toggleSection('other_revenue_expense')}
                     className="bg-teal-50/50 hover:bg-teal-50 font-bold text-slate-900 cursor-pointer"
                   >
-                    <td className="py-3 px-4 flex items-center gap-2">
+                    <td
+                      className="py-3 px-4 flex items-center gap-2"
+                      title={isAr ? 'إيرادات ومصروفات أخرى غير تشغيلية (صافي)' : 'Other non-operating revenue / expense (net)'}
+                    >
                       {expandedSections.other_revenue_expense ? <ChevronUp className="w-4 h-4 text-teal-600" /> : <ChevronDown className="w-4 h-4 text-teal-600" />}
-                      <span>{isAr ? '٦- إيرادات ومصروفات أخرى غير تشغيلية (صافي)' : '6. Other Non-Operating Revenue / Expense (Net)'}</span>
+                      <span>{isAr ? '6. أخرى (صافي)' : '6. Other (Net)'}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-normal text-xs">
-                      {isAr ? 'الحسابات المربوطة بتبويب (إيرادات ومصروفات أخرى)' : 'Accounts configured as other_revenue_expense'}
-                    </td>
+                    <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className={`py-3 px-4 text-end font-bold font-mono ${incomeStatementData.totalOther >= 0 ? 'text-teal-700' : 'text-rose-700'}`}>
                       {formatCurrency(incomeStatementData.totalOther)}
@@ -1989,11 +2049,15 @@ export default function FinancialStatementsMaster({
 
                   {/* NET PROFIT FINAL ROW */}
                   <tr className="bg-emerald-100 font-black text-slate-950 border-t-4 border-emerald-600">
-                    <td className="py-4 px-4 text-base" colSpan={2}>
+                    <td
+                      className="py-4 px-4 text-base"
+                      colSpan={2}
+                      title={isAr ? 'صافي ربح / (خسارة) الفترة المحاسبية قبل الضريبة' : 'Net Income / (Loss) Before Tax'}
+                    >
                       <div className="flex items-center justify-between flex-wrap gap-2">
-                        <span>{isAr ? '== صافي ربح / (خسارة) الفترة المحاسبية قبل الضريبة' : '== Net Income / (Loss) Before Tax'}</span>
+                        <span>{isAr ? '= صافي الربح' : '= Net Income'}</span>
                         <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-200 text-emerald-900">
-                          {isAr ? 'صافي العائد على الإيرادات:' : 'Return on Sales:'} {incomeStatementData.netProfitMarginPct}%
+                          {isAr ? 'الهامش:' : 'Margin:'} {incomeStatementData.netProfitMarginPct}%
                         </span>
                       </div>
                     </td>
@@ -2039,25 +2103,25 @@ export default function FinancialStatementsMaster({
                     : `Cumulative balances as of (${endDate}) • Total Assets = Total Liabilities + Shareholders' Equity`}
                 >
                   {balanceSheetData.isBalanced
-                    ? (isAr ? 'الميزانية العمومية متزنة' : 'Balance Sheet Balanced')
-                    : (isAr ? 'يوجد فارق في المعادلة المحاسبية' : 'Equation Variance Detected')}
+                    ? (isAr ? 'الميزانية متزنة' : 'Balanced')
+                    : (isAr ? 'فارق معادلة' : 'Variance Alert')}
                 </h4>
               </div>
             </div>
 
             <div className="flex items-center gap-4 text-xs sm:text-sm font-mono font-bold flex-wrap">
               <div className="bg-white/80 px-3 py-1.5 rounded-lg border border-slate-200">
-                <span className="text-slate-500 text-xs font-sans block">{isAr ? 'إجمالي الأصول' : 'Total Assets'}</span>
+                <span className="text-slate-500 text-xs font-sans block">{isAr ? 'الأصول' : 'Assets'}</span>
                 <span>{formatCurrency(balanceSheetData.totalAssets)}</span>
               </div>
               <span className="text-slate-400">=</span>
               <div className="bg-white/80 px-3 py-1.5 rounded-lg border border-slate-200">
-                <span className="text-slate-500 text-xs font-sans block">{isAr ? 'الالتزامات + الملكية' : 'Liab + Equity'}</span>
+                <span className="text-slate-500 text-xs font-sans block">{isAr ? 'الالتزامات والملكية' : 'Liab & Equity'}</span>
                 <span>{formatCurrency(balanceSheetData.totalLiabilitiesAndEquity)}</span>
               </div>
               <span className="text-slate-400">|</span>
               <div className="text-xs font-sans">
-                <span className="text-slate-500 block">{isAr ? 'الفارق:' : 'Variance:'}</span>
+                <span className="text-slate-500 block">{isAr ? 'الفارق' : 'Variance'}</span>
                 <span className={balanceSheetData.isBalanced ? 'text-emerald-700' : 'text-amber-700'}>
                   {formatCurrency(balanceSheetData.balanceDifference)} EGP
                 </span>
@@ -2070,12 +2134,22 @@ export default function FinancialStatementsMaster({
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/60 flex-wrap gap-2">
               <div className="flex items-center gap-2">
                 <Landmark className="w-5 h-5 text-emerald-700" />
-                <h3 className="font-bold text-slate-900 text-sm sm:text-base">
-                  {isAr ? `قائمة المركز المالي الرأسية كما في ${endDate}` : `Vertical Statement of Financial Position as of ${endDate}`}
+                <h3
+                  className="font-bold text-slate-900 text-sm sm:text-base"
+                  title={isAr ? `قائمة المركز المالي الرأسية كما في ${endDate}` : `Vertical Statement of Financial Position as of ${endDate}`}
+                >
+                  {isAr ? `المركز المالي (${endDate})` : `Balance Sheet (${endDate})`}
                 </h3>
               </div>
-              <span className="text-xs text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full font-bold">
-                {isAr ? `الهيكل الرأسي المعتمد • المستوى: ${displayLevel === 'all' ? 'كافة المستويات' : displayLevel === 'summary' ? 'ملخص' : `L${displayLevel}`}` : `Vertical Report • Level: ${displayLevel}`}
+              <span
+                className="text-xs text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full font-bold"
+                title={isAr ? 'الهيكل الرأسي المعتمد' : 'Vertical report format'}
+              >
+                {displayLevel === 'all'
+                  ? (isAr ? 'كل المستويات' : 'All Levels')
+                  : displayLevel === 'summary'
+                  ? (isAr ? 'ملخص' : 'Summary')
+                  : `L${displayLevel}`}
               </span>
             </div>
 
@@ -2083,10 +2157,10 @@ export default function FinancialStatementsMaster({
               <table className="w-full text-start text-xs sm:text-sm">
                 <thead>
                   <tr className="bg-slate-100/70 border-b border-slate-200 text-slate-600 font-semibold">
-                    <th className="py-3 px-4 text-start">{isAr ? 'البند المحاسبي / الكود والمستوى' : 'Account Item / Code & Level'}</th>
-                    <th className="py-3 px-4 text-start">{isAr ? 'البيان والتأثير' : 'Description & Effect'}</th>
-                    <th className="py-3 px-4 text-end">{isAr ? 'الجزئي (EGP)' : 'Partial (EGP)'}</th>
-                    <th className="py-3 px-4 text-end">{isAr ? 'الكلي (EGP)' : 'Total (EGP)'}</th>
+                    <th className="py-3 px-4 text-start">{isAr ? 'الحساب' : 'Account'}</th>
+                    <th className="py-3 px-4 text-start">{isAr ? 'البيان' : 'Description'}</th>
+                    <th className="py-3 px-4 text-end" title={isAr ? 'القيمة الجزئية (EGP)' : 'Partial Amount (EGP)'}>{isAr ? 'جزئي' : 'Partial'}</th>
+                    <th className="py-3 px-4 text-end" title={isAr ? 'القيمة الكلية (EGP)' : 'Total Amount (EGP)'}>{isAr ? 'كلي' : 'Total'}</th>
                     <th className="py-3 px-4 text-center">{isAr ? 'تدقيق' : 'Audit'}</th>
                   </tr>
                 </thead>
@@ -2096,7 +2170,7 @@ export default function FinancialStatementsMaster({
                   {/* ======================================================= */}
                   <tr className="bg-slate-900 text-white font-black">
                     <td colSpan={5} className="py-3 px-4 text-sm tracking-wide">
-                      {isAr ? 'أولاً: الأصول والموجودات (ASSETS)' : 'I. ASSETS'}
+                      {isAr ? 'أولاً: الأصول' : 'I. Assets'}
                     </td>
                   </tr>
 
@@ -2110,7 +2184,7 @@ export default function FinancialStatementsMaster({
                       title={isAr ? 'النقدية بالصناديق والبنوك، المخزون، العملاء، والأرصدة المدينة' : 'Cash, banks, inventory, receivables & short-term assets'}
                     >
                       {expandedSections.current_assets ? <ChevronUp className="w-4 h-4 text-emerald-600" /> : <ChevronDown className="w-4 h-4 text-emerald-600" />}
-                      <span>{isAr ? '١- الأصول المتداولة' : '1. Current Assets'}</span>
+                      <span>{isAr ? '1. الأصول المتداولة' : '1. Current Assets'}</span>
                     </td>
                     <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
@@ -2143,7 +2217,7 @@ export default function FinancialStatementsMaster({
                       title={isAr ? 'الأصول الثابتة مطروحاً منها مجمع الإهلاك (الحسابات العكسية)' : 'Property, plant & equipment net of accumulated depreciation'}
                     >
                       {expandedSections.fixed_assets ? <ChevronUp className="w-4 h-4 text-teal-600" /> : <ChevronDown className="w-4 h-4 text-teal-600" />}
-                      <span>{isAr ? '٢- الأصول الثابتة (بالصافي)' : '2. Fixed Assets (Net)'}</span>
+                      <span>{isAr ? '2. الأصول الثابتة' : '2. Fixed Assets'}</span>
                     </td>
                     <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
@@ -2169,7 +2243,7 @@ export default function FinancialStatementsMaster({
                   {/* TOTAL ASSETS ROW */}
                   <tr className="bg-emerald-100/90 font-black text-slate-950 border-t-2 border-b-4 border-emerald-600">
                     <td className="py-3.5 px-4 text-sm sm:text-base" colSpan={2}>
-                      {isAr ? '= إجمالي الأصول (Total Assets)' : '= Total Assets'}
+                      {isAr ? '= إجمالي الأصول' : '= Total Assets'}
                     </td>
                     <td className="py-3.5 px-4 text-end text-slate-400">-</td>
                     <td className="py-3.5 px-4 text-end font-black font-mono text-sm sm:text-base text-emerald-900">
@@ -2183,7 +2257,7 @@ export default function FinancialStatementsMaster({
                   {/* ======================================================= */}
                   <tr className="bg-slate-900 text-white font-black">
                     <td colSpan={5} className="py-3 px-4 text-sm tracking-wide">
-                      {isAr ? 'ثانياً: الالتزامات وحقوق الملكية (LIABILITIES & SHAREHOLDERS\' EQUITY)' : 'II. LIABILITIES & SHAREHOLDERS\' EQUITY'}
+                      {isAr ? 'ثانياً: الالتزامات والملكية' : 'II. Liabilities & Equity'}
                     </td>
                   </tr>
 
@@ -2197,7 +2271,7 @@ export default function FinancialStatementsMaster({
                       title={isAr ? 'الموردين، مصلحة الضرائب، التأمينات، والمصروفات المستحقة' : 'Suppliers, tax authority, accrued expenses & short-term payables'}
                     >
                       {expandedSections.current_liabilities ? <ChevronUp className="w-4 h-4 text-blue-600" /> : <ChevronDown className="w-4 h-4 text-blue-600" />}
-                      <span>{isAr ? '١- الالتزامات المتداولة' : '1. Current Liabilities'}</span>
+                      <span>{isAr ? '1. التزامات متداولة' : '1. Current Liabilities'}</span>
                     </td>
                     <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
@@ -2230,7 +2304,7 @@ export default function FinancialStatementsMaster({
                       title={isAr ? 'القروض والتسهيلات الائتمانية طويلة الأجل' : 'Long-term bank loans & credit facilities'}
                     >
                       {expandedSections.long_term_liabilities ? <ChevronUp className="w-4 h-4 text-indigo-600" /> : <ChevronDown className="w-4 h-4 text-indigo-600" />}
-                      <span>{isAr ? '٢- الالتزامات طويلة الأجل' : '2. Long-Term Liabilities'}</span>
+                      <span>{isAr ? '2. التزامات طويلة' : '2. Long-Term Liabilities'}</span>
                     </td>
                     <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
@@ -2256,7 +2330,7 @@ export default function FinancialStatementsMaster({
                   {/* SUBTOTAL: TOTAL LIABILITIES */}
                   <tr className="bg-slate-100 font-bold text-slate-900 border-t border-b border-slate-300">
                     <td className="py-3 px-4 text-xs sm:text-sm" colSpan={2}>
-                      {isAr ? '= إجمالي الالتزامات (Total Liabilities)' : '= Total Liabilities'}
+                      {isAr ? '= إجمالي الالتزامات' : '= Total Liabilities'}
                     </td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className="py-3 px-4 text-end font-bold font-mono text-blue-900">
@@ -2275,7 +2349,7 @@ export default function FinancialStatementsMaster({
                       title={isAr ? 'رأس المال، الاحتياطيات، الأرباح المحتجزة، وصافي ربح الفترة الحالية' : 'Capital, reserves, retained earnings & current period net income'}
                     >
                       {expandedSections.equity ? <ChevronUp className="w-4 h-4 text-purple-600" /> : <ChevronDown className="w-4 h-4 text-purple-600" />}
-                      <span>{isAr ? '٣- حقوق الملكية' : '3. Shareholders\' Equity'}</span>
+                      <span>{isAr ? '3. حقوق الملكية' : '3. Equity'}</span>
                     </td>
                     <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
@@ -2300,8 +2374,12 @@ export default function FinancialStatementsMaster({
 
                   {/* FINAL GRAND TOTAL: TOTAL LIABILITIES & SHAREHOLDERS' EQUITY */}
                   <tr className="bg-blue-100/90 font-black text-slate-950 border-t-4 border-blue-700">
-                    <td className="py-4 px-4 text-sm sm:text-base" colSpan={2}>
-                      {isAr ? '== إجمالي الالتزامات وحقوق الملكية (Total Liabilities & Shareholders\' Equity)' : '== Total Liabilities & Shareholders\' Equity'}
+                    <td
+                      className="py-4 px-4 text-sm sm:text-base"
+                      colSpan={2}
+                      title={isAr ? 'إجمالي الالتزامات وحقوق الملكية' : 'Total Liabilities & Shareholders\' Equity'}
+                    >
+                      {isAr ? '= الالتزامات والملكية' : '= Total Liab & Equity'}
                     </td>
                     <td className="py-4 px-4 text-end text-slate-400">-</td>
                     <td className="py-4 px-4 text-end font-black font-mono text-sm sm:text-base text-blue-950">
@@ -2328,7 +2406,7 @@ export default function FinancialStatementsMaster({
               title={isAr ? 'المقبوضات التشغيلية ناقص المدفوعات للموردين والمصروفات' : 'Operating inflows minus supplier & expense outflows'}
             >
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                {isAr ? 'التدفقات التشغيلية' : 'Operating Cash Flow'}
+                {isAr ? 'التدفقات التشغيلية' : 'Operating Flow'}
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
                 <span className={`text-xl sm:text-2xl font-black font-mono ${cashFlowData.netOperatingCash >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
@@ -2343,7 +2421,7 @@ export default function FinancialStatementsMaster({
               title={isAr ? 'شراء وبيع الأصول الثابتة والخطوط الإنتاجية' : 'CapEx, machinery & fixed asset movements'}
             >
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                {isAr ? 'التدفقات الاستثمارية' : 'Investing Cash Flow'}
+                {isAr ? 'التدفقات الاستثمارية' : 'Investing Flow'}
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
                 <span className={`text-xl sm:text-2xl font-black font-mono ${cashFlowData.netInvestingCash >= 0 ? 'text-emerald-700' : 'text-slate-800'}`}>
@@ -2358,7 +2436,7 @@ export default function FinancialStatementsMaster({
               title={isAr ? 'رأس المال، جاري الشركاء، والقروض التمويلية' : 'Capital, partner current accounts & financing'}
             >
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                {isAr ? 'التدفقات التمويلية' : 'Financing Cash Flow'}
+                {isAr ? 'التدفقات التمويلية' : 'Financing Flow'}
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
                 <span className={`text-xl sm:text-2xl font-black font-mono ${cashFlowData.netFinancingCash >= 0 ? 'text-emerald-700' : 'text-slate-800'}`}>
@@ -2374,18 +2452,26 @@ export default function FinancialStatementsMaster({
             <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ArrowDownUp className="w-5 h-5 text-emerald-600" />
-                <h3 className="font-bold text-slate-900 text-sm sm:text-base">
-                  {isAr ? 'تسوية التدفقات النقدية وفق النطاق المعتمد' : 'Scoped Cash Flow Reconciliation'}
+                <h3
+                  className="font-bold text-slate-900 text-sm sm:text-base"
+                  title={isAr ? 'تسوية التدفقات النقدية وفق النطاق المعتمد' : 'Scoped Cash Flow Reconciliation'}
+                >
+                  {isAr ? 'التدفقات النقدية' : 'Cash Flow'}
                 </h3>
               </div>
-              <span className="text-xs text-slate-400 font-mono">Direct Method Presentation</span>
+              <span className="text-xs text-slate-400 font-mono">{isAr ? 'الطريقة المباشرة' : 'Direct Method'}</span>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full text-start text-xs sm:text-sm">
                 <tbody className="divide-y divide-slate-100">
                   <tr className="bg-slate-50 font-bold text-slate-800">
-                    <td className="py-3.5 px-4">{isAr ? 'النقدية وما في حكمها أول الفترة' : 'Cash & Cash Equivalents at Beginning of Period'}</td>
+                    <td
+                      className="py-3.5 px-4"
+                      title={isAr ? 'النقدية وما في حكمها أول الفترة' : 'Cash & Cash Equivalents at Beginning of Period'}
+                    >
+                      {isAr ? 'نقدية أول الفترة' : 'Beginning Cash'}
+                    </td>
                     <td className="py-3.5 px-4 text-end font-mono text-slate-800">
                       {formatCurrency(cashFlowData.beginningCash)} EGP
                     </td>
@@ -2394,7 +2480,9 @@ export default function FinancialStatementsMaster({
                   <tr className="hover:bg-slate-50/80">
                     <td className="py-3 px-4 ps-8">
                       <div className="flex items-center justify-between">
-                        <span>{isAr ? '+ صافي التدفقات النقدية من الأنشطة التشغيلية' : '+ Net Cash from Operating Activities'}</span>
+                        <span title={isAr ? 'صافي التدفقات النقدية من الأنشطة التشغيلية' : 'Net Cash from Operating Activities'}>
+                          {isAr ? '+ الأنشطة التشغيلية' : '+ Operating Activities'}
+                        </span>
                         <button
                           type="button"
                           onClick={() => openDrilldown(
@@ -2404,7 +2492,7 @@ export default function FinancialStatementsMaster({
                           )}
                           className="text-xs text-emerald-600 hover:underline cursor-pointer"
                         >
-                          {isAr ? `عرض الحركات (${cashFlowData.operatingItems.length})` : `View Vouchers (${cashFlowData.operatingItems.length})`}
+                          {isAr ? `الحركات (${cashFlowData.operatingItems.length})` : `Vouchers (${cashFlowData.operatingItems.length})`}
                         </button>
                       </div>
                     </td>
@@ -2416,7 +2504,9 @@ export default function FinancialStatementsMaster({
                   <tr className="hover:bg-slate-50/80">
                     <td className="py-3 px-4 ps-8">
                       <div className="flex items-center justify-between">
-                        <span>{isAr ? '+ صافي التدفقات النقدية من الأنشطة الاستثمارية' : '+ Net Cash from Investing Activities'}</span>
+                        <span title={isAr ? 'صافي التدفقات النقدية من الأنشطة الاستثمارية' : 'Net Cash from Investing Activities'}>
+                          {isAr ? '+ الأنشطة الاستثمارية' : '+ Investing Activities'}
+                        </span>
                         <button
                           type="button"
                           onClick={() => openDrilldown(
@@ -2426,7 +2516,7 @@ export default function FinancialStatementsMaster({
                           )}
                           className="text-xs text-emerald-600 hover:underline cursor-pointer"
                         >
-                          {isAr ? `عرض الحركات (${cashFlowData.investingItems.length})` : `View Vouchers (${cashFlowData.investingItems.length})`}
+                          {isAr ? `الحركات (${cashFlowData.investingItems.length})` : `Vouchers (${cashFlowData.investingItems.length})`}
                         </button>
                       </div>
                     </td>
@@ -2438,7 +2528,9 @@ export default function FinancialStatementsMaster({
                   <tr className="hover:bg-slate-50/80">
                     <td className="py-3 px-4 ps-8">
                       <div className="flex items-center justify-between">
-                        <span>{isAr ? '+ صافي التدفقات النقدية من الأنشطة التمويلية' : '+ Net Cash from Financing Activities'}</span>
+                        <span title={isAr ? 'صافي التدفقات النقدية من الأنشطة التمويلية' : 'Net Cash from Financing Activities'}>
+                          {isAr ? '+ الأنشطة التمويلية' : '+ Financing Activities'}
+                        </span>
                         <button
                           type="button"
                           onClick={() => openDrilldown(
@@ -2448,7 +2540,7 @@ export default function FinancialStatementsMaster({
                           )}
                           className="text-xs text-emerald-600 hover:underline cursor-pointer"
                         >
-                          {isAr ? `عرض الحركات (${cashFlowData.financingItems.length})` : `View Vouchers (${cashFlowData.financingItems.length})`}
+                          {isAr ? `الحركات (${cashFlowData.financingItems.length})` : `Vouchers (${cashFlowData.financingItems.length})`}
                         </button>
                       </div>
                     </td>
@@ -2458,7 +2550,12 @@ export default function FinancialStatementsMaster({
                   </tr>
 
                   <tr className="bg-slate-100 font-bold text-slate-900 border-t border-b border-slate-300">
-                    <td className="py-3.5 px-4">{isAr ? '= صافي التغير في النقدية خلال الفترة' : '= Net Increase / (Decrease) in Cash'}</td>
+                    <td
+                      className="py-3.5 px-4"
+                      title={isAr ? 'صافي التغير في النقدية خلال الفترة' : 'Net Increase / (Decrease) in Cash'}
+                    >
+                      {isAr ? '= صافي التغير' : '= Net Change'}
+                    </td>
                     <td className={`py-3.5 px-4 text-end font-mono font-bold ${cashFlowData.netChangeInCash >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
                       {formatCurrency(cashFlowData.netChangeInCash)} EGP
                     </td>
@@ -2467,9 +2564,11 @@ export default function FinancialStatementsMaster({
                   <tr className="bg-emerald-100 font-black text-slate-950">
                     <td className="py-4 px-4 text-sm sm:text-base">
                       <div className="flex items-center justify-between">
-                        <span>{isAr ? '== رصيد النقدية وما في حكمها نهاية الفترة (وفق النطاق النشط)' : '== Cash & Equivalents at End of Period'}</span>
+                        <span title={isAr ? 'رصيد النقدية وما في حكمها نهاية الفترة (وفق النطاق النشط)' : 'Cash & Equivalents at End of Period'}>
+                          {isAr ? '= نقدية نهاية الفترة' : '= Ending Cash'}
+                        </span>
                         <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-200 text-emerald-900">
-                          {activeLedgerMode === LEDGER_MODES.MASTER ? (isAr ? 'مجمع شامل' : 'Consolidated') : (isAr ? 'قياسي معتمد' : 'Standard')}
+                          {activeLedgerMode === LEDGER_MODES.MASTER ? (isAr ? 'مجمع' : 'Consolidated') : (isAr ? 'رسمي' : 'Official')}
                         </span>
                       </div>
                     </td>
@@ -2498,34 +2597,33 @@ export default function FinancialStatementsMaster({
                   className="bg-white rounded-xl shadow-2xs border border-slate-200 p-4 flex flex-col justify-between"
                 >
                   <div>
-                    <div className="flex items-center justify-between">
-                      <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700 shrink-0">
                         <IconComponent className="w-5 h-5 text-emerald-600" />
                       </div>
-                      <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                        {center.id}
-                      </span>
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <h4 className="font-bold text-slate-900 text-base leading-tight">
+                          {isAr ? center.nameAr : center.nameEn}
+                        </h4>
+                        <CopyableCode code={center.id} />
+                      </div>
                     </div>
-
-                    <h4 className="font-bold text-slate-900 text-base mt-3">
-                      {isAr ? center.nameAr : center.nameEn}
-                    </h4>
 
                     <div className="mt-4 space-y-2 text-xs">
                       <div className="flex items-center justify-between text-slate-600">
-                        <span>{isAr ? 'الإيرادات المحققة:' : 'Revenue:'}</span>
+                        <span>{isAr ? 'الإيرادات' : 'Revenue'}</span>
                         <span className="font-mono font-semibold text-emerald-700">
                           {formatCurrency(center.revenue)} EGP
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-slate-600">
-                        <span>{isAr ? 'التكاليف المباشرة:' : 'Direct COGS:'}</span>
+                        <span>{isAr ? 'التكاليف المباشرة' : 'Direct COGS'}</span>
                         <span className="font-mono font-semibold text-amber-700">
                           {formatCurrency(center.directCosts)} EGP
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-slate-600">
-                        <span>{isAr ? 'المصروفات التشغيلية:' : 'OPEX:'}</span>
+                        <span>{isAr ? 'المصروفات التشغيلية' : 'OPEX'}</span>
                         <span className="font-mono font-semibold text-blue-700">
                           {formatCurrency(center.opex)} EGP
                         </span>
@@ -2535,7 +2633,7 @@ export default function FinancialStatementsMaster({
 
                   <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between">
                     <div>
-                      <span className="text-xs text-slate-400 block">{isAr ? 'هامش المساهمة:' : 'Contribution Margin:'}</span>
+                      <span className="text-xs text-slate-400 block">{isAr ? 'هامش المساهمة' : 'Margin'}</span>
                       <span className={`font-mono font-bold text-sm ${center.margin >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
                         {formatCurrency(center.margin)} EGP ({center.marginPct}%)
                       </span>
@@ -2588,10 +2686,12 @@ export default function FinancialStatementsMaster({
                 <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-950 font-bold">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>
-                      {isAr
+                    <span
+                      title={isAr
                         ? 'هذا الرصيد ناتج عن الترحيل التلقائي لصافي أرباح / (خسائر) الفترة من قائمة الدخل'
                         : 'This balance reflects the automatic rollover of net profit / (loss) from the Income Statement'}
+                    >
+                      {isAr ? 'مرحل من قائمة الدخل' : 'Rolled from P&L'}
                     </span>
                   </div>
                   <button
@@ -2602,36 +2702,39 @@ export default function FinancialStatementsMaster({
                     }}
                     className="px-3 py-1 bg-emerald-700 text-white rounded-lg text-xs hover:bg-emerald-800 transition cursor-pointer"
                   >
-                    {isAr ? 'عرض تفاصيل قائمة الدخل ←' : 'View Income Statement Details →'}
+                    {isAr ? 'قائمة الدخل' : 'Income Statement'}
                   </button>
                 </div>
               )}
               {drilldownModal.transactions.length === 0 ? (
                 <div className="text-center py-12 text-slate-400">
                   <FileText className="w-10 h-10 mx-auto mb-2 opacity-50" />
-                  <p>{isAr ? 'لا توجد حركات مسجلة لهذا البند خلال الفترة المحددة' : 'No recorded transactions in selected period'}</p>
+                  <p title={isAr ? 'لا توجد حركات مسجلة لهذا البند خلال الفترة المحددة' : 'No recorded transactions in selected period'}>
+                    {isAr ? 'لا توجد حركات' : 'No transactions'}
+                  </p>
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-start text-xs sm:text-sm">
                     <thead>
                       <tr className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-                        <th className="py-2.5 px-3 text-start">{isAr ? 'رقم السند / القيد' : 'Voucher #'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
-                        <th className="py-2.5 px-3 text-start">{isAr ? 'المصدر / الخزينة' : 'Source / Safe'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'المصدر' : 'Source'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'النوع' : 'Type'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'البيان' : 'Description'}</th>
-                        <th className="py-2.5 px-3 text-end">{isAr ? 'المبلغ (EGP)' : 'Amount (EGP)'}</th>
+                        <th className="py-2.5 px-3 text-end">{isAr ? 'المبلغ' : 'Amount'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {drilldownModal.transactions.map((tx, idx) => (
                         <tr key={`${tx.id || tx.voucherNumber}-${idx}`} className="hover:bg-slate-50">
-                          <td className="py-2 px-3 font-mono font-semibold text-slate-800">
-                            {tx.voucherNumber || tx.id}
-                          </td>
-                          <td className="py-2 px-3 text-slate-500 font-mono text-xs">
-                            {tx.date ? tx.date.slice(0, 10) : '-'}
+                          <td className="py-2 px-3 whitespace-nowrap">
+                            <div className="flex flex-col gap-0.5">
+                              <span className="font-bold font-mono text-xs text-slate-900">
+                                {tx.date ? tx.date.slice(0, 10) : '-'}
+                              </span>
+                              <CopyableCode code={tx.voucherNumber || tx.id} />
+                            </div>
                           </td>
                           <td className="py-2 px-3 text-slate-700">
                             {tx.safeName || '-'}
@@ -2645,10 +2748,10 @@ export default function FinancialStatementsMaster({
                               {tx.type}
                             </span>
                           </td>
-                          <td className="py-2 px-3 text-slate-600 max-w-xs truncate">
+                          <td className="py-2 px-3 text-slate-600 max-w-xs truncate" title={tx.description || tx.notes || ''}>
                             {tx.description || tx.notes || '-'}
                           </td>
-                          <td className="py-2 px-3 text-end font-mono font-bold text-slate-900">
+                          <td className="py-2 px-3 text-end font-mono font-bold text-slate-900 whitespace-nowrap">
                             {formatCurrency(tx.amount)}
                           </td>
                         </tr>

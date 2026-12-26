@@ -21,10 +21,9 @@ import {
   Clock,
   Wrench,
   Activity,
-  Weight,
-  Copy,
-  Check
+  Weight
 } from 'lucide-react';
+import CopyableCode from './CopyableCode';
 import {
   collection,
   doc,
@@ -42,44 +41,19 @@ import {
 import { useNotification } from '../context/NotificationContext';
 
 const VEHICLE_TYPES = [
-  { id: 'van', labelAr: 'سيارة فان / توزيع', labelEn: 'Distribution Van', icon: Car },
-  { id: 'pickup', labelAr: 'نصف نقل (بيك آب)', labelEn: 'Pickup Truck', icon: Truck },
-  { id: 'truck', labelAr: 'شاحنة نقل ثقيل (جامبو/تريلا)', labelEn: 'Heavy Duty Truck', icon: Truck },
-  { id: 'forklift', labelAr: 'كلارك / رافعة شوكية', labelEn: 'Forklift', icon: Wrench },
-  { id: 'car', labelAr: 'سيارة ملاكي / إدارية', labelEn: 'Passenger / Admin Car', icon: Car }
+  { id: 'van', labelAr: 'فان توزيع', labelEn: 'Van', icon: Car },
+  { id: 'pickup', labelAr: 'نصف نقل', labelEn: 'Pickup', icon: Truck },
+  { id: 'truck', labelAr: 'نقل ثقيل', labelEn: 'Heavy Truck', icon: Truck },
+  { id: 'forklift', labelAr: 'رافعة شوكية', labelEn: 'Forklift', icon: Wrench },
+  { id: 'car', labelAr: 'سيارة إدارية', labelEn: 'Admin Car', icon: Car }
 ];
 
 const FUEL_TYPES = [
-  { id: 'gasoline_92', labelAr: 'بنزين ٩٢', labelEn: 'Gasoline 92' },
-  { id: 'gasoline_95', labelAr: 'بنزين ٩٥', labelEn: 'Gasoline 95' },
-  { id: 'diesel', labelAr: 'سولار (ديزل)', labelEn: 'Diesel' },
+  { id: 'gasoline_92', labelAr: 'بنزين ٩٢', labelEn: 'Gas 92' },
+  { id: 'gasoline_95', labelAr: 'بنزين ٩٥', labelEn: 'Gas 95' },
+  { id: 'diesel', labelAr: 'سولار', labelEn: 'Diesel' },
   { id: 'natural_gas', labelAr: 'غاز طبيعي', labelEn: 'Natural Gas' }
 ];
-
-function CopyButton({ text, title, isAr = true, className = '' }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = (e) => {
-    e.stopPropagation();
-    if (!text) return;
-    navigator.clipboard.writeText(String(text).trim());
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={handleCopy}
-      className={`inline-flex items-center justify-center p-0.5 rounded transition cursor-pointer text-slate-400 hover:text-indigo-600 hover:bg-slate-200/60 ${
-        copied ? 'text-emerald-600 hover:text-emerald-600 bg-emerald-50' : ''
-      } ${className}`}
-      title={copied ? (isAr ? 'تم النسخ!' : 'Copied!') : (title || (isAr ? 'نسخ' : 'Copy'))}
-    >
-      {copied ? <Check className="w-3 h-3 text-emerald-600 stroke-[3]" /> : <Copy className="w-3 h-3" />}
-    </button>
-  );
-}
 
 export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
   const { showConfirm } = useNotification();
@@ -300,8 +274,8 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
       await setDoc(vehicleRef, payload, { merge: true });
       showToast(
         vehicleModal.isEdit
-          ? (isAr ? 'تم تحديث بيانات المركبة بنجاح ✓' : 'Vehicle updated successfully ✓')
-          : (isAr ? 'تم إضافة المركبة الجديدة لأسطول الشركة بنجاح ✓' : 'New vehicle added to fleet successfully ✓')
+          ? (isAr ? 'تم تحديث المركبة' : 'Vehicle updated')
+          : (isAr ? 'تم إضافة المركبة' : 'Vehicle added')
       );
       setVehicleModal((prev) => ({ ...prev, isOpen: false }));
     } catch (err) {
@@ -349,9 +323,9 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
     const expiry = new Date(dateStr);
     const now = new Date();
     const diffDays = Math.ceil((expiry - now) / (1000 * 60 * 60 * 24));
-    if (diffDays < 0) return { status: 'expired', labelAr: 'منتهية الترخيص!', labelEn: 'Expired License!' };
-    if (diffDays <= 30) return { status: 'warning', labelAr: `تجديد خلال ${diffDays} يوم`, labelEn: `Renew in ${diffDays}d` };
-    return { status: 'valid', labelAr: 'سارية', labelEn: 'Valid' };
+    if (diffDays < 0) return { status: 'expired', labelAr: 'منتهية', labelEn: 'Expired', tipAr: 'الرخصة منتهية الصلاحية', tipEn: 'License expired' };
+    if (diffDays <= 30) return { status: 'warning', labelAr: `${diffDays} يوم`, labelEn: `${diffDays}d left`, tipAr: `تجديد خلال ${diffDays} يوم`, tipEn: `Renewal due in ${diffDays} days` };
+    return { status: 'valid', labelAr: 'سارية', labelEn: 'Valid', tipAr: 'الرخصة سارية', tipEn: 'License valid' };
   };
 
   return (
@@ -372,24 +346,36 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
       {/* KPI Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'إجمالي أسطول الشركة' : 'Total Fleet Size'}</span>
+        <div
+          className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs"
+          title={isAr ? 'إجمالي عدد مركبات أسطول الشركة' : 'Total company fleet vehicles'}
+        >
+          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'إجمالي الأسطول' : 'Total Fleet'}</span>
           <div className="text-2xl font-black text-slate-900 font-mono mt-1">{vehiclesList.length}</div>
         </div>
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'مركبات في الخدمة' : 'Active in Service'}</span>
+        <div
+          className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs"
+          title={isAr ? 'مركبات نشطة وفي الخدمة' : 'Vehicles active in service'}
+        >
+          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'بالخدمة' : 'Active'}</span>
           <div className="text-2xl font-black text-emerald-600 font-mono mt-1">
             {vehiclesList.filter((v) => v.status === 'active').length}
           </div>
         </div>
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+        <div
+          className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs"
+          title={isAr ? 'المركبات المرتبطة بسائق مكلف' : 'Vehicles with an assigned driver'}
+        >
           <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'سائقون مكلفون' : 'Assigned Drivers'}</span>
           <div className="text-2xl font-black text-indigo-600 font-mono mt-1">
             {vehiclesList.filter((v) => Boolean(v.driverUserId || v.driverName)).length}
           </div>
         </div>
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'في الصيانة' : 'Under Maintenance'}</span>
+        <div
+          className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs"
+          title={isAr ? 'مركبات تحت الصيانة حالياً' : 'Vehicles currently under maintenance'}
+        >
+          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'بالصيانة' : 'Maintenance'}</span>
           <div className="text-2xl font-black text-amber-600 font-mono mt-1">
             {vehiclesList.filter((v) => v.status === 'maintenance').length}
           </div>
@@ -415,10 +401,11 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
             <button
               type="button"
               onClick={handleOpenCreate}
+              title={isAr ? 'إضافة مركبة جديدة للأسطول' : 'Add a new vehicle to the fleet'}
               className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
             >
               <Plus className="h-4 w-4" />
-              <span>{isAr ? 'إضافة مركبة جديدة +' : 'Add Vehicle +'}</span>
+              <span>{isAr ? 'إضافة مركبة' : 'Add Vehicle'}</span>
             </button>
           )}
         </div>
@@ -431,7 +418,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث برقم اللوحة، الموديل، أو السائق...' : 'Search by plate, model, driver...'}
+                placeholder={isAr ? 'بحث باللوحة، الموديل، السائق...' : 'Search plate, model, driver...'}
                 className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
               />
             </div>
@@ -439,9 +426,10 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
+              title={isAr ? 'تصفية حسب فئة المركبة' : 'Filter by vehicle category'}
               className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
             >
-              <option value="all">{isAr ? 'كافة فئات المركبات' : 'All Vehicle Types'}</option>
+              <option value="all">{isAr ? 'كل الفئات' : 'All Types'}</option>
               {VEHICLE_TYPES.map((t) => (
                 <option key={t.id} value={t.id}>{isAr ? t.labelAr : t.labelEn}</option>
               ))}
@@ -453,10 +441,13 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
       {/* Vehicle Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredVehicles.length === 0 ? (
-          <div className="col-span-full bg-white p-12 text-center rounded-3xl border border-slate-200 text-slate-400 space-y-2">
+          <div
+            className="col-span-full bg-white p-12 text-center rounded-3xl border border-slate-200 text-slate-400 space-y-2"
+            title={isAr ? 'لا توجد مركبات مسجلة مطابقة لبحثك' : 'No vehicles found matching current search'}
+          >
             <Truck className="h-10 w-10 mx-auto text-slate-300" />
             <p className="text-xs font-bold">
-              {isAr ? 'لا توجد مركبات مسجلة مطابقة لبحثك' : 'No vehicles found matching current search'}
+              {isAr ? 'لا توجد مركبات' : 'No vehicles found'}
             </p>
           </div>
         ) : (
@@ -472,11 +463,20 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                 className="bg-white rounded-3xl border border-slate-200 shadow-2xs hover:shadow-md transition p-5 flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3">
-                  {/* Plate Number & Status Header */}
+                  {/* Vehicle Hierarchy & Status Header */}
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-sm text-slate-900 leading-tight truncate">
+                        {veh.vehicleModel}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                        <CopyableCode
+                          code={veh.id}
+                          title={isAr ? 'نسخ كود المركبة' : 'Copy Vehicle Code'}
+                        />
+                      </div>
                       {/* Realistic 2-row Egyptian License Plate Badge (blue for private cars, red for trucks/commercial) */}
-                      <div className="inline-flex flex-col border-[1.5px] border-slate-800 rounded-md overflow-hidden shadow-2xs bg-white min-w-[96px]">
+                      <div className="mt-2 inline-flex flex-col border-[1.5px] border-slate-800 rounded-md overflow-hidden shadow-2xs bg-white min-w-[96px]">
                         <div
                           dir="ltr"
                           className={`${isPrivateCar ? 'bg-sky-600' : 'bg-red-600'} px-2 py-[1px] text-[10px] font-medium text-white tracking-wider flex items-center justify-between gap-2 border-b border-slate-800`}
@@ -485,18 +485,17 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                           <span className="opacity-70">|</span>
                           <span>مصر</span>
                         </div>
-                        <div className="px-2 py-0.5 text-xs font-medium font-sans tracking-wide text-slate-900 flex items-center justify-center gap-1.5">
-                          <span>{veh.plateNumber}</span>
-                          <CopyButton text={veh.plateNumber} title={isAr ? 'نسخ رقم اللوحة' : 'Copy Plate #'} isAr={isAr} />
+                        <div className="px-2 py-0.5 text-xs font-medium font-sans tracking-wide text-slate-900 flex items-center justify-center">
+                          <CopyableCode
+                            code={veh.plateNumber}
+                            className="!text-xs !font-sans !font-medium !text-slate-900"
+                            title={isAr ? 'نسخ رقم اللوحة' : 'Copy Plate #'}
+                          />
                         </div>
                       </div>
-                      <div className="font-extrabold text-sm text-slate-900 mt-2 leading-tight">
-                        {veh.vehicleModel}
-                      </div>
-                      <span className="font-mono text-[11px] text-slate-400 font-bold">{veh.id}</span>
                     </div>
 
-                    <div className="flex flex-col items-end gap-1">
+                    <div className="flex flex-col items-end gap-1 shrink-0">
                       <span
                         className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
                           veh.status === 'active'
@@ -506,7 +505,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                             : 'bg-slate-100 text-slate-600'
                         }`}
                       >
-                        {veh.status === 'active' ? (isAr ? 'بالخدمة' : 'Active') : veh.status === 'maintenance' ? (isAr ? 'تحت الصيانة' : 'Maintenance') : (isAr ? 'متوقفة' : 'Inactive')}
+                        {veh.status === 'active' ? (isAr ? 'بالخدمة' : 'Active') : veh.status === 'maintenance' ? (isAr ? 'صيانة' : 'Maintenance') : (isAr ? 'متوقفة' : 'Inactive')}
                       </span>
 
                       <span className="text-[10px] bg-slate-100 text-slate-700 font-bold px-2 py-0.5 rounded-lg">
@@ -517,20 +516,26 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
                   {/* Specifications & Driver Details */}
                   <div className="p-3 bg-slate-50 border border-slate-100 rounded-2xl space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
+                    <div
+                      className="flex items-center justify-between"
+                      title={isAr ? 'السائق المكلف بالمركبة' : 'Assigned driver'}
+                    >
                       <span className="text-slate-500 text-[11px] flex items-center gap-1.5 font-bold">
                         <Users className="h-3.5 w-3.5 text-slate-400" />
-                        <span>{isAr ? 'السائق المكلف:' : 'Assigned Driver:'}</span>
+                        <span>{isAr ? 'السائق:' : 'Driver:'}</span>
                       </span>
                       <span className="font-bold text-slate-900">
                         {resolveAssignedDriver(veh.driverUserId)?.name || veh.driverName || (isAr ? 'غير محدد' : 'Unassigned')}
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                    <div
+                      className="flex items-center justify-between pt-1 border-t border-slate-200/60"
+                      title={isAr ? 'نوع الوقود المستخدم' : 'Vehicle fuel type'}
+                    >
                       <span className="text-slate-500 text-[11px] flex items-center gap-1.5 font-bold">
                         <Fuel className="h-3.5 w-3.5 text-amber-500" />
-                        <span>{isAr ? 'نوع الوقود:' : 'Fuel Type:'}</span>
+                        <span>{isAr ? 'الوقود:' : 'Fuel:'}</span>
                       </span>
                       <span className="font-bold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-md">
                         {isAr ? fuelConfig.labelAr : fuelConfig.labelEn}
@@ -538,15 +543,19 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                     </div>
 
                     {veh.licenseExpiryDate && (
-                      <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                      <div
+                        className="flex items-center justify-between pt-1 border-t border-slate-200/60"
+                        title={isAr ? 'تاريخ انتهاء رخصة التسيير' : 'Registration license expiry date'}
+                      >
                         <span className="text-slate-500 text-[11px] flex items-center gap-1.5 font-bold">
                           <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                          <span>{isAr ? 'انتهاء الرخصة:' : 'License Expiry:'}</span>
+                          <span>{isAr ? 'الرخصة:' : 'License:'}</span>
                         </span>
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono font-bold text-slate-700">{veh.licenseExpiryDate}</span>
                           {licStatus && (
                             <span
+                              title={isAr ? licStatus.tipAr : licStatus.tipEn}
                               className={`text-[10px] font-black px-1.5 py-0.2 rounded ${
                                 licStatus.status === 'expired'
                                   ? 'bg-rose-100 text-rose-800'
@@ -563,10 +572,13 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                     )}
 
                     {Number(veh.currentOdometerKm) > 0 && (
-                      <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                      <div
+                        className="flex items-center justify-between pt-1 border-t border-slate-200/60"
+                        title={isAr ? 'قراءة العداد الحالية بالكيلومتر' : 'Current odometer reading in km'}
+                      >
                         <span className="text-slate-500 text-[11px] flex items-center gap-1.5 font-bold">
                           <Gauge className="h-3.5 w-3.5 text-slate-400" />
-                          <span>{isAr ? 'قراءة العداد:' : 'Odometer:'}</span>
+                          <span>{isAr ? 'العداد:' : 'Odometer:'}</span>
                         </span>
                         <span className="font-mono font-bold text-slate-800">
                           {Number(veh.currentOdometerKm).toLocaleString()} {isAr ? 'كم' : 'km'}
@@ -575,10 +587,13 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                     )}
 
                     {(Number(veh.optimumCapacityKg) > 0 || Number(veh.maxCapacityKg) > 0) && (
-                      <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                      <div
+                        className="flex items-center justify-between pt-1 border-t border-slate-200/60"
+                        title={isAr ? 'سعة الحمولة القصوى والمثالية' : 'Optimum and maximum load capacity'}
+                      >
                         <span className="text-slate-500 text-[11px] flex items-center gap-1.5 font-bold">
                           <Weight className="h-3.5 w-3.5 text-amber-600" />
-                          <span>{isAr ? 'سعة الحمولة:' : 'Capacity:'}</span>
+                          <span>{isAr ? 'الحمولة:' : 'Capacity:'}</span>
                         </span>
                         <span className="font-mono text-[11px] font-bold text-amber-900 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
                           {veh.optimumCapacityKg ? `${(veh.optimumCapacityKg / 1000).toFixed(1)} ${isAr ? 'طن' : 'Ton'}` : ''}
@@ -597,14 +612,14 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                       items={[
                         {
                           key: 'edit',
-                          label: isAr ? 'تعديل البيانات' : 'Edit Details',
+                          label: isAr ? 'تعديل' : 'Edit',
                           icon: Edit2,
                           tone: 'info',
                           onClick: () => handleOpenEdit(veh),
                         },
                         {
                           key: 'delete',
-                          label: isAr ? 'حذف المركبة' : 'Delete Vehicle',
+                          label: isAr ? 'حذف' : 'Delete',
                           icon: Trash2,
                           tone: 'danger',
                           dividerBefore: true,
@@ -631,9 +646,9 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                 </div>
                 <div>
                   <h3 className="font-extrabold text-slate-900 text-sm">
-                    {vehicleModal.isEdit ? (isAr ? 'تعديل بيانات المركبة' : 'Edit Vehicle Details') : (isAr ? 'إضافة مركبة جديدة للأسطول' : 'Add Vehicle to Fleet')}
+                    {vehicleModal.isEdit ? (isAr ? 'تعديل مركبة' : 'Edit Vehicle') : (isAr ? 'إضافة مركبة' : 'Add Vehicle')}
                   </h3>
-                  <span className="font-mono text-xs text-slate-400 font-bold">{vehicleModal.id}</span>
+                  <CopyableCode code={vehicleModal.id} title={isAr ? 'كود المركبة' : 'Vehicle Code'} />
                 </div>
               </div>
               <button
@@ -648,8 +663,11 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
             <form onSubmit={handleSaveVehicle} className="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'رقم اللوحة المعدنية:' : 'License Plate #:'} *
+                  <label
+                    className="block text-[11px] font-bold text-slate-700 mb-1"
+                    title={isAr ? 'رقم اللوحة المعدنية للمركبة' : 'Vehicle license plate number'}
+                  >
+                    {isAr ? 'رقم اللوحة:' : 'Plate #:'} *
                   </label>
                   <input
                     type="text"
@@ -662,15 +680,18 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'ماركة وموديل المركبة:' : 'Make & Model:'} *
+                  <label
+                    className="block text-[11px] font-bold text-slate-700 mb-1"
+                    title={isAr ? 'ماركة وموديل المركبة' : 'Vehicle make and model'}
+                  >
+                    {isAr ? 'الموديل:' : 'Model:'} *
                   </label>
                   <input
                     type="text"
                     required
                     value={vehicleModal.vehicleModel}
                     onChange={(e) => setVehicleModal((prev) => ({ ...prev, vehicleModel: e.target.value }))}
-                    placeholder={isAr ? 'مثال: سوزوكي فان ٧ راكب' : 'e.g., Suzuki Van 7 Passenger'}
+                    placeholder={isAr ? 'مثال: سوزوكي فان' : 'e.g., Suzuki Van'}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -678,8 +699,11 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'فئة وتصنيف المركبة:' : 'Vehicle Category:'}
+                  <label
+                    className="block text-[11px] font-bold text-slate-700 mb-1"
+                    title={isAr ? 'فئة وتصنيف المركبة' : 'Vehicle category classification'}
+                  >
+                    {isAr ? 'الفئة:' : 'Category:'}
                   </label>
                   <select
                     value={vehicleModal.vehicleType}
@@ -693,8 +717,11 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'نوع الوقود:' : 'Fuel Type:'}
+                  <label
+                    className="block text-[11px] font-bold text-slate-700 mb-1"
+                    title={isAr ? 'نوع الوقود المستخدم' : 'Fuel type'}
+                  >
+                    {isAr ? 'الوقود:' : 'Fuel:'}
                   </label>
                   <select
                     value={vehicleModal.fuelType}
@@ -710,8 +737,11 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
               {/* Driver Assignment */}
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'السائق المكلف بالمركبة:' : 'Assigned Driver:'}
+                <label
+                  className="block text-[11px] font-bold text-slate-700 mb-1"
+                  title={isAr ? 'السائق المكلف بالمركبة' : 'Assigned driver for this vehicle'}
+                >
+                  {isAr ? 'السائق:' : 'Driver:'}
                 </label>
                 <select
                   value={resolveAssignedDriver(vehicleModal.driverUserId)?.id || vehicleModal.driverUserId}
@@ -721,14 +751,14 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   <option value="">{isAr ? 'غير محدد' : 'Unassigned'}</option>
                   {taggedDrivers.length > 0 && otherPersonnel.length > 0 ? (
                     <>
-                      <optgroup label={isAr ? 'السائقون (تصنيف سائق)' : 'Drivers (Driver Tag)'}>
+                      <optgroup label={isAr ? 'سائقون' : 'Drivers'}>
                         {taggedDrivers.map((d) => (
                           <option key={d.id} value={d.id}>
                             {d.name} ({d.subtitle})
                           </option>
                         ))}
                       </optgroup>
-                      <optgroup label={isAr ? 'موظفون آخرون' : 'Other Personnel'}>
+                      <optgroup label={isAr ? 'موظفون آخرون' : 'Other Staff'}>
                         {otherPersonnel.map((d) => (
                           <option key={d.id} value={d.id}>
                             {d.name} ({d.subtitle})
@@ -748,8 +778,11 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'تاريخ انتهاء رخصة التسيير:' : 'Registration Expiry Date:'}
+                  <label
+                    className="block text-[11px] font-bold text-slate-700 mb-1"
+                    title={isAr ? 'تاريخ انتهاء رخصة التسيير' : 'Registration expiry date'}
+                  >
+                    {isAr ? 'انتهاء الرخصة:' : 'License Expiry:'}
                   </label>
                   <input
                     type="date"
@@ -760,8 +793,11 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'قراءة العداد الحالية (كم):' : 'Current Odometer (km):'}
+                  <label
+                    className="block text-[11px] font-bold text-slate-700 mb-1"
+                    title={isAr ? 'قراءة العداد الحالية بالكيلومتر' : 'Current odometer reading in km'}
+                  >
+                    {isAr ? 'العداد (كم):' : 'Odometer (km):'}
                   </label>
                   <input
                     type="number"
@@ -777,7 +813,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'رقم الشاسيه:' : 'Chassis Number:'}
+                    {isAr ? 'رقم الشاسيه:' : 'Chassis #:'}
                   </label>
                   <input
                     type="text"
@@ -789,31 +825,37 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'حالة المركبة:' : 'Vehicle Status:'}
+                  <label
+                    className="block text-[11px] font-bold text-slate-700 mb-1"
+                    title={isAr ? 'حالة المركبة التشغيلية' : 'Operational status of the vehicle'}
+                  >
+                    {isAr ? 'الحالة:' : 'Status:'}
                   </label>
                   <select
                     value={vehicleModal.status}
                     onChange={(e) => setVehicleModal((prev) => ({ ...prev, status: e.target.value }))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-500"
                   >
-                    <option value="active">{isAr ? 'بالخدمة نشطة' : 'Active in service'}</option>
-                    <option value="maintenance">{isAr ? 'تحت الصيانة' : 'Under maintenance'}</option>
-                    <option value="inactive">{isAr ? 'متوقفة / خارج الخدمة' : 'Out of service'}</option>
+                    <option value="active">{isAr ? 'بالخدمة' : 'Active'}</option>
+                    <option value="maintenance">{isAr ? 'صيانة' : 'Maintenance'}</option>
+                    <option value="inactive">{isAr ? 'متوقفة' : 'Inactive'}</option>
                   </select>
                 </div>
               </div>
 
               {/* Load Capacity Parameters for Loading Plan Weight Gauge */}
               <div className="p-3 bg-amber-50/60 rounded-2xl border border-amber-200/80 space-y-2">
-                <div className="flex items-center gap-1.5 text-amber-900 font-bold text-xs">
+                <div
+                  className="flex items-center gap-1.5 text-amber-900 font-bold text-xs"
+                  title={isAr ? 'محددات سعة الحمولة لمؤشر خطة التحميل بالكيلوجرام' : 'Load capacity limits for loading plan weight gauge (kg)'}
+                >
                   <Weight className="w-3.5 h-3.5 text-amber-600" />
-                  <span>{isAr ? 'محددات سعة الحمولة (لمؤشر خطة التحميل - كجم)' : 'Load Capacity Limits (for Weight Gauge - kg)'}</span>
+                  <span>{isAr ? 'سعة الحمولة (كجم)' : 'Capacity (kg)'}</span>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                      {isAr ? 'الحد الأدنى (كجم):' : 'Min (kg):'}
+                      {isAr ? 'الأدنى (كجم):' : 'Min (kg):'}
                     </label>
                     <input
                       type="number"
@@ -826,7 +868,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                      {isAr ? 'الحمولة المثالية (كجم):' : 'Optimum (kg):'}
+                      {isAr ? 'المثالية (كجم):' : 'Optimum (kg):'}
                     </label>
                     <input
                       type="number"
@@ -839,7 +881,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                      {isAr ? 'الحد الأقصى (كجم):' : 'Max (kg):'}
+                      {isAr ? 'الأقصى (كجم):' : 'Max (kg):'}
                     </label>
                     <input
                       type="number"
@@ -861,7 +903,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   rows={2}
                   value={vehicleModal.notes}
                   onChange={(e) => setVehicleModal((prev) => ({ ...prev, notes: e.target.value }))}
-                  placeholder={isAr ? 'أي ملاحظات فنية أو إدارية...' : 'Any technical or administrative notes...'}
+                  placeholder={isAr ? 'ملاحظات فنية أو إدارية...' : 'Technical or admin notes...'}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-emerald-500 resize-none font-medium"
                 />
               </div>
@@ -880,7 +922,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   className="flex items-center gap-1.5 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" />
-                  <span>{isSubmitting ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ بيانات المركبة' : 'Save Vehicle')}</span>
+                  <span>{isSubmitting ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ المركبة' : 'Save Vehicle')}</span>
                 </button>
               </div>
             </form>

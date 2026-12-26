@@ -33,6 +33,7 @@ import {
 } from '../utils/personnelDirectory.js';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
+import CopyableCode from './CopyableCode';
 import { useNotification } from '../context/NotificationContext';
 
 const COLOR_KEYS = Object.keys(DEPARTMENT_COLOR_MAP);
@@ -153,7 +154,7 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
       });
       await batch.commit();
       showToast(
-        isAr ? `تم إنشاء ${toAdd.length} أقسام افتراضية بنجاح ✓` : `Seeded ${toAdd.length} default departments ✓`
+        isAr ? `تم إنشاء ${toAdd.length} أقسام افتراضية` : `Seeded ${toAdd.length} default depts`
       );
     } catch (err) {
       console.error('Error seeding departments:', err);
@@ -291,6 +292,7 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                 type="button"
                 disabled={isSeeding}
                 onClick={handleSeedDefaults}
+                title={isAr ? 'إنشاء الأقسام الافتراضية الأساسية للنظام' : 'Initialize core default departments'}
                 className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 text-amber-600" />
@@ -298,8 +300,8 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                   {isSeeding
                     ? (isAr ? 'جاري الإنشاء...' : 'Seeding...')
                     : isAr
-                    ? `الأقسام الافتراضية (${missingDefaultsCount})`
-                    : `Seed Defaults (${missingDefaultsCount})`}
+                    ? `تأسيس افتراضي (${missingDefaultsCount})`
+                    : `Seed (${missingDefaultsCount})`}
                 </span>
               </button>
             )}
@@ -307,10 +309,11 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
               <button
                 type="button"
                 onClick={openCreateModal}
+                title={isAr ? 'إضافة قسم جديد' : 'Add new department'}
                 className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>{isAr ? 'إضافة قسم' : 'Add Department'}</span>
+                <span>{isAr ? 'إضافة قسم' : 'Add Dept'}</span>
               </button>
             )}
           </div>
@@ -324,7 +327,7 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'ابحث باسم القسم أو الكود...' : 'Search by department name or code...'}
+                placeholder={isAr ? 'بحث بالاسم أو الكود...' : 'Search name or code...'}
                 className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-200 rounded-xl outline-none focus:border-indigo-500 bg-slate-50/50 focus:bg-white"
               />
             </div>
@@ -339,10 +342,10 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
           <div
             className="text-sm font-black text-slate-700"
             title={isAr
-              ? 'اضغط على "تأسيس الأقسام الافتراضية" لإنشاء الأقسام الأساسية فوراً، أو أضف قسماً مخصصاً.'
-              : 'Click "Seed Default Depts" to initialize the core organizational departments, or create a custom one.'}
+              ? 'اضغط على "تأسيس افتراضي" لإنشاء الأقسام الأساسية فوراً، أو أضف قسماً مخصصاً.'
+              : 'Click "Seed" to initialize the core organizational departments, or create a custom one.'}
           >
-            {isAr ? 'لا توجد أقسام مسجلة' : 'No departments configured'}
+            {isAr ? 'لا توجد أقسام' : 'No departments'}
           </div>
         </div>
       ) : (
@@ -362,20 +365,25 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`px-2 py-0.5 rounded-lg border font-mono text-[10px] font-black ${theme.badge}`}>
-                            {dept.code}
-                          </span>
+                          <h3 className="text-sm font-black text-slate-900 truncate">
+                            {isAr ? dept.nameAr : dept.nameEn || dept.nameAr}
+                          </h3>
                           {dept.isActive === false && (
                             <span className="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-600 text-[10px] font-bold">
                               {isAr ? 'غير نشط' : 'Inactive'}
                             </span>
                           )}
                         </div>
-                        <h3 className="text-sm font-black text-slate-900 mt-1 truncate">
-                          {isAr ? dept.nameAr : dept.nameEn || dept.nameAr}
-                        </h3>
-                        <div className="text-[11px] text-slate-400 font-medium truncate">
-                          {isAr ? dept.nameEn : dept.nameAr}
+                        <div className="mt-0.5 flex items-center gap-2 flex-wrap">
+                          <CopyableCode
+                            code={dept.code}
+                            title={isAr ? 'نسخ كود القسم' : 'Copy Dept Code'}
+                          />
+                          {(isAr ? dept.nameEn : dept.nameAr) && (
+                            <span className="text-[11px] text-slate-400 font-medium truncate">
+                              {isAr ? dept.nameEn : dept.nameAr}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -386,7 +394,7 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                           items={[
                             {
                               key: 'edit',
-                              label: isAr ? 'تعديل القسم' : 'Edit Department',
+                              label: isAr ? 'تعديل' : 'Edit',
                               icon: Edit2,
                               tone: 'info',
                               hidden: !canEdit,
@@ -394,7 +402,7 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                             },
                             {
                               key: 'delete',
-                              label: isAr ? 'حذف القسم' : 'Delete Department',
+                              label: isAr ? 'حذف' : 'Delete',
                               icon: Trash2,
                               tone: 'danger',
                               dividerBefore: true,
@@ -419,21 +427,30 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
 
                     {/* Staff Counts Strip */}
                     <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100 text-center">
-                      <div className="p-1.5 rounded-xl bg-slate-50 border border-slate-100">
+                      <div
+                        className="p-1.5 rounded-xl bg-slate-50 border border-slate-100"
+                        title={isAr ? 'إجمالي الموظفين والعمالة' : 'Total staff and workers'}
+                      >
                         <div className="font-mono text-sm font-black text-slate-900">{st.total}</div>
                         <div className="text-[10px] font-bold text-slate-500 flex items-center justify-center gap-0.5">
                           <Users className="w-2.5 h-2.5" />
                           <span>{isAr ? 'إجمالي' : 'Total'}</span>
                         </div>
                       </div>
-                      <div className="p-1.5 rounded-xl bg-emerald-50/70 border border-emerald-100">
+                      <div
+                        className="p-1.5 rounded-xl bg-emerald-50/70 border border-emerald-100"
+                        title={isAr ? 'مستخدمو النظام بحسابات دخول' : 'System users with login accounts'}
+                      >
                         <div className="font-mono text-sm font-black text-emerald-800">{st.systemUsers}</div>
                         <div className="text-[10px] font-bold text-emerald-700 flex items-center justify-center gap-0.5">
                           <UserCheck className="w-2.5 h-2.5" />
-                          <span>{isAr ? 'مستخدم نظام' : 'Sys Users'}</span>
+                          <span>{isAr ? 'مستخدمو نظام' : 'Users'}</span>
                         </div>
                       </div>
-                      <div className="p-1.5 rounded-xl bg-amber-50/70 border border-amber-100">
+                      <div
+                        className="p-1.5 rounded-xl bg-amber-50/70 border border-amber-100"
+                        title={isAr ? 'عمالة بدون حسابات دخول للنظام' : 'Non-system workers'}
+                      >
                         <div className="font-mono text-sm font-black text-amber-800">{st.nonSystemWorkers}</div>
                         <div className="text-[10px] font-bold text-amber-700 flex items-center justify-center gap-0.5">
                           <HardHat className="w-2.5 h-2.5" />
@@ -449,10 +466,11 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                     <button
                       type="button"
                       onClick={() => setPermModalDeptId(dept.id)}
+                      title={isAr ? 'إدارة صلاحيات القسم' : 'Manage department permissions'}
                       className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'صلاحيات القسم' : 'Dept Permissions'}</span>
+                      <span>{isAr ? 'الصلاحيات' : 'Permissions'}</span>
                     </button>
                   </div>
                 )}
@@ -480,8 +498,8 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                 <Building2 className="w-4 h-4 text-indigo-400" />
                 <h3 className="text-sm font-black">
                   {editingDeptId
-                    ? (isAr ? 'تعديل بيانات القسم' : 'Edit Department')
-                    : (isAr ? 'إضافة قسم جديد' : 'Add New Department')}
+                    ? (isAr ? 'تعديل قسم' : 'Edit Dept')
+                    : (isAr ? 'إضافة قسم' : 'Add Dept')}
                 </h3>
               </div>
               <button
@@ -496,8 +514,11 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
             <div className="p-5 space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'كود القسم *' : 'Dept Code *'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'كود القسم المميز' : 'Unique department code'}
+                  >
+                    {isAr ? 'الكود *' : 'Code *'}
                   </label>
                   <input
                     type="text"
@@ -511,8 +532,11 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'اسم القسم (عربي) *' : 'Department Name (Ar) *'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'اسم القسم بالعربية' : 'Department name in Arabic'}
+                  >
+                    {isAr ? 'الاسم (عربي) *' : 'Name (Ar) *'}
                   </label>
                   <input
                     type="text"
@@ -526,8 +550,11 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'اسم القسم (إنجليزي)' : 'Department Name (En)'}
+                <label
+                  className="block font-bold text-slate-700 mb-1"
+                  title={isAr ? 'اسم القسم بالإنجليزية' : 'Department name in English'}
+                >
+                  {isAr ? 'الاسم (إنجليزي)' : 'Name (En)'}
                 </label>
                 <input
                   type="text"
@@ -540,8 +567,11 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'الوصف التشغيلي' : 'Operational Description'}
+                <label
+                  className="block font-bold text-slate-700 mb-1"
+                  title={isAr ? 'الوصف التشغيلي للقسم' : 'Operational description'}
+                >
+                  {isAr ? 'الوصف' : 'Description'}
                 </label>
                 <textarea
                   rows={2}
@@ -553,15 +583,18 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'مدير / رئيس القسم' : 'Department Head'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'مدير أو رئيس القسم' : 'Department head'}
+                  >
+                    {isAr ? 'مدير القسم' : 'Dept Head'}
                   </label>
                   <select
                     value={formData.headEmployeeId}
                     onChange={(e) => setFormData({ ...formData, headEmployeeId: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white"
                   >
-                    <option value="">{isAr ? '— غير محدد —' : '— Unassigned —'}</option>
+                    <option value="">{isAr ? 'غير محدد' : 'Unassigned'}</option>
                     {employees
                       .filter((e) => e.status !== 'inactive')
                       .map((emp) => (
@@ -573,8 +606,11 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'اللون المميز' : 'Badge Color'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'اللون المميز لبطاقة القسم' : 'Distinctive badge color'}
+                  >
+                    {isAr ? 'اللون' : 'Color'}
                   </label>
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {COLOR_KEYS.map((ck) => (
@@ -591,14 +627,17 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 pt-1 cursor-pointer">
+              <label
+                className="flex items-center gap-2 pt-1 cursor-pointer"
+                title={isAr ? 'حالة تفعيل القسم في النظام' : 'Department active status'}
+              >
                 <input
                   type="checkbox"
                   checked={formData.isActive}
                   onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
                   className="rounded border-slate-300 text-indigo-600"
                 />
-                <span className="font-bold text-slate-700">{isAr ? 'قسم نشط' : 'Active Department'}</span>
+                <span className="font-bold text-slate-700">{isAr ? 'قسم نشط' : 'Active'}</span>
               </label>
             </div>
 
@@ -615,7 +654,7 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                 disabled={isSaving}
                 className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-black shadow-sm cursor-pointer"
               >
-                {isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ القسم' : 'Save Department')}
+                {isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ القسم' : 'Save Dept')}
               </button>
             </div>
           </form>

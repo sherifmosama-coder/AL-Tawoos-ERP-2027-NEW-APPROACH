@@ -124,7 +124,7 @@ test('PriceListsMaster replaces items via update(), hides Activate on active edi
   assert.match(src, /type:\s*'update',\s*id:\s*formData\.id,\s*data:\s*payload/);
   assert.match(src, /if \(valStr === '' \|\| isNaN\(parsed\) \|\| parsed <= 0\)/);
   assert.match(src, /isEditingActive \?/);
-  assert.match(src, /'Save Changes'/);
+  assert.match(src, /'Save'|'Save Changes'/);
   assert.match(src, /handleConfirmSaveAsNewPeriod/);
   assert.match(src, /handleConfirmOverwriteAndReprice/);
 });

@@ -16,6 +16,7 @@ import {
   Eye,
 } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import { useNotification } from '../../context/NotificationContext';
 import { OPENING_BALANCE_TABS, OPENING_CONFIG_DOC_PATH } from '../../utils/openingBalancesSchema';
 
@@ -93,7 +94,7 @@ export default function OpeningAccessControlModal({
       } catch (err) {
         console.error('Failed to load users for delegation matrix:', err);
         showAlert({
-          title: isAr ? 'تعذر تحميل المستخدمين' : 'Failed to Load Users',
+          title: isAr ? 'فشل التحميل' : 'Load Failed',
           message: err?.message || 'Unable to load ERP users.',
           variant: 'error',
         });
@@ -159,7 +160,7 @@ export default function OpeningAccessControlModal({
   const handleSave = async () => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cutoverDate)) {
       showAlert({
-        title: isAr ? 'تاريخ القطع غير صالح' : 'Invalid Cutover Date',
+        title: isAr ? 'تاريخ غير صالح' : 'Invalid Date',
         message: isAr ? 'يرجى اختيار تاريخ قطع بصيغة YYYY-MM-DD.' : 'Please select a valid cutover date (YYYY-MM-DD).',
         variant: 'warning',
       });
@@ -191,7 +192,7 @@ export default function OpeningAccessControlModal({
     } catch (err) {
       console.error('Failed to save opening_balances_config:', err);
       showAlert({
-        title: isAr ? 'خطأ في الحفظ' : 'Save Error',
+        title: isAr ? 'خطأ بالحفظ' : 'Save Error',
         message: err?.message || 'Failed to save access control settings.',
         variant: 'error',
       });
@@ -206,34 +207,35 @@ export default function OpeningAccessControlModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={isAr ? 'إدارة صلاحيات الأرصدة الافتتاحية وتاريخ القطع' : 'Opening Balances Access & Cutover Settings'}
+      aria-label={isAr ? 'صلاحيات وتاريخ القطع' : 'Access & Cutover'}
       dir={isAr ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[110] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
     >
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+          <div
+            className="flex items-center gap-3 min-w-0"
+            title={
+              isAr
+                ? 'إعدادات سرية مقتصرة على المدير العام فقط'
+                : 'Confidential configuration — General Admin only'
+            }
+          >
             <div className="w-9 h-9 rounded-xl bg-brand-600 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5 text-white" />
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-black truncate">
-                {isAr
-                  ? 'صلاحيات الوصول وتفويض التبويبات وتاريخ القطع'
-                  : 'Cutover Access Switch, Tab Delegation & Date'}
+                {isAr ? 'صلاحيات وتاريخ القطع' : 'Access & Cutover'}
               </h3>
-              <p className="text-[11px] text-slate-300 font-medium truncate">
-                {isAr
-                  ? 'إعدادات سرية مقتصرة على المدير العام فقط'
-                  : 'Confidential configuration — General Admin only'}
-              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={isAr ? 'إغلاق' : 'Close'}
+            title={isAr ? 'إغلاق' : 'Close'}
             className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer transition"
           >
             <X className="w-4 h-4" />
@@ -245,10 +247,17 @@ export default function OpeningAccessControlModal({
           {/* Top Controls Grid */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {/* Cutover Date */}
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+            <div
+              title={
+                isAr
+                  ? 'تُرحّل كافة القيود الافتتاحية بهذا التاريخ، مع احتفاظ الفواتير والشيكات بتواريخها الأصلية.'
+                  : 'All JE-OB-* entries post on this date; pre-ERP invoices & PDCs retain original dates.'
+              }
+              className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5"
+            >
               <label className="flex items-center gap-1.5 text-[11px] font-black text-slate-700">
                 <Calendar className="w-3.5 h-3.5 text-brand-600" />
-                <span>{isAr ? 'تاريخ القطع الموحد (Cutover Date)' : 'Global Cutover Date'}</span>
+                <span>{isAr ? 'تاريخ القطع' : 'Cutover Date'}</span>
               </label>
               <input
                 type="date"
@@ -257,103 +266,99 @@ export default function OpeningAccessControlModal({
                 dir="ltr"
                 className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-mono text-xs font-bold text-slate-900 focus:border-brand-600 outline-none"
               />
-              <p className="text-[10px] text-slate-500 font-medium">
-                {isAr
-                  ? 'تُرحّل كافة القيود الافتتاحية بهذا التاريخ، مع احتفاظ الفواتير والشيكات بتواريخها الأصلية.'
-                  : 'All JE-OB-* entries post on this date; pre-ERP invoices & PDCs retain original dates.'}
-              </p>
             </div>
 
             {/* Master Visibility Switch */}
             <button
               type="button"
               onClick={() => setDelegatedAccessEnabled((v) => !v)}
-              className={`p-3.5 rounded-xl border text-start transition cursor-pointer flex flex-col justify-between gap-2 ${
+              title={
                 delegatedAccessEnabled
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                  : 'bg-slate-50 border-slate-300 text-slate-700'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 w-full">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-black">
-                  {delegatedAccessEnabled ? (
-                    <Eye className="w-3.5 h-3.5 text-emerald-700" />
-                  ) : (
-                    <EyeOff className="w-3.5 h-3.5 text-slate-500" />
-                  )}
-                  {isAr ? 'مفتاح إتاحة التفويض' : 'Cutover Access Switch'}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                    delegatedAccessEnabled
-                      ? 'bg-emerald-600 text-white border-emerald-700'
-                      : 'bg-slate-200 text-slate-600 border-slate-300'
-                  }`}
-                >
-                  {delegatedAccessEnabled ? (isAr ? 'مُفعّل' : 'ON') : isAr ? 'مخفي' : 'OFF'}
-                </span>
-              </div>
-              <p className="text-[10px] font-medium leading-relaxed opacity-85">
-                {delegatedAccessEnabled
                   ? isAr
                     ? 'الوحدة مرئية فقط للمستخدمين المحددين في الجدول أدناه.'
                     : 'Module is visible ONLY to users explicitly assigned below.'
                   : isAr
                   ? 'الوحدة مخفية تماماً عن جميع المستخدمين (المدير العام فقط).'
-                  : 'Module is 100% invisible to all non-General-Admin users.'}
-              </p>
+                  : 'Module is 100% invisible to all non-General-Admin users.'
+              }
+              className={`p-3.5 rounded-xl border text-start transition cursor-pointer flex items-center justify-between gap-2 ${
+                delegatedAccessEnabled
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                  : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-black">
+                {delegatedAccessEnabled ? (
+                  <Eye className="w-3.5 h-3.5 text-emerald-700" />
+                ) : (
+                  <EyeOff className="w-3.5 h-3.5 text-slate-500" />
+                )}
+                {isAr ? 'إتاحة التفويض' : 'Delegated Access'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                  delegatedAccessEnabled
+                    ? 'bg-emerald-600 text-white border-emerald-700'
+                    : 'bg-slate-200 text-slate-600 border-slate-300'
+                }`}
+              >
+                {delegatedAccessEnabled ? (isAr ? 'مُفعّل' : 'ON') : isAr ? 'مخفي' : 'OFF'}
+              </span>
             </button>
 
             {/* Global Lock */}
             <button
               type="button"
               onClick={() => setIsGloballyLocked((v) => !v)}
-              className={`p-3.5 rounded-xl border text-start transition cursor-pointer flex flex-col justify-between gap-2 ${
+              title={
                 isGloballyLocked
-                  ? 'bg-rose-50 border-rose-300 text-rose-900'
-                  : 'bg-slate-50 border-slate-200 text-slate-700'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 w-full">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-black">
-                  {isGloballyLocked ? (
-                    <Lock className="w-3.5 h-3.5 text-rose-700" />
-                  ) : (
-                    <Unlock className="w-3.5 h-3.5 text-slate-500" />
-                  )}
-                  {isAr ? 'قفل نافذة التعديل' : 'Global Cutover Lock'}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                    isGloballyLocked
-                      ? 'bg-rose-600 text-white border-rose-700'
-                      : 'bg-slate-200 text-slate-600 border-slate-300'
-                  }`}
-                >
-                  {isGloballyLocked ? (isAr ? 'مقفل' : 'LOCKED') : isAr ? 'مفتوح' : 'OPEN'}
-                </span>
-              </div>
-              <p className="text-[10px] font-medium leading-relaxed opacity-85">
-                {isGloballyLocked
                   ? isAr
                     ? 'تم إغلاق فترة القطع. المدير العام فقط يمكنه إعادة الفتح والتعديل.'
                     : 'Cutover is locked. Only General Admin can re-open and adjust.'
                   : isAr
                   ? 'يمكن للمفوّضين إدخال البيانات كمسودات على تبويباتهم المخصصة.'
-                  : 'Assigned users can enter drafts on their delegated tabs.'}
-              </p>
+                  : 'Assigned users can enter drafts on their delegated tabs.'
+              }
+              className={`p-3.5 rounded-xl border text-start transition cursor-pointer flex items-center justify-between gap-2 ${
+                isGloballyLocked
+                  ? 'bg-rose-50 border-rose-300 text-rose-900'
+                  : 'bg-slate-50 border-slate-200 text-slate-700'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-black">
+                {isGloballyLocked ? (
+                  <Lock className="w-3.5 h-3.5 text-rose-700" />
+                ) : (
+                  <Unlock className="w-3.5 h-3.5 text-slate-500" />
+                )}
+                {isAr ? 'القفل العام' : 'Global Lock'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                  isGloballyLocked
+                    ? 'bg-rose-600 text-white border-rose-700'
+                    : 'bg-slate-200 text-slate-600 border-slate-300'
+                }`}
+              >
+                {isGloballyLocked ? (isAr ? 'مقفل' : 'LOCKED') : isAr ? 'مفتوح' : 'OPEN'}
+              </span>
             </button>
           </div>
 
           {/* Delegation Matrix */}
           <div className="rounded-xl border border-slate-200 overflow-hidden">
             <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div
+                className="flex items-center gap-2"
+                title={
+                  isAr
+                    ? 'مصفوفة تفويض التبويبات للمستخدمين'
+                    : 'Per-tab user delegation matrix'
+                }
+              >
                 <Users className="w-4 h-4 text-brand-600" />
                 <span className="text-xs font-black text-slate-800">
-                  {isAr
-                    ? 'مصفوفة تفويض التبويبات للمستخدمين'
-                    : 'Per-Tab User Delegation Matrix'}
+                  {isAr ? 'تفويض التبويبات' : 'Tab Delegation'}
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
                   {usersList.length}
@@ -365,7 +370,7 @@ export default function OpeningAccessControlModal({
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder={isAr ? 'بحث باسم المستخدم...' : 'Search user...'}
+                  placeholder={isAr ? 'بحث مستخدم...' : 'Search user...'}
                   className="h-8 ps-8 pe-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:border-brand-600 outline-none w-52"
                 />
               </div>
@@ -373,13 +378,18 @@ export default function OpeningAccessControlModal({
 
             {loadingUsers ? (
               <div className="py-10 flex items-center justify-center">
-                <PeacockLoader size="sm" variant="royal" text={isAr ? 'جاري تحميل المستخدمين...' : 'Loading users...'} />
+                <PeacockLoader size="sm" variant="royal" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
               </div>
             ) : filteredUsers.length === 0 ? (
-              <div className="py-8 text-center text-xs font-bold text-slate-400">
-                {isAr
-                  ? 'لا يوجد مستخدمون غير مديرين عامين مطابقون للبحث.'
-                  : 'No matching non-admin users found.'}
+              <div
+                className="py-8 text-center text-xs font-bold text-slate-400"
+                title={
+                  isAr
+                    ? 'لا يوجد مستخدمون غير مديرين عامين مطابقون للبحث.'
+                    : 'No matching non-admin users found.'
+                }
+              >
+                {isAr ? 'لا يوجد مستخدمون مطابقون' : 'No matching users'}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -409,14 +419,16 @@ export default function OpeningAccessControlModal({
                       return (
                         <tr key={u.docId} className="hover:bg-slate-50/80 transition">
                           <td className="py-2 px-3 sticky start-0 bg-white z-10 border-e border-slate-100">
-                            <div className="font-black text-slate-900 truncate max-w-[190px]">
+                            <div
+                              className="font-black text-slate-900 truncate max-w-[190px]"
+                              title={isAr ? `المعرّف: ${u.uid}` : `UID: ${u.uid}`}
+                            >
                               {isAr ? u.nameAr : u.nameEn}
                             </div>
-                            {u.email && (
-                              <div className="text-[10px] text-slate-400 font-mono truncate max-w-[190px]">
-                                {u.email}
-                              </div>
-                            )}
+                            <CopyableCode
+                              code={u.email || u.uid}
+                              className="max-w-[190px]"
+                            />
                           </td>
                           <td className="py-2 px-2 text-center">
                             <button
@@ -474,6 +486,11 @@ export default function OpeningAccessControlModal({
             type="button"
             disabled={saving}
             onClick={handleSave}
+            title={
+              isAr
+                ? 'حفظ إعدادات الصلاحيات وتاريخ القطع'
+                : 'Save access control & cutover settings'
+            }
             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-xs font-black shadow-xs transition cursor-pointer"
           >
             {saving ? (
@@ -481,7 +498,7 @@ export default function OpeningAccessControlModal({
             ) : (
               <Save className="w-3.5 h-3.5" />
             )}
-            <span>{isAr ? 'حفظ الإعدادات والصلاحيات' : 'Save Access Settings'}</span>
+            <span>{isAr ? 'حفظ الإعدادات' : 'Save Settings'}</span>
           </button>
         </div>
       </div>

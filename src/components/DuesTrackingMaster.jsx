@@ -47,6 +47,7 @@ import {
 import SearchableSelect from './SearchableSelect';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import WhtNotePrintSlip from './WhtNotePrintSlip';
 import SupplierPaymentPrintSlip from './SupplierPaymentPrintSlip';
 import ConsolidatedGrnPaymentPrintSlip from './ConsolidatedGrnPaymentPrintSlip';
@@ -1576,13 +1577,13 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         tabs={[
           {
             id: 'suppliers',
-            label: isAr ? 'استحقاقات ودفعات الموردين' : 'Suppliers Dues & Installments',
+            label: isAr ? 'مستحقات الموردين' : 'Supplier Dues',
             icon: Building2,
             count: openSuppliersCount,
           },
           {
             id: 'clients',
-            label: isAr ? 'استحقاقات وتحصيلات العملاء' : 'Clients Receivables & Dues',
+            label: isAr ? 'مستحقات العملاء' : 'Client Dues',
             icon: Users,
           },
         ]}
@@ -1615,13 +1616,19 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
             {/* Separated Workspace Header & Action Buttons */}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
               <div>
-                <h2 className="text-sm font-black text-slate-900">
-                  {isAr ? 'لوحة متابعة استحقاقات وسداد الموردين' : 'Suppliers Payables & Settlements'}
+                <h2
+                  className="text-sm font-black text-slate-900"
+                  title={isAr ? 'لوحة متابعة استحقاقات وسداد الموردين' : 'Suppliers Payables & Settlements Dashboard'}
+                >
+                  {isAr ? 'مستحقات الموردين' : 'Supplier Payables'}
                 </h2>
-                <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
-                  {isAr
-                    ? 'صافي الالتزام بعد المرتجعات والدفعات غير المخصصة:'
-                    : 'Net Exposure after Returns & Unallocated Paid:'}{' '}
+                <p
+                  className="text-[11px] text-slate-500 font-semibold mt-0.5"
+                  title={isAr
+                    ? 'صافي الالتزام بعد خصم المرتجعات والمدفوعات غير المخصصة'
+                    : 'Net Exposure after Returns & Unallocated Paid'}
+                >
+                  {isAr ? 'الصافي:' : 'Net Exposure:'}{' '}
                   <span className="font-mono font-black text-slate-900">
                     {round2(
                       kpiStats.netPayableAfterReturns - supplierPaymentPools.totals.totalReadyUnallocated
@@ -1639,13 +1646,14 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       const selectedObjs = allDuesRecords.filter((r) => checkedRowIds.includes(r.id));
                       handleOpenPaymentModal(selectedObjs);
                     }}
+                    title={isAr ? 'تسوية السجلات المحددة' : 'Settle Selected Records'}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs animate-in fade-in"
                   >
                     <CheckSquare className="h-4 w-4" />
                     <span>
                       {isAr
-                        ? `تسوية السجلات المحددة (${checkedRowIds.length})`
-                        : `Settle Selected (${checkedRowIds.length})`}
+                        ? `تسوية (${checkedRowIds.length})`
+                        : `Settle (${checkedRowIds.length})`}
                     </span>
                   </button>
                 )}
@@ -1658,10 +1666,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                         setAllocInitialSupplierId(selectedSupplierFilter || '');
                         setIsAllocModalOpen(true);
                       }}
+                      title={isAr ? 'تخصيص دفعات من الخزينة أو البنوك على المستحقات المفتوحة' : 'Allocate existing cash/bank payments to open dues'}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-sky-50 text-sky-800 border border-sky-200 rounded-xl text-xs font-extrabold transition cursor-pointer shadow-2xs"
                     >
                       <ArrowRightLeft className="h-4 w-4 text-sky-600" />
-                      <span>{isAr ? 'تخصيص دفعات (خزينة / بنوك)' : 'Allocate Cash/Bank Payments'}</span>
+                      <span>{isAr ? 'تخصيص دفعات' : 'Allocate'}</span>
                       {supplierPaymentPools.totals.totalReadyUnallocated > 0.01 && (
                         <span className="px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-mono">
                           {supplierPaymentPools.totals.totalReadyUnallocated.toLocaleString('en-US', {
@@ -1673,16 +1682,20 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     <button
                       type="button"
                       onClick={() => handleOpenPaymentModal([])}
+                      title={isAr ? 'تسجيل دفعة أو تسوية مجمعة للمورد' : 'Record batch payment or settlement'}
                       className="inline-flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
                     >
                       <PlusCircle className="h-4 w-4" />
-                      <span>{isAr ? 'تسجيل دفعة / تسوية مجمعة' : 'Record Batch Payment'}</span>
+                      <span>{isAr ? 'دفعة جديدة' : 'New Payment'}</span>
                     </button>
                   </>
                 ) : (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500 font-semibold">
+                  <div
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500 font-semibold"
+                    title={isAr ? 'لا تملك صلاحية تسجيل أو تسوية دفعات الموردين' : 'You do not have permission to settle supplier dues'}
+                  >
                     <Lock className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'وضع العرض فقط' : 'Read-Only Mode'}</span>
+                    <span>{isAr ? 'للعرض فقط' : 'Read-Only'}</span>
                   </div>
                 )}
               </div>
@@ -1698,6 +1711,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     setDocTypeFilter('all');
                     setStatusFilter('all');
                   }}
+                  title={isAr ? 'إجمالي الاستحقاقات المفتوحة — اضغط لعرض الكل' : 'Open GRN Payables — click to view all'}
                   className={`bg-slate-50/60 hover:bg-slate-50 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
                     supplierViewMode === 'tranches' && docTypeFilter === 'all' && statusFilter === 'all'
                       ? 'border-blue-300 ring-1 ring-blue-200'
@@ -1705,7 +1719,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs text-slate-600 font-bold mb-1">
-                    <span>{isAr ? 'إجمالي الاستحقاقات المفتوحة' : 'Open GRN Payables'}</span>
+                    <span>{isAr ? 'المفتوحة' : 'Open Dues'}</span>
                     <Wallet className="h-4 w-4 text-blue-600" />
                   </div>
                   <div className="text-lg font-black font-mono text-slate-900">
@@ -1734,6 +1748,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     setSupplierViewMode('tranches');
                     setStatusFilter((prev) => (prev === 'overdue' ? 'all' : 'overdue'));
                   }}
+                  title={isAr ? 'دفعات مستحقة متأخرة — اضغط للتصفية بالمتأخر' : 'Overdue installments — click to filter overdue'}
                   className={`bg-white hover:bg-rose-50/40 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
                     supplierViewMode === 'tranches' && statusFilter === 'overdue'
                       ? 'border-rose-400 ring-2 ring-rose-200 bg-rose-50/30'
@@ -1741,7 +1756,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs text-rose-700 font-bold mb-1">
-                    <span>{isAr ? 'دفعات مستحقة متأخرة' : 'Overdue Installments'}</span>
+                    <span>{isAr ? 'المتأخرة' : 'Overdue'}</span>
                     <AlertTriangle className="h-4 w-4 text-rose-600" />
                   </div>
                   <div className="text-lg font-black font-mono text-rose-700">
@@ -1749,7 +1764,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     <span className="text-xs font-normal text-rose-500">{isAr ? 'ج.م' : 'EGP'}</span>
                   </div>
                   <div className="text-[11px] text-rose-600 mt-1 flex items-center justify-between">
-                    <span>{isAr ? 'اضغط للتصفية بالمتأخر' : 'Click to filter overdue'}</span>
+                    <span>{isAr ? 'تصفية المتأخر' : 'Filter overdue'}</span>
                     {kpiStats.partiallyClosedCount > 0 && (
                       <span className="font-mono font-bold text-[10px] bg-rose-50 px-1.5 py-0.5 rounded">
                         {isAr ? `جزئي: ${kpiStats.partiallyClosedCount}` : `Part: ${kpiStats.partiallyClosedCount}`}
@@ -1764,6 +1779,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     setSupplierViewMode('tranches');
                     setDocTypeFilter((prev) => (prev === 'return' ? 'all' : 'return'));
                   }}
+                  title={isAr ? 'مرتجعات واجبة الخصم (RTN) — اضغط للتصفية' : 'Open returns to deduct (RTN) — click to filter'}
                   className={`bg-white hover:bg-amber-50/40 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
                     supplierViewMode === 'tranches' && docTypeFilter === 'return'
                       ? 'border-amber-400 ring-2 ring-amber-200 bg-amber-50/30'
@@ -1771,7 +1787,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs text-amber-800 font-bold mb-1">
-                    <span>{isAr ? 'مرتجعات واجبة الخصم (RTN)' : 'Open Returns to Deduct'}</span>
+                    <span>{isAr ? 'المرتجعات' : 'Open Returns'}</span>
                     <ArrowUpRight className="h-4 w-4 text-amber-600" />
                   </div>
                   <div className="text-lg font-black font-mono text-amber-700">
@@ -1779,9 +1795,12 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     <span className="text-xs font-normal text-amber-600">{isAr ? 'ج.م' : 'EGP'}</span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-                    <span>{isAr ? 'اضغط لتصفية المرتجعات' : 'Click to filter returns'}</span>
-                    <span className="text-blue-700 font-bold font-mono text-[10px] bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
-                      1% WHT: {kpiStats.issuedWhtCount}
+                    <span>{isAr ? 'تصفية المرتجعات' : 'Filter returns'}</span>
+                    <span
+                      className="text-blue-700 font-bold font-mono text-[10px] bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200"
+                      title={isAr ? 'عدد إشعارات الخصم والإضافة (1% WHT) الصادرة' : 'Issued 1% WHT certificates count'}
+                    >
+                      WHT: {kpiStats.issuedWhtCount}
                     </span>
                   </div>
                 </button>
@@ -1796,10 +1815,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       setSupplierViewMode('all_payments');
                     }
                   }}
+                  title={isAr ? 'مدفوعات غير مخصصة من الخزينة أو البنوك' : 'Unallocated cash or bank payments'}
                   className="bg-sky-50/70 hover:bg-sky-50 p-3.5 rounded-2xl border border-sky-200 text-start transition cursor-pointer"
                 >
                   <div className="flex items-center justify-between text-xs text-sky-900 font-bold mb-1">
-                    <span>{isAr ? 'مدفوعات غير مخصصة (خزينة/بنوك)' : 'Unallocated Paid (Cash/Bank)'}</span>
+                    <span>{isAr ? 'غير مخصصة' : 'Unallocated'}</span>
                     <ArrowRightLeft className="h-4 w-4 text-sky-600" />
                   </div>
                   <div className="text-lg font-black font-mono text-sky-800">
@@ -1808,8 +1828,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     })}{' '}
                     <span className="text-xs font-normal text-sky-600">{isAr ? 'ج.م' : 'EGP'}</span>
                   </div>
-                  <div className="text-[11px] text-sky-700 mt-1">
-                    {isAr ? 'تحت التنفيذ/الاعتماد:' : 'Pending Clearing/Appr:'}{' '}
+                  <div
+                    className="text-[11px] text-sky-700 mt-1"
+                    title={isAr ? 'مدفوعات تحت التنفيذ أو الاعتماد' : 'Pending clearing or approval'}
+                  >
+                    {isAr ? 'معلقة:' : 'Pending:'}{' '}
                     <span className="font-mono font-bold">
                       {supplierPaymentPools.totals.totalPendingAll.toLocaleString('en-US', {
                         minimumFractionDigits: 2,
@@ -1826,14 +1849,15 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 <button
                   type="button"
                   onClick={() => setShowPreparedDrawer((v) => !v)}
+                  title={isAr ? 'أذون سداد مُجهزة بانتظار الخزينة أو البنك' : 'Prepared payment vouchers awaiting cash safe or bank'}
                   className="w-full px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-indigo-900 hover:bg-indigo-100/50 transition cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-2">
                     <Sparkles className="h-4 w-4 text-indigo-600 shrink-0" />
                     <span>
                       {isAr
-                        ? `أذون سداد مُجهزة بانتظار الخزينة أو البنك (${preparedSupplierVouchers.length})`
-                        : `Prepared Payment Vouchers Awaiting Safe / Bank (${preparedSupplierVouchers.length})`}
+                        ? `أذون مُجهزة (${preparedSupplierVouchers.length})`
+                        : `Prepared Vouchers (${preparedSupplierVouchers.length})`}
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-white text-indigo-800 border border-indigo-200 font-mono text-[10px]">
                       {preparedSupplierVouchers
@@ -1843,7 +1867,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     </span>
                   </span>
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700">
-                    <span>{showPreparedDrawer ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'عرض التفاصيل' : 'Show Queue')}</span>
+                    <span>{showPreparedDrawer ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'عرض' : 'Show')}</span>
                     {showPreparedDrawer ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                   </span>
                 </button>
@@ -1852,9 +1876,9 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     {preparedSupplierVouchers.map((b) => (
                       <div key={b.id} className="bg-white border border-indigo-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
                         <div className="min-w-0">
-                          <div className="font-mono font-black text-indigo-900 truncate">{b.id}</div>
-                          <div className="font-bold text-slate-800 truncate">{b.supplierName || b.supplierId}</div>
-                          <div className="text-[10px] text-slate-500">
+                          <div className="font-bold text-slate-900 truncate">{b.supplierName || b.supplierId}</div>
+                          <CopyableCode code={b.id} />
+                          <div className="text-[10px] text-slate-500 mt-0.5">
                             {b.paymentDate} • {(b.allocatedItems || []).length} {isAr ? 'مستند' : 'doc(s)'}
                           </div>
                         </div>
@@ -1961,15 +1985,14 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                         <button
                           type="button"
                           onClick={() => setOnlyUnlinkedFeed((v) => !v)}
+                          title={isAr ? 'تصفية الدفعات غير المربوطة بأقساط أو مستندات فقط' : 'Show unlinked payments only'}
                           className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
                             onlyUnlinkedFeed
                               ? 'bg-amber-100 text-amber-900 border-amber-300'
                               : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
                           }`}
                         >
-                          {isAr
-                            ? onlyUnlinkedFeed ? '✓ غير المربوطة فقط' : 'تصفية: غير المربوطة'
-                            : onlyUnlinkedFeed ? '✓ Unlinked Only' : 'Filter: Unlinked'}
+                          {isAr ? 'غير مربوطة' : 'Unlinked Only'}
                         </button>
                       )}
                     </div>
@@ -1995,64 +2018,61 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                         type="text"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        placeholder={
-                          isAr
-                            ? 'بحث برقم GRN، المرتجع، PO، الفاتورة...'
-                            : 'Search GRN, RTN, PO, Invoice...'
-                        }
+                        title={isAr ? 'بحث برقم GRN، المرتجع، PO، الفاتورة، أو إشعار الخصم' : 'Search by GRN, RTN, PO, Invoice, or WHT number'}
+                        placeholder={isAr ? 'بحث...' : 'Search...'}
                         className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
                       <div className="lg:col-span-2">
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'تصفية حسب المورد' : 'Filter by Supplier'}
+                          {isAr ? 'المورد' : 'Supplier'}
                         </label>
                         <SearchableSelect
                           options={supplierOptions}
                           value={selectedSupplierFilter}
                           onChange={(val) => setSelectedSupplierFilter(val)}
-                          placeholder={isAr ? 'كل الموردين...' : 'All Suppliers...'}
+                          placeholder={isAr ? 'كل الموردين' : 'All Suppliers'}
                         />
                       </div>
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'نوع السجل' : 'Record Type'}
+                          {isAr ? 'النوع' : 'Type'}
                         </label>
                         <select
                           value={docTypeFilter}
                           onChange={(e) => setDocTypeFilter(e.target.value)}
                           className="w-full p-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold"
                         >
-                          <option value="all">{isAr ? 'الكل (توريد + مرتجع + مقدم)' : 'All Records'}</option>
-                          <option value="receipt">{isAr ? 'إذن استلام (GRN +)' : 'Goods Receipts (GRN +)'}</option>
-                          <option value="return">{isAr ? 'إذن مرتجع (RTN -)' : 'Returns (RTN -)'}</option>
-                          <option value="po_advance">{isAr ? 'دفعات مقدمة لأوامر الشراء (PO)' : 'PO Advance Payments'}</option>
-                          <option value="opening_balance_bill">{isAr ? 'فواتير رصيد افتتاحي' : 'Opening Balance Bills'}</option>
+                          <option value="all">{isAr ? 'الكل' : 'All'}</option>
+                          <option value="receipt">{isAr ? 'استلام (GRN)' : 'Receipts (GRN)'}</option>
+                          <option value="return">{isAr ? 'مرتجع (RTN)' : 'Returns (RTN)'}</option>
+                          <option value="po_advance">{isAr ? 'مقدم PO' : 'PO Advances'}</option>
+                          <option value="opening_balance_bill">{isAr ? 'رصيد افتتاحي' : 'Opening Balance'}</option>
                         </select>
                       </div>
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'حالة السداد' : 'Settlement Status'}
+                          {isAr ? 'الحالة' : 'Status'}
                         </label>
                         <select
                           value={statusFilter}
                           onChange={(e) => setStatusFilter(e.target.value)}
                           className="w-full p-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold"
                         >
-                          <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-                          <option value="open">{isAr ? 'مفتوح (لم يُسدد)' : 'Open (Unpaid)'}</option>
-                          <option value="overdue">{isAr ? 'متأخر السداد (Overdue)' : 'Overdue'}</option>
-                          <option value="partially_closed">{isAr ? 'مغلق جزئياً (Partially Closed)' : 'Partially Closed'}</option>
-                          <option value="closed">{isAr ? 'مغلق بالكامل (Closed)' : 'Fully Closed'}</option>
+                          <option value="all">{isAr ? 'الكل' : 'All'}</option>
+                          <option value="open">{isAr ? 'مفتوح' : 'Open'}</option>
+                          <option value="overdue">{isAr ? 'متأخر' : 'Overdue'}</option>
+                          <option value="partially_closed">{isAr ? 'جزئي' : 'Partial'}</option>
+                          <option value="closed">{isAr ? 'مغلق' : 'Closed'}</option>
                         </select>
                       </div>
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'من تاريخ استحقاق' : 'Due Date From'}
+                          {isAr ? 'من تاريخ' : 'From'}
                         </label>
                         <input
                           type="date"
@@ -2064,7 +2084,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'إلى تاريخ استحقاق' : 'Due Date To'}
+                          {isAr ? 'إلى تاريخ' : 'To'}
                         </label>
                         <input
                           type="date"
@@ -2079,11 +2099,12 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       <select
                         value={taxFilter}
                         onChange={(e) => setTaxFilter(e.target.value)}
+                        title={isAr ? 'تصفية حسب المعاملة الضريبية' : 'Filter by tax treatment'}
                         className="p-1.5 border border-slate-200 rounded-xl text-xs bg-white font-semibold"
                       >
-                        <option value="all">{isAr ? 'كل المعاملات الضريبية' : 'All Tax Types'}</option>
-                        <option value="taxable_wht">{isAr ? 'خاضع لإشعار خصم 1% (WHT)' : 'Subject to 1% WHT Note'}</option>
-                        <option value="non_taxable">{isAr ? 'أذون استلام' : 'Receipts'}</option>
+                        <option value="all">{isAr ? 'كل الضرائب' : 'All Tax'}</option>
+                        <option value="taxable_wht">{isAr ? 'خصم 1%' : '1% WHT'}</option>
+                        <option value="non_taxable">{isAr ? 'غير ضريبي' : 'Non-Taxable'}</option>
                       </select>
 
                       {(activeSupplierFiltersCount > 0 || searchTerm) && (
@@ -2100,7 +2121,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           }}
                           className="px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
                         >
-                          {isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
+                          {isAr ? 'إعادة ضبط' : 'Reset'}
                         </button>
                       )}
                     </div>
@@ -2114,15 +2135,15 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   <table className="w-full text-start border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
-                      <th className="p-3 text-start">{isAr ? 'المستند / القناة' : 'Source & Channel'}</th>
+                      <th className="p-3 text-start">{isAr ? 'التاريخ / المرجع' : 'Date / Ref'}</th>
                       <th className="p-3 text-start">{isAr ? 'المورد' : 'Supplier'}</th>
-                      <th className="p-3 text-start">{isAr ? 'الحساب / الخزينة' : 'Account / Safe'}</th>
-                      <th className="p-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
-                      <th className="p-3 text-start">{isAr ? 'إجمالي الدفعة' : 'Gross Paid'}</th>
+                      <th className="p-3 text-start">{isAr ? 'الحساب' : 'Account'}</th>
+                      <th className="p-3 text-start">{isAr ? 'القناة' : 'Channel'}</th>
+                      <th className="p-3 text-start">{isAr ? 'الإجمالي' : 'Gross'}</th>
                       <th className="p-3 text-start">{isAr ? 'المخصص' : 'Allocated'}</th>
                       <th className="p-3 text-start">{isAr ? 'غير مخصص' : 'Unallocated'}</th>
-                      <th className="p-3 text-center">{isAr ? 'حالة التنفيذ والتخصيص' : 'Status'}</th>
-                      <th className="p-3 text-center">{isAr ? 'إجراء' : 'Action'}</th>
+                      <th className="p-3 text-center">{isAr ? 'الحالة' : 'Status'}</th>
+                      <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -2130,8 +2151,8 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       <tr>
                         <td colSpan={9} className="p-10 text-center text-slate-400 font-semibold">
                           {isAr
-                            ? 'لا توجد دفعات موردين مسجلة في الخزينة أو البنوك.'
-                            : 'No supplier payments recorded in Cash Safes or Banks.'}
+                            ? 'لا توجد دفعات موردين مسجلة.'
+                            : 'No supplier payments found.'}
                         </td>
                       </tr>
                     ) : (
@@ -2144,35 +2165,48 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               ) : (
                                 <Vault className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                               )}
-                              <span>{p.sourceId}</span>
+                              <span>{p.date || '—'}</span>
                             </div>
-                            <div className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1">
-                              <span>
-                                {p.channel === 'bank_cheque'
-                                  ? isAr ? 'شيك بنكي صادر' : 'Outgoing Cheque'
-                                  : p.channel === 'bank_transfer'
-                                    ? isAr ? 'تحويل بنكي صادر' : 'Bank Transfer Out'
-                                    : isAr ? 'إذن صرف خزينة' : 'Cash Disbursement'}
-                              </span>
-                              {p.duesBatchId && <span className="font-mono">• {p.duesBatchId}</span>}
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <CopyableCode code={p.sourceId} />
+                              {p.duesBatchId && <CopyableCode code={p.duesBatchId} />}
                               {p.isInAdvanceGl && (
-                                <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-bold">
-                                  {isAr ? 'دفعة مقدمة (1020407)' : 'In-Advance (1020407)'}
+                                <span
+                                  className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-bold"
+                                  title={isAr ? 'دفعة مقدمة على حساب 1020407' : 'In-Advance Payment (GL 1020407)'}
+                                >
+                                  {isAr ? 'مقدم 1020407' : 'Adv 1020407'}
                                 </span>
                               )}
                             </div>
                           </td>
                           <td className="p-3 align-top">
                             <div className="font-bold text-slate-900">{p.supplierName || '—'}</div>
-                            <div className="text-[10px] font-mono text-slate-400">{p.supplierId || '—'}</div>
+                            <CopyableCode code={p.supplierId} />
                           </td>
                           <td className="p-3 align-top text-slate-700 font-semibold">
                             <div>{p.accountLabel}</div>
                             {p.ref && p.ref !== p.sourceId && (
-                              <div className="text-[10px] font-mono text-slate-400">#{p.ref}</div>
+                              <CopyableCode code={p.ref} prefix="#" />
                             )}
                           </td>
-                          <td className="p-3 align-top font-mono text-slate-600">{p.date || '—'}</td>
+                          <td className="p-3 align-top text-slate-600 font-semibold">
+                            <span
+                              title={
+                                p.channel === 'bank_cheque'
+                                  ? isAr ? 'شيك بنكي صادر' : 'Outgoing Bank Cheque'
+                                  : p.channel === 'bank_transfer'
+                                    ? isAr ? 'تحويل بنكي صادر' : 'Outgoing Bank Transfer'
+                                    : isAr ? 'إذن صرف خزينة' : 'Cash Safe Disbursement'
+                              }
+                            >
+                              {p.channel === 'bank_cheque'
+                                ? isAr ? 'شيك صادر' : 'Out Cheque'
+                                : p.channel === 'bank_transfer'
+                                  ? isAr ? 'تحويل صادر' : 'Transfer Out'
+                                  : isAr ? 'صرف خزينة' : 'Cash Out'}
+                            </span>
+                          </td>
                           <td className="p-3 align-top font-mono font-bold text-slate-900">
                             {p.grossAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                           </td>
@@ -2186,26 +2220,39 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           </td>
                           <td className="p-3 align-top text-center">
                             {p.allocationState === 'draft' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-800 border border-violet-300 border-dashed">
+                              <span
+                                title={isAr ? 'مسودة بالبنك قيد المراجعة' : 'Draft in Bank pending review'}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-800 border border-violet-300 border-dashed"
+                              >
                                 <Clock className="h-3 w-3" />
-                                {isAr ? 'مسودة بالبنك (Draft)' : 'Draft in Bank'}
+                                {isAr ? 'مسودة' : 'Draft'}
                               </span>
                             ) : p.allocationState === 'awaiting_execution' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                              <span
+                                title={
+                                  p.executionStatus === 'pending_approval'
+                                    ? isAr ? 'بانتظار اعتماد الخزينة' : 'Pending Safe Approval'
+                                    : isAr ? 'بانتظار التنفيذ البنكي' : 'Awaiting Bank Clearing'
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200"
+                              >
                                 <Clock className="h-3 w-3" />
                                 {p.executionStatus === 'pending_approval'
-                                  ? isAr ? 'بانتظار اعتماد الخزينة' : 'Pending Approval'
-                                  : isAr ? 'بانتظار التنفيذ البنكي' : 'Awaiting Clearing'}
+                                  ? isAr ? 'بانتظار الاعتماد' : 'Pending'
+                                  : isAr ? 'تحت التنفيذ' : 'Clearing'}
                               </span>
                             ) : p.allocationState === 'allocated' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              <span
+                                title={isAr ? 'مخصص بالكامل' : 'Fully Allocated'}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200"
+                              >
                                 <CheckCircle2 className="h-3 w-3" />
-                                {isAr ? 'مخصص بالكامل' : 'Fully Allocated'}
+                                {isAr ? 'مخصص' : 'Allocated'}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200">
                                 {p.allocationState === 'partial'
-                                  ? isAr ? 'مخصص جزئياً' : 'Partial'
+                                  ? isAr ? 'جزئي' : 'Partial'
                                   : isAr ? 'غير مخصص' : 'Unallocated'}
                               </span>
                             )}
@@ -2217,7 +2264,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                 items={[
                                   {
                                     key: 'allocate',
-                                    label: isAr ? 'تخصيص الدفعة' : 'Allocate Payment',
+                                    label: isAr ? 'تخصيص' : 'Allocate',
                                     icon: CheckCircle2,
                                     tone: 'info',
                                     hidden: !(p.unallocatedAmount > 0.01 && p.supplierId && canSettleDues),
@@ -2330,30 +2377,29 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     <th className="p-3 text-center w-10">
                       <span className="sr-only">Select</span>
                     </th>
-                    <th className="p-3 text-start">{isAr ? 'السجل / المستند' : 'Record / Doc'}</th>
+                    <th className="p-3 text-start">{isAr ? 'الاستحقاق' : 'Due Date'}</th>
                     <th className="p-3 text-start">{isAr ? 'المورد' : 'Supplier'}</th>
-                    <th className="p-3 text-start">{isAr ? 'الدفعة وشروط السداد' : 'Tranche & Terms'}</th>
-                    <th className="p-3 text-start">{isAr ? 'تاريخ الاستحقاق' : 'Due Date'}</th>
-                    <th className="p-3 text-start">{isAr ? 'الفاتورة / الإشعار الضريبي' : 'Tax Invoice / Credit Note'}</th>
+                    <th className="p-3 text-start">{isAr ? 'الدفعة' : 'Tranche'}</th>
+                    <th className="p-3 text-start">{isAr ? 'الفاتورة' : 'Invoice'}</th>
                     {canViewPrices && canViewTotals && (
                       <>
-                        <th className="p-3 text-start">{isAr ? 'قيمة الدفعة' : 'Original Due'}</th>
-                        <th className="p-3 text-start">{isAr ? 'المسدد / المخصوم' : 'Paid / Applied'}</th>
+                        <th className="p-3 text-start">{isAr ? 'المستحق' : 'Due'}</th>
+                        <th className="p-3 text-start">{isAr ? 'المسدد' : 'Paid'}</th>
                         <th className="p-3 text-start">{isAr ? 'المتبقي' : 'Remaining'}</th>
                       </>
                     )}
-                    <th className="p-3 text-center">{isAr ? 'الحالة وطريقة السداد' : 'Status & Method'}</th>
-                    <th className="p-3 text-center">{isAr ? 'إشعار خصم 1%' : '1% WHT Note'}</th>
+                    <th className="p-3 text-center">{isAr ? 'الحالة' : 'Status'}</th>
+                    <th className="p-3 text-center">{isAr ? 'خصم 1%' : '1% WHT'}</th>
                     <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredRecords.length === 0 ? (
                     <tr>
-                      <td colSpan={12} className="p-10 text-center text-slate-400 font-semibold">
+                      <td colSpan={11} className="p-10 text-center text-slate-400 font-semibold">
                         {isAr
-                          ? 'لا توجد سجلات استحقاقات مطابقة لمعايير البحث الحالية.'
-                          : 'No due records match the current filters.'}
+                          ? 'لا توجد سجلات مطابقة.'
+                          : 'No matching due records.'}
                       </td>
                     </tr>
                   ) : (
@@ -2368,7 +2414,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                         ...(rec.status !== 'closed' && canSettleDues
                           ? [
                               {
-                                label: isAr ? 'تسجيل دفعة / تسوية' : 'Settle Record',
+                                label: isAr ? 'تسوية' : 'Settle',
                                 icon: Wallet,
                                 onClick: () => handleOpenPaymentModal([rec])
                               }
@@ -2379,11 +2425,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               {
                                 label: whtNote
                                   ? isAr
-                                    ? `طباعة إشعار الخصم (${whtNote.serialNumber})`
+                                    ? `طباعة 1% (${whtNote.serialNumber})`
                                     : `Print WHT (${whtNote.serialNumber})`
                                   : isAr
-                                  ? 'إصدار إشعار خصم وإضافة 1%'
-                                  : 'Issue 1% WHT Certificate',
+                                  ? 'إصدار 1%'
+                                  : 'Issue WHT',
                                 icon: Printer,
                                 onClick: () => handleOpenOrIssueWhtNote(rec)
                               }
@@ -2431,27 +2477,47 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                             )}
                           </td>
 
-                          {/* Record / Document */}
+                          {/* First-Column Hierarchy: Due Date bold on top, CopyableCode subtle below */}
                           <td className="p-3 align-top">
-                            <div className="font-mono font-black text-slate-900">{rec.id}</div>
-                            <div className="flex flex-wrap items-center gap-1 mt-1">
+                            <div className="font-mono font-bold text-slate-900 flex items-center gap-1">
+                              <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                              <span>{rec.dueDate}</span>
+                              {rec.isOverdue && (
+                                <span
+                                  title={isAr ? 'متأخر السداد' : 'Overdue Payment'}
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-sans font-bold bg-rose-100 text-rose-800 border border-rose-300"
+                                >
+                                  <AlertTriangle className="h-2.5 w-2.5" />
+                                  {isAr ? 'متأخر' : 'Overdue'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <CopyableCode code={rec.id} />
                               {isReturn ? (
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                                  {isAr ? 'مرتجع (RTN -)' : 'Return (RTN -)'}
+                                <span
+                                  title={isAr ? 'إذن مرتجع للمورد' : 'Supplier Return Document'}
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300"
+                                >
+                                  {isAr ? 'مرتجع' : 'RTN -'}
                                 </span>
                               ) : isPoAdv ? (
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-300">
-                                  {isAr ? 'دفعة مقدمة (PO)' : 'PO Advance'}
+                                <span
+                                  title={isAr ? 'دفعة مقدمة لأمر الشراء' : 'Purchase Order Advance Payment'}
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-300"
+                                >
+                                  {isAr ? 'مقدم PO' : 'PO Adv'}
                                 </span>
                               ) : (
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                  {isAr ? 'إذن استلام (GRN +)' : 'Receipt (GRN +)'}
+                                <span
+                                  title={isAr ? 'إذن استلام بضاعة' : 'Goods Receipt Note'}
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"
+                                >
+                                  {isAr ? 'استلام' : 'GRN +'}
                                 </span>
                               )}
                               {rec.poId && !isPoAdv && (
-                                <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                                  {rec.poId}
-                                </span>
+                                <CopyableCode code={rec.poId} className="bg-slate-100 px-1 py-0.5 rounded" />
                               )}
                             </div>
                           </td>
@@ -2459,7 +2525,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           {/* Supplier */}
                           <td className="p-3 align-top">
                             <div className="font-bold text-slate-900">{rec.supplierName}</div>
-                            <div className="text-[10px] font-mono text-slate-400">{rec.supplierId}</div>
+                            <CopyableCode code={rec.supplierId} />
                             {supplierPaymentPools.bySupplier[rec.supplierId]?.totalReadyToAllocate > 0.01 && (
                               <button
                                 type="button"
@@ -2467,11 +2533,12 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                   setAllocInitialSupplierId(rec.supplierId);
                                   setIsAllocModalOpen(true);
                                 }}
+                                title={isAr ? 'رصيد مدفوع غير مخصص — اضغط للتخصيص' : 'Unallocated paid balance — click to allocate'}
                                 className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[10px] font-bold text-sky-800 transition cursor-pointer"
                               >
                                 <ArrowRightLeft className="h-2.5 w-2.5" />
                                 <span>
-                                  {isAr ? 'رصيد مدفوع غير مخصص:' : 'Unalloc Paid:'}{' '}
+                                  {isAr ? 'غير مخصص:' : 'Unalloc:'}{' '}
                                   {supplierPaymentPools.bySupplier[
                                     rec.supplierId
                                   ].totalReadyToAllocate.toLocaleString('en-US', { maximumFractionDigits: 0 })}
@@ -2479,7 +2546,10 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               </button>
                             )}
                             {supplierPaymentPools.bySupplier[rec.supplierId]?.totalPending > 0.01 && (
-                              <div className="mt-1 text-[10px] font-semibold text-amber-700">
+                              <div
+                                className="mt-1 text-[10px] font-semibold text-amber-700"
+                                title={isAr ? 'دفعات قيد التنفيذ أو الاعتماد' : 'Payments pending clearing or approval'}
+                              >
                                 {isAr ? 'معلق:' : 'Pending:'}{' '}
                                 {supplierPaymentPools.bySupplier[rec.supplierId].totalPending.toLocaleString('en-US', {
                                   maximumFractionDigits: 0,
@@ -2489,65 +2559,75 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           </td>
 
                           {/* Tranche & Payment Terms */}
-                          <td className="p-3 align-top">
+                          <td
+                            className="p-3 align-top"
+                            title={
+                              rec.baseDateType === 'advance_payment'
+                                ? isAr
+                                  ? 'تستحق عند أمر الشراء / قبل التوريد'
+                                  : 'Due upon PO / before delivery'
+                                : rec.baseDateType === 'end_of_month'
+                                ? isAr
+                                  ? `${rec.graceDays} يوم من نهاية شهر التوريد`
+                                  : `${rec.graceDays} days from end of supply month`
+                                : isAr
+                                ? `${rec.graceDays} يوم من تاريخ التوريد (${rec.sourceDate})`
+                                : `${rec.graceDays} days from supply date (${rec.sourceDate})`
+                            }
+                          >
                             <div className="font-bold text-slate-800">
                               {isPoAdv
                                 ? isAr
-                                  ? `دفعة مقدمة (${rec.percent}%)`
-                                  : `Advance (${rec.percent}%)`
+                                  ? `مقدم (${rec.percent}%)`
+                                  : `Adv (${rec.percent}%)`
                                 : isAr
-                                ? `الدفعة ${rec.trancheIndex} من ${rec.tranchesCount} (${rec.percent}%)`
-                                : `Tranche ${rec.trancheIndex}/${rec.tranchesCount} (${rec.percent}%)`}
+                                ? `${rec.trancheIndex}/${rec.tranchesCount} (${rec.percent}%)`
+                                : `${rec.trancheIndex}/${rec.tranchesCount} (${rec.percent}%)`}
                             </div>
                             <div className="text-[11px] text-slate-500 mt-0.5">
                               {rec.baseDateType === 'advance_payment'
                                 ? isAr
-                                  ? 'عند أمر الشراء / قبل التوريد'
-                                  : 'Upon PO / Before Delivery'
+                                  ? 'أمر شراء'
+                                  : 'On PO'
                                 : rec.baseDateType === 'end_of_month'
                                 ? isAr
-                                  ? `${rec.graceDays} يوم من نهاية شهر التوريد`
-                                  : `${rec.graceDays}d from end of month`
+                                  ? `+${rec.graceDays}ي نهاية شهر`
+                                  : `+${rec.graceDays}d EOM`
                                 : isAr
-                                ? `${rec.graceDays} يوم من تاريخ التوريد (${rec.sourceDate})`
-                                : `${rec.graceDays}d from supply (${rec.sourceDate})`}
+                                ? `+${rec.graceDays}ي توريد`
+                                : `+${rec.graceDays}d supply`}
                             </div>
-                          </td>
-
-                          {/* Due Date */}
-                          <td className="p-3 align-top">
-                            <div className="font-mono font-bold text-slate-900 flex items-center gap-1">
-                              <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                              <span>{rec.dueDate}</span>
-                            </div>
-                            {rec.isOverdue && (
-                              <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
-                                <AlertTriangle className="h-2.5 w-2.5" />
-                                {isAr ? 'متأخر السداد' : 'Overdue'}
-                              </span>
-                            )}
                           </td>
 
                           {/* Tax Invoice / Credit Note */}
                           <td className="p-3 align-top">
                             {rec.isTaxOfficial ? (
                               <div>
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                                <span
+                                  title={
+                                    isReturn
+                                      ? isAr ? 'إشعار دائن ضريبي' : 'Tax Credit Note'
+                                      : isAr ? 'فاتورة ضريبية (14%)' : 'Tax Invoice (14%)'
+                                  }
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200"
+                                >
                                   {isReturn
-                                    ? isAr
-                                      ? 'إشعار دائن ضريبي'
-                                      : 'Tax Credit Note'
-                                    : isAr
-                                    ? 'فاتورة ضريبية (14%)'
-                                    : 'Tax Invoice (14%)'}
+                                    ? isAr ? 'إشعار دائن' : 'Credit Note'
+                                    : isAr ? 'ضريبي 14%' : 'Tax 14%'}
                                 </span>
-                                <div className="font-mono font-bold text-slate-800 mt-1">
-                                  {rec.invoiceNumber || (isAr ? 'بدون رقم' : 'No Number')}
+                                <div className="mt-1">
+                                  {rec.invoiceNumber ? (
+                                    <CopyableCode code={rec.invoiceNumber} />
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400">
+                                      {isAr ? 'بدون رقم' : 'No Number'}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             ) : (
                               <span className="text-[11px] text-slate-400">
-                                {isAr ? 'إذن استلام' : 'Receipt'}
+                                {isAr ? 'استلام' : 'Receipt'}
                               </span>
                             )}
                           </td>
@@ -2577,11 +2657,14 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                   })}
                                 </div>
                                 {rec.prePaidViaPoAdvanceAmount > 0 && (
-                                  <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-sans font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                  <div
+                                    title={isAr ? 'مخصوم تلقائياً من دفعة مقدمة لأمر الشراء' : 'Auto-deducted from PO advance payment'}
+                                    className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-sans font-bold bg-indigo-50 text-indigo-800 border border-indigo-200"
+                                  >
                                     <ShieldCheck className="h-2.5 w-2.5" />
                                     <span>
                                       {isAr
-                                        ? `مخصوم مقدم PO: ${rec.prePaidViaPoAdvanceAmount.toLocaleString()}`
+                                        ? `مقدم PO: ${rec.prePaidViaPoAdvanceAmount.toLocaleString()}`
                                         : `PO Adv: ${rec.prePaidViaPoAdvanceAmount.toLocaleString()}`}
                                     </span>
                                   </div>
@@ -2609,14 +2692,20 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           {/* Status & Payment Method */}
                           <td className="p-3 align-top text-center">
                             {rec.status === 'closed' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                              <span
+                                title={isAr ? 'مغلق بالكامل' : 'Fully Closed'}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300"
+                              >
                                 <CheckCircle2 className="h-3 w-3" />
-                                {isAr ? 'مغلق بالكامل' : 'Closed'}
+                                {isAr ? 'مغلق' : 'Closed'}
                               </span>
                             ) : rec.status === 'partially_closed' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
+                              <span
+                                title={isAr ? 'مغلق جزئياً' : 'Partially Closed'}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300"
+                              >
                                 <Clock className="h-3 w-3" />
-                                {isAr ? 'مغلق جزئياً' : 'Partially Closed'}
+                                {isAr ? 'جزئي' : 'Partial'}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
@@ -2626,7 +2715,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
                             {rec.lastPaymentSource && (
                               <div
-                                className="text-[10px] text-slate-500 mt-1 max-w-[160px] mx-auto truncate"
+                                className="text-[10px] text-slate-500 mt-1 max-w-[140px] mx-auto truncate"
                                 title={rec.lastPaymentSource}
                               >
                                 {rec.lastPaymentSource}
@@ -2637,7 +2726,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           {/* 1% WHT Certificate Column */}
                           <td className="p-3 align-top text-center">
                             {rec.isWhtApplicable ? (
-                              <div className="space-y-1">
+                              <div className="space-y-1 flex flex-col items-center">
                                 <div className="font-mono text-[11px] font-bold text-slate-700">
                                   {Math.abs(rec.docTotalWht).toLocaleString('en-US', {
                                     minimumFractionDigits: 2
@@ -2647,6 +2736,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                 <button
                                   type="button"
                                   onClick={() => handleOpenOrIssueWhtNote(rec)}
+                                  title={
+                                    whtNote
+                                      ? isAr ? `طباعة إشعار الخصم (${whtNote.serialNumber})` : `Print WHT Certificate (${whtNote.serialNumber})`
+                                      : isAr ? 'إصدار إشعار خصم وإضافة 1%' : 'Issue 1% WHT Certificate'
+                                  }
                                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
                                     whtNote
                                       ? 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-300'
@@ -2656,12 +2750,13 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                   <Printer className="h-3 w-3" />
                                   <span>
                                     {whtNote
-                                      ? whtNote.serialNumber
-                                      : isAr
-                                      ? 'إصدار إشعار 1%'
-                                      : 'Issue WHT'}
+                                      ? isAr ? 'طباعة' : 'Print'
+                                      : isAr ? 'إصدار 1%' : 'Issue WHT'}
                                   </span>
                                 </button>
+                                {whtNote?.serialNumber && (
+                                  <CopyableCode code={whtNote.serialNumber} />
+                                )}
                               </div>
                             ) : (
                               <span className="text-[10px] text-slate-400">—</span>
@@ -2683,7 +2778,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                 items={[
                                   {
                                     key: 'settle',
-                                    label: isAr ? 'سداد / تسوية' : 'Settle / Pay',
+                                    label: isAr ? 'تسوية' : 'Settle',
                                     icon: CheckCircle2,
                                     tone: 'success',
                                     hidden: !(rec.status !== 'closed' && canSettleDues),
@@ -2691,7 +2786,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                   },
                                   {
                                     key: 'history',
-                                    label: isAr ? 'سجل الدفعات والتسويات' : 'Payment History',
+                                    label: isAr ? 'السجل' : 'History',
                                     icon: History,
                                     tone: 'primary',
                                     hidden: !(rec.paymentsHistory?.length > 0 || rec.prePaidViaPoAdvanceAmount > 0),
@@ -2699,7 +2794,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                   },
                                   {
                                     key: 'consolidated_voucher',
-                                    label: isAr ? 'طباعة سند سداد مجمع للإذن' : 'Print Consolidated GRN Voucher',
+                                    label: isAr ? 'سند مجمع' : 'GRN Voucher',
                                     icon: Printer,
                                     tone: 'primary',
                                     hidden: !allDuesRecords.some(
@@ -2760,7 +2855,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div className="md:col-span-5">
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {isAr ? '١- المورد المستفيد *' : '1. Beneficiary Supplier *'}
+                    {isAr ? 'المورد *' : 'Supplier *'}
                   </label>
                   <SearchableSelect
                     options={modalSupplierOptions}
@@ -2771,16 +2866,17 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       setModalReleaseAmounts({});
                       setInlineClampWarning('');
                     }}
-                    placeholder={isAr ? 'اختر المورد...' : 'Select supplier...'}
+                    placeholder={isAr ? 'اختر المورد' : 'Select supplier'}
                   />
                 </div>
 
                 {/* Multi-Select Dropdown for Unpaid / Incomplete Records */}
                 <div className="md:col-span-7 relative">
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {isAr
-                      ? '٢- اختيار السجلات والدفعات غير المكتملة للمورد (متعدد) *'
-                      : '2. Multi-Select Unpaid / Incomplete Records for Supplier *'}
+                  <label
+                    className="block text-xs font-bold text-slate-700 mb-1.5"
+                    title={isAr ? 'اختيار متعدد للسجلات والدفعات غير المكتملة للمورد' : 'Multi-select unpaid or incomplete records for supplier'}
+                  >
+                    {isAr ? 'السجلات المفتوحة *' : 'Open Records *'}
                   </label>
                   <button
                     type="button"
@@ -2790,11 +2886,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     <span className="truncate">
                       {modalSelectedIds.length === 0
                         ? isAr
-                          ? `اختر من السجلات المفتوحة (${supplierOpenRecords.length} سجل متاح)...`
-                          : `Select from open records (${supplierOpenRecords.length} available)...`
+                          ? `اختر (${supplierOpenRecords.length})`
+                          : `Select (${supplierOpenRecords.length})`
                         : isAr
-                        ? `تم اختيار (${modalSelectedIds.length}) سجل استحقاق / مرتجع / دفعة مقدمة`
-                        : `Selected (${modalSelectedIds.length}) record(s)`}
+                        ? `محدد (${modalSelectedIds.length})`
+                        : `Selected (${modalSelectedIds.length})`}
                     </span>
                     <ChevronDown className="h-4 w-4 text-slate-400 shrink-0" />
                   </button>
@@ -2807,7 +2903,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           type="text"
                           value={recordDropdownSearch}
                           onChange={(e) => setRecordDropdownSearch(e.target.value)}
-                          placeholder={isAr ? 'بحث برقم الإذن أو الفاتورة أو التاريخ...' : 'Filter records...'}
+                          placeholder={isAr ? 'بحث...' : 'Search...'}
                           className="w-full text-xs bg-transparent focus:outline-none"
                         />
                         <button
@@ -2858,9 +2954,9 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                   )}
                                   <div>
                                     <div className="font-mono font-bold flex items-center gap-1.5">
-                                      <span>{rec.id}</span>
+                                      <span>{rec.dueDate}</span>
                                       <span
-                                        className={`px-1.5 py-0.2 rounded text-[10px] ${
+                                        className={`px-1.5 py-0.2 rounded font-sans text-[10px] ${
                                           isRet
                                             ? 'bg-amber-100 text-amber-800'
                                             : isPo
@@ -2869,19 +2965,15 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                         }`}
                                       >
                                         {isRet
-                                          ? isAr
-                                            ? 'مرتجع RTN'
-                                            : 'RTN'
+                                          ? isAr ? 'مرتجع' : 'RTN'
                                           : isPo
-                                          ? isAr
-                                            ? 'دفعة مقدمة PO'
-                                            : 'PO Advance'
+                                          ? isAr ? 'مقدم PO' : 'PO Adv'
                                           : `GRN (${rec.trancheIndex}/${rec.tranchesCount})`}
                                       </span>
                                     </div>
-                                    <div className="text-[10px] text-slate-500">
-                                      {isAr ? 'استحقاق:' : 'Due:'} {rec.dueDate}
-                                      {rec.invoiceNumber ? ` | ${isAr ? 'فاتورة:' : 'Inv:'} ${rec.invoiceNumber}` : ''}
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                      <CopyableCode code={rec.id} />
+                                      {rec.invoiceNumber && <CopyableCode code={rec.invoiceNumber} prefix="#" />}
                                     </div>
                                   </div>
                                 </div>
@@ -2914,16 +3006,22 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
               {/* Step 2: Chronological Selected Records Breakdown Table */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-extrabold text-slate-800">
-                    {isAr
-                      ? '٣- جدول توزيع الدفعات المختارة (مرتبة زمنياً من الأقدم للأبعد استحقاقاً)'
-                      : '3. Selected Records Allocation (Sorted Chronologically by Due Date)'}
+                <div className="flex items-center gap-2">
+                  <h4
+                    className="text-xs font-extrabold text-slate-800"
+                    title={isAr
+                      ? 'الدفعات مرتبة زمنياً من الأقدم للأبعد استحقاقاً. يمكنك تعديل المبلغ لأي سجل للإغلاق الجزئي.'
+                      : 'Sorted chronologically by due date. Adjust the amount on any row to leave a partial balance.'}
+                  >
+                    {isAr ? 'توزيع الدفعات' : 'Payment Allocation'}
                   </h4>
-                  <span className="text-[11px] text-slate-500">
-                    {isAr
-                      ? 'يمكنك تعديل "المبلغ المراد صرفه" لأي سجل لترك رصيد متبقي وإغلاقه جزئياً'
-                      : 'Adjust "Amount to Release" on any row to leave a partial balance'}
+                  <span
+                    title={isAr
+                      ? 'الدفعات مرتبة زمنياً من الأقدم للأبعد استحقاقاً. يمكنك تعديل المبلغ لأي سجل للإغلاق الجزئي.'
+                      : 'Sorted chronologically by due date. Adjust the amount on any row to leave a partial balance.'}
+                    className="text-slate-400 hover:text-slate-600 cursor-help"
+                  >
+                    <Info className="h-3.5 w-3.5" />
                   </span>
                 </div>
 
@@ -2931,11 +3029,21 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   <table className="w-full text-start border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-                        <th className="p-2.5 text-start">{isAr ? 'السجل والمرجع' : 'Record & Ref'}</th>
-                        <th className="p-2.5 text-start">{isAr ? 'تاريخ الاستحقاق (للقراءة)' : 'Due Date (Read-Only)'}</th>
-                        <th className="p-2.5 text-start">{isAr ? 'صافي المستحق / المرتجع المتبقي (للقراءة)' : 'Net Remaining (Read-Only)'}</th>
-                        <th className="p-2.5 text-start w-48">{isAr ? 'المبلغ المراد صرفه / خصمه *' : 'Amount to Release *'}</th>
-                        <th className="p-2.5 text-center">{isAr ? 'النتيجة بعد الصرف' : 'Resulting State'}</th>
+                        <th className="p-2.5 text-start">{isAr ? 'الاستحقاق / السجل' : 'Due / Record'}</th>
+                        <th className="p-2.5 text-start">{isAr ? 'المرجع' : 'Reference'}</th>
+                        <th
+                          className="p-2.5 text-start"
+                          title={isAr ? 'صافي المستحق أو المرتجع المتبقي (للقراءة فقط)' : 'Net remaining due or return (read-only)'}
+                        >
+                          {isAr ? 'المتبقي' : 'Remaining'}
+                        </th>
+                        <th
+                          className="p-2.5 text-start w-48"
+                          title={isAr ? 'المبلغ المراد صرفه أو خصمه من هذا السجل' : 'Amount to release or deduct'}
+                        >
+                          {isAr ? 'المبلغ *' : 'Amount *'}
+                        </th>
+                        <th className="p-2.5 text-center">{isAr ? 'الحالة' : 'Result'}</th>
                         <th className="p-2.5 text-center w-10"></th>
                       </tr>
                     </thead>
@@ -2944,8 +3052,8 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                         <tr>
                           <td colSpan={6} className="p-6 text-center text-slate-400 font-semibold">
                             {isAr
-                              ? 'يرجى اختيار سجل استحقاق واحد أو أكثر من القائمة المنسدلة أعلاه.'
-                              : 'Please select one or more records from the dropdown above.'}
+                              ? 'اختر سجلاً واحداً على الأقل.'
+                              : 'Select at least one record.'}
                           </td>
                         </tr>
                       ) : (
@@ -2961,30 +3069,32 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               className={isRet ? 'bg-amber-50/40' : idx === modalChronologicalRows.length - 1 ? 'bg-slate-50/60' : ''}
                             >
                               <td className="p-2.5">
-                                <div className="font-mono font-bold text-slate-900">{row.id}</div>
-                                <div className="text-[10px] text-slate-500">
-                                  {isRet
-                                    ? isAr
-                                      ? `مرتجع ${row.invoiceNumber ? `- إشعار ${row.invoiceNumber}` : ''}`
-                                      : `Return ${row.invoiceNumber || ''}`
-                                    : row.docType === 'po_advance'
-                                    ? isAr
-                                      ? `دفعة مقدمة على أمر شراء (${row.poId})`
-                                      : `PO Advance (${row.poId})`
-                                    : isAr
-                                    ? `الدفعة ${row.trancheIndex}/${row.tranchesCount} ${
-                                        row.invoiceNumber ? `- فاتورة ${row.invoiceNumber}` : ''
-                                      }`
-                                    : `Tranche ${row.trancheIndex}/${row.tranchesCount}`}
+                                <div className="font-mono font-bold text-slate-900 flex items-center gap-1.5">
+                                  <span>{row.dueDate}</span>
+                                  {idx === modalChronologicalRows.length - 1 && modalChronologicalRows.length > 1 && (
+                                    <span
+                                      title={isAr ? 'الأبعد استحقاقاً' : 'Furthest Due Date'}
+                                      className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-sans"
+                                    >
+                                      {isAr ? 'الأبعد' : 'Latest'}
+                                    </span>
+                                  )}
                                 </div>
+                                <CopyableCode code={row.id} />
                               </td>
 
-                              <td className="p-2.5 font-mono font-bold text-slate-700">
-                                {row.dueDate}
-                                {idx === modalChronologicalRows.length - 1 && modalChronologicalRows.length > 1 && (
-                                  <span className="ms-1.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-sans">
-                                    {isAr ? 'الأبعد استحقاقاً' : 'Furthest Due'}
-                                  </span>
+                              <td className="p-2.5">
+                                <div className="text-[11px] font-semibold text-slate-700">
+                                  {isRet
+                                    ? isAr ? 'مرتجع' : 'Return'
+                                    : row.docType === 'po_advance'
+                                    ? isAr ? 'مقدم PO' : 'PO Advance'
+                                    : isAr
+                                    ? `دفعة ${row.trancheIndex}/${row.tranchesCount}`
+                                    : `Tranche ${row.trancheIndex}/${row.tranchesCount}`}
+                                </div>
+                                {(row.invoiceNumber || (row.docType === 'po_advance' && row.poId)) && (
+                                  <CopyableCode code={row.docType === 'po_advance' ? row.poId : row.invoiceNumber} />
                                 )}
                               </td>
 
@@ -3016,12 +3126,12 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                 {willBeClosed ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
                                     <CheckCircle2 className="h-3 w-3" />
-                                    {isAr ? 'إغلاق كلي' : 'Full Close'}
+                                    {isAr ? 'كلي' : 'Full'}
                                   </span>
                                 ) : (
                                   <div className="space-y-0.5">
                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
-                                      {isAr ? 'إغلاق جزئي' : 'Partial Close'}
+                                      {isAr ? 'جزئي' : 'Partial'}
                                     </span>
                                     <div className="text-[10px] font-mono text-slate-500">
                                       {isAr ? 'يتبقى:' : 'Rem:'} {remAfter.toLocaleString('en-US', { minimumFractionDigits: 2 })}
@@ -3052,7 +3162,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-900 text-white p-3.5 rounded-xl text-xs">
                   <div>
                     <span className="text-slate-400 block text-[10px]">
-                      {isAr ? 'إجمالي الاستحقاقات المختارة (+)' : 'Positive Dues Selected (+)'}
+                      {isAr ? 'الاستحقاقات (+)' : 'Dues (+)'}
                     </span>
                     <span className="font-mono font-bold text-sm text-emerald-400">
                       {modalBatchSummary.totalPositiveRelease.toLocaleString('en-US', {
@@ -3063,7 +3173,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[10px]">
-                      {isAr ? 'إجمالي المرتجعات المخصومة (-)' : 'Returns Deducted (-)'}
+                      {isAr ? 'المرتجعات (-)' : 'Returns (-)'}
                     </span>
                     <span className="font-mono font-bold text-sm text-amber-400">
                       -{modalBatchSummary.totalReturnDeduction.toLocaleString('en-US', {
@@ -3074,7 +3184,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   </div>
                   <div className="sm:text-end">
                     <span className="text-slate-300 block text-[10px] font-bold">
-                      {isAr ? 'صافي المبلغ المراد صرفه للمورد' : 'Net Total Payment to Release'}
+                      {isAr ? 'صافي الدفعة' : 'Net Payment'}
                     </span>
                     <span className="font-mono font-black text-base text-white">
                       {modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
@@ -3090,7 +3200,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAr ? 'تاريخ السداد / التنفيذ *' : 'Payment Date *'}
+                    {isAr ? 'تاريخ السداد *' : 'Payment Date *'}
                   </label>
                   <input
                     type="date"
@@ -3103,7 +3213,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAr ? 'طريقة السداد / التنفيذ *' : 'Payment / Execution Method *'}
+                    {isAr ? 'طريقة السداد *' : 'Method *'}
                   </label>
                   <select
                     value={paymentMethod}
@@ -3122,14 +3232,10 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     }}
                     className="w-full p-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"
                   >
-                    <option value="transfer">{isAr ? 'تحويل بنكي (Bank Transfer)' : 'Bank Transfer'}</option>
-                    <option value="cheque">{isAr ? 'شيك بنكي (Cheque)' : 'Cheque'}</option>
-                    <option value="cash">{isAr ? 'نقدي من الخزينة (Cash Safe)' : 'Cash Safe'}</option>
-                    <option value="prepared">
-                      {isAr
-                        ? 'إعداد إذن سداد مُجهز (تُحدد الخزينة أو البنك عند الصرف)'
-                        : 'Prepare Open Voucher (Pick Safe/Bank Later)'}
-                    </option>
+                    <option value="transfer">{isAr ? 'تحويل بنكي' : 'Bank Transfer'}</option>
+                    <option value="cheque">{isAr ? 'شيك بنكي' : 'Cheque'}</option>
+                    <option value="cash">{isAr ? 'نقدي' : 'Cash'}</option>
+                    <option value="prepared">{isAr ? 'إذن مُجهز' : 'Prepared Voucher'}</option>
                   </select>
                 </div>
 
@@ -3137,20 +3243,20 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 {paymentMethod === 'prepared' ? (
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {isAr ? 'ملاحظات الإذن المُجهز' : 'Prepared Voucher Notes'}
+                      {isAr ? 'ملاحظات' : 'Notes'}
                     </label>
                     <input
                       type="text"
                       value={paymentNotes}
                       onChange={(e) => setPaymentNotes(e.target.value)}
-                      placeholder={isAr ? 'اختياري...' : 'Optional remarks...'}
+                      placeholder={isAr ? 'اختياري...' : 'Optional...'}
                       className="w-full p-2 border border-slate-300 rounded-xl text-xs bg-white"
                     />
                   </div>
                 ) : paymentMethod === 'cash' ? (
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {isAr ? 'الخزينة النقدية (المصدر) *' : 'Source Cash Safe *'}
+                      {isAr ? 'الخزينة *' : 'Cash Safe *'}
                     </label>
                     <AdaptiveSelect
                       options={cashSafes.map((s) => ({
@@ -3160,15 +3266,18 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       }))}
                       value={sourceSafeId}
                       onChange={(val) => setSourceSafeId(val)}
-                      placeholder={isAr ? 'اختر الخزينة...' : 'Select cash safe...'}
+                      placeholder={isAr ? 'اختر الخزينة' : 'Select safe'}
                       isAr={isAr}
                       className="w-full p-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"
                     />
                   </div>
                 ) : (
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {isAr ? 'الحساب البنكي (المصدر — الحسابات الجارية أولاً) *' : 'Source Bank Account (Current Non-CPS First) *'}
+                    <label
+                      className="block text-xs font-bold text-slate-700 mb-1"
+                      title={isAr ? 'الحسابات الجارية غير المرتبطة بـ CPS معروضة أولاً' : 'Current non-CPS accounts listed first'}
+                    >
+                      {isAr ? 'الحساب البنكي *' : 'Bank Account *'}
                     </label>
                     <AdaptiveSelect
                       options={bankAccounts.map((b) => ({
@@ -3183,7 +3292,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                         setSourceBankId(val);
                         setChequeBookId('');
                       }}
-                      placeholder={isAr ? 'اختر الحساب البنكي...' : 'Select bank account...'}
+                      placeholder={isAr ? 'اختر البنك' : 'Select bank'}
                       isAr={isAr}
                       className="w-full p-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"
                     />
@@ -3192,10 +3301,10 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
               </div>
 
               {/* Execution Workflow Notice */}
-              <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 text-[11px] text-sky-900 font-semibold">
-                <Info className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
-                <span>
-                  {paymentMethod === 'prepared'
+              <div
+                className="flex items-center gap-2 px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 text-[11px] text-sky-900 font-semibold"
+                title={
+                  paymentMethod === 'prepared'
                     ? (isAr
                         ? 'سيتم حجز الأقساط وإصدار إذن سداد مُجهز (بدون اختيار خزينة أو بنك الآن) ليتمكن مسؤول الخزينة أو البنوك من اختياره وربطه تلقائياً عند السداد.'
                         : 'Tranches will be reserved and an Open Prepared Voucher will be issued so Cash Safe / Bank operators can select and pay it later.')
@@ -3205,7 +3314,16 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                         : 'Tranches will be reserved and a pending Cash Voucher + Action Task will be created in Cash Safes for cashier approval.')
                     : (isAr
                         ? 'سيتم حجز الأقساط فوراً وإنشاء حركة بنكية معلقة (Not Yet) ومهمة تنفيذ في تبويب البنوك حتى تأكيد الصرف (Done). عند الرفض أو الإلغاء تعود الأقساط مفتوحة تلقائياً.'
-                        : 'Tranches will be reserved and a pending Bank Transaction (Not Yet) + Action Task will be created in Banks until confirmed Done. Rejecting/cancelling automatically restores the tranches.')}
+                        : 'Tranches will be reserved and a pending Bank Transaction (Not Yet) + Action Task will be created in Banks until confirmed Done. Rejecting/cancelling automatically restores the tranches.')
+                }
+              >
+                <Info className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                <span>
+                  {paymentMethod === 'prepared'
+                    ? (isAr ? 'إذن مُجهز يُربط لاحقاً عند الصرف' : 'Prepared voucher; linked on payout')
+                    : paymentMethod === 'cash'
+                    ? (isAr ? 'ينشئ إذن صرف معلق في الخزائن' : 'Creates pending voucher in Safes')
+                    : (isAr ? 'ينشئ حركة معلقة في البنوك' : 'Creates pending tx in Banks')}
                 </span>
               </div>
 
@@ -3213,26 +3331,29 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
               {paymentMethod === 'transfer' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-3 rounded-xl border border-slate-200">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {isAr ? 'رقم مرجع التحويل البنكي / السويفت' : 'Bank Transfer Reference No.'}
+                    <label
+                      className="block text-xs font-bold text-slate-700 mb-1"
+                      title={isAr ? 'رقم مرجع التحويل البنكي أو السويفت' : 'Bank transfer or SWIFT reference number'}
+                    >
+                      {isAr ? 'مرجع التحويل' : 'Transfer Ref'}
                     </label>
                     <input
                       type="text"
                       value={transferRefNumber}
                       onChange={(e) => setTransferRefNumber(e.target.value)}
-                      placeholder={isAr ? 'مثال: TRF-9928374...' : 'e.g. TRF-9928374...'}
+                      placeholder="TRF-..."
                       className="w-full p-2 border border-slate-300 rounded-xl text-xs font-mono bg-white"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {isAr ? 'ملاحظات السداد' : 'Payment Notes'}
+                      {isAr ? 'ملاحظات' : 'Notes'}
                     </label>
                     <input
                       type="text"
                       value={paymentNotes}
                       onChange={(e) => setPaymentNotes(e.target.value)}
-                      placeholder={isAr ? 'بيان إضافي للدفعة...' : 'Optional remarks...'}
+                      placeholder={isAr ? 'اختياري...' : 'Optional...'}
                       className="w-full p-2 border border-slate-300 rounded-xl text-xs bg-white"
                     />
                   </div>
@@ -3244,12 +3365,15 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   {accountChequeBooks.length > 0 && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-2.5 border-b border-amber-200/70">
                       <div>
-                        <label className="block text-xs font-bold text-amber-900 mb-1">
-                          {isAr ? 'دفتر الشيكات (اختياري)' : 'Cheque Book (Optional)'}
+                        <label
+                          className="block text-xs font-bold text-amber-900 mb-1"
+                          title={isAr ? 'اختيار دفتر الشيكات (اختياري)' : 'Select cheque book (optional)'}
+                        >
+                          {isAr ? 'دفتر الشيكات' : 'Cheque Book'}
                         </label>
                         <AdaptiveSelect
                           options={[
-                            { value: '', label: isAr ? 'إدخال رقم الشيك يدوياً' : 'Enter Cheque Serial Manually' },
+                            { value: '', label: isAr ? 'إدخال يدوي' : 'Manual Entry' },
                             ...accountChequeBooks.map((bk) => ({
                               value: bk.id,
                               label: `${bk.fromSerial} → ${bk.toSerial}`,
@@ -3258,19 +3382,22 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           ]}
                           value={chequeBookId}
                           onChange={(val) => setChequeBookId(val)}
-                          placeholder={isAr ? 'اختر دفتر الشيكات...' : 'Select cheque book...'}
+                          placeholder={isAr ? 'اختر الدفتر' : 'Select book'}
                           isAr={isAr}
                           className="w-full p-2 border border-amber-300 rounded-xl text-xs font-bold bg-white"
                         />
                       </div>
                       {availableChequeLeaves.length > 0 && (
                         <div>
-                          <label className="block text-xs font-bold text-amber-900 mb-1">
-                            {isAr ? 'ورقة الشيك المتاحة *' : 'Pick Available Leaf Serial *'}
+                          <label
+                            className="block text-xs font-bold text-amber-900 mb-1"
+                            title={isAr ? 'اختر ورقة شيك غير مستخدمة' : 'Pick an unused cheque leaf'}
+                          >
+                            {isAr ? 'ورقة الشيك *' : 'Cheque Leaf *'}
                           </label>
                           <AdaptiveSelect
                             options={[
-                              { value: '', label: isAr ? 'اختر ورقة الشيك...' : 'Select serial...' },
+                              { value: '', label: isAr ? 'اختر الورقة' : 'Select serial' },
                               ...availableChequeLeaves.map((item) => ({
                                 value: item.serial,
                                 label: item.serial,
@@ -3281,7 +3408,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                             ]}
                             value={chequeNumber}
                             onChange={(val) => setChequeNumber(val)}
-                            placeholder={isAr ? 'ابحث برقم الشيك...' : 'Search cheque serial...'}
+                            placeholder={isAr ? 'رقم الشيك...' : 'Cheque serial...'}
                             isAr={isAr}
                             className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono font-bold bg-white"
                           />
@@ -3293,20 +3420,20 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label className="block text-xs font-bold text-amber-900 mb-1">
-                        {isAr ? 'رقم الشيك البنكي *' : 'Cheque Number *'}
+                        {isAr ? 'رقم الشيك *' : 'Cheque No. *'}
                       </label>
                       <input
                         type="text"
                         required
                         value={chequeNumber}
                         onChange={(e) => setChequeNumber(e.target.value)}
-                        placeholder={isAr ? 'أدخل رقم الشيك...' : 'Enter cheque no...'}
+                        placeholder={isAr ? 'رقم الشيك' : 'Cheque no.'}
                         className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono bg-white"
                       />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-amber-900 mb-1">
-                        {isAr ? 'تاريخ استحقاق الشيك' : 'Cheque Maturity Date'}
+                        {isAr ? 'تاريخ الاستحقاق' : 'Maturity Date'}
                       </label>
                       <input
                         type="date"
@@ -3334,26 +3461,27 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 <div className="flex flex-wrap items-center justify-between gap-3 bg-emerald-50/60 p-3 rounded-xl border border-emerald-200 text-xs">
                   <div className="flex-1 min-w-[200px]">
                     <label className="block text-xs font-bold text-emerald-900 mb-1">
-                      {isAr ? 'بيان / ملاحظات الصرف النقدي' : 'Cash Disbursement Notes'}
+                      {isAr ? 'ملاحظات' : 'Notes'}
                     </label>
                     <input
                       type="text"
                       value={paymentNotes}
                       onChange={(e) => setPaymentNotes(e.target.value)}
-                      placeholder={isAr ? 'ملاحظات إذن الصرف...' : 'Notes...'}
+                      placeholder={isAr ? 'اختياري...' : 'Optional...'}
                       className="w-full p-2 border border-emerald-300 rounded-xl text-xs bg-white"
                     />
                   </div>
                   {sourceSafeId && (
                     <button
                       type="button"
+                      title={isAr ? 'فتح سند صرف خزينة بفئات النقدية' : 'Open cash safe denomination voucher'}
                       onClick={() => {
                         const safeObj = cashSafes.find((s) => s.id === sourceSafeId);
                         if (safeObj) setCashVoucherModalSafe(safeObj);
                       }}
                       className="px-3 py-2 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold transition cursor-pointer"
                     >
-                      {isAr ? 'فتح سند صرف خزينة بفئات النقدية' : 'Open Cash Safe Denomination Voucher'}
+                      {isAr ? 'سند صرف خزينة' : 'Cash Voucher'}
                     </button>
                   )}
                 </div>
@@ -3363,12 +3491,15 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
               <div className="flex items-center justify-between bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs">
                 <div className="flex items-center gap-2">
                   <Paperclip className="h-4 w-4 text-slate-400" />
-                  <span className="font-semibold text-slate-700">
+                  <span
+                    className="font-semibold text-slate-700"
+                    title={isAr ? 'إرفاق صورة التحويل أو الشيك أو الإيصال (اختياري)' : 'Attach transfer slip, cheque, or receipt (optional)'}
+                  >
                     {paymentAttachment
-                      ? paymentAttachment.fileName || (isAr ? 'تم إرفاق إيصال السداد' : 'Receipt attached')
+                      ? paymentAttachment.fileName || (isAr ? 'تم الإرفاق' : 'Attached')
                       : isAr
-                      ? 'إرفاق صورة التحويل / الشيك / الإيصال (اختياري)'
-                      : 'Attach Transfer Slip / Cheque / Receipt (Optional)'}
+                      ? 'إرفاق إيصال'
+                      : 'Attach Receipt'}
                   </span>
                 </div>
                 <SplitUploadQrButton
@@ -3376,7 +3507,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   size="sm"
                   accept="image/*,.pdf"
                   label={isAr ? 'اختيار ملف' : 'Upload'}
-                  sessionLabel={isAr ? 'إرفاق مستند سداد المورد' : 'Supplier Payment Slip'}
+                  sessionLabel={isAr ? 'مستند سداد المورد' : 'Supplier Payment Slip'}
                   currentUser={currentUser}
                   onFileSelect={async (file) => {
                     try {
@@ -3410,14 +3541,12 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   {isSavingPayment && <PeacockLoader size="xxs" inline variant="white" />}
                   <span>
                     {isSavingPayment
-                      ? isAr
-                        ? 'جاري الحفظ...'
-                        : 'Saving...'
+                      ? isAr ? 'جاري الحفظ...' : 'Saving...'
                       : isAr
-                      ? `اعتماد وتسجيل الدفعة (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
+                      ? `اعتماد (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
                           minimumFractionDigits: 2
                         })} ج.م)`
-                      : `Confirm Payment (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
+                      : `Confirm (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
                           minimumFractionDigits: 2
                         })} EGP)`}
                   </span>
@@ -3433,13 +3562,12 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-xl w-full overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <History className="h-4 w-4 text-emerald-400" />
-                <h3 className="font-bold text-sm">
-                  {isAr
-                    ? `سجل الدفعات والتسويات — ${historyModalTranche.id}`
-                    : `Settlement History — ${historyModalTranche.id}`}
-                </h3>
+              <div className="flex items-center gap-2 min-w-0">
+                <History className="h-4 w-4 text-emerald-400 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="font-bold text-sm">{isAr ? 'سجل التسويات' : 'Settlement History'}</h3>
+                  <CopyableCode code={historyModalTranche.id} className="text-slate-300 hover:text-white" />
+                </div>
               </div>
               <button
                 type="button"
@@ -3451,20 +3579,19 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
             </div>
             <div className="p-4 space-y-3 max-h-[70vh] overflow-y-auto text-xs">
               {historyModalTranche.prePaidViaPoAdvanceAmount > 0 && (
-                <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex items-center justify-between">
+                <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex items-center justify-between gap-2">
                   <div>
                     <div className="font-bold text-indigo-900">
-                      {isAr
-                        ? `خصم تلقائي من الدفعة المقدمة لأمر الشراء (${historyModalTranche.poId})`
-                        : `Auto-Deducted from PO Advance (${historyModalTranche.poId})`}
+                      {isAr ? 'مخصوم من مقدم PO' : 'PO Advance Applied'}
                     </div>
+                    <CopyableCode code={historyModalTranche.poId} className="text-indigo-700" />
                     <div className="text-[11px] text-indigo-700 mt-0.5">
                       {isAr
-                        ? 'تم تطبيقها تلقائياً عند الاستلام لمنع تكرار السداد'
-                        : 'Applied automatically upon receipt to prevent double-payment'}
+                        ? 'خُصمت تلقائياً عند الاستلام لمنع التكرار'
+                        : 'Auto-applied on receipt to prevent double payment'}
                     </div>
                   </div>
-                  <span className="font-mono font-black text-indigo-900 text-sm">
+                  <span className="font-mono font-black text-indigo-900 text-sm shrink-0">
                     {historyModalTranche.prePaidViaPoAdvanceAmount.toLocaleString('en-US', {
                       minimumFractionDigits: 2
                     })}{' '}
@@ -3487,9 +3614,9 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       p.reversed ? 'bg-rose-50/50 border-rose-200 opacity-75' : 'bg-slate-50 border-slate-200'
                     }`}
                   >
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 font-bold text-slate-900">
-                        <span>{p.batchId}</span>
+                        <span>{p.paymentDate}</span>
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold border ${
                             execStatus === 'completed'
@@ -3500,16 +3627,16 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           }`}
                         >
                           {execStatus === 'completed'
-                            ? isAr ? 'منفذة' : 'Executed'
+                            ? isAr ? 'منفذة' : 'Done'
                             : execStatus === 'pending_execution'
-                              ? isAr ? 'بانتظار التنفيذ' : 'Pending Execution'
-                              : isAr ? 'ملغاة / مستردة' : 'Reversed'}
+                              ? isAr ? 'معلقة' : 'Pending'
+                              : isAr ? 'ملغاة' : 'Reversed'}
                         </span>
-                        <span className="text-slate-600 font-semibold">— {p.sourceLabel}</span>
+                        <span className="text-slate-600 font-semibold truncate">{p.sourceLabel}</span>
                       </div>
                       <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
-                        <span>{isAr ? 'التاريخ:' : 'Date:'} {p.paymentDate}</span>
-                        <span>• {isAr ? 'بواسطة:' : 'By:'} {p.recordedBy}</span>
+                        <CopyableCode code={p.batchId} />
+                        <span>• {p.recordedBy}</span>
                         <button
                           type="button"
                           onClick={() =>
@@ -3542,32 +3669,34 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold cursor-pointer"
                         >
                           <Printer className="h-3 w-3" />
-                          <span>{isAr ? 'طباعة السند' : 'Print Voucher'}</span>
+                          <span>{isAr ? 'السند' : 'Voucher'}</span>
                         </button>
                         {linkedBankTxId && (
                           <button
                             type="button"
+                            title={isAr ? `فتح في البنوك (${linkedBankTxId})` : `Open in Banks (${linkedBankTxId})`}
                             onClick={() => {
                               window.__appFocusBankTxId = linkedBankTxId;
                               window.dispatchEvent(new CustomEvent('app_focus_bank_tx', { detail: { txId: linkedBankTxId } }));
                               window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }));
                               setHistoryModalTranche(null);
                             }}
-                            className="text-indigo-700 hover:underline font-mono font-bold cursor-pointer"
+                            className="text-indigo-700 hover:underline font-bold cursor-pointer"
                           >
-                            {isAr ? `فتح في البنوك (${linkedBankTxId})` : `Open in Banks (${linkedBankTxId})`}
+                            {isAr ? 'البنك' : 'Bank'}
                           </button>
                         )}
                         {linkedCashVoucherId && (
                           <button
                             type="button"
+                            title={isAr ? `فتح في الخزائن (${linkedCashVoucherId})` : `Open in Cash Safes (${linkedCashVoucherId})`}
                             onClick={() => {
                               window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }));
                               setHistoryModalTranche(null);
                             }}
-                            className="text-emerald-700 hover:underline font-mono font-bold cursor-pointer"
+                            className="text-emerald-700 hover:underline font-bold cursor-pointer"
                           >
-                            {isAr ? `فتح في الخزائن (${linkedCashVoucherId})` : `Open in Cash Safes (${linkedCashVoucherId})`}
+                            {isAr ? 'الخزينة' : 'Safe'}
                           </button>
                         )}
                       </div>

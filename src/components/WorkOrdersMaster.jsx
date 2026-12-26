@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import FolderTabs from './FolderTabs';
+import CopyableCode from './CopyableCode';
 import {
   hasMultiplePackingOptions,
   resolveDisplayPackingOptionLabel,
@@ -1295,10 +1296,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     componentSelections = null,
     commitmentsMap = null
   ) => {
-    if (!bomRecipeId) return { status: 'no_bom', labelAr: 'بدون تركيبة معتمدة', color: 'slate', components: [] };
+    if (!bomRecipeId) return { status: 'no_bom', labelAr: 'بدون تركيبة', labelEn: 'No BOM', color: 'slate', components: [] };
     const recipe = bomRecipes.find((b) => b.code === bomRecipeId || b.id === bomRecipeId);
     if (!recipe || !Array.isArray(recipe.components) || recipe.components.length === 0) {
-      return { status: 'no_bom', labelAr: 'بدون تركيبة معتمدة', color: 'slate', components: [] };
+      return { status: 'no_bom', labelAr: 'بدون تركيبة', labelEn: 'No BOM', color: 'slate', components: [] };
     }
 
     let isFullyOnFloor = true;
@@ -1367,12 +1368,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     });
 
     if (isFullyOnFloor) {
-      return { status: 'floor_ready', labelAr: 'جاهز بالصالة (100%)', labelEn: 'Floor Ready', color: 'emerald', components: componentsStatus };
+      return { status: 'floor_ready', labelAr: 'جاهز بالصالة', labelEn: 'Floor Ready', color: 'emerald', components: componentsStatus };
     }
     if (isAvailableOverall) {
-      return { status: 'transfer_needed', labelAr: 'متاح بالمخزن (يتطلب تحويل)', labelEn: 'Transfer Needed', color: 'amber', components: componentsStatus };
+      return { status: 'transfer_needed', labelAr: 'يتطلب تحويل', labelEn: 'Transfer Needed', color: 'amber', components: componentsStatus };
     }
-    return { status: 'shortage', labelAr: 'عجز في الخامات', labelEn: 'Material Shortage', color: 'rose', components: componentsStatus };
+    return { status: 'shortage', labelAr: 'عجز خامات', labelEn: 'Shortage', color: 'rose', components: componentsStatus };
   };
 
   // -------------------------------------------------------------------------
@@ -1404,7 +1405,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       if (order.status === 'completed') {
         resultMap[order.id] = {
           status: 'floor_ready',
-          labelAr: 'مكتمل الإنتاج',
+          labelAr: 'مكتمل',
           labelEn: 'Completed',
           color: 'emerald',
           components: [],
@@ -1415,7 +1416,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       if (!order.bomRecipeId) {
         resultMap[order.id] = {
           status: 'no_bom',
-          labelAr: 'بدون تركيبة معتمدة',
+          labelAr: 'بدون تركيبة',
           labelEn: 'No BOM',
           color: 'slate',
           components: [],
@@ -1427,7 +1428,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       if (!recipe || !Array.isArray(recipe.components) || recipe.components.length === 0) {
         resultMap[order.id] = {
           status: 'no_bom',
-          labelAr: 'بدون تركيبة معتمدة',
+          labelAr: 'بدون تركيبة',
           labelEn: 'No BOM',
           color: 'slate',
           components: [],
@@ -1510,18 +1511,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       });
 
       let status = 'shortage';
-      let labelAr = 'عجز في الخامات';
-      let labelEn = 'Material Shortage';
+      let labelAr = 'عجز خامات';
+      let labelEn = 'Shortage';
       let color = 'rose';
 
       if (isFullyOnFloor) {
         status = 'floor_ready';
-        labelAr = 'جاهز بالصالة (100%)';
+        labelAr = 'جاهز بالصالة';
         labelEn = 'Floor Ready';
         color = 'emerald';
       } else if (isAvailableOverall) {
         status = 'transfer_needed';
-        labelAr = 'متاح بالمخزن (يتطلب تحويل)';
+        labelAr = 'يتطلب تحويل';
         labelEn = 'Transfer Needed';
         color = 'amber';
       }
@@ -4079,7 +4080,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           value: w.id,
           label: w.name,
           sublabel: w.isManual ? (isAr ? 'عامل مؤقت' : 'Manual') : (w.role || w.department || ''),
-          group: isAr ? '🕒 المعينون مؤخراً للخطوة (حتى 5)' : '🕒 Recent Step Crew (Up to 5)',
+          group: isAr ? 'المعينون مؤخراً' : 'Recent Crew',
           disabled: isAlreadyAssigned,
           badgeText: isAlreadyAssigned ? (isAr ? 'مُسند' : 'Assigned') : (isAr ? 'مؤخراً' : 'Recent'),
         });
@@ -4089,8 +4090,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     // 2. Remaining workers from combinedWorkerPool
     const remainingOpts = [];
     const otherGroupLabel = recentOpts.length > 0
-      ? (isAr ? '👥 باقي عمال الإنتاج' : '👥 Other Production Workers')
-      : (isAr ? '👥 كافة عمال الإنتاج' : '👥 All Production Workers');
+      ? (isAr ? 'باقي العمال' : 'Other Workers')
+      : (isAr ? 'كافة العمال' : 'All Workers');
 
     combinedWorkerPool.forEach((w) => {
       if (!recentIdSet.has(w.id)) {
@@ -4347,10 +4348,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       score += sharedTagsCount * 5;
 
       const group = sharedTagsCount > 0
-        ? (isAr ? '⭐ مسارات متطابقة مع العيوب' : '⭐ Matching Fault Tag SOPs')
+        ? (isAr ? 'متطابقة مع العيوب' : 'Matching Faults')
         : isSameLine
-        ? (isAr ? '🏭 مسارات خط الإنتاج' : '🏭 Same Production Line SOPs')
-        : (isAr ? '📋 مسارات تصليح أخرى' : '📋 Other Rework SOPs');
+        ? (isAr ? 'نفس الخط' : 'Same Line')
+        : (isAr ? 'مسارات أخرى' : 'Other SOPs');
 
       return {
         value: p.id || p.processCode,
@@ -4382,10 +4383,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       score += sharedTagsCount * 5;
 
       const group = sharedTagsCount > 0
-        ? (isAr ? '⭐ مسارات متطابقة مع العيوب' : '⭐ Matching Fault Tag SOPs')
+        ? (isAr ? 'متطابقة مع العيوب' : 'Matching Faults')
         : isSameLine
-        ? (isAr ? '🏭 مسارات خط الإنتاج' : '🏭 Same Production Line SOPs')
-        : (isAr ? '📋 مسارات تصليح أخرى' : '📋 Other Rework SOPs');
+        ? (isAr ? 'نفس الخط' : 'Same Line')
+        : (isAr ? 'مسارات أخرى' : 'Other SOPs');
 
       return {
         value: p.id || p.processCode,
@@ -8825,13 +8826,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     switch (priority) {
       case 'urgent':
         return {
-          label: isArLang ? 'أولوية: مستعجل' : 'Priority: Urgent',
+          label: isArLang ? 'مستعجل' : 'Urgent',
           cls: 'bg-rose-50 text-rose-800 border-rose-200',
           icon: <Flame className="h-3 w-3 text-rose-600 shrink-0" />
         };
       case 'important':
         return {
-          label: isArLang ? 'أولوية: مهم' : 'Priority: Important',
+          label: isArLang ? 'مهم' : 'Important',
           cls: 'bg-amber-50 text-amber-900 border-amber-200',
           icon: <Star className="h-3 w-3 text-amber-600 shrink-0" />
         };
@@ -8862,19 +8863,19 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     switch (exactness) {
       case 'exact':
         return {
-          label: isArLang ? 'مطابقة: بالظبط' : 'Exact Match',
+          label: isArLang ? 'بالضبط' : 'Exact',
           cls: 'bg-purple-50 text-purple-900 border-purple-200',
           icon: <Target className="h-3 w-3 text-purple-600 shrink-0" />
         };
       case 'at_least':
         return {
-          label: isArLang ? 'مطابقة: لا يقل عن' : 'At Least',
+          label: isArLang ? 'لا يقل عن' : 'At Least',
           cls: 'bg-teal-50 text-teal-900 border-teal-200',
           icon: <ArrowUpRight className="h-3 w-3 text-teal-600 shrink-0" />
         };
       case 'at_most':
         return {
-          label: isArLang ? 'مطابقة: لا يزيد عن' : 'At Most',
+          label: isArLang ? 'لا يزيد عن' : 'At Most',
           cls: 'bg-orange-50 text-orange-900 border-orange-200',
           icon: <ArrowDownRight className="h-3 w-3 text-orange-600 shrink-0" />
         };
@@ -8893,7 +8894,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       case 'approximate':
       default:
         return {
-          label: isArLang ? 'مطابقة: تقريبي' : 'Approximate',
+          label: isArLang ? 'تقريبي' : 'Approx',
           cls: 'bg-slate-100 text-slate-700 border-slate-200',
           icon: <Scale className="h-3 w-3 text-slate-500 shrink-0" />
         };
@@ -9122,13 +9123,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             <thead>
               <tr className="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-200">
                 <th className="p-3 text-center w-10">#</th>
-                <th className="p-3 text-start">{isAr ? 'أمر التشغيل' : 'Order #'}</th>
-                <th className="p-3 text-start">{isAr ? 'المنتج وخيار التعبئة' : 'Finished Good & Option'}</th>
-                <th className="p-3 text-start">{isAr ? 'الأولوية ومطابقة الكمية' : 'Priority & Exactness'}</th>
-                <th className="p-3 text-center">{isAr ? 'الكمية المستهدفة' : 'Target Quantity'}</th>
-                <th className="p-3 text-start">{isAr ? 'مسار التشغيل والطاقم' : 'Process & Staffing'}</th>
-                <th className="p-3 text-center">{isAr ? 'جاهزية الخامات (BOM Feasibility)' : 'BOM Feasibility'}</th>
-                <th className="p-3 text-start">{isAr ? 'حالة الخطة' : 'Status'}</th>
+                <th className="p-3 text-start">{isAr ? 'التاريخ والأمر' : 'Date & WO'}</th>
+                <th className="p-3 text-start">{isAr ? 'المنتج' : 'Product'}</th>
+                <th className="p-3 text-start">{isAr ? 'الأولوية والمطابقة' : 'Priority'}</th>
+                <th className="p-3 text-center">{isAr ? 'المستهدف' : 'Target'}</th>
+                <th className="p-3 text-start">{isAr ? 'المسار والطاقم' : 'Process & Crew'}</th>
+                <th className="p-3 text-center">{isAr ? 'جاهزية الخامات' : 'Materials'}</th>
+                <th className="p-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
                 <th className="p-3 text-center w-12">{isAr ? 'إجراءات' : 'Actions'}</th>
               </tr>
             </thead>
@@ -9241,32 +9242,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         <Calendar className="h-3.5 w-3.5 text-blue-600 shrink-0" />
                         <span>{order.planDate}</span>
                       </div>
-                      <div className="flex items-center gap-1.5 mt-1">
-                        <span className="font-mono text-[10px] text-slate-400 font-medium">
-                          {order.orderNumber}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigator.clipboard.writeText(order.orderNumber);
-                            setCopiedId(order.orderNumber);
-                            setTimeout(() => setCopiedId(null), 1800);
-                          }}
-                          className="p-0.5 text-slate-400 hover:text-blue-600 hover:bg-slate-100 rounded transition cursor-pointer"
-                          title={isAr ? 'نسخ رقم الأمر' : 'Copy Order ID'}
-                        >
-                          {copiedId === order.orderNumber ? (
-                            <Check className="h-3 w-3 text-emerald-600" />
-                          ) : (
-                            <Copy className="h-3 w-3" />
-                          )}
-                        </button>
-                        {copiedId === order.orderNumber && (
-                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 animate-in fade-in">
-                            {isAr ? 'تم النسخ' : 'Copied'}
-                          </span>
-                        )}
+                      <div className="mt-1">
+                        <CopyableCode code={order.orderNumber} title={isAr ? `نسخ رقم الأمر: ${order.orderNumber}` : `Copy WO: ${order.orderNumber}`} />
                       </div>
                     </td>
 
@@ -9302,18 +9279,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               <div>
                                 <div className="font-bold text-slate-900 leading-snug">{order.productNameAr}</div>
                                 <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                                  <span className="text-[10px] text-slate-400 font-mono">
-                                    [{order.finishedProductId}]
-                                    {(() => {
-                                      const optLbl = resolveDisplayPackingOptionLabel({
-                                        product: prod,
-                                        suffix: order.packagingOptionSuffix,
-                                        rawNameAr: order.packagingOptionNameAr,
-                                        isAr: true,
-                                      });
-                                      return optLbl ? ` • ${optLbl}` : '';
-                                    })()}
-                                  </span>
+                                  <CopyableCode code={order.finishedProductId} />
+                                  {(() => {
+                                    const optLbl = resolveDisplayPackingOptionLabel({
+                                      product: prod,
+                                      suffix: order.packagingOptionSuffix,
+                                      rawNameAr: order.packagingOptionNameAr,
+                                      isAr: true,
+                                    });
+                                    return optLbl ? (
+                                      <span className="text-[10px] text-slate-400 font-medium">• {optLbl}</span>
+                                    ) : null;
+                                  })()}
                                 </div>
                                 {order.isRework && (
                                   <div className="flex flex-wrap items-center gap-1 mt-1">
@@ -9325,16 +9302,21 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 )}
                                 {order.isComplementary && (
                                   <div className="flex flex-wrap items-center gap-1 mt-1">
-                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-900 border border-purple-200">
-                                      {isAr ? `تشغيلة مكملة (${order.parentOrderId || 'أصل'})` : `Complementary (${order.parentOrderId || 'Parent'})`}
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-900 border border-purple-200">
+                                      <span>{isAr ? 'مكملة' : 'Complementary'}</span>
+                                      {order.parentOrderId ? <CopyableCode code={order.parentOrderId} className="text-purple-700" /> : null}
                                     </span>
                                     {order.lotAutoBound ? (
-                                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                        {isAr ? `تم ربط اللوط (${order.autoBoundLotNo})` : `Bound LOT (${order.autoBoundLotNo})`}
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                        <span>{isAr ? 'لوط' : 'LOT'}</span>
+                                        <CopyableCode code={order.autoBoundLotNo} className="text-emerald-700" />
                                       </span>
                                     ) : order.awaitingReplenishment ? (
-                                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
-                                        {isAr ? 'في انتظار توريد خامات (GRN)' : 'Awaiting Replenishment'}
+                                      <span
+                                        className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200"
+                                        title={isAr ? 'في انتظار توريد خامات (GRN)' : 'Awaiting raw material replenishment (GRN)'}
+                                      >
+                                        {isAr ? 'بانتظار توريد' : 'Awaiting GRN'}
                                       </span>
                                     ) : null}
                                   </div>
@@ -9502,7 +9484,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           feasibility.status === 'transfer_needed' ? 'text-amber-600' :
                           feasibility.status === 'shortage' ? 'text-rose-600' : 'text-slate-400'
                         }`} />
-                        <span>{feasibility.labelAr}</span>
+                        <span>{isAr ? feasibility.labelAr : (feasibility.labelEn || feasibility.labelAr)}</span>
                         <Eye className="h-3 w-3 opacity-60 ms-0.5" />
                       </button>
                     </td>
@@ -9657,12 +9639,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         });
                         return optLbl ? <>{optLbl} • </> : null;
                       })()}
-                      <span className="font-mono">{order.finishedProductId}</span>
+                      <CopyableCode code={order.finishedProductId} />
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1 font-mono text-[10px] text-slate-500">
                       <span className="font-bold text-slate-700">{order.planDate}</span>
                       <span>•</span>
-                      <span>#{order.orderNumber}</span>
+                      <CopyableCode code={order.orderNumber} prefix="#" />
                     </div>
                     {order.isRework && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300 mt-1">
@@ -9766,7 +9748,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       feasibility.status === 'transfer_needed' ? 'text-amber-600' :
                       feasibility.status === 'shortage' ? 'text-rose-600' : 'text-slate-400'
                     }`} />
-                    <span>{feasibility.labelAr}</span>
+                    <span>{isAr ? feasibility.labelAr : (feasibility.labelEn || feasibility.labelAr)}</span>
                   </button>
 
                   {order.notes && (
@@ -9809,19 +9791,19 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             {
               id: 'plan',
               icon: Calendar,
-              label: isAr ? '١- خطة الإنتاج' : '1. Plan',
+              label: isAr ? 'خطة الإنتاج' : 'Plan',
               count: presentOrdersCount > 0 ? presentOrdersCount : undefined,
             },
             {
               id: 'today_prod',
               icon: Boxes,
-              label: isAr ? '٢- تشغيل اليوم والبالتات' : '2. Execution',
+              label: isAr ? 'التشغيل والبالتات' : 'Execution',
               count: presentOrdersCount > 0 ? presentOrdersCount : undefined,
             },
             {
               id: 'live_tracking',
               icon: PackageCheck,
-              label: isAr ? '٣- عهدة الصالة وإغلاق الوردية' : '3. Staged & Closure',
+              label: isAr ? 'العهدة والإغلاق' : 'Staged & Close',
               count:
                 activeStagedFloorPallets.length + activeStagedFloorMaterials.length > 0
                   ? activeStagedFloorPallets.length + activeStagedFloorMaterials.length
@@ -9831,14 +9813,14 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   className="px-1.5 py-0.2 bg-rose-50 text-rose-700 border border-rose-200 rounded font-bold text-[10px]"
                   title={isAr ? 'تم إغلاق وردية اليوم' : 'Shift Ended'}
                 >
-                  ✓ {isAr ? 'مغلقة' : 'Closed'}
+                  {isAr ? 'مغلقة' : 'Closed'}
                 </span>
               ) : null,
             },
             {
               id: 'shift_analytics',
               icon: FileSpreadsheet,
-              label: isAr ? '٤- الجدول الزمني والتقارير' : '4. Timeline & Reports',
+              label: isAr ? 'الجدول والتقارير' : 'Reports',
             },
           ]}
         />
@@ -9849,7 +9831,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2">
           <Calendar className="h-4 w-4 text-blue-600 shrink-0" />
-          <span className="font-bold text-slate-700">{isAr ? 'تاريخ الوردية المستهدفة:' : 'Target Shift Date:'}</span>
+          <span className="font-bold text-slate-700" title={isAr ? 'تاريخ الوردية المستهدفة' : 'Target Shift Date'}>{isAr ? 'تاريخ الوردية' : 'Shift Date'}</span>
           <input
             type="date"
             value={selectedPlanDate}
@@ -9876,7 +9858,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               title={isAr ? 'يوجد إشعارات مرتجع بانتظار تأكيد استلامها بصالة الإنتاج' : 'Pending floor receipt handshakes'}
             >
               <PackageCheck className="h-4 w-4" />
-              <span>{isAr ? 'استلام مرتجعات بالصالة' : 'Receive Returns'}</span>
+              <span>{isAr ? 'استلام مرتجعات' : 'Receive Returns'}</span>
               <span className="px-1.5 py-0.2 bg-white text-amber-950 rounded-full font-mono text-[10px] font-black shadow-2xs">
                 {pendingAcceptanceReturns.length}
               </span>
@@ -9904,16 +9886,17 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 title={isAr ? 'خطة تاريخ سابق ومؤرشفة ضد الإضافة (محصورة بالمسؤول العام)' : 'Past plan (Locked - Read Only)'}
               >
                 <Lock className="h-3.5 w-3.5 text-slate-500" />
-                <span>{isAr ? 'خطة سابقة مؤرشفة (للقراءة فقط)' : 'Past Plan (Locked)'}</span>
+                <span>{isAr ? 'خطة مؤرشفة' : 'Archived Plan'}</span>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={handleOpenCreatePlan}
                 className="px-4 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                title={isAr ? 'إدراج صنف جديد بخطة الإنتاج' : 'Assign a new SKU to the production plan'}
               >
                 <Plus className="h-4 w-4" />
-                <span>{isAr ? 'إدراج صنف جديد بالخطة' : 'Assign SKU to Plan'}</span>
+                <span>{isAr ? 'إضافة أمر' : 'Add Order'}</span>
               </button>
             )
           )}
@@ -9938,10 +9921,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     <Boxes className="h-4 w-4" />
                   </div>
                   <div>
-                    <h4 className="font-extrabold text-xs text-slate-900 flex items-center gap-1.5">
-                      <span>{isAr ? 'نظرة عامة على أرصدة خامات الخطة (Materials Stock Overview):' : 'Plan Materials Stock Overview:'}</span>
+                    <h4
+                      className="font-extrabold text-xs text-slate-900 flex items-center gap-1.5"
+                      title={isAr ? 'نظرة عامة على أرصدة خامات الخطة المطلوبة مقارنة بالصالة والمخازن' : 'Overview of plan raw material balances vs floor and warehouse stock'}
+                    >
+                      <span>{isAr ? 'أرصدة خامات الخطة' : 'Plan Materials'}</span>
                       <span className="font-mono text-[10px] text-blue-700 bg-blue-50 px-2 py-0.2 rounded-full border border-blue-200">
-                        {dailyPlanMaterialsOverview.list.length} {isAr ? 'خامات مطلوبة' : 'Materials'}
+                        {dailyPlanMaterialsOverview.list.length} {isAr ? 'خامات' : 'items'}
                       </span>
                     </h4>
                   </div>
@@ -9966,9 +9952,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       </span>
                     )}
                     {dailyPlanMaterialsOverview.totalPipeSupply > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-800 border border-cyan-300 flex items-center gap-1 font-bold">
-                        <span>💧</span>
-                        <span>{dailyPlanMaterialsOverview.totalPipeSupply} {isAr ? 'إمداد مستمر (M)' : 'Pipe Feed (M)'}</span>
+                      <span
+                        className="px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-800 border border-cyan-300 flex items-center gap-1 font-bold"
+                        title={isAr ? 'خامات إمداد مستمر بالأنابيب (Flag M)' : 'Continuous pipe feed materials (Flag M)'}
+                      >
+                        <span>{dailyPlanMaterialsOverview.totalPipeSupply} {isAr ? 'ضخ مستمر' : 'Pipe Feed'}</span>
                       </span>
                     )}
                   </div>
@@ -9981,10 +9969,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       handleOpenFloorTransferModal();
                     }}
                     className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition"
-                    title={isAr ? 'إنشاء إذن تحويل مخزني لصالة الإنتاج بالخامات الناقصة' : 'Generate Floor Transfer Voucher'}
+                    title={isAr ? 'إنشاء إذن تحويل مخزني لصالة الإنتاج بالخامات الناقصة (TRN)' : 'Generate Floor Transfer Voucher (TRN)'}
                   >
                     <ArrowLeftRight className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'إذن تحويل للصالة (TRN)' : 'Floor Transfer (TRN)'}</span>
+                    <span>{isAr ? 'تحويل للصالة' : 'Floor Transfer'}</span>
                   </button>
 
                   <div className="p-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg">
@@ -10021,9 +10009,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             <span className="font-extrabold text-xs block truncate" title={mat.materialNameAr}>
                               {mat.materialNameAr}
                             </span>
-                            <span className="font-mono text-[10px] text-slate-500 font-bold">
-                              [{mat.itemId}]
-                            </span>
+                            <CopyableCode code={mat.itemId} />
                           </div>
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
                             isM
@@ -10035,7 +10021,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               : 'bg-rose-100 text-rose-900 animate-pulse'
                           }`}>
                             {isM
-                              ? (isAr ? '💧 ضخ مستمر' : '💧 Pipe Feed')
+                              ? (isAr ? 'ضخ مستمر' : 'Pipe Feed')
                               : isFloorReady
                               ? (isAr ? 'جاهز' : 'Ready')
                               : isTransfer
@@ -10061,17 +10047,17 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
                           {mat.lotNumber && mat.lotNumber !== 'FIFO' ? (
                             <span
-                              className="px-1.5 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-900 font-mono font-extrabold text-[10px]"
+                              className="px-1.5 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-900 font-bold text-[10px] inline-flex items-center"
                               title={isAr ? `لوط التوريد المحدد: ${mat.lotNumber}` : `LOT: ${mat.lotNumber}`}
                             >
-                              📦 {mat.lotNumber}
+                              <CopyableCode code={mat.lotNumber} prefix="LOT:" className="text-blue-900 font-bold" />
                             </span>
                           ) : (
                             <span
                               className="px-1.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[10px]"
                               title={isAr ? 'سحب اللوط الأقدم تلقائياً (FIFO)' : 'Auto Oldest (FIFO)'}
                             >
-                              ⭐ FIFO
+                              FIFO
                             </span>
                           )}
 
@@ -10113,13 +10099,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
                           {isM ? (
                             <div className="col-span-2 pt-1 border-t border-cyan-200/60 flex items-center justify-between text-[10px]">
-                              <span className="font-bold text-cyan-900 flex items-center gap-1">
-                                <span>💧</span>
-                                <span>{isAr ? 'تغذية أنابيب (Flag M)' : 'Continuous Pipe Feed'}</span>
+                              <span
+                                className="font-bold text-cyan-900 flex items-center gap-1"
+                                title={isAr ? 'تغذية مستمرة بالأنابيب (Flag M)' : 'Continuous pipe feed (Flag M)'}
+                              >
+                                <span>{isAr ? 'ضخ أنابيب' : 'Pipe Feed'}</span>
                               </span>
                               <span className="font-mono font-bold text-cyan-800">
                                 {mat.deficitSmall > 0 ? (
-                                  <span>{isAr ? `تغذية جارية: ${mat.totalRequiredLarge} ${mat.largeUnitName}` : `Feeding: ${mat.totalRequiredLarge}`}</span>
+                                  <span>{isAr ? `جاري: ${mat.totalRequiredLarge} ${mat.largeUnitName}` : `Feeding: ${mat.totalRequiredLarge}`}</span>
                                 ) : (
                                   <span>{isAr ? 'التانكات مغطية' : 'Tanks Covered'}</span>
                                 )}
@@ -10138,7 +10126,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           ) : (
                             <div className="col-span-2 pt-1 border-t border-black/5 flex items-center justify-between text-[10px] font-bold text-emerald-800">
                               <span>{isAr ? 'جاهز بالصالة' : 'Floor Ready'}</span>
-                              <span className="font-mono">✓ +{mat.diffFloorLarge} {mat.largeUnitName}</span>
+                              <span className="font-mono">+{mat.diffFloorLarge} {mat.largeUnitName}</span>
                             </div>
                           )}
                         </div>
@@ -10164,7 +10152,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-slate-600 font-bold">
-                    <span>{isAr ? 'أوامر التشغيل والخطة' : 'Work Orders & Production Plan'}</span>
+                    <span>{isAr ? 'أوامر التشغيل' : 'Work Orders'}</span>
                     {woFilterCount > 0 && (
                       <button
                         type="button"
@@ -10202,7 +10190,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         type="text"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        placeholder={isAr ? 'بحث برقم الأمر أو اسم المنتج أو الكود...' : 'Search by order #, product name, code...'}
+                        placeholder={isAr ? 'بحث بالأمر أو المنتج أو الكود...' : 'Search WO, product, code...'}
                         className="w-full ps-9 pe-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none transition"
                       />
                       {searchTerm && (
@@ -10304,21 +10292,23 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <Sun className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={
+                      isTodayShiftEnded
+                        ? (isAr ? 'تم ختم وإغلاق وردية اليوم؛ يظهر هنا خطة يوم العمل القادم لتجهيز الخامات والتشغيل.' : "Today's shift sealed. Displaying next scheduled production day for floor staging.")
+                        : (isAr ? 'الأوامر المستهدفة للتشغيل الفعلي خلال وردية اليوم.' : "Active production orders targeted for execution during today's shift.")
+                    }
+                  >
                     <span>
                       {isTodayShiftEnded
-                        ? (isAr ? '١- الحاضر: خطة يوم العمل القادم' : '1. Present: Next Working Day Plan')
-                        : (isAr ? '١- الحاضر: خطة وردية اليوم' : '1. Present: Today\'s Shift Plan')}
+                        ? (isAr ? 'خطة اليوم القادم' : 'Next Day Plan')
+                        : (isAr ? 'خطة اليوم' : "Today's Plan")}
                     </span>
                     <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200">
                       {effectivePresentDate}
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isTodayShiftEnded
-                      ? (isAr ? 'تم ختم وإغلاق وردية اليوم؛ يظهر هنا خطة يوم العمل القادم لتجهيز الخامات والتشغيل.' : 'Today\'s shift sealed. Displaying next scheduled production day for floor staging.')
-                      : (isAr ? 'الأوامر المستهدفة للتشغيل الفعلي خلال وردية اليوم.' : 'Active production orders target for execution during today\'s shift.')}
-                  </p>
                 </div>
               </div>
 
@@ -10363,7 +10353,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         : 'Chronological near-to-far schedule, grouped into: Nearest day, Next 7 days, and Beyond.'
                     }
                   >
-                    <span>{isAr ? '٢- المستقبل: الخطط القادمة' : '2. Future: Upcoming Plans'}</span>
+                    <span>{isAr ? 'الخطط القادمة' : 'Upcoming Plans'}</span>
                   </h3>
                 </div>
               </div>
@@ -10389,7 +10379,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span>
                       <h4 className="font-bold text-xs text-slate-900">
-                        {isAr ? 'أ) أقرب يوم عمل قادم' : 'A) Nearest Upcoming Day'}
+                        {isAr ? 'أقرب يوم قادم' : 'Nearest Day'}
                         {eraGroupedOrders.future.nearestDate && (
                           <span className="ms-2 font-mono text-[11px] text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-200">
                             {eraGroupedOrders.future.nearestDate}
@@ -10420,7 +10410,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-teal-600 inline-block"></span>
                       <h4 className="font-bold text-xs text-slate-900">
-                        {isAr ? 'ب) الأيام السبعة القادمة (خلال أسبوع)' : 'B) Subsequent 7 Days'}
+                        {isAr ? 'السبعة أيام القادمة' : 'Next 7 Days'}
                       </h4>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -10445,8 +10435,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   >
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-slate-500 inline-block"></span>
-                      <h4 className="font-bold text-xs text-slate-900">
-                        {isAr ? 'ج) ما بعد ذلك (الخطط المستقبلية البعيدة)' : 'C) Beyond 7 Days (Longer Outlook)'}
+                      <h4 className="font-bold text-xs text-slate-900" title={isAr ? 'الخطط المستقبلية البعيدة بعد 7 أيام' : 'Longer outlook beyond 7 days'}>
+                        {isAr ? 'ما بعد 7 أيام' : 'Beyond 7 Days'}
                       </h4>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -10487,7 +10477,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         : 'Reverse chronological from nearest past (yesterday) to older, grouped into 3 distinct tiers.'
                     }
                   >
-                    <span>{isAr ? '٣- الماضي: الأرشيف' : '3. Past: History'}</span>
+                    <span>{isAr ? 'الأرشيف السابق' : 'Past History'}</span>
                   </h3>
                 </div>
               </div>
@@ -10512,8 +10502,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   >
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-slate-700 inline-block"></span>
-                      <h4 className="font-bold text-xs text-slate-900">
-                        {isAr ? 'أ) أقرب يوم سابق (أمس / آخر وردية)' : 'A) Nearest Past Day (Yesterday / Latest Past)'}
+                      <h4 className="font-bold text-xs text-slate-900" title={isAr ? 'أمس / آخر وردية مسجلة' : 'Yesterday / Latest past shift'}>
+                        {isAr ? 'أقرب يوم سابق' : 'Nearest Past Day'}
                         {eraGroupedOrders.past.nearestDate && (
                           <span className="ms-2 font-mono text-[11px] text-slate-800 bg-white px-2 py-0.5 rounded border border-slate-300">
                             {eraGroupedOrders.past.nearestDate}
@@ -10544,7 +10534,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block"></span>
                       <h4 className="font-bold text-xs text-slate-900">
-                        {isAr ? 'ب) الأيام السبعة السابقة (أسبوع سابق)' : 'B) Past 7 Days'}
+                        {isAr ? 'السبعة أيام السابقة' : 'Past 7 Days'}
                       </h4>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -10569,8 +10559,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   >
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-slate-400 inline-block"></span>
-                      <h4 className="font-bold text-xs text-slate-900">
-                        {isAr ? 'ج) الأرشيف الأقدم (ما قبل ٧ أيام)' : 'C) Older History (Beyond 7 Days)'}
+                      <h4 className="font-bold text-xs text-slate-900" title={isAr ? 'السجلات الأقدم من 7 أيام' : 'Records older than 7 days'}>
+                        {isAr ? 'أرشيف أقدم' : 'Older History'}
                       </h4>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -10605,16 +10595,14 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <AlertTriangle className="h-4 w-4" />
                 </div>
                 <div>
-                  <div className="font-extrabold text-xs text-amber-950 flex items-center gap-2">
-                    <span>{isAr ? 'خامات تالفة/مرتجعة بالصالة بانتظار الترحيل للمستودع:' : 'Staged Scrap & Returns on Floor:'}</span>
+                  <div
+                    className="font-extrabold text-xs text-amber-950 flex items-center gap-2"
+                    title={isAr ? 'تم وضع هذه الخامات جانباً أثناء التشغيل والتصليح ويمكن ترحيلها مجمعاً لمستودع الهوالك أو مرتجعات الموردين.' : 'Accumulated materials staged on the floor ready for bulk transfer to destination warehouse.'}
+                  >
+                    <span>{isAr ? 'خامات تالفة بالصالة' : 'Staged Floor Scrap'}</span>
                     <span className="px-2 py-0.2 bg-amber-200 text-amber-900 rounded-full font-mono text-[10px] font-bold">
-                      {activeStagedFloorMaterials.length} {isAr ? 'خامات متراكمة' : 'items'}
+                      {activeStagedFloorMaterials.length} {isAr ? 'بنود' : 'items'}
                     </span>
-                  </div>
-                  <div className="text-[11px] text-amber-800 mt-0.5">
-                    {isAr
-                      ? 'تم وضع هذه الخامات جانباً أثناء التشغيل والتصليح ويمكن ترحيلها مجمعاً لمستودع الهوالك أو مرتجعات الموردين.'
-                      : 'Accumulated materials staged on the floor ready for bulk transfer to destination warehouse.'}
                   </div>
                 </div>
               </div>
@@ -10623,9 +10611,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 type="button"
                 onClick={() => setShowStagedScrapModal(true)}
                 className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                title={isAr ? 'معاينة وترحيل الخامات التالفة للمستودع' : 'View and transfer staged scrap to warehouse'}
               >
                 <Warehouse className="h-4 w-4" />
-                <span>{isAr ? 'معاينة وترحيل الخامات للمستودع' : 'View & Transfer Staged Scrap'}</span>
+                <span>{isAr ? 'ترحيل الخامات' : 'Transfer Scrap'}</span>
               </button>
             </div>
           )}
@@ -10639,8 +10628,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-black text-sm text-amber-950">
-                      {isAr ? 'استراحة وردية جارية الآن بالصالة' : 'Shift Break Currently Active'}
+                    <span
+                      className="font-black text-sm text-amber-950"
+                      title={isAr ? 'خطوط الإنتاج متوقفة مؤقتاً للاستراحة العامة، سيتم احتساب الدقائق كفترة راحة مستبعدة من وقت الإنتاج.' : 'Lines are paused for shift break; minutes are deducted from productive runtime.'}
+                    >
+                      {isAr ? 'استراحة جارية' : 'Break Active'}
                     </span>
                     <span className="px-2 py-0.5 bg-amber-200 text-amber-900 border border-amber-300 rounded-full font-mono text-xs font-black">
                       {isAr ? `بدأت: ${activeShiftBreak.startTime}` : `Started: ${activeShiftBreak.startTime}`}
@@ -10688,9 +10680,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   disabled={isSaving}
                   onClick={handleEndActiveBreakFromSubtab2}
                   className="px-4 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-xl text-xs font-extrabold transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  title={isAr ? 'إنهاء الاستراحة واستئناف العمل' : 'End break and resume production'}
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>{isAr ? 'إنهاء الاستراحة واستئناف العمل' : 'End Break & Resume'}</span>
+                  <span>{isAr ? 'إنهاء الاستراحة' : 'End Break'}</span>
                 </button>
               </div>
             </div>
@@ -10701,11 +10694,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <Coffee className="h-4 w-4" />
                 </div>
                 <div>
-                  <div className="font-extrabold text-xs text-slate-800 flex items-center gap-2">
-                    <span>{isAr ? 'استراحة الوردية العامة:' : 'Shift Break:'}</span>
-                    <span className="text-[11px] font-normal text-slate-500">
-                      {isAr ? 'تسجيل توقف الصالة للغداء أو الصلاة' : 'Log lunch/prayer break for floor'}
-                    </span>
+                  <div
+                    className="font-extrabold text-xs text-slate-800 flex items-center gap-2"
+                    title={isAr ? 'تسجيل توقف الصالة للغداء أو الصلاة' : 'Log lunch/prayer break for floor'}
+                  >
+                    <span>{isAr ? 'استراحة الوردية' : 'Shift Break'}</span>
                   </div>
                 </div>
               </div>
@@ -10933,11 +10926,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
                           {/* Order Code + Feasibility Pill + Rework Return Info */}
                           <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                            <span className="font-mono text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
-                              أمر #{order.orderNumber}
-                            </span>
+                            <CopyableCode
+                              code={order.orderNumber}
+                              prefix="#"
+                              className="bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200 text-slate-600 font-semibold"
+                            />
                             {order.finishedProductId && (
-                              <span className="text-[11px] text-slate-400 font-mono">[{order.finishedProductId}]</span>
+                              <CopyableCode code={order.finishedProductId} />
                             )}
                             <button
                               type="button"
@@ -10952,7 +10947,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               title={isAr ? 'انقر لعرض تفاصيل توفر خامات الـ BOM' : 'Click to inspect BOM component breakdown'}
                             >
                               <CircleDot className="h-2.5 w-2.5" />
-                              <span>{feasibility.labelAr}</span>
+                              <span>{isAr ? feasibility.labelAr : (feasibility.labelEn || feasibility.labelAr)}</span>
                               <Eye className="h-2.5 w-2.5 opacity-60 ms-0.5" />
                             </button>
 
@@ -11334,7 +11329,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             title={isAr ? 'تسوية خامات ومطابقة أمر التصليح (BOM Reconciliation Matrix)' : 'Reconcile Rework Matrix'}
                           >
                             <Layers className="h-3.5 w-3.5" />
-                            <span>{isAr ? 'تسوية ومطابقة التصليح' : 'Reconcile Rework'}</span>
+                            <span>{isAr ? 'تسوية التصليح' : 'Reconcile'}</span>
                           </button>
                         )}
 
@@ -11362,9 +11357,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             type="button"
                             onClick={() => handleOpenAddPallet(order)}
                             className="px-3.5 py-2 min-h-[38px] bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                            title={isAr ? 'إدراج باليتة جديدة وتعيين طاقم العمل' : 'Add a new pallet and assign crew'}
                           >
                             <Plus className="h-4 w-4" />
-                            <span>{isAr ? 'إدراج باليتة جديدة وطاقم العمل' : 'Add Pallet & Crew'}</span>
+                            <span>{isAr ? 'إضافة باليتة' : 'Add Pallet'}</span>
                           </button>
                         ) : (
                           <button
@@ -11374,7 +11370,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             title={isAr ? 'يجب بدء أو استئناف تشغيل الأمر أولاً لإدراج البالتات' : 'Start or resume timer to add pallets'}
                           >
                             <Plus className="h-4 w-4 opacity-50" />
-                            <span>{isAr ? 'إدراج باليتة جديدة وطاقم العمل' : 'Add Pallet & Crew'}</span>
+                            <span>{isAr ? 'إضافة باليتة' : 'Add Pallet'}</span>
                           </button>
                         )}
                       </div>
@@ -11559,8 +11555,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             {/* Staged Finished Pallets KPI */}
             <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex items-center justify-between">
               <div className="space-y-1">
-                <span className="text-[11px] font-bold text-slate-500 block">
-                  {isAr ? 'بالتات تام بعهدة الصالة' : 'Staged Finished Pallets'}
+                <span className="text-[11px] font-bold text-slate-500 block" title={isAr ? 'بالتات تام بعهدة الصالة' : 'Finished pallets staged on floor'}>
+                  {isAr ? 'بالتات الصالة' : 'Staged Pallets'}
                 </span>
                 <div className="flex items-baseline gap-1.5">
                   <span className="font-mono font-extrabold text-xl text-indigo-700">
@@ -11583,8 +11579,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             {/* Staged Scrap / Floor Defectives KPI */}
             <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex items-center justify-between">
               <div className="space-y-1">
-                <span className="text-[11px] font-bold text-slate-500 block">
-                  {isAr ? 'خامات تحت الفرز والهالك' : 'Staged Floor Scrap'}
+                <span className="text-[11px] font-bold text-slate-500 block" title={isAr ? 'خامات تحت الفرز والهالك بالصالة' : 'Raw materials staged for scrap or return'}>
+                  {isAr ? 'خامات الهالك' : 'Staged Scrap'}
                 </span>
                 <div className="flex items-baseline gap-1.5">
                   <span className="font-mono font-extrabold text-xl text-rose-700">
@@ -11610,8 +11606,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               title={isAr ? 'الانتقال لتبويب استلام المنتج التام للاعتماد' : 'Go to Finished Goods Inward tab'}
             >
               <div className="space-y-1">
-                <span className="text-[11px] font-bold text-slate-500 block">
-                  {isAr ? 'تحويلات بانتظار استلام التام' : 'Transfers to FG Inward'}
+                <span className="text-[11px] font-bold text-slate-500 block" title={isAr ? 'تحويلات بانتظار استلام مستودع التام' : 'Transfers pending receipt in FG warehouse'}>
+                  {isAr ? 'تحويلات معلقة' : 'Pending Transfers'}
                 </span>
                 <div className="flex items-baseline gap-1.5">
                   <span className="font-mono font-extrabold text-xl text-amber-700">
@@ -11632,17 +11628,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
             {/* Quick Bulk Action */}
             <div className="p-4 bg-linear-to-br from-indigo-50 to-blue-50 border border-indigo-200 rounded-2xl shadow-2xs flex flex-col justify-between">
-              <span className="text-[11px] font-bold text-indigo-900 block">
-                {isAr ? 'ترحيل جماعي لجميع البالتات' : 'Bulk Transfer to FG'}
+              <span className="text-[11px] font-bold text-indigo-900 block" title={isAr ? 'ترحيل جماعي لجميع البالتات لمستودع التام' : 'Bulk transfer all staged pallets to FG warehouse'}>
+                {isAr ? 'ترحيل جماعي' : 'Bulk Transfer'}
               </span>
               <button
                 type="button"
                 onClick={() => handleOpenTransferFgModal(null)}
                 disabled={activeStagedFloorPallets.length === 0}
                 className="mt-2 w-full py-2 bg-slate-100 hover:bg-indigo-600 text-slate-600 hover:text-white border border-slate-200 hover:border-indigo-600 rounded-xl text-xs font-semibold hover:font-bold transition-all duration-200 shadow-none hover:shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                title={isAr ? 'ترحيل كافة البالتات لمستودع التام' : 'Transfer all pallets to Finished Goods warehouse'}
               >
                 <ArrowLeftRight className="h-4 w-4" />
-                <span>{isAr ? 'ترحيل كافة البالتات لمستودع التام' : 'Transfer All to FG WH'}</span>
+                <span>{isAr ? 'ترحيل الكل' : 'Transfer All'}</span>
               </button>
             </div>
           </div>
@@ -11658,7 +11655,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <div>
                     <div className="flex items-center gap-2">
                       <h3 className="font-black text-base text-slate-900">
-                        {isAr ? 'تم ختم وإغلاق وردية اليوم بنجاح' : "Today's Shift Has Been Sealed & Ended"}
+                        {isAr ? 'الوردية مغلقة' : 'Shift Closed'}
                       </h3>
                       <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-900 font-mono text-xs font-black rounded-full border border-emerald-200">
                         {todayCalendarDateStr}
@@ -11679,7 +11676,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? 'عرض تقرير وإحصائيات الوردية' : 'View Shift Report'}</span>
+                    <span>{isAr ? 'تقرير الوردية' : 'Shift Report'}</span>
                   </button>
 
                   {isGeneralAdmin && (
@@ -11731,7 +11728,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         : 'Audit running orders, print pending labels, and close open breaks before final sealing.'
                     }
                   >
-                    <span>{isAr ? 'إدارة الوردية وإغلاق الصالة' : 'Shift Management & Closure'}</span>
+                    <span>{isAr ? 'إدارة الوردية' : 'Shift Closure'}</span>
                     <span className="px-2 py-0.5 bg-blue-50 text-blue-700 font-mono text-xs font-bold rounded-lg border border-blue-200">
                       {todayCalendarDateStr}
                     </span>
@@ -11746,7 +11743,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
                 >
                   <Coffee className="h-4 w-4 text-amber-600" />
-                  <span>{isAr ? 'تسجيل استراحة / راحة' : 'Log Break'}</span>
+                  <span>{isAr ? 'تسجيل استراحة' : 'Log Break'}</span>
                 </button>
 
                 {canCloseShift && (
@@ -11754,9 +11751,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     type="button"
                     onClick={handleOpenEndShiftModal}
                     className="px-4 py-2 bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white rounded-xl text-xs font-black transition shadow-md flex items-center gap-2 cursor-pointer"
+                    title={isAr ? 'إنهاء الوردية وإغلاق يوم العمل' : 'End shift and close working day'}
                   >
                     <PowerOff className="h-4 w-4" />
-                    <span>{isAr ? 'إنهاء الوردية وإغلاق اليوم' : 'End Shift & Close Day'}</span>
+                    <span>{isAr ? 'إنهاء الوردية' : 'End Shift'}</span>
                   </button>
                 )}
               </div>
@@ -11796,7 +11794,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     title={isAr ? 'طباعة ملصقات الباركود وQR لكافة البالتات المعلقة دفعة واحدة' : 'Print all pending pallet stickers in batch'}
                   >
                     <Printer className="h-4 w-4" />
-                    <span>{isAr ? 'طباعة الملصقات المعلقة' : 'Print Pending Labels'}</span>
+                    <span>{isAr ? 'طباعة المعلقة' : 'Print Pending'}</span>
                     <span className="px-1.5 py-0.2 bg-white text-amber-950 rounded-full font-mono text-[10px] font-black">
                       {activeStagedFloorPallets.filter((p) => !isFloorPalletPrinted(p)).length}
                     </span>
@@ -11810,7 +11808,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     className="px-3.5 py-1.5 bg-slate-100 hover:bg-indigo-600 text-slate-600 hover:text-white border border-slate-200 hover:border-indigo-600 rounded-xl text-xs font-semibold hover:font-bold transition-all duration-200 shadow-none hover:shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0"
                   >
                     <ArrowLeftRight className="h-4 w-4" />
-                    <span>{isAr ? 'ترحيل الكل لمستودع التام' : 'Transfer All to FG WH'}</span>
+                    <span>{isAr ? 'ترحيل الكل' : 'Transfer All'}</span>
                   </button>
                 )}
               </div>
@@ -11866,7 +11864,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                   ) : null;
                                 })()}
                               </h4>
-                              <span className="text-xs text-slate-400 font-mono">[{group.finishedProductId}]</span>
+                              <CopyableCode code={group.finishedProductId} />
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -11889,7 +11887,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           className="px-3.5 py-1.5 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 hover:border-indigo-600 rounded-xl text-xs font-bold transition-all duration-200 shadow-2xs hover:shadow-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                         >
                           <ArrowLeftRight className="h-4 w-4" />
-                          <span>{isAr ? 'ترحيل هذه البالتات لمستودع التام' : 'Transfer Pallets to FG'}</span>
+                          <span>{isAr ? 'ترحيل للتام' : 'Transfer to FG'}</span>
                         </button>
                       </div>
 
@@ -11905,12 +11903,14 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 <div className="flex items-center gap-1.5">
                                   <span className="font-mono font-extrabold text-indigo-700 flex items-center gap-1">
                                     <QrCode className="h-3.5 w-3.5" />
-                                    <span>#{p.palletNumber || p.palletId}</span>
+                                    <CopyableCode code={p.palletNumber || p.palletId} prefix="#" className="text-indigo-700 font-extrabold" />
                                   </span>
                                   {p.orderNumber && (
-                                    <span className="font-mono text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200">
-                                      أمر #{p.orderNumber}
-                                    </span>
+                                    <CopyableCode
+                                      code={p.orderNumber}
+                                      prefix="#"
+                                      className="bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200 text-slate-600"
+                                    />
                                   )}
                                 </div>
 
@@ -12142,17 +12142,19 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <AlertTriangle className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? 'خامات وتعبئة تحت الفرز والهالك بالصالة (بانتظار التخصيص والترحيل)' : 'Floor Staged Scrap & Defectives'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={
+                      isAr
+                        ? 'الخامات التالفة أو المرتجعة المسجلة بالصالة. يتيح النظام تخصيص وترحيل كامل أو جزئي لأي خامة إلى مستودع الهوالك أو المرتجعات.'
+                        : 'Floor defectives logged during production. Supports flexible full or partial allocation to Scrap or Returns warehouse.'
+                    }
+                  >
+                    <span>{isAr ? 'خامات الهالك بالصالة' : 'Staged Scrap'}</span>
                     <span className="px-2.5 py-0.5 bg-rose-100 text-rose-900 rounded-full font-mono text-xs font-black">
                       {activeStagedFloorMaterials.length} {isAr ? 'بنود' : 'items'}
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'الخامات التالفة أو المرتجعة المسجلة بالصالة. يتيح النظام تخصيص وترحيل كامل أو جزئي لأي خامة إلى مستودع الهوالك أو المرتجعات.'
-                      : 'Floor defectives logged during production. Supports flexible full or partial allocation to Scrap or Returns warehouse.'}
-                  </p>
                 </div>
               </div>
             </div>
@@ -12176,9 +12178,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           <span className="font-extrabold text-sm text-slate-900 block truncate">
                             {m.itemNameAr}
                           </span>
-                          <span className="text-[11px] text-slate-400 font-mono">
-                            [{m.itemCode || m.itemId}]
-                          </span>
+                          <CopyableCode code={m.itemCode || m.itemId} />
                         </div>
                         <span className="font-mono font-extrabold text-base text-rose-700 bg-rose-50 px-2 py-0.5 rounded-lg border border-rose-200">
                           {m.quantity} {m.unit}
@@ -12187,13 +12187,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
                       <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                         {m.variantCode && (
-                          <span className="font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-semibold border border-slate-200">
-                            {m.variantCode}
+                          <span className="bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 inline-flex items-center">
+                            <CopyableCode code={m.variantCode} className="text-slate-700 font-semibold" />
                           </span>
                         )}
                         {m.lotNumber && (
-                          <span className="font-mono bg-purple-50 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded font-bold">
-                            LOT: {m.lotNumber}
+                          <span className="bg-purple-50 border border-purple-200 px-1.5 py-0.5 rounded inline-flex items-center">
+                            <CopyableCode code={m.lotNumber} prefix="LOT:" className="text-purple-700 font-bold" />
                           </span>
                         )}
                         <span className="bg-amber-50 text-amber-900 border border-amber-200 px-1.5 py-0.5 rounded font-semibold">
@@ -12204,7 +12204,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       <div className="p-2 bg-slate-50 rounded-xl border border-slate-100 text-[11px] space-y-1">
                         <div className="flex justify-between text-slate-500">
                           <span>{isAr ? 'أمر التشغيل:' : 'Work Order:'}</span>
-                          <span className="font-mono font-bold text-slate-800">أمر #{m.orderNumber}</span>
+                          <CopyableCode code={m.orderNumber} prefix="#" className="text-slate-800 font-bold" />
                         </div>
                         <div className="flex justify-between text-slate-500">
                           <span>{isAr ? 'المستودع المقترح:' : 'Proposed Wh:'}</span>
@@ -12302,10 +12302,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 </div>
                 <div>
                   <h3 className="font-extrabold text-sm text-slate-900">
-                    {editingPalletIndex !== null ? (isAr ? 'تعديل بيانات الباليتة وطاقم العمل' : 'Edit Pallet & Crew') : (isAr ? 'إدراج باليتة إنتاج وطاقم العمل' : 'Pallet Passport & Crew Roster')}
+                    {editingPalletIndex !== null ? (isAr ? 'تعديل الباليتة' : 'Edit Pallet') : (isAr ? 'باليتة جديدة' : 'New Pallet')}
                   </h3>
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500">
-                    <span>{palletTargetOrder.productNameAr} • #{palletTargetOrder.orderNumber}</span>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                    <span>{palletTargetOrder.productNameAr}</span>
+                    <CopyableCode code={palletTargetOrder.orderNumber} prefix="#" />
                     {palletTargetOrder.isRework && (() => {
                       const orig = getOriginalReturnQty(palletTargetOrder);
                       return orig ? (
@@ -12378,15 +12379,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'حالة الجودة (QC Stamp) *' : 'QC Inspection *'}</label>
+                  <label className="block font-bold text-slate-700 mb-1" title={isAr ? 'حالة فحص الجودة (QC Stamp)' : 'Quality Control Inspection Status'}>{isAr ? 'حالة الجودة *' : 'QC Status *'}</label>
                   <select
                     value={palletFormData.qcStatus}
                     onChange={(e) => setPalletFormData({ ...palletFormData, qcStatus: e.target.value })}
                     className="w-full p-2 border border-slate-300 rounded-xl font-bold bg-white"
                   >
-                    <option value="passed">🟢 {isAr ? 'مطابق ومفحوص (Passed)' : 'Passed'}</option>
-                    <option value="quarantine">🟡 {isAr ? 'تحت الفحص المعملي' : 'Quarantine'}</option>
-                    <option value="rejected">🔴 {isAr ? 'مرفوض / غير مطابق' : 'Rejected'}</option>
+                    <option value="passed">{isAr ? 'مطابق' : 'Passed'}</option>
+                    <option value="quarantine">{isAr ? 'تحت الفحص' : 'Quarantine'}</option>
+                    <option value="rejected">{isAr ? 'مرفوض' : 'Rejected'}</option>
                   </select>
                 </div>
               </div>
@@ -12450,8 +12451,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    <span>🔘</span>
-                    <span className="truncate">{isAr ? 'ماكينة تغليف 1' : 'Wrapping 1'}</span>
+                    <span className="truncate">{isAr ? 'تغليف 1' : 'Wrapping 1'}</span>
                   </button>
 
                   <button
@@ -12463,8 +12463,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    <span>🔘</span>
-                    <span className="truncate">{isAr ? 'ماكينة تغليف 2' : 'Wrapping 2'}</span>
+                    <span className="truncate">{isAr ? 'تغليف 2' : 'Wrapping 2'}</span>
                   </button>
 
                   <button
@@ -12476,7 +12475,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    <span>🔘</span>
                     <span className="truncate">{isAr ? 'بدون شرنك' : 'No Shrink'}</span>
                   </button>
                 </div>
@@ -12531,8 +12529,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         <Printer className="h-4 w-4" />
                       </div>
                       <div>
-                        <span className="font-bold text-slate-800 block">
-                          {isAr ? 'كود تشغيلة الطباعة المحسوب (DDMMHHMM):' : 'Calculated Inkjet Batch Range:'}
+                        <span className="font-bold text-slate-800 block" title={isAr ? 'صيغة التشغيلة: DDMMHHMM' : 'Batch format: DDMMHHMM'}>
+                          {isAr ? 'كود التشغيلة' : 'Batch Code'}
                         </span>
                         <span className="text-[10px] text-slate-500">
                           {isAr ? 'يتم احتساب كود الطباعة المستمر بناءً على توقيت البدء والانتهاء' : 'Derived continuously from start and end time'}
@@ -12560,8 +12558,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     <div>
                       <span className="font-extrabold text-xs text-indigo-950 block">
                         {palletTargetOrder?.isRework
-                          ? (isAr ? 'مسار إعادة التشغيل المعتمد للباليتة (Rework SOP):' : 'Confirmed Rework Process:')
-                          : (isAr ? 'مسار التشغيل المعتمد للباليتة (Confirmed Process):' : 'Confirmed Production Process:')}
+                          ? (isAr ? 'مسار إعادة التشغيل' : 'Rework Process')
+                          : (isAr ? 'مسار التشغيل' : 'Production Process')}
                       </span>
                       <span className="text-[10px] text-indigo-700">
                         {palletTargetOrder?.isRework
@@ -12676,7 +12674,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         <AlertCircle className="h-4 w-4 text-rose-700 shrink-0" />
                         <span className="font-bold">
                           {isAr
-                            ? `⚠️ تنبيه إلزامي: يوجد (${missingMandatory.length}) خطوات تشغيل إلزامية لم يُسند إليها عمال! لا يمكن حفظ الباليتة حتى يتم تعيين عامل واحد على الأقل لكل خطوة إلزامية.`
+                            ? `تنبيه إلزامي: يوجد (${missingMandatory.length}) خطوات إلزامية بدون عمال؛ يجب تعيين عامل واحد على الأقل لكل خطوة قبل الحفظ.`
                             : `Mandatory Step Alert: (${missingMandatory.length}) mandatory steps need assigned workers to save.`}
                         </span>
                       </div>
@@ -12686,7 +12684,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl flex items-center gap-2 text-emerald-900 text-xs">
                       <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                       <span className="font-bold">
-                        {isAr ? '✓ تم تعيين طاقم العمل لكافة الخطوات الإلزامية بنجاح.' : 'All mandatory steps have assigned workers.'}
+                        {isAr ? 'تم تعيين طاقم العمل لكافة الخطوات الإلزامية.' : 'All mandatory steps have assigned workers.'}
                       </span>
                     </div>
                   );
@@ -12927,7 +12925,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                           : 'bg-rose-100 text-rose-800 border border-rose-300'
                                       }`}
                                     >
-                                      {isAr ? (isStepAssigned ? '✓ مُكتمل' : '⚠️ مطلوب') : (isStepAssigned ? '✓ Done' : '⚠️ Required')}
+                                      {isAr ? (isStepAssigned ? 'مكتمل' : 'مطلوب') : (isStepAssigned ? 'Done' : 'Required')}
                                     </span>
                                   ) : (
                                     <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
@@ -12976,8 +12974,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 {!isStepAssigned ? (
                                   <span className="text-[10px] text-slate-400 italic px-1">
                                     {step.mandatory
-                                      ? (isAr ? '⚠️ يجب تعيين عامل واحد على الأقل' : 'Must assign at least 1 worker')
-                                      : (isAr ? 'لم يُسند عمال (اختياري)' : 'Optional')}
+                                      ? (isAr ? 'يجب تعيين عامل واحد على الأقل' : 'Must assign at least 1 worker')
+                                      : (isAr ? 'اختياري' : 'Optional')}
                                   </span>
                                 ) : (
                                   (step.workers || []).map((w) => (
@@ -13062,7 +13060,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               className="w-full py-2.5 bg-amber-50 hover:bg-amber-100/80 text-amber-900 border border-dashed border-amber-300 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer shadow-2xs"
                             >
                               <Plus className="h-4 w-4 text-amber-600" />
-                              <span>{isAr ? '➕ إضافة خطوة جديدة لمسار إعادة التشغيل' : '➕ Add Custom Rework Step'}</span>
+                              <span>{isAr ? 'إضافة خطوة تصليح' : 'Add Rework Step'}</span>
                             </button>
                           </div>
                         );
@@ -13076,7 +13074,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               <div className="flex items-center justify-between px-1">
                                 <span className="text-xs font-black text-indigo-950 flex items-center gap-1.5">
                                   <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
-                                  <span>{isAr ? 'خطوات التشغيل الإلزامية (Mandatory Steps):' : 'Mandatory Production Steps:'}</span>
+                                  <span>{isAr ? 'الخطوات الإلزامية' : 'Mandatory Steps'}</span>
                                 </span>
                                 <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
                                   mandatorySteps.every((s) => (s.workers || []).length > 0)
@@ -13098,7 +13096,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               <div className="flex items-center justify-between px-1">
                                 <span className="text-xs font-black text-slate-600 flex items-center gap-1.5">
                                   <span className="w-2 h-2 rounded-full bg-slate-400"></span>
-                                  <span>{isAr ? 'خطوات التشغيل الاختيارية (Optional Steps):' : 'Optional Production Steps:'}</span>
+                                  <span>{isAr ? 'الخطوات الاختيارية' : 'Optional Steps'}</span>
                                 </span>
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                                   {isAr ? `${optionalSteps.length} خطوة` : `${optionalSteps.length} steps`}
@@ -13267,7 +13265,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     title={isAr ? 'حفظ الباليتة كمعلقة بانتظار توفر الخامات دون خصم مخزني' : 'Save pallet as waiting materials without inventory deduction'}
                   >
                     <Clock className="h-4 w-4 text-amber-600" />
-                    <span>{isAr ? 'حفظ بحالة «بانتظار الخامات»' : 'Save as Waiting Materials'}</span>
+                    <span>{isAr ? 'حفظ كمعلقة' : 'Save Pending'}</span>
                   </button>
                 )}
 
@@ -13279,7 +13277,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   }`}
                 >
                   {isAdminPalletAction ? <ShieldAlert className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
-                  <span>{isAdminPalletAction ? (isAr ? 'تأكيد التعديل الإداري' : 'Apply Admin Edit') : (isAr ? 'حفظ وتأكيد الباليتة' : 'Save Pallet')}</span>
+                  <span>{isAdminPalletAction ? (isAr ? 'تأكيد التعديل' : 'Apply Edit') : (isAr ? 'حفظ الباليتة' : 'Save Pallet')}</span>
                 </button>
               </div>
             </form>
@@ -13298,41 +13296,19 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <Calendar className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    {editingPlanOrder ? (isAr ? 'تعديل الصنف بخطة الإنتاج' : 'Edit Plan Order') : (isAr ? 'إدراج تشغيلة جديدة بخطة الإنتاج' : 'Assign Batch to Production Plan')}
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={isAr ? 'تحديد المنتج، خيار التعبئة، والكميات، ومستوى الأهمية والمطابقة' : 'Specify finished good, packaging option, batch targets, and priority'}
+                  >
+                    {editingPlanOrder ? (isAr ? 'تعديل أمر تشغيل' : 'Edit Work Order') : (isAr ? 'أمر تشغيل جديد' : 'New Work Order')}
                   </h3>
-                  <span className="text-[11px] text-slate-500 font-medium">
-                    {isAr ? 'تحديد المنتج، خيار التعبئة، والكميات، ومستوى الأهمية والمطابقة' : 'Specify finished good, packaging option, batch targets, and priority'}
-                  </span>
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
-                {/* Subtle Header MO Chip with Micro Copy Button */}
-                <div className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-xl text-[11px] font-mono text-slate-600 shadow-2xs">
-                  <span className="font-bold text-slate-800">{planFormData.orderNumber}</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigator.clipboard.writeText(planFormData.orderNumber);
-                      setCopiedId(planFormData.orderNumber);
-                      setTimeout(() => setCopiedId(null), 1800);
-                    }}
-                    className="p-0.5 text-slate-400 hover:text-blue-600 rounded transition cursor-pointer"
-                    title={isAr ? 'نسخ رقم أمر التشغيل' : 'Copy MO ID'}
-                  >
-                    {copiedId === planFormData.orderNumber ? (
-                      <Check className="h-3 w-3 text-emerald-600" />
-                    ) : (
-                      <Copy className="h-3 w-3" />
-                    )}
-                  </button>
-                  {copiedId === planFormData.orderNumber && (
-                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 animate-in fade-in">
-                      {isAr ? 'تم النسخ' : 'Copied'}
-                    </span>
-                  )}
+                {/* Subtle Header MO Chip with CopyableCode */}
+                <div className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-xl shadow-2xs">
+                  <CopyableCode code={planFormData.orderNumber} className="text-[11px] font-bold text-slate-800" />
                 </div>
 
                 <button
@@ -13354,7 +13330,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   </div>
                   <div>
                     <div className="font-extrabold text-sm flex items-center gap-2">
-                      <span>{isAr ? 'أمر تشغيل تصليح ومرتجع إنتاج (Rework Order)' : 'Rework Production Order'}</span>
+                      <span>{isAr ? 'أمر تصليح' : 'Rework Order'}</span>
                       <span className="px-2 py-0.5 bg-amber-200 text-amber-900 rounded-md font-bold text-[10px]">
                         {isAr ? 'تصليح معيب' : 'Rework'}
                       </span>
@@ -13405,25 +13381,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 <div className="flex items-center justify-between border-b border-slate-200/80 pb-2">
                   <span className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
                     <Package className="h-4 w-4 text-blue-600" />
-                    <span>{isAr ? '١. المنتج التام، خيار التعبئة، والتركيبة (Target SKU & BOM):' : '1. Target SKU, Packaging Option & Recipe:'}</span>
+                    <span>{isAr ? 'المنتج والتركيبة' : 'Product & Recipe'}</span>
                   </span>
                   {planFormData.finishedProductId && (
-                    <div className="flex items-center gap-1 text-[10px] font-mono text-slate-400">
-                      <span>SKU: {planFormData.finishedProductId}</span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          navigator.clipboard.writeText(planFormData.finishedProductId);
-                          setCopiedId(planFormData.finishedProductId);
-                          setTimeout(() => setCopiedId(null), 1800);
-                        }}
-                        className="p-0.5 text-slate-400 hover:text-blue-600 rounded transition cursor-pointer"
-                        title={isAr ? 'نسخ كود الصنف' : 'Copy SKU'}
-                      >
-                        {copiedId === planFormData.finishedProductId ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                      </button>
-                    </div>
+                    <CopyableCode code={planFormData.finishedProductId} prefix="SKU:" />
                   )}
                 </div>
 
@@ -13521,7 +13482,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       )}
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تركيبة الإنتاج (BOM Recipe) *' : 'BOM Recipe *'}</label>
+                    <label className="block font-bold text-slate-700 mb-1" title={isAr ? 'تركيبة الإنتاج (BOM Recipe)' : 'Bill of Materials Recipe'}>{isAr ? 'تركيبة الإنتاج *' : 'BOM Recipe *'}</label>
                     <select
                       value={planFormData.bomRecipeId}
                       onChange={(e) => setPlanFormData({ ...planFormData, bomRecipeId: e.target.value, componentSelections: {} })}
@@ -13549,7 +13510,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 <div className="flex items-center justify-between border-b border-slate-200/80 pb-2">
                   <span className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
                     <Boxes className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? '٢. الكميات المستهدفة والجدولة (Targets & Sequence):' : '2. Production Targets & Execution Schedule:'}</span>
+                    <span>{isAr ? 'الكميات والجدولة' : 'Targets & Schedule'}</span>
                   </span>
                 </div>
 
@@ -13590,7 +13551,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       <div className="flex items-center gap-2">
                         <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
                         <span className="font-extrabold text-amber-950 text-xs">
-                          {isAr ? 'تنبيه اختناق الطاقة الإنتاجية (Material Bottleneck Alert):' : 'Material Bottleneck Alert:'}
+                          {isAr ? 'اختناق خامات' : 'Material Bottleneck'}
                         </span>
                       </div>
                       <button
@@ -13696,41 +13657,41 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 <div className="flex items-center justify-between border-b border-slate-200/80 pb-2">
                   <span className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
                     <SlidersHorizontal className="h-4 w-4 text-indigo-600" />
-                    <span>{isAr ? '٣. محددات الأولوية والمطابقة والملاحظات (Execution Rules):' : '3. Priority, Exactness & Remarks:'}</span>
+                    <span>{isAr ? 'قواعد التنفيذ' : 'Execution Rules'}</span>
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {/* Priority Level */}
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'مستوى الأهمية والأولوية *' : 'Priority Level *'}</label>
+                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الأولوية *' : 'Priority *'}</label>
                     <select
                       value={planFormData.priority}
                       onChange={(e) => setPlanFormData({ ...planFormData, priority: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-xl bg-white font-bold text-slate-900 text-xs focus:ring-2 focus:ring-indigo-500"
                     >
-                      <option value="urgent">{isAr ? 'مستعجل (Urgent)' : 'Urgent'}</option>
-                      <option value="important">{isAr ? 'مهم (Important)' : 'Important'}</option>
-                      <option value="today">{isAr ? 'خلال اليوم (Today - الافتراضي)' : 'Today (Default)'}</option>
-                      <option value="prep_and_run">{isAr ? 'تجهيز وتشغيل إن أمكن (Prep & Run)' : 'Prep & Run'}</option>
-                      <option value="prep_only">{isAr ? 'تجهيز فقط (Prep Only)' : 'Prep Only'}</option>
+                      <option value="urgent">{isAr ? 'مستعجل' : 'Urgent'}</option>
+                      <option value="important">{isAr ? 'مهم' : 'Important'}</option>
+                      <option value="today">{isAr ? 'خلال اليوم' : 'Today'}</option>
+                      <option value="prep_and_run">{isAr ? 'تجهيز وتشغيل' : 'Prep & Run'}</option>
+                      <option value="prep_only">{isAr ? 'تجهيز فقط' : 'Prep Only'}</option>
                     </select>
                   </div>
 
                   {/* Quantity Exactness Criteria */}
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'معيار دقة ومطابقة الكمية *' : 'Quantity Exactness *'}</label>
+                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'مطابقة الكمية *' : 'Qty Exactness *'}</label>
                     <select
                       value={planFormData.qtyExactness}
                       onChange={(e) => setPlanFormData({ ...planFormData, qtyExactness: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-xl bg-white font-bold text-slate-900 text-xs focus:ring-2 focus:ring-indigo-500"
                     >
-                      <option value="approximate">{isAr ? 'تقريبي (Approximate - الافتراضي)' : 'Approximate (Default)'}</option>
-                      <option value="at_least">{isAr ? 'لا يقل عن (At Least)' : 'At Least'}</option>
-                      <option value="at_most">{isAr ? 'لا يزيد عن (At Most)' : 'At Most'}</option>
-                      <option value="exact">{isAr ? 'بالظبط (Exact)' : 'Exact'}</option>
-                      <option value="as_per_materials">{isAr ? 'حسب الخامات المتاحة (As per Materials)' : 'As per Materials'}</option>
-                      <option value="as_per_time">{isAr ? 'حسب الوقت المتاح (As per Time)' : 'As per Time'}</option>
+                      <option value="approximate">{isAr ? 'تقريبي' : 'Approximate'}</option>
+                      <option value="at_least">{isAr ? 'لا يقل عن' : 'At Least'}</option>
+                      <option value="at_most">{isAr ? 'لا يزيد عن' : 'At Most'}</option>
+                      <option value="exact">{isAr ? 'بالضبط' : 'Exact'}</option>
+                      <option value="as_per_materials">{isAr ? 'حسب الخامات' : 'Per Materials'}</option>
+                      <option value="as_per_time">{isAr ? 'حسب الوقت' : 'Per Time'}</option>
                     </select>
                   </div>
                 </div>
@@ -13758,8 +13719,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     )}
                     <span>
                       {planFormData.isRework
-                        ? (isAr ? '٤. مسار خطوات التصليح المخصصة (Rework SOP & Staffing):' : '4. Custom Rework SOP & Staffing:')
-                        : (isAr ? '٤. مسار التشغيل وتعيين طاقم العمل (Production Process & SOP):' : '4. Production Process & SOP Staffing:')}
+                        ? (isAr ? 'مسار التصليح والطاقم' : 'Rework SOP & Crew')
+                        : (isAr ? 'المسار والطاقم' : 'Process & Crew')}
                     </span>
                   </span>
 
@@ -14171,7 +14132,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                           : 'bg-amber-50 text-amber-800 border border-amber-200'
                                       }`}
                                     >
-                                      {isAr ? (isStepAssigned ? '✓ مُعيّن' : 'مؤجل') : (isStepAssigned ? '✓ Assigned' : 'Pending')}
+                                      {isAr ? (isStepAssigned ? 'معيّن' : 'مؤجل') : (isStepAssigned ? 'Assigned' : 'Pending')}
                                     </span>
                                   ) : (
                                     <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
@@ -14304,7 +14265,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               className="w-full py-2.5 bg-amber-50 hover:bg-amber-100/80 text-amber-900 border border-dashed border-amber-300 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer shadow-2xs"
                             >
                               <Plus className="h-4 w-4 text-amber-600" />
-                              <span>{isAr ? '➕ إضافة خطوة جديدة لمسار إعادة التشغيل' : '➕ Add Custom Rework Step'}</span>
+                              <span>{isAr ? 'إضافة خطوة تصليح' : 'Add Rework Step'}</span>
                             </button>
                           </div>
                         );
@@ -14318,7 +14279,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               <div className="flex items-center justify-between px-1">
                                 <span className="text-xs font-black text-slate-800 flex items-center gap-1.5">
                                   <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
-                                  <span>{isAr ? 'خطوات التشغيل الإلزامية (Mandatory Steps):' : 'Mandatory Production Steps:'}</span>
+                                  <span>{isAr ? 'الخطوات الإلزامية' : 'Mandatory Steps'}</span>
                                 </span>
                                 <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
                                   {isAr ? `${mandatorySteps.filter((s) => (s.workers || []).length > 0).length} من ${mandatorySteps.length} مُعيّن` : `${mandatorySteps.filter((s) => (s.workers || []).length > 0).length} of ${mandatorySteps.length} assigned`}
@@ -14336,7 +14297,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               <div className="flex items-center justify-between px-1">
                                 <span className="text-xs font-black text-slate-600 flex items-center gap-1.5">
                                   <span className="w-2 h-2 rounded-full bg-slate-400"></span>
-                                  <span>{isAr ? 'خطوات التشغيل الاختيارية (Optional Steps):' : 'Optional Production Steps:'}</span>
+                                  <span>{isAr ? 'الخطوات الاختيارية' : 'Optional Steps'}</span>
                                 </span>
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                                   {isAr ? `${optionalSteps.length} خطوة` : `${optionalSteps.length} steps`}
@@ -14372,7 +14333,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     >
                       <span className="font-extrabold text-slate-900 flex items-center gap-1.5 text-xs">
                         <Boxes className="h-4 w-4 text-indigo-600" />
-                        <span>{isAr ? '٥. فحص ومطابقة خامات الـ BOM المطلوبة للتشغيلة:' : '5. BOM Materials Availability Matrix:'}</span>
+                        <span>{isAr ? 'فحص خامات التركيبة' : 'BOM Materials Check'}</span>
                         {isPlanBomMatrixExpanded ? (
                           <ChevronDown className="h-4 w-4 text-slate-400" />
                         ) : (
@@ -14387,7 +14348,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           : 'bg-rose-100 text-rose-900 border border-rose-300 animate-pulse'
                       }`}>
                         <CircleDot className="h-3 w-3" />
-                        <span>{liveFeasibility.labelAr}</span>
+                        <span>{isAr ? liveFeasibility.labelAr : (liveFeasibility.labelEn || liveFeasibility.labelAr)}</span>
                       </span>
                     </div>
 
@@ -14396,13 +14357,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         <table className="w-full text-start border-collapse text-xs">
                           <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 sticky top-0 z-10 shadow-2xs">
                             <tr>
-                              <th className="p-2.5 text-start min-w-[170px]">{isAr ? 'الخامة المكونة (Flag F)' : 'Component Item'}</th>
-                              <th className="p-2.5 text-start min-w-[280px]">{isAr ? 'تنوع ومواصفات الخامة' : 'Material Variation & Specs'}</th>
-                              <th className="p-2.5 text-start min-w-[190px]">{isAr ? 'رقم اللوط المحدد (Target LOT)' : 'Target LOT'}</th>
+                              <th className="p-2.5 text-start min-w-[170px]" title={isAr ? 'الخامة المكونة (Flag F)' : 'Component raw material (Flag F)'}>{isAr ? 'الخامة' : 'Material'}</th>
+                              <th className="p-2.5 text-start min-w-[280px]">{isAr ? 'التنوع والمواصفات' : 'Variant & Specs'}</th>
+                              <th className="p-2.5 text-start min-w-[190px]">{isAr ? 'اللوط المحدد' : 'Target LOT'}</th>
                               <th className="p-2.5 text-center min-w-[85px]">{isAr ? 'المطلوب' : 'Required'}</th>
-                              <th className="p-2.5 text-start min-w-[140px]">{isAr ? 'المتاح بالصالة (Floor)' : 'Floor Stock (3-Tier)'}</th>
-                              <th className="p-2.5 text-start min-w-[140px]">{isAr ? 'إجمالي المخازن (Company)' : 'Total WH (3-Tier)'}</th>
-                              <th className="p-2.5 text-center min-w-[110px]">{isAr ? 'حالة التوفر' : 'Verdict'}</th>
+                              <th className="p-2.5 text-start min-w-[140px]" title={isAr ? 'الرصيد المتاح بصالة الإنتاج' : 'Available stock on factory floor'}>{isAr ? 'بالصالة' : 'Floor Stock'}</th>
+                              <th className="p-2.5 text-start min-w-[140px]" title={isAr ? 'إجمالي الرصيد بكل مخازن الشركة' : 'Total stock across company warehouses'}>{isAr ? 'بالمخازن' : 'Total WH'}</th>
+                              <th className="p-2.5 text-center min-w-[110px]">{isAr ? 'الحالة' : 'Status'}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
@@ -14467,21 +14428,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                       <span className={`font-bold block text-xs ${isCompanyShortage ? 'text-rose-950 font-extrabold' : 'text-slate-900'}`}>
                                         {c.materialNameAr}
                                       </span>
-                                      <div className="flex items-center gap-1 mt-0.5 text-[10px] text-slate-400 font-mono">
-                                        <span>[{c.itemId}]</span>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            navigator.clipboard.writeText(c.itemId);
-                                            setCopiedId(c.itemId);
-                                            setTimeout(() => setCopiedId(null), 1800);
-                                          }}
-                                          className="p-0.5 text-slate-400 hover:text-blue-600 rounded transition cursor-pointer"
-                                          title={isAr ? 'نسخ كود الخامة' : 'Copy Item Code'}
-                                        >
-                                          {copiedId === c.itemId ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                                        </button>
+                                      <div className="mt-0.5">
+                                        <CopyableCode code={c.itemId} />
                                       </div>
                                     </td>
 
@@ -14555,19 +14503,25 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                           {/* Auto-Pick & Ambiguity Helper Badges */}
                                           {isAutoPickVariant && selectedVariantSuffix && !isBomMandatory && (
                                             <div className="pt-0.5">
-                                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 shadow-2xs">
-                                                ✓ {isAr ? (variantReason === 'preferred_sufficient' ? 'تم اختيار التنوع المفضل (رصيد كافٍ)' : 'تم الاختيار التلقائي (رصيد وحيد كافٍ)') : 'Variant Auto-Picked'}
+                                              <span
+                                                className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 shadow-2xs"
+                                                title={isAr ? (variantReason === 'preferred_sufficient' ? 'تم اختيار التنوع المفضل لتوفر رصيد كافٍ' : 'تم الاختيار التلقائي لوجود رصيد وحيد كافٍ') : 'Variant automatically picked based on available stock'}
+                                              >
+                                                {isAr ? (variantReason === 'preferred_sufficient' ? 'تنوع مفضل' : 'اختيار تلقائي') : 'Auto-Picked'}
                                               </span>
                                             </div>
                                           )}
                                           {!selectedVariantSuffix && !isBomMandatory && variationsList.length > 0 && (
                                             <div className="pt-0.5">
-                                              <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
-                                                ⚠️ {variantReason === 'multiple_sufficient'
-                                                  ? (isAr ? 'توجد عدة تنوعات برصيد كافٍ (حدد المطلوب)' : 'Multiple variants in stock (select one)')
+                                              <span
+                                                className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1"
+                                                title={variantReason === 'multiple_sufficient'
+                                                  ? (isAr ? 'توجد عدة تنوعات برصيد كافٍ — حدد المطلوب' : 'Multiple variants in stock — select one')
                                                   : variantReason === 'preferred_insufficient'
-                                                  ? (isAr ? 'التنوع المفضل بالتركيبة رصيده غير كافٍ (حدد بديلاً)' : 'Preferred variant low stock (select alternative)')
+                                                  ? (isAr ? 'التنوع المفضل بالتركيبة رصيده غير كافٍ — حدد بديلاً' : 'Preferred variant low stock — select alternative')
                                                   : (isAr ? 'يرجى تحديد التنوع يدوياً' : 'Please select variant manually')}
+                                              >
+                                                {isAr ? 'حدد التنوع' : 'Select Variant'}
                                               </span>
                                             </div>
                                           )}
@@ -14628,20 +14582,29 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                       </select>
 
                                       {isAutoPickLot && selectedLotNumber && (
-                                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 shadow-2xs">
-                                          ✓ {isAr ? 'تم اختيار أقدم لوط متاح (FIFO)' : 'Oldest FIFO Auto-Selected'}
+                                        <span
+                                          className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 shadow-2xs"
+                                          title={isAr ? 'تم اختيار أقدم لوط متاح (FIFO)' : 'Oldest FIFO LOT auto-selected'}
+                                        >
+                                          {isAr ? 'أقدم لوط FIFO' : 'FIFO Selected'}
                                         </span>
                                       )}
 
                                       {!selectedLotNumber && variantLots.length > 0 && (
-                                        <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
-                                          ⚠️ {isAr ? 'يرجى تحديد اللوط يدوياً' : 'Please select LOT manually'}
+                                        <span
+                                          className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1"
+                                          title={isAr ? 'يرجى تحديد اللوط يدوياً' : 'Please select LOT manually'}
+                                        >
+                                          {isAr ? 'حدد اللوط' : 'Select LOT'}
                                         </span>
                                       )}
 
                                       {variantLots.length === 0 && (
-                                        <span className="text-[10px] font-medium text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
-                                          ⚠️ {isAr ? 'لا يوجد رصيد متاح' : 'No available stock'}
+                                        <span
+                                          className="text-[10px] font-medium text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1"
+                                          title={isAr ? 'لا يوجد رصيد متاح لهذا التنوع' : 'No available stock for this variant'}
+                                        >
+                                          {isAr ? 'لا يوجد رصيد' : 'Out of Stock'}
                                         </span>
                                       )}
                                     </td>
@@ -14741,7 +14704,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   className="px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>{isAr ? 'حفظ وتثبيت بالخطة' : 'Save Plan Order'}</span>
+                  <span>{isAr ? 'حفظ بالخطة' : 'Save Order'}</span>
                 </button>
               </div>
             </form>
@@ -14768,14 +14731,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     <Split className="h-5 w-5" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold text-base text-slate-900">
-                      {isAr ? 'تقسيم ذكي وتشغيلة مكملة (Smart Capacity Split)' : 'Smart Capacity Split & Complementary Order'}
+                    <h3
+                      className="font-extrabold text-base text-slate-900"
+                      title={isAr ? 'رصيد اللوط النشط لا يكفي لكامل الكمية المطلوبة - اختر مسار المعالجة المناسب' : 'Active LOT stock is insufficient for full target quantity - choose execution path'}
+                    >
+                      {isAr ? 'تقسيم ذكي' : 'Smart Split'}
                     </h3>
-                    <p className="text-xs text-slate-500 font-medium">
-                      {isAr
-                        ? 'رصيد اللوط النشط لا يكفي لكامل الكمية المطلوبة - اختر مسار المعالجة المناسب'
-                        : 'Active LOT stock is insufficient for full target quantity - choose execution path'}
-                    </p>
                   </div>
                 </div>
                 <button
@@ -14790,8 +14751,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               {/* Bottleneck Diagnostic Card */}
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2 font-bold">
-                  <span className="text-slate-700">
-                    {isAr ? 'المنتج المستهدف:' : 'Target SKU:'} <b className="text-slate-900">{prod?.nameAr} [{pData.finishedProductId}]</b>
+                  <span className="text-slate-700 inline-flex items-center gap-1.5">
+                    <span>{isAr ? 'المنتج:' : 'SKU:'}</span>
+                    <b className="text-slate-900">{prod?.nameAr}</b>
+                    <CopyableCode code={pData.finishedProductId} />
                   </span>
                   <span className="text-slate-500 font-mono">
                     {isAr ? 'الكمية الأصلية المخططة:' : 'Original Target:'} <b className="text-blue-700">{bottleneckInfo.plannedCartons} {prod?.largeUnitName || (isAr ? 'كرتونة' : 'ctns')}</b>
@@ -14800,13 +14763,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
                 <div className="space-y-1.5">
                   <span className="font-bold text-amber-900 block text-[11px]">
-                    {isAr ? 'الخامات المسببة للاختناق (Bottleneck Constraints):' : 'Bottleneck Constraints:'}
+                    {isAr ? 'خامات الاختناق' : 'Bottlenecks'}
                   </span>
                   {bottleneckList.map((b, idx) => (
                     <div key={idx} className="p-2 bg-white rounded-xl border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <div>
-                        <b className="text-slate-900">{b.materialNameAr}</b>
-                        <span className="text-slate-400 font-mono ms-1">[{b.itemId}]</span>
+                        <div className="flex items-center gap-1.5">
+                          <b className="text-slate-900">{b.materialNameAr}</b>
+                          <CopyableCode code={b.itemId} />
+                        </div>
                         <div className="text-[10px] text-slate-500 mt-0.5">
                           {b.selectedVariant ? `${isAr ? 'تنوع:' : 'Variant:'} ${b.selectedVariant} • ` : ''}
                           {b.selectedLot ? `${isAr ? 'لوط:' : 'LOT:'} ${b.selectedLot}` : (isAr ? 'بدون لوط محدد' : 'No LOT specified')}
@@ -14837,10 +14802,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <div className="p-3.5 bg-emerald-50/70 border border-emerald-300 rounded-2xl space-y-2 shadow-2xs">
                     <div className="flex items-center justify-between">
                       <span className="font-extrabold text-emerald-950 text-xs">
-                        {isAr ? '١. أمر التشغيل الأساسي' : '1. Primary Work Order'}
+                        {isAr ? 'الأمر الأساسي' : 'Primary Order'}
                       </span>
-                      <span className="px-2 py-0.5 bg-emerald-100 text-emerald-900 font-bold rounded text-[10px] border border-emerald-200">
-                        {primaryOrderId}
+                      <span className="px-2 py-0.5 bg-emerald-100 rounded border border-emerald-200 inline-flex items-center">
+                        <CopyableCode code={primaryOrderId} className="text-emerald-900 font-bold" />
                       </span>
                     </div>
                     <div className="text-center py-2 bg-white rounded-xl border border-emerald-200 font-mono">
@@ -14862,10 +14827,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <div className="p-3.5 bg-purple-50/70 border border-purple-300 rounded-2xl space-y-2 shadow-2xs">
                     <div className="flex items-center justify-between">
                       <span className="font-extrabold text-purple-950 text-xs">
-                        {isAr ? '٢. أمر التشغيل المكمل' : '2. Complementary Order'}
+                        {isAr ? 'الأمر المكمل' : 'Complementary Order'}
                       </span>
-                      <span className="px-2 py-0.5 bg-purple-100 text-purple-900 font-bold rounded text-[10px] border border-purple-200">
-                        {complementaryOrderId}
+                      <span className="px-2 py-0.5 bg-purple-100 rounded border border-purple-200 inline-flex items-center">
+                        <CopyableCode code={complementaryOrderId} className="text-purple-900 font-bold" />
                       </span>
                     </div>
                     <div className="text-center py-2 bg-white rounded-xl border border-purple-200 font-mono">
@@ -15130,12 +15095,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <ArrowLeftRight className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    {isAr ? 'إذن تحويل خامات لتغذية صالة الإنتاج (Floor Transfer TRN)' : 'Staging Transfer to Production Floor'}
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={isAr ? 'محول ومقفل إلى صالة الإنتاج ومربوط بأوامر التشغيل المجدولة' : 'Pre-filled and locked to factory floor destination'}
+                  >
+                    {isAr ? 'تحويل لصالة الإنتاج' : 'Floor Transfer'}
                   </h3>
-                  <span className="text-[11px] text-slate-500 font-medium">
-                    {isAr ? 'محول ومقفل إلى صالة الإنتاج ومربوط بأوامر التشغيل المجدولة' : 'Pre-filled and locked to factory floor destination'}
-                  </span>
                 </div>
               </div>
 
@@ -15230,7 +15195,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'أوامر التشغيل المرتبطة (MOs)' : 'Linked MOs'}</label>
+                  <label className="block font-bold text-slate-700 mb-1" title={isAr ? 'أوامر التشغيل المرتبطة (MOs)' : 'Linked Manufacturing Orders'}>{isAr ? 'الأوامر المرتبطة' : 'Linked Orders'}</label>
                   <input
                     type="text"
                     value={floorTransferData.productionOrderRef}
@@ -15260,12 +15225,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <table className="w-full text-start border-collapse text-xs">
                     <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 sticky top-0 z-10">
                       <tr>
-                        <th className="p-2.5 text-start">{isAr ? 'الخامة والمواصفة' : 'Material & Variant'}</th>
-                        <th className="p-2.5 text-start min-w-[150px]">{isAr ? 'لوط المصدر (FIFO)' : 'Target Lot'}</th>
-                        <th className="p-2.5 text-center min-w-[100px]">{isAr ? 'عجز الصالة' : 'Floor Deficit'}</th>
-                        <th className="p-2.5 text-center min-w-[140px]">{isAr ? 'طريقة الاحتساب' : 'Strategy'}</th>
-                        <th className="p-2.5 text-center min-w-[120px]">{isAr ? 'كمية التحويل (صغرى)' : 'Transfer Qty'}</th>
-                        <th className="p-2.5 text-center min-w-[120px]">{isAr ? 'المعادل بالعبوة الكبرى' : 'Large Unit Packs'}</th>
+                        <th className="p-2.5 text-start">{isAr ? 'الخامة' : 'Material'}</th>
+                        <th className="p-2.5 text-start min-w-[150px]" title={isAr ? 'لوط المصدر الأقدم أولاً (FIFO)' : 'Source LOT (FIFO)'}>{isAr ? 'اللوط' : 'LOT'}</th>
+                        <th className="p-2.5 text-center min-w-[100px]">{isAr ? 'العجز' : 'Deficit'}</th>
+                        <th className="p-2.5 text-center min-w-[140px]">{isAr ? 'الاحتساب' : 'Strategy'}</th>
+                        <th className="p-2.5 text-center min-w-[120px]">{isAr ? 'الكمية الصغرى' : 'Qty (Small)'}</th>
+                        <th className="p-2.5 text-center min-w-[120px]">{isAr ? 'العبوة الكبرى' : 'Qty (Large)'}</th>
                         <th className="p-2.5 text-center w-10">{isAr ? 'حذف' : 'Del'}</th>
                       </tr>
                     </thead>
@@ -15295,7 +15260,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               <td className="p-2.5 align-top">
                                 <span className="font-bold text-slate-900 block">{line.nameAr}</span>
                                 <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                                  <span className="text-[10px] font-mono text-slate-400 font-bold">[{line.itemId}]</span>
+                                  <CopyableCode code={line.itemId} />
                                   {line.variantSuffix && (
                                     <VariantIdentifierChip
                                       variant={line.variantObj}
@@ -15328,13 +15293,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                   <option value="">{isAr ? '-- اختر اللوط --' : '-- Select Lot --'}</option>
                                   {activeLots.map((lot, lIdx) => (
                                     <option key={lot.lotNumber} value={lot.lotNumber}>
-                                      {lIdx === 0 ? '⭐ FIFO: ' : ''}{formatLotLabel(lot, isAr)}
+                                      {lIdx === 0 ? 'FIFO: ' : ''}{formatLotLabel(lot, isAr)}
                                     </option>
                                   ))}
                                 </select>
                                 {activeLots.length === 0 && (
                                   <span className="text-[10px] text-rose-600 font-bold block mt-1">
-                                    {isAr ? '⚠️ لا يوجد رصيد بالمخزن المختار' : '⚠️ No stock in source warehouse'}
+                                    {isAr ? 'لا يوجد رصيد بالمخزن' : 'No stock in source'}
                                   </span>
                                 )}
                               </td>
@@ -15480,7 +15445,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>{isAr ? 'حفظ وتأكيد التحويل المخزني' : 'Submit Transfer'}</span>
+                  <span>{isAr ? 'تأكيد التحويل' : 'Submit Transfer'}</span>
                 </button>
               </div>
             </form>
@@ -15580,7 +15545,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 <div className="flex flex-wrap items-center gap-1">
                   {(activeStaffPopover.pallet.crew || []).map((member, mIdx) => (
                     <span key={mIdx} className="px-2 py-0.5 bg-indigo-50 text-indigo-900 border border-indigo-200 rounded-md text-[10px] font-semibold">
-                      👤 {member.name} ({member.role})
+                      {member.name} ({member.role})
                     </span>
                   ))}
                 </div>
@@ -15751,17 +15716,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <Wrench className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? 'إدارة التصليحات ومرتجعات الإنتاج' : 'Pending Fixes & Rework Manager'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={isAr ? 'الأصناف المستلمة بصالة الإنتاج والمطلوب إدراجها بالخطة لإعادة التصليح واستبدال التالف.' : 'Defective products received on the factory floor awaiting rework planning and salvage.'}
+                  >
+                    <span>{isAr ? 'التصليحات المطلوبة' : 'Fixes Required'}</span>
                     <span className={`px-2.5 py-0.5 rounded-full text-xs font-mono font-black ${reworkBadgeColorClass}`}>
-                      {uniqueProductsAwaitingFixCount} {isAr ? 'أصناف معيبة بالصالة' : 'Floor Ready'}
+                      {uniqueProductsAwaitingFixCount} {isAr ? 'أصناف' : 'items'}
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'الأصناف المستلمة بصالة الإنتاج والمطلوب إدراجها بالخطة لإعادة التصليح واستبدال التالف.'
-                      : 'Defective products received on the factory floor awaiting rework planning and salvage.'}
-                  </p>
                 </div>
               </div>
 
@@ -15805,7 +15768,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
                             <h4 className="font-extrabold text-sm text-slate-900">{prod.productNameAr}</h4>
-                            <span className="font-mono text-xs text-slate-500 font-bold">[{prod.packagingOptionCode || prod.productCode}]</span>
+                            <CopyableCode code={prod.packagingOptionCode || prod.productCode} />
                             {prod.packagingOptionSuffix && (
                               <span className="px-2 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-md text-[10px] font-bold">
                                 {isAr ? `خيار (${prod.packagingOptionSuffix})` : `Option (${prod.packagingOptionSuffix})`}
@@ -15867,7 +15830,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             {prod.missingSmallUnits > 0 ? (
                               <span className="text-amber-950 font-black">+{prod.missingSmallUnits} {isAr ? 'عبوة مطلوبة' : 'needed'}</span>
                             ) : (
-                              <span className="text-emerald-700">✓ {isAr ? 'الكراتين كاملة العدد' : 'Full Cartons'}</span>
+                              <span className="text-emerald-700">{isAr ? 'كراتين كاملة' : 'Full Cartons'}</span>
                             )}
                           </span>
                         </div>
@@ -15918,17 +15881,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <PackageCheck className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? 'تأكيد استلام مرتجعات بصالة الإنتاج' : 'Confirm Floor Receipts Handshake'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={isAr ? 'مراجعة المرتجعات المعيبة وتأكيد نقل العهدة لصالة الإنتاج.' : 'Inspect defective returns and confirm custody transfer onto the production floor.'}
+                  >
+                    <span>{isAr ? 'استلام مرتجعات' : 'Floor Receipts'}</span>
                     <span className="px-2.5 py-0.5 bg-amber-100 text-amber-900 rounded-full font-mono text-xs font-black">
-                      {pendingAcceptanceReturns.length} {isAr ? 'إشعارات بانتظار الاستلام' : 'pending'}
+                      {pendingAcceptanceReturns.length} {isAr ? 'إشعارات' : 'pending'}
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'مراجعة المرتجعات المعيبة المحولة من مستودع المنتج التام أو المبيعات وتأكيد نقل العهدة لصالة الإنتاج.'
-                      : 'Inspect defective returns and confirm custody transfer onto the production floor.'}
-                  </p>
                 </div>
               </div>
 
@@ -15960,8 +15921,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-mono font-extrabold text-xs text-blue-800 bg-blue-100 px-2.5 py-0.5 rounded-lg">
-                            {voucher.id}
+                          <span className="bg-blue-100 px-2.5 py-0.5 rounded-lg inline-flex items-center">
+                            <CopyableCode code={voucher.id} className="text-blue-800 font-extrabold text-xs" />
                           </span>
                           <span className="text-xs text-slate-500 font-mono font-bold">{voucher.returnDate}</span>
                           <span className="text-[11px] px-2 py-0.5 bg-slate-200 text-slate-700 rounded-md font-bold">
@@ -16009,7 +15970,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           <div key={iIdx} className="p-2.5 bg-white rounded-xl border border-slate-200 text-xs flex justify-between items-start gap-2">
                             <div>
                               <div className="font-bold text-slate-800">{item.productNameAr}</div>
-                              <span className="font-mono text-[10px] text-slate-500 block">[{item.productCode}]</span>
+                              <CopyableCode code={item.productCode} />
                               {Array.isArray(item.faultTags) && item.faultTags.length > 0 && (
                                 <div className="flex flex-wrap gap-1 mt-1">
                                   {item.faultTags.map((t, tIdx) => (
@@ -16100,17 +16061,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <Warehouse className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? 'خامات تالفة ومرتجعات بالصالة بانتظار الترحيل' : 'Floor Staged Scrap & Returns for Transfer'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={isAr ? 'الخامات التالفة أو المرتجعة للموردين المتراكمة بالصالة، مجمعة حسب المستودع المستهدف.' : 'Accumulated floor materials grouped by destination warehouse for bulk stock transfer.'}
+                  >
+                    <span>{isAr ? 'خامات الهالك' : 'Staged Scrap'}</span>
                     <span className="px-2.5 py-0.5 bg-amber-100 text-amber-900 rounded-full font-mono text-xs font-black">
                       {activeStagedFloorMaterials.length} {isAr ? 'بنود' : 'items'}
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'الخامات التالفة أو المرتجعة للموردين المتراكمة بالصالة، مجمعة حسب المستودع المستهدف لإنشاء أذون ترحيل.'
-                      : 'Accumulated floor materials grouped by destination warehouse for bulk stock transfer.'}
-                  </p>
                 </div>
               </div>
 
@@ -16155,7 +16114,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                         >
                           <ArrowLeftRight className="h-4 w-4" />
-                          <span>{isAr ? 'إنشاء إذن ترحيل للمستودع (#TRN)' : 'Create Stock Transfer (#TRN)'}</span>
+                          <span>{isAr ? 'إنشاء تحويل' : 'Create Transfer'}</span>
                         </button>
                       </div>
 
@@ -16170,18 +16129,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             </div>
                             <div className="flex flex-wrap items-center gap-1">
                               {item.variantCode && (
-                                <span className="font-mono text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-semibold">
-                                  {item.variantCode}
+                                <span className="bg-slate-100 px-1.5 py-0.5 rounded inline-flex items-center">
+                                  <CopyableCode code={item.variantCode} className="text-slate-700 font-semibold" />
                                 </span>
                               )}
                               {item.lotNumber && (
-                                <span className="font-mono text-[10px] bg-purple-50 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded font-bold">
-                                  LOT: {item.lotNumber}
+                                <span className="bg-purple-50 border border-purple-200 px-1.5 py-0.5 rounded inline-flex items-center">
+                                  <CopyableCode code={item.lotNumber} prefix="LOT:" className="text-purple-700 font-bold" />
                                 </span>
                               )}
                             </div>
                             <div className="text-[10px] text-slate-500 flex justify-between pt-0.5 border-t border-slate-100">
-                              <span>أمر #{item.orderNumber}</span>
+                              <CopyableCode code={item.orderNumber} prefix="#" />
                               <span>{item.reason}</span>
                             </div>
                           </div>
@@ -16218,10 +16177,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 </div>
                 <div>
                   <h3 className="font-extrabold text-sm text-slate-900">
-                    {isAr ? 'تسجيل خامات تالفة أو مرتجعة بالصالة' : 'Log Floor Scrap / Vendor Return'}
+                    {isAr ? 'تسجيل هالك' : 'Log Scrap'}
                   </h3>
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 font-medium">
-                    <span>{scrapLogOrder ? `${scrapLogOrder.productNameAr} (أمر #${scrapLogOrder.orderNumber})` : ''}</span>
+                    {scrapLogOrder ? (
+                      <>
+                        <span>{scrapLogOrder.productNameAr}</span>
+                        <CopyableCode code={scrapLogOrder.orderNumber} prefix="#" />
+                      </>
+                    ) : null}
                     {scrapLogOrder?.isRework && (() => {
                       const orig = getOriginalReturnQty(scrapLogOrder);
                       return orig ? (
@@ -16484,7 +16448,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 </div>
                 <div>
                   <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? 'ترحيل بالتات المنتج التام إلى مستودع المنتجات التامة' : 'Transfer Pallets to Finished Goods WH'}</span>
+                    <span>{isAr ? 'ترحيل للتام' : 'Transfer to FG'}</span>
                   </h3>
                   <p className="text-xs text-slate-500 font-medium mt-0.5">
                     {transferFgGroup
@@ -16547,7 +16511,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 >
                   {finishedGoodsWarehouses.length === 0 ? (
                     <option value="" disabled>
-                      {isAr ? '⚠️ لا توجد مستودعات مصنفة كمستودع منتج تام (finished_goods)' : '⚠️ No warehouses classified as finished_goods'}
+                      {isAr ? 'لا توجد مستودعات تام' : 'No FG warehouses'}
                     </option>
                   ) : (
                     finishedGoodsWarehouses.map((wh) => (
@@ -16560,8 +16524,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 {finishedGoodsWarehouses.length === 0 && (
                   <p className="text-[11px] text-rose-600 font-bold mt-1">
                     {isAr
-                      ? '⚠️ تنبيه: لم يتم تصنيف أي مستودع كمستودع منتجات تامة (finished_goods). يرجى التوجه للوحة الإدارة وضبط تصنيف المستودع المناسب ليظهر هنا.'
-                      : '⚠️ Warning: No warehouse is classified as finished_goods. Please configure warehouse classification in the Admin Control Panel.'}
+                      ? 'تنبيه: لم يتم تصنيف أي مستودع كمستودع منتجات تامة. يرجى ضبط تصنيف المستودع من لوحة الإدارة.'
+                      : 'Warning: No warehouse is classified as finished goods. Please configure it in Admin Control Panel.'}
                   </p>
                 )}
               </div>
@@ -16629,14 +16593,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <SlidersHorizontal className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? 'تخصيص وترحيل الهالك / المرتجع' : 'Allocate & Transfer Staged Floor Material'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={isAr ? 'تخصيص كامل أو جزئي للخامة المتراكمة بالصالة وتوجيهها للمستودع المناسب.' : 'Full or partial allocation of floor defectives with destination warehouse assignment.'}
+                  >
+                    <span>{isAr ? 'تخصيص الهالك' : 'Allocate Scrap'}</span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'تخصيص كامل أو جزئي للخامة المتراكمة بالصالة وتوجيهها للمستودع المناسب.'
-                      : 'Full or partial allocation of floor defectives with destination warehouse assignment.'}
-                  </p>
                 </div>
               </div>
 
@@ -16654,10 +16616,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               <div className="flex justify-between items-start">
                 <div>
                   <span className="font-extrabold text-sm text-slate-900 block">{scrapAllocationModalItem.itemNameAr}</span>
-                  <span className="text-[11px] text-slate-400 font-mono">[{scrapAllocationModalItem.itemCode || scrapAllocationModalItem.itemId}]</span>
+                  <CopyableCode code={scrapAllocationModalItem.itemCode || scrapAllocationModalItem.itemId} />
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] text-slate-500 block font-semibold">{isAr ? 'الكمية المتراكمة بالصالة:' : 'Available Staged:'}</span>
+                  <span className="text-[10px] text-slate-500 block font-semibold">{isAr ? 'المتاح بالصالة' : 'Staged'}</span>
                   <span className="font-mono font-black text-rose-700 text-base">
                     {scrapAllocationModalItem.quantity} {scrapAllocationModalItem.unit}
                   </span>
@@ -16666,19 +16628,19 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
               <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/60 text-[10px]">
                 {scrapAllocationModalItem.variantCode && (
-                  <span className="font-mono bg-white text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 font-semibold">
-                    {scrapAllocationModalItem.variantCode}
+                  <span className="bg-white px-1.5 py-0.5 rounded border border-slate-200 inline-flex items-center">
+                    <CopyableCode code={scrapAllocationModalItem.variantCode} className="text-slate-700 font-semibold" />
                   </span>
                 )}
                 {scrapAllocationModalItem.lotNumber && (
-                  <span className="font-mono bg-purple-50 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded font-bold">
-                    LOT: {scrapAllocationModalItem.lotNumber}
+                  <span className="bg-purple-50 border border-purple-200 px-1.5 py-0.5 rounded inline-flex items-center">
+                    <CopyableCode code={scrapAllocationModalItem.lotNumber} prefix="LOT:" className="text-purple-700 font-bold" />
                   </span>
                 )}
                 <span className="bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded font-semibold">
                   {scrapAllocationModalItem.reason}
                 </span>
-                <span className="font-mono text-slate-500 ms-auto">أمر #{scrapAllocationModalItem.orderNumber}</span>
+                <CopyableCode code={scrapAllocationModalItem.orderNumber} prefix="#" className="ms-auto text-slate-600" />
               </div>
             </div>
 

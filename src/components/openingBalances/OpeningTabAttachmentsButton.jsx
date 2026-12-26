@@ -12,6 +12,7 @@ import {
 import { db, fileToDataUrl } from '../../firebase';
 import { Paperclip, Upload, Eye, Trash2, X, FileText, FileImage } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import AttachmentViewerModal from '../AttachmentViewerModal';
 import { useNotification } from '../../context/NotificationContext';
 import { OPENING_RECORDS_COLLECTION } from '../../utils/openingBalancesSchema';
@@ -155,7 +156,7 @@ export default function OpeningTabAttachmentsButton({
     } catch (err) {
       console.error('Attachment upload failed:', err);
       showAlert({
-        title: isAr ? 'تعذر رفع المرفق' : 'Upload Failed',
+        title: isAr ? 'فشل الرفع' : 'Upload Failed',
         message: err?.message || 'Could not upload file.',
         variant: 'error',
       });
@@ -167,7 +168,7 @@ export default function OpeningTabAttachmentsButton({
   const handleDelete = async (att) => {
     if (isLocked) return;
     const ok = await showConfirm({
-      title: isAr ? 'حذف المرفق' : 'Remove Attachment',
+      title: isAr ? 'حذف المرفق' : 'Delete File',
       message: isAr ? `هل تريد حذف "${att.name}"؟` : `Remove "${att.name}"?`,
       confirmLabel: isAr ? 'حذف' : 'Remove',
       cancelLabel: isAr ? 'إلغاء' : 'Cancel',
@@ -190,7 +191,7 @@ export default function OpeningTabAttachmentsButton({
       showToast(isAr ? 'تم حذف المرفق' : 'Attachment removed');
     } catch (err) {
       showAlert({
-        title: isAr ? 'تعذر الحذف' : 'Delete Failed',
+        title: isAr ? 'فشل الحذف' : 'Delete Failed',
         message: err?.message || 'Could not delete attachment.',
         variant: 'error',
       });
@@ -231,18 +232,26 @@ export default function OpeningTabAttachmentsButton({
           >
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[85vh] flex flex-col overflow-hidden">
               <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="flex items-center gap-2.5 min-w-0"
+                  title={
+                    isAr
+                      ? `مرفقات تبويب ${tab?.labelAr || tab?.id}`
+                      : `Attachments for ${tab?.labelEn || tab?.id}`
+                  }
+                >
                   <Paperclip className="w-4 h-4 text-sky-300 shrink-0" />
                   <h3 className="text-sm font-black truncate">
                     {isAr
-                      ? `مرفقات تبويب (${tab?.shortLabelAr || tab?.id})`
-                      : `Attachments — ${tab?.shortLabelEn || tab?.id}`}
+                      ? `مرفقات • ${tab?.shortLabelAr || tab?.id}`
+                      : `Files • ${tab?.shortLabelEn || tab?.id}`}
                   </h3>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
                   aria-label={isAr ? 'إغلاق' : 'Close'}
+                  title={isAr ? 'إغلاق' : 'Close'}
                   className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -256,7 +265,12 @@ export default function OpeningTabAttachmentsButton({
                       type="text"
                       value={noteInput}
                       onChange={(e) => setNoteInput(e.target.value)}
-                      placeholder={isAr ? 'وصف مختصر للمرفق (اختياري)...' : 'Short label / note (optional)...'}
+                      placeholder={isAr ? 'وصف مختصر...' : 'Short note...'}
+                      title={
+                        isAr
+                          ? 'وصف مختصر للمرفق (اختياري)'
+                          : 'Optional short label or note for attachment'
+                      }
                       className="w-full h-8 px-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:border-brand-600 outline-none"
                     />
                     <input
@@ -271,6 +285,11 @@ export default function OpeningTabAttachmentsButton({
                       type="button"
                       disabled={uploading}
                       onClick={() => fileInputRef.current?.click()}
+                      title={
+                        isAr
+                          ? 'رفع صور أو ملفات PDF (الحد الأقصى 800KB لكل ملف)'
+                          : 'Upload images or PDFs (max 800KB per file)'
+                      }
                       className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-xs font-black transition cursor-pointer"
                     >
                       {uploading ? (
@@ -281,7 +300,7 @@ export default function OpeningTabAttachmentsButton({
                       <span>
                         {uploading
                           ? isAr ? 'جاري الرفع...' : 'Uploading...'
-                          : isAr ? 'رفع صور أو ملفات PDF (الحد 800KB لكل ملف)' : 'Upload Images or PDFs (max 800KB each)'}
+                          : isAr ? 'رفع ملفات' : 'Upload Files'}
                       </span>
                     </button>
                   </div>
@@ -289,7 +308,7 @@ export default function OpeningTabAttachmentsButton({
 
                 {attachments.length === 0 ? (
                   <div className="py-8 text-center text-xs text-slate-400 font-semibold border border-dashed border-slate-200 rounded-xl">
-                    {isAr ? 'لا توجد مرفقات مضافة لهذا التبويب بعد.' : 'No attachments uploaded for this tab yet.'}
+                    {isAr ? 'لا توجد مرفقات بعد' : 'No attachments yet'}
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -308,9 +327,12 @@ export default function OpeningTabAttachmentsButton({
                             </div>
                             <div className="min-w-0">
                               <div className="text-xs font-black text-slate-800 truncate">{att.name}</div>
-                              <div className="text-[10px] text-slate-400 truncate">
-                                {att.size || ''} • {att.uploadedByName || ''}
-                                {att.note ? ` — ${att.note}` : ''}
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
+                                <CopyableCode code={att.id} />
+                                <span className="truncate">
+                                  {att.size || ''}{att.uploadedByName ? ` • ${att.uploadedByName}` : ''}
+                                  {att.note ? ` — ${att.note}` : ''}
+                                </span>
                               </div>
                             </div>
                           </div>
@@ -320,6 +342,7 @@ export default function OpeningTabAttachmentsButton({
                               type="button"
                               onClick={() => setPreviewAtt(att)}
                               aria-label={isAr ? 'معاينة' : 'Preview'}
+                              title={isAr ? 'معاينة' : 'Preview'}
                               className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-brand-700 cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" />
@@ -329,6 +352,7 @@ export default function OpeningTabAttachmentsButton({
                                 type="button"
                                 onClick={() => handleDelete(att)}
                                 aria-label={isAr ? 'حذف' : 'Delete'}
+                                title={isAr ? 'حذف' : 'Delete'}
                                 className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />

@@ -66,6 +66,7 @@ import SearchableSelect from './SearchableSelect';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import { useNotification } from '../context/NotificationContext';
 import {
   buildLiveStockMatrix,
@@ -2490,31 +2491,31 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                     }`}
                   >
                     <td className="p-3.5 align-top">
-                      <div className="font-bold text-slate-900 flex items-center gap-1.5 text-xs">
+                      <div className="font-bold text-slate-900 text-xs tabular-nums">
+                        {grn.receiptDate}
+                      </div>
+                      <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                        <CopyableCode code={grn.id} />
                         {isReversed ? (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-purple-100 text-purple-800 border border-purple-200">
-                            <RotateCcw className="h-3 w-3 text-purple-600" />
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+                            <RotateCcw className="h-2.5 w-2.5 text-purple-600" />
                             <span>{isAr ? 'ملغي إدارياً' : 'Reversed'}</span>
                           </span>
                         ) : isReturn ? (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-200">
-                            <ArrowUpRight className="h-3 w-3 text-rose-600" />
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                            <ArrowUpRight className="h-2.5 w-2.5 text-rose-600" />
                             <span>{isAr ? 'مرتجع مورد' : 'Return'}</span>
                           </span>
                         ) : (
                           <span
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"
                             title={isAr ? 'إذن استلام خامات' : 'Goods Receipt Note'}
                           >
-                            <ArrowDownLeft className="h-3 w-3 text-emerald-600" />
+                            <ArrowDownLeft className="h-2.5 w-2.5 text-emerald-600" />
                             <span>{isAr ? 'استلام' : 'Receipt'}</span>
                           </span>
                         )}
-                        <span className="text-slate-700">{grn.receiptDate}</span>
-                      </div>
-                      <div className="font-mono text-[11px] text-slate-500 mt-1 flex items-center gap-1">
-                        <span className="font-bold">{grn.id}</span>
-                        <span className="text-[10px] text-blue-700 bg-blue-50 border border-blue-200 px-1 rounded font-bold">
+                        <span className="text-[9px] text-blue-700 bg-blue-50 border border-blue-200 px-1 rounded font-semibold">
                           {formatVersionTag(grn.version)}
                         </span>
                       </div>
@@ -2525,25 +2526,41 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                         <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                         <span>{grn.supplierName}</span>
                       </div>
-                      <div className="mt-1 ps-5">
-                        {grn.receivingType === 'po_linked' ? (
-                          <span className="font-mono text-[11px] text-slate-500 font-medium">
-                            PO: {grn.poId}
-                          </span>
+                      <div className="mt-1 ps-5 flex items-center gap-x-2 gap-y-0.5 flex-wrap">
+                        {grn.supplierId && (
+                          <CopyableCode code={grn.supplierId} />
+                        )}
+                        {grn.receivingType === 'po_linked' && grn.poId ? (
+                          <CopyableCode code={grn.poId} prefix="PO:" />
                         ) : (
-                          <span className="text-[11px] text-slate-400 italic">
+                          <span className="text-[10px] text-slate-400 italic">
                             {isReturn ? (isAr ? 'مرتجع مباشر' : 'Direct Return') : (isAr ? 'توريد مباشر' : 'Direct')}
                           </span>
+                        )}
+                        {grn.supplierDeliveryNote && (
+                          <CopyableCode code={grn.supplierDeliveryNote} prefix="D/N:" />
                         )}
                       </div>
                     </td>
 
                     <td className="p-3.5 align-top space-y-1.5">
                       {grn.lines?.map((line, idx) => (
-                        <div key={idx} className="flex items-center justify-between gap-3 text-slate-800">
-                          <span className="font-semibold truncate max-w-[200px]" title={line.nameAr}>
-                            {line.nameAr}
-                          </span>
+                        <div key={idx} className="flex items-start justify-between gap-3 text-slate-800">
+                          <div className="min-w-0">
+                            <span className="font-semibold truncate max-w-[200px] block" title={line.nameAr}>
+                              {line.nameAr}
+                            </span>
+                            {(line.variantCode || line.code || line.itemId || line.lotNumber) && (
+                              <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap mt-0.5">
+                                {(line.variantCode || line.code || line.itemId) && (
+                                  <CopyableCode code={line.variantCode || line.code || line.itemId} />
+                                )}
+                                {line.lotNumber && (
+                                  <CopyableCode code={line.lotNumber} prefix="LOT:" />
+                                )}
+                              </div>
+                            )}
+                          </div>
                           <span className={`font-mono font-extrabold text-end whitespace-nowrap ${isReturn ? 'text-rose-700' : 'text-slate-900'}`}>
                             {isReturn ? '-' : ''}{Number(line.receivedSmallUnits).toLocaleString()} <span className="text-[11px] text-slate-500 font-normal">{line.smallUnit}</span>
                           </span>
@@ -2814,17 +2831,35 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                   >
                     {docType === 'return'
                       ? modalMode === 'view_readonly'
-                        ? (isAr ? `مرتجع (${viewingReceipt?.id})` : `Return (${viewingReceipt?.id})`)
+                        ? (isAr ? 'معاينة مرتجع' : 'Return')
                         : modalMode === 'edit'
-                        ? (isAr ? `تعديل مرتجع (${editingGrn?.id})` : `Edit Return (${editingGrn?.id})`)
+                        ? (isAr ? 'تعديل مرتجع' : 'Edit Return')
                         : (isAr ? 'مرتجع جديد' : 'New Return')
                       : modalMode === 'view_readonly'
-                      ? (isAr ? `استلام (${viewingReceipt?.id})` : `Receipt (${viewingReceipt?.id})`)
+                      ? (isAr ? 'معاينة استلام' : 'Receipt')
                       : modalMode === 'edit'
-                      ? (isAr ? `تعديل استلام (${editingGrn?.id})` : `Edit Receipt (${editingGrn?.id})`)
+                      ? (isAr ? 'تعديل استلام' : 'Edit Receipt')
                       : (isAr ? 'استلام جديد' : 'New Receipt')
                     }
                   </h3>
+                  {modalMode !== 'create' && (() => {
+                    const activeDoc = modalMode === 'view_readonly' ? viewingReceipt : editingGrn;
+                    if (!activeDoc?.id) return null;
+                    return (
+                      <div className="mt-0.5 flex items-center gap-x-2 gap-y-0.5 flex-wrap">
+                        <CopyableCode code={activeDoc.id} />
+                        {activeDoc.poId && docType !== 'return' && (
+                          <CopyableCode code={activeDoc.poId} prefix="PO:" />
+                        )}
+                        {activeDoc.supplierId && (
+                          <CopyableCode code={activeDoc.supplierId} />
+                        )}
+                        {activeDoc.supplierDeliveryNote && docType !== 'return' && (
+                          <CopyableCode code={activeDoc.supplierDeliveryNote} prefix="D/N:" />
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -3017,13 +3052,19 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                     <div key={index} className={`p-4 rounded-2xl space-y-3 text-xs shadow-2xs border-2 ${docType === 'return' ? 'bg-rose-50/30 border-rose-200' : 'bg-slate-50/80 border-slate-200'}`}>
                       {/* Line Title & PO Reference Bar */}
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-mono font-extrabold text-slate-800 bg-white border border-slate-300 px-2.5 py-0.5 rounded-lg text-xs">
                             #{index + 1}
                           </span>
                           <span className="font-extrabold text-slate-900 text-sm">
                             {line.nameAr || (isAr ? (docType === 'return' ? 'بند مرتجع' : 'بند استلام') : (docType === 'return' ? 'Return Item' : 'Receipt Item'))}
                           </span>
+                          {(line.variantCode || line.code || line.itemId) && (
+                            <CopyableCode code={line.variantCode || line.code || line.itemId} />
+                          )}
+                          {line.lotNumber && (
+                            <CopyableCode code={line.lotNumber} prefix="LOT:" />
+                          )}
                         </div>
 
                         {receivingType === 'po_linked' && line.poOrderedQty > 0 && (
@@ -3173,10 +3214,15 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                             </div>
                             {line.lotNumber && (
                               <div
-                                className="text-[11px] text-emerald-800 font-mono font-bold bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 w-max"
+                                className="inline-flex items-center gap-1 text-[11px] text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 w-max"
                                 title={isAr ? `تم تعيين رقم التشغيلة (Lot): ${line.lotNumber}` : `Assigned Lot: ${line.lotNumber}`}
                               >
-                                ✓ {isAr ? `اللوط: ${line.lotNumber}` : `Lot: ${line.lotNumber}`}
+                                <span className="font-bold">✓</span>
+                                <CopyableCode
+                                  code={line.lotNumber}
+                                  prefix={isAr ? 'اللوط:' : 'Lot:'}
+                                  className="text-emerald-800 hover:text-emerald-950 font-semibold text-[11px]"
+                                />
                               </div>
                             )}
                           </div>
@@ -3268,11 +3314,15 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                         <div className="p-3.5 bg-emerald-50/80 border-2 border-emerald-300 rounded-2xl space-y-3 text-xs shadow-2xs">
                           <div className="flex items-center justify-between border-b border-emerald-200 pb-2">
                             <span
-                              className="font-extrabold text-emerald-950 flex items-center gap-1.5"
+                              className="font-extrabold text-emerald-950 flex items-center gap-1.5 flex-wrap"
                               title={isAr ? `تعريف تنوع جديد [${line.variantCode}] وحفظه في سجل الخامات` : `Define New Variant [${line.variantCode}] & save to Item Master`}
                             >
-                              <Sparkles className="h-4 w-4 text-emerald-700" />
-                              <span>{isAr ? `تنوع جديد [${line.variantCode}]` : `New Variant [${line.variantCode}]`}</span>
+                              <Sparkles className="h-4 w-4 text-emerald-700 shrink-0" />
+                              <span>{isAr ? 'تنوع جديد' : 'New Variant'}</span>
+                              <CopyableCode
+                                code={line.variantCode}
+                                className="text-emerald-800 hover:text-emerald-950"
+                              />
                             </span>
                             <span
                               className="font-mono font-bold text-[10px] bg-emerald-200/80 text-emerald-900 px-2 py-0.5 rounded-md"
@@ -4087,13 +4137,15 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                     className="text-sm font-extrabold text-slate-900"
                     title={isAr ? `إدارة مرفقات ووثائق (${attachmentModalGrn.id})` : `Manage Attachments & Documents (${attachmentModalGrn.id})`}
                   >
-                    {isAr
-                      ? `المرفقات (${attachmentModalGrn.id})`
-                      : `Attachments (${attachmentModalGrn.id})`}
+                    {isAr ? 'المرفقات' : 'Attachments'}
                   </h3>
-                  <span className="text-[11px] text-slate-500 font-medium">
-                    {attachmentModalGrn.supplierName} • {attachmentModalGrn.receiptDate}
-                  </span>
+                  <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap text-[11px] text-slate-500 font-medium mt-0.5">
+                    <CopyableCode code={attachmentModalGrn.id} />
+                    <span>•</span>
+                    <span>{attachmentModalGrn.supplierName}</span>
+                    <span>•</span>
+                    <span className="tabular-nums">{attachmentModalGrn.receiptDate}</span>
+                  </div>
                 </div>
               </div>
               <button
@@ -4237,13 +4289,16 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <History className="h-5 w-5 text-purple-600" />
-                <h3
-                  className="text-base font-bold text-slate-900"
-                  title={isAr ? `سجل التعديلات والاعتمادات (${auditGrnData.id})` : `Audit Trail History (${auditGrnData.id})`}
-                >
-                  {isAr ? `سجل التعديلات (${auditGrnData.id})` : `Audit Trail (${auditGrnData.id})`}
-                </h3>
+                <History className="h-5 w-5 text-purple-600 shrink-0" />
+                <div>
+                  <h3
+                    className="text-base font-bold text-slate-900"
+                    title={isAr ? `سجل التعديلات والاعتمادات (${auditGrnData.id})` : `Audit Trail History (${auditGrnData.id})`}
+                  >
+                    {isAr ? 'سجل التعديلات' : 'Audit Trail'}
+                  </h3>
+                  <CopyableCode code={auditGrnData.id} className="mt-0.5" />
+                </div>
               </div>
               <button onClick={() => setAuditGrnData(null)} className="p-1 text-slate-400 hover:text-slate-700">
                 <X className="h-4 w-4" />
@@ -4584,12 +4639,15 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
             {/* Receipt Summary */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs space-y-1">
-              <div className="flex justify-between items-center">
-                <span className="font-mono font-extrabold text-slate-900 text-sm">{adminDependencyModal.receipt.id}</span>
-                <span className="text-slate-500 font-medium">{adminDependencyModal.receipt.receiptDate}</span>
+              <div className="flex justify-between items-center gap-2 flex-wrap">
+                <CopyableCode code={adminDependencyModal.receipt.id} className="text-xs font-semibold text-slate-700" />
+                <span className="text-slate-900 font-bold tabular-nums">{adminDependencyModal.receipt.receiptDate}</span>
               </div>
-              <div className="text-slate-700 font-bold">
-                {isAr ? 'المورد:' : 'Supplier:'} {adminDependencyModal.receipt.supplierName}
+              <div className="text-slate-700 font-bold flex items-center gap-2 flex-wrap">
+                <span>{isAr ? 'المورد:' : 'Supplier:'} {adminDependencyModal.receipt.supplierName}</span>
+                {adminDependencyModal.receipt.supplierId && (
+                  <CopyableCode code={adminDependencyModal.receipt.supplierId} />
+                )}
               </div>
             </div>
 
@@ -4617,7 +4675,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                   <div className="p-1 rounded bg-slate-200 text-slate-700">
                     <GitBranch className="h-3.5 w-3.5" />
                   </div>
-                  <span className="font-mono">{adminDependencyModal.receipt.id}</span>
+                  <CopyableCode code={adminDependencyModal.receipt.id} className="text-xs font-semibold text-slate-800" />
                   <span className="text-[10px] text-slate-500 font-normal">
                     ({adminDependencyModal.receipt.docType === 'return' ? (isAr ? 'مرتجع' : 'Return') : (isAr ? 'استلام' : 'Receipt')})
                   </span>
@@ -4749,16 +4807,23 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
             {/* Receipt Summary */}
             <div className="p-3 bg-purple-50/50 border border-purple-100 rounded-2xl text-xs space-y-1.5">
-              <div className="flex justify-between items-center">
-                <span className="font-mono font-extrabold text-purple-900 text-sm">{adminReversalModal.receipt.id}</span>
-                <span className="text-slate-500 font-medium">{adminReversalModal.receipt.receiptDate}</span>
+              <div className="flex justify-between items-center gap-2 flex-wrap">
+                <CopyableCode code={adminReversalModal.receipt.id} className="text-xs font-semibold text-purple-900 hover:text-purple-950" />
+                <span className="text-slate-900 font-bold tabular-nums">{adminReversalModal.receipt.receiptDate}</span>
               </div>
-              <div className="text-slate-700 font-bold">
-                {isAr ? 'المورد:' : 'Supplier:'} {adminReversalModal.receipt.supplierName}
+              <div className="text-slate-700 font-bold flex items-center gap-2 flex-wrap">
+                <span>{isAr ? 'المورد:' : 'Supplier:'} {adminReversalModal.receipt.supplierName}</span>
+                {adminReversalModal.receipt.supplierId && (
+                  <CopyableCode code={adminReversalModal.receipt.supplierId} />
+                )}
               </div>
               {adminReversalModal.receipt.poId && (
-                <div className="text-indigo-700 font-mono text-[11px] font-bold">
-                  {isAr ? 'أمر الشراء:' : 'PO:'} {adminReversalModal.receipt.poId}
+                <div className="flex items-center">
+                  <CopyableCode
+                    code={adminReversalModal.receipt.poId}
+                    prefix={isAr ? 'أمر الشراء:' : 'PO:'}
+                    className="text-indigo-700 hover:text-indigo-900"
+                  />
                 </div>
               )}
             </div>
@@ -4788,7 +4853,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                   <div key={lIdx} className="p-2 bg-slate-50/50 flex items-center justify-between">
                     <div>
                       <span className="font-bold text-slate-900">{l.nameAr}</span>
-                      <span className="text-[10px] text-slate-500 font-mono ms-1.5">[{l.lotNumber}]</span>
+                      <CopyableCode code={l.lotNumber} prefix="LOT:" className="ms-1.5" />
                       <div className="text-[10px] text-slate-500">
                         {isAr ? 'المخزن:' : 'Warehouse:'} {l.warehouse}
                       </div>

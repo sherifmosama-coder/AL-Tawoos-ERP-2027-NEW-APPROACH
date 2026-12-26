@@ -27,14 +27,15 @@ import {
   UserCheck
 } from 'lucide-react';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import { useNotification } from '../context/NotificationContext';
 
 const CLASSIFICATION_OPTIONS = [
-  { value: 'raw_materials', labelAr: 'مستودع خامات ومستلزمات إنتاج', labelEn: 'Raw Materials Storage', defaultColor: '#059669' },
-  { value: 'factory_floor', labelAr: 'صالة الإنتاج والتشغيل (WIP)', labelEn: 'Factory Floor (WIP)', defaultColor: '#d97706' },
-  { value: 'finished_goods', labelAr: 'مستودع المنتج التام والتوزيع', labelEn: 'Finished Goods Storage', defaultColor: '#2563eb' },
-  { value: 'quarantine_scrap', labelAr: 'مستودع حجر ومعيب وهالك', labelEn: 'Quarantine & Scrap', defaultColor: '#dc2626' },
-  { value: 'spare_parts', labelAr: 'مستودع قطع الغيار والمهمات', labelEn: 'Spare Parts & Maintenance', defaultColor: '#ea580c' },
+  { value: 'raw_materials', labelAr: 'خامات إنتاج', labelEn: 'Raw Materials', titleAr: 'مستودع خامات ومستلزمات إنتاج', titleEn: 'Raw Materials & Production Supplies Storage', defaultColor: '#059669' },
+  { value: 'factory_floor', labelAr: 'صالة إنتاج', labelEn: 'Factory Floor', titleAr: 'صالة الإنتاج والتشغيل (WIP)', titleEn: 'Factory Floor & Work-In-Progress (WIP)', defaultColor: '#d97706' },
+  { value: 'finished_goods', labelAr: 'منتج تام', labelEn: 'Finished Goods', titleAr: 'مستودع المنتج التام والتوزيع', titleEn: 'Finished Goods & Distribution Storage', defaultColor: '#2563eb' },
+  { value: 'quarantine_scrap', labelAr: 'حجر وهالك', labelEn: 'Quarantine & Scrap', titleAr: 'مستودع حجر ومعيب وهالك', titleEn: 'Quarantine, Defective & Scrap Storage', defaultColor: '#dc2626' },
+  { value: 'spare_parts', labelAr: 'قطع غيار', labelEn: 'Spare Parts', titleAr: 'مستودع قطع الغيار والمهمات', titleEn: 'Spare Parts & Maintenance Supplies', defaultColor: '#ea580c' },
 ];
 
 const PRESET_COLORS = [
@@ -287,9 +288,9 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
           </div>
         </div>
 
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs">
+        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs" title={isAr ? 'صالة الإنتاج والتشغيل (Factory Floor / WIP)' : 'Factory Floor (WIP)'}>
           <div className="text-[11px] text-slate-500 font-bold mb-1">
-            {isAr ? 'صالة الإنتاج (Floor)' : 'Factory Floor'}
+            {isAr ? 'صالة الإنتاج' : 'Factory Floor'}
           </div>
           <div className="text-2xl font-black text-amber-700 font-mono">
             {counts.floor}
@@ -332,7 +333,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
               className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
             >
               <Plus className="h-4 w-4" />
-              <span>{isAr ? 'إضافة مستودع جديد' : 'Add Warehouse'}</span>
+              <span>{isAr ? 'إضافة مستودع' : 'Add Warehouse'}</span>
             </button>
           )}
         </div>
@@ -343,7 +344,8 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
               <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
               <input
                 type="text"
-                placeholder={isAr ? 'بحث بالكود، اسم المستودع، أو أمين العهدة...' : 'Search code, name or custodian...'}
+                placeholder={isAr ? 'بحث بالكود أو الاسم...' : 'Search code or name...'}
+                title={isAr ? 'بحث بالكود، اسم المستودع، أو أمين العهدة' : 'Search by code, warehouse name, or custodian'}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -355,9 +357,9 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
               onChange={(e) => setClassificationFilter(e.target.value)}
               className="px-3 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 font-semibold focus:outline-none cursor-pointer"
             >
-              <option value="all">{isAr ? 'كافة التصنيفات' : 'All Classifications'}</option>
+              <option value="all">{isAr ? 'كل التصنيفات' : 'All Types'}</option>
               {CLASSIFICATION_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
+                <option key={opt.value} value={opt.value} title={isAr ? opt.titleAr : opt.titleEn}>
                   {isAr ? opt.labelAr : opt.labelEn}
                 </option>
               ))}
@@ -371,10 +373,9 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
         <table className="w-full text-start border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-              <th className="p-3 text-start">{isAr ? 'كود المستودع' : 'Code'}</th>
-              <th className="p-3 text-start">{isAr ? 'اسم المستودع' : 'Warehouse Name'}</th>
-              <th className="p-3 text-start">{isAr ? 'التصنيف التشغيلي' : 'Operational Classification'}</th>
-              <th className="p-3 text-start">{isAr ? 'المسؤول / أمين العهدة' : 'Assigned Custodian'}</th>
+              <th className="p-3 text-start">{isAr ? 'المستودع' : 'Warehouse'}</th>
+              <th className="p-3 text-start">{isAr ? 'التصنيف' : 'Classification'}</th>
+              <th className="p-3 text-start">{isAr ? 'أمين العهدة' : 'Custodian'}</th>
               <th className="p-3 text-center">{isAr ? 'الحالة' : 'Status'}</th>
               {isGeneralAdmin && <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>}
             </tr>
@@ -382,37 +383,45 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
           <tbody className="divide-y divide-slate-100">
             {filteredWarehouses.length === 0 ? (
               <tr>
-                <td colSpan={isGeneralAdmin ? 6 : 5} className="p-8 text-center text-slate-400">
-                  {isAr ? 'لا توجد مستودعات مسجلة مطابقة للبحث.' : 'No warehouses found.'}
+                <td colSpan={isGeneralAdmin ? 5 : 4} className="p-8 text-center text-slate-400">
+                  {isAr ? 'لا توجد مستودعات مطابقة' : 'No matching warehouses'}
                 </td>
               </tr>
             ) : (
               filteredWarehouses.map((wh) => {
                 const assignedUser = usersList.find((u) => u.id === wh.responsibleUserId);
                 const classMeta = CLASSIFICATION_OPTIONS.find((c) => c.value === wh.classification) || CLASSIFICATION_OPTIONS[0];
+                const primaryName = isAr ? (wh.nameAr || wh.nameEn || wh.code) : (wh.nameEn || wh.nameAr || wh.code);
+                const secondaryName = isAr ? wh.nameEn : wh.nameAr;
                 return (
                   <tr key={wh.id} className="hover:bg-slate-50/70 transition">
-                    <td className="p-3 font-mono font-bold text-slate-900">
-                      <div className="flex items-center gap-2">
+                    <td className="p-3">
+                      <div className="flex items-start gap-2">
                         <span
-                          className="w-3 h-3 rounded-full shrink-0 border border-white shadow-2xs"
+                          className="w-2.5 h-2.5 rounded-full shrink-0 border border-white shadow-2xs mt-1"
                           style={{ backgroundColor: wh.color || classMeta.defaultColor }}
                         />
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-800">
-                          {wh.code || wh.id}
-                        </span>
+                        <div className="min-w-0">
+                          <div
+                            className="font-bold text-slate-900 leading-tight"
+                            title={secondaryName && secondaryName !== primaryName ? secondaryName : undefined}
+                          >
+                            {primaryName}
+                          </div>
+                          <CopyableCode code={wh.code || wh.id} className="mt-0.5" />
+                        </div>
                       </div>
                     </td>
                     <td className="p-3">
-                      <div className="font-bold text-slate-900">{wh.nameAr}</div>
-                      {wh.nameEn && <div className="text-[11px] text-slate-500 font-medium">{wh.nameEn}</div>}
-                    </td>
-                    <td className="p-3">
-                      <span className="inline-block px-2.5 py-0.5 rounded-full font-bold text-[11px]" style={{
-                        backgroundColor: `${wh.color || classMeta.defaultColor}15`,
-                        color: wh.color || classMeta.defaultColor,
-                        border: `1px solid ${wh.color || classMeta.defaultColor}30`
-                      }}>
+                      <span
+                        title={isAr ? classMeta.titleAr : classMeta.titleEn}
+                        className="inline-block px-2.5 py-0.5 rounded-full font-bold text-[11px]"
+                        style={{
+                          backgroundColor: `${wh.color || classMeta.defaultColor}15`,
+                          color: wh.color || classMeta.defaultColor,
+                          border: `1px solid ${wh.color || classMeta.defaultColor}30`
+                        }}
+                      >
                         {isAr ? classMeta.labelAr : classMeta.labelEn}
                       </span>
                     </td>
@@ -474,7 +483,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <h3 className="font-extrabold text-sm text-slate-900">
-                {editingWhId ? (isAr ? 'تعديل بيانات المستودع' : 'Edit Warehouse') : (isAr ? 'تعريف مستودع جديد' : 'Add New Warehouse')}
+                {editingWhId ? (isAr ? 'تعديل مستودع' : 'Edit Warehouse') : (isAr ? 'مستودع جديد' : 'New Warehouse')}
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -488,7 +497,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'كود المستودع' : 'Warehouse Code'} *
+                    {isAr ? 'الكود' : 'Code'} *
                   </label>
                   <input
                     type="text"
@@ -503,7 +512,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'التصنيف التشغيلي' : 'Classification'} *
+                    {isAr ? 'التصنيف' : 'Classification'} *
                   </label>
                   <select
                     value={formData.classification}
@@ -531,7 +540,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'اسم المستودع (عربي)' : 'Warehouse Name (Arabic)'} *
+                  {isAr ? 'الاسم (عربي)' : 'Name (AR)'} *
                 </label>
                 <input
                   type="text"
@@ -545,7 +554,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'اسم المستودع (إنجليزي)' : 'Warehouse Name (English)'}
+                  {isAr ? 'الاسم (إنجليزي)' : 'Name (EN)'}
                 </label>
                 <input
                   type="text"
@@ -558,14 +567,14 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'أمين العهدة المسؤول' : 'Assigned Custodian'}
+                  {isAr ? 'أمين العهدة' : 'Custodian'}
                 </label>
                 <select
                   value={formData.responsibleUserId}
                   onChange={(e) => setFormData({ ...formData, responsibleUserId: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium cursor-pointer"
                 >
-                  <option value="">{isAr ? '-- غير محدد --' : '-- Unassigned --'}</option>
+                  <option value="">{isAr ? 'غير محدد' : 'Unassigned'}</option>
                   {usersList.map((u) => (
                     <option key={u.id} value={u.id}>
                       {isAr ? u.nameAr || u.name : u.name || u.nameAr} ({u.email || u.id})
@@ -574,30 +583,28 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
                 </select>
               </div>
 
-              {/* Color Presets */}
-              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-amber-200 bg-amber-50/70 cursor-pointer">
+              {/* Exclude from balance */}
+              <label
+                className="flex items-center gap-2.5 p-3 rounded-xl border border-amber-200 bg-amber-50/70 cursor-pointer"
+                title={isAr
+                  ? 'استبعاد من الرصيد الكلي للشركة وتنبيهات حد الطلب — للمخازن التي تحتوي على خامات تالفة أو مرتجعة للمورد أو غير صالحة للاستخدام.'
+                  : 'Exclude from company-wide usable balance & low-stock alerts — use for warehouses holding unusable, abandoned, or pending-return-to-supplier stock.'}
+              >
                 <input
                   type="checkbox"
                   checked={Boolean(formData.excludeFromCompanyBalance) || formData.classification === 'quarantine_scrap'}
                   disabled={formData.classification === 'quarantine_scrap'}
                   onChange={(e) => setFormData({ ...formData, excludeFromCompanyBalance: e.target.checked })}
-                  className="mt-0.5 rounded border-amber-300 text-amber-600 focus:ring-amber-500"
+                  className="rounded border-amber-300 text-amber-600 focus:ring-amber-500"
                 />
-                <div className="space-y-0.5">
-                  <span className="block font-extrabold text-amber-950">
-                    {isAr ? 'استبعاد من الرصيد الكلي للشركة وتنبيهات حد الطلب' : 'Exclude from company-wide usable balance & low-stock alerts'}
-                  </span>
-                  <span className="block text-[11px] font-medium text-amber-800">
-                    {isAr
-                      ? 'للمخازن التي تحتوي على خامات تالفة أو مرتجعة للمورد أو غير صالحة للاستخدام.'
-                      : 'Use for warehouses holding unusable, abandoned, or pending-return-to-supplier stock.'}
-                  </span>
-                </div>
+                <span className="font-extrabold text-amber-950">
+                  {isAr ? 'استبعاد من الرصيد' : 'Exclude from Balance'}
+                </span>
               </label>
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1.5">
-                  {isAr ? 'لون المستودع والتمييز البصري' : 'Warehouse Color Identifier'}
+                  {isAr ? 'لون المستودع' : 'Color'}
                 </label>
                 <div className="flex items-center gap-2 flex-wrap">
                   {PRESET_COLORS.map((hex) => (
@@ -623,8 +630,12 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
                   onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
                   className="accent-emerald-600 rounded h-4 w-4"
                 />
-                <label htmlFor="whIsActive" className="font-bold text-slate-700 cursor-pointer">
-                  {isAr ? 'المستودع متاح ونشط للتشغيل والحركات المخزنية' : 'Warehouse is active for stock movements'}
+                <label
+                  htmlFor="whIsActive"
+                  className="font-bold text-slate-700 cursor-pointer"
+                  title={isAr ? 'المستودع متاح ونشط للتشغيل والحركات المخزنية' : 'Warehouse is active for stock movements'}
+                >
+                  {isAr ? 'نشط للتشغيل' : 'Active'}
                 </label>
               </div>
 
@@ -641,7 +652,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
                   disabled={isSaving}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition shadow-xs disabled:opacity-50"
                 >
-                  {isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ البيانات' : 'Save')}
+                  {isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ' : 'Save')}
                 </button>
               </div>
             </form>

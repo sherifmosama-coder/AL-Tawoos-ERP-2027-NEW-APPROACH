@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import PeacockLoader from './PeacockLoader';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
@@ -656,8 +657,8 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
               <strong className="text-slate-800">{segments.length}</strong>
             </span>
             <span className="text-slate-300">•</span>
-            <span>
-              {isAr ? 'العملاء المصنفين:' : 'Clients:'}{' '}
+            <span title={isAr ? 'إجمالي العملاء المصنفين' : 'Total assigned clients'}>
+              {isAr ? 'العملاء:' : 'Clients:'}{' '}
               <strong className="text-purple-600 font-black">{clients.length}</strong>
             </span>
           </div>
@@ -676,22 +677,24 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
               <button
                 onClick={handleSeedDefaultSegments}
                 disabled={isSeeding}
+                title={isAr ? 'تثبيت التصنيفات والقطاعات الافتراضية للعملاء' : 'Install default client segments'}
                 className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-md hover:from-purple-700 hover:to-indigo-700 transition cursor-pointer"
               >
                 <Sparkles className="w-4 h-4" />
                 {isSeeding
                   ? (isAr ? 'جاري التثبيت...' : 'Seeding...')
-                  : (isAr ? 'تثبيت التصنيفات الافتراضية' : 'Install Default Segments')}
+                  : (isAr ? 'تثبيت الافتراضيات' : 'Seed Defaults')}
               </button>
             )}
 
             {canCreate && (
               <button
                 onClick={handleOpenCreateModal}
+                title={isAr ? 'إضافة تصنيف عميل جديد' : 'Add a new client segment'}
                 className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>{isAr ? 'إضافة تصنيف جديد' : 'New Segment'}</span>
+              <span>{isAr ? 'تصنيف جديد' : 'New Segment'}</span>
               </button>
           )}
         </div>
@@ -705,7 +708,8 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={isAr ? 'بحث في أسماء التصنيفات...' : 'Search segment names...'}
+                title={isAr ? 'بحث في أسماء ووصف التصنيفات' : 'Search segment names and descriptions'}
+                placeholder={isAr ? 'بحث التصنيفات...' : 'Search segments...'}
                 className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -716,24 +720,32 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
       {/* Cards Grid */}
       {loading ? (
         <div className="p-14 text-center bg-white rounded-2xl border border-slate-200">
-          <PeacockLoader size="md" text={isAr ? 'جاري تحميل التصنيفات...' : 'Loading segments...'} />
+          <PeacockLoader size="md" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
         </div>
       ) : filteredSegments.length === 0 ? (
         <div className="bg-white rounded-2xl p-12 text-center border border-slate-200 space-y-4">
           <Layers className="w-12 h-12 text-slate-300 mx-auto" />
-          <p className="text-slate-500 font-bold">
+          <p
+            className="text-slate-500 font-bold"
+            title={
+              segments.length === 0
+                ? (isAr ? 'لا توجد تصنيفات مسجلة بعد. يمكنك إضافة تصنيف أو تثبيت الافتراضيات بنقرة واحدة.' : 'No segments registered yet. Add a segment or install defaults in one click.')
+                : (isAr ? 'لا توجد نتائج مطابقة لبحثك' : 'No matching segments found')
+            }
+          >
             {segments.length === 0
-              ? (isAr ? 'لا توجد تصنيفات مسجلة بعد. يمكنك إضافة تصنيف أو تثبيت الافتراضيات بنقرة واحدة.' : 'No segments registered yet.')
-              : (isAr ? 'لا توجد نتائج مطابقة لبحثك' : 'No matching segments found')}
+              ? (isAr ? 'لا توجد تصنيفات' : 'No segments yet')
+              : (isAr ? 'لا توجد نتائج' : 'No results found')}
           </p>
           {segments.length === 0 && (
             <button
               onClick={handleSeedDefaultSegments}
               disabled={isSeeding}
+              title={isAr ? 'تثبيت التصنيفات الافتراضية الآن' : 'Seed default client segments now'}
               className="inline-flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-bold hover:bg-purple-700 transition"
             >
               <Sparkles className="w-4 h-4" />
-              {isAr ? 'تثبيت التصنيفات الافتراضية الآن' : 'Seed Default Segments'}
+              {isAr ? 'تثبيت الافتراضيات' : 'Seed Defaults'}
             </button>
           )}
         </div>
@@ -763,20 +775,24 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                       >
                         <IconComponent className="w-6 h-6" />
                       </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-black text-slate-800 text-base">
-                            {seg.nameAr}
-                          </h3>
-                          <span className="text-[11px] font-mono font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
+                      <div className="min-w-0">
+                        <h3 className="font-black text-slate-800 text-base truncate">
+                          {isAr ? seg.nameAr : (seg.nameEn || seg.nameAr)}
+                        </h3>
+                        <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                          <CopyableCode code={seg.id} />
+                          <span
+                            className="text-[10px] font-mono font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded"
+                            title={isAr ? 'ترتيب العرض' : 'Display Order'}
+                          >
                             #{seg.displayOrder}
                           </span>
+                          {(isAr ? seg.nameEn : (seg.nameAr && seg.nameEn)) && (
+                            <span className="text-[11px] text-slate-400 font-semibold truncate">
+                              {isAr ? seg.nameEn : seg.nameAr}
+                            </span>
+                          )}
                         </div>
-                        {seg.nameEn && (
-                          <p className="text-xs text-slate-400 font-semibold mt-0.5">
-                            {seg.nameEn}
-                          </p>
-                        )}
                       </div>
                     </div>
 
@@ -787,7 +803,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                         items={[
                           {
                             key: 'edit',
-                            label: isAr ? 'تعديل التصنيف' : 'Edit Segment',
+                            label: isAr ? 'تعديل' : 'Edit',
                             icon: Edit3,
                             tone: 'info',
                             hidden: !canEdit,
@@ -795,7 +811,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                           },
                           {
                             key: 'delete',
-                            label: isAr ? 'حذف التصنيف' : 'Delete Segment',
+                            label: isAr ? 'حذف' : 'Delete',
                             icon: Trash2,
                             tone: 'danger',
                             dividerBefore: true,
@@ -815,8 +831,11 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs mt-2">
-                  <span className="text-slate-400 font-medium">
-                    {isAr ? 'العملاء المسجلين' : 'Assigned Clients'}:
+                  <span
+                    className="text-slate-400 font-medium"
+                    title={isAr ? 'عدد العملاء المسجلين تحت هذا التصنيف' : 'Number of clients assigned to this segment'}
+                  >
+                    {isAr ? 'العملاء' : 'Clients'}:
                   </span>
                   <span
                     className="font-black px-2.5 py-1 rounded-full text-xs shadow-sm"
@@ -847,14 +866,17 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                   {React.createElement(SEGMENT_ICON_MAP[formData.icon] || Layers, { className: 'w-5 h-5' })}
                 </div>
                 <div>
-                  <h3 className="font-black text-base">
+                  <h3
+                    className="font-black text-base"
+                    title={isAr ? 'تحديد الاسم التجاري، الرمز اللوني، والأيقونة' : 'Define segment title, brand color, and icon'}
+                  >
                     {editingSegment
-                      ? (isAr ? 'تعديل تصنيف عميل' : 'Edit Client Segment')
-                      : (isAr ? 'إضافة تصنيف عميل جديد' : 'New Client Segment')}
+                      ? (isAr ? 'تعديل التصنيف' : 'Edit Segment')
+                      : (isAr ? 'تصنيف جديد' : 'New Segment')}
                   </h3>
-                  <p className="text-xs text-slate-300">
-                    {isAr ? 'تحديد الاسم التجاري، الرمز اللوني، والأيقونة' : 'Define segment title, brand color, and icon'}
-                  </p>
+                  {formData.id && (
+                    <CopyableCode code={formData.id} className="text-slate-300 hover:text-white" />
+                  )}
                 </div>
               </div>
               <button
@@ -877,7 +899,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAr ? 'اسم التصنيف (عربي) *' : 'Segment Name (Ar) *'}
+                    {isAr ? 'الاسم (عربي) *' : 'Name (Arabic) *'}
                   </label>
                   <input
                     type="text"
@@ -891,7 +913,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAr ? 'اسم التصنيف (إنجليزي)' : 'Segment Name (En)'}
+                    {isAr ? 'الاسم (إنجليزي)' : 'Name (English)'}
                   </label>
                   <input
                     type="text"
@@ -921,8 +943,11 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAr ? 'الرمز اللوني المختار' : 'Selected Color Hex'}
+                  <label
+                    className="block text-xs font-bold text-slate-700 mb-1"
+                    title={isAr ? 'الرمز اللوني المختار (Hex)' : 'Selected color hex code'}
+                  >
+                    {isAr ? 'اللون' : 'Color'}
                   </label>
                   <div className="flex items-center gap-2">
                     {/* Custom Picker Swatch Button */}
@@ -961,9 +986,12 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                 {/* 1. Hue Spectrum Slider */}
                 <div>
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1.5">
-                    <span className="flex items-center gap-1.5">
+                    <span
+                      className="flex items-center gap-1.5"
+                      title={isAr ? 'طيف تدرج الألوان المتصل (Hue)' : 'Continuous hue color spectrum slider'}
+                    >
                       <Palette className="w-3.5 h-3.5 text-purple-600" />
-                      {isAr ? 'طيف تدرج الألوان المتصل (Hue)' : 'Hue Color Spectrum'}
+                      {isAr ? 'طيف الألوان' : 'Hue Spectrum'}
                     </span>
                     <span className="font-mono text-slate-400 text-[10px]">{formData.color}</span>
                   </div>
@@ -988,7 +1016,9 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                 {/* 2. Shades of Selected Color */}
                 <div>
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1">
-                    <span>{isAr ? 'درجات اللون المختار (فاتح إلى داكن)' : 'Shades of Selected Color'}</span>
+                    <span title={isAr ? 'درجات اللون المختار من الفاتح إلى الداكن' : 'Shades of selected color from light to dark'}>
+                      {isAr ? 'درجات اللون' : 'Color Shades'}
+                    </span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     {colorShades.map((shade, idx) => {
@@ -1013,8 +1043,11 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
 
                 {/* 3. Themed Palette Presets */}
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-bold text-slate-600">
-                    {isAr ? 'مجموعات ألوان الأعمال المقترحة' : 'Curated Business Palettes'}
+                  <div
+                    className="text-[11px] font-bold text-slate-600"
+                    title={isAr ? 'مجموعات ألوان الأعمال المقترحة' : 'Curated business color palettes'}
+                  >
+                    {isAr ? 'لوحات مقترحة' : 'Color Palettes'}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {SEGMENT_COLOR_GROUPS.map((group) => (
@@ -1050,8 +1083,11 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
 
                 {/* 4. Live Badge Preview */}
                 <div className="bg-white p-2.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-slate-500">
-                    {isAr ? 'معاينة مظهر الشارة:' : 'Badge Live Preview:'}
+                  <span
+                    className="text-[11px] font-bold text-slate-500"
+                    title={isAr ? 'معاينة مظهر الشارة الحية' : 'Live badge preview'}
+                  >
+                    {isAr ? 'معاينة:' : 'Preview:'}
                   </span>
                   <div className="flex items-center gap-2">
                     <span
@@ -1081,7 +1117,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="block text-xs font-bold text-slate-700">
-                    {isAr ? 'أيقونة التصنيف' : 'Segment Icon'}:{' '}
+                    {isAr ? 'الأيقونة' : 'Icon'}:{' '}
                     <span className="text-purple-600 font-black">
                       {isAr
                         ? (SEGMENT_ICONS_METADATA.find((m) => m.key === formData.icon)?.labelAr || formData.icon)
@@ -1158,14 +1194,17 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
 
               {/* Description */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {isAr ? 'وصف تفصيلي / ملاحظات' : 'Description / Notes'}
+                <label
+                  className="block text-xs font-bold text-slate-700 mb-1"
+                  title={isAr ? 'وصف تفصيلي أو ملاحظات تعريفية بهذا القطاع' : 'Segment definition and scope notes'}
+                >
+                  {isAr ? 'الوصف' : 'Description'}
                 </label>
                 <textarea
                   rows={2}
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder={isAr ? 'ملاحظات تعريفية بهذا القطاع...' : 'Segment definition and scope...'}
+                  placeholder={isAr ? 'ملاحظات تعريفية...' : 'Segment notes...'}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
                 />
               </div>
@@ -1199,12 +1238,19 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
               <AlertTriangle className="w-6 h-6" />
             </div>
             <h3 className="font-black text-slate-800 text-base">
-              {isAr ? 'تأكيد حذف التصنيف' : 'Confirm Segment Deletion'}
+              {isAr ? 'حذف التصنيف' : 'Delete Segment'}
             </h3>
-            <p className="text-xs text-slate-500 leading-relaxed">
+            <p
+              className="text-xs text-slate-500 leading-relaxed"
+              title={
+                isAr
+                  ? `هل أنت متأكد من رغبتك في حذف التصنيف "${deleteConfirmSegment.nameAr}"؟`
+                  : `Are you sure you want to delete segment "${deleteConfirmSegment.nameEn || deleteConfirmSegment.nameAr}"?`
+              }
+            >
               {isAr
-                ? `هل أنت متأكد من رغبتك في حذف التصنيف "${deleteConfirmSegment.nameAr}"؟`
-                : `Are you sure you want to delete segment "${deleteConfirmSegment.nameAr}"?`}
+                ? `حذف "${deleteConfirmSegment.nameAr}"؟`
+                : `Delete "${deleteConfirmSegment.nameEn || deleteConfirmSegment.nameAr}"?`}
             </p>
             <div className="flex items-center justify-center gap-2 pt-2">
               <button
@@ -1217,7 +1263,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                 onClick={() => handleDeleteSegment(deleteConfirmSegment)}
                 className="px-4 py-2 bg-rose-600 text-white rounded-xl text-sm font-bold shadow-md hover:bg-rose-700 transition"
               >
-                {isAr ? 'تأكيد الحذف' : 'Delete'}
+                {isAr ? 'حذف' : 'Delete'}
               </button>
             </div>
           </div>

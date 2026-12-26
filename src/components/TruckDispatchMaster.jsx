@@ -33,6 +33,7 @@ import {
 import { db, functions } from '../firebase.js';
 import { httpsCallable } from 'firebase/functions';
 import PeacockLoader from './PeacockLoader.jsx';
+import CopyableCode from './CopyableCode';
 import FolderTabs from './FolderTabs.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
 import SalesOrderAuditModal from './SalesOrderAuditModal.jsx';
@@ -192,7 +193,7 @@ export default function TruckDispatchMaster({
       });
       showToast(
         decision === 'approve'
-          ? (isAr ? 'تمت موافقة المسؤول العام وتنفيذ الصرف بنجاح ✓' : 'General Admin approved & confirmed dispatch ✓')
+          ? (isAr ? 'تمت موافقة المسؤول العام وتنفيذ الصرف بنجاح' : 'General Admin approved & confirmed dispatch')
           : (isAr ? 'تم رفض طلب الاستثناء.' : 'Exception request rejected.')
       );
     } catch (err) {
@@ -1225,16 +1226,22 @@ export default function TruckDispatchMaster({
           <span className="text-xl font-black font-mono text-amber-900">{kpis.readyToLoad}</span>
         </div>
 
-        <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3 shadow-2xs">
+        <div
+          className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3 shadow-2xs"
+          title={isAr ? 'رحلات تم إصدار إذن الصرف لها من مخزن التام' : 'Trips with confirmed dispatch document from FG warehouse'}
+        >
           <span className="text-[11px] font-bold text-emerald-800 block">
-            {isAr ? 'إذن الصرف ✓' : 'Dispatch Doc ✓'}
+            {isAr ? 'إذن الصرف' : 'Dispatched'}
           </span>
           <span className="text-xl font-black font-mono text-emerald-900">{kpis.whLoaded}</span>
         </div>
 
-        <div className="bg-teal-50/70 border border-teal-200 rounded-2xl p-3 shadow-2xs">
+        <div
+          className="bg-teal-50/70 border border-teal-200 rounded-2xl p-3 shadow-2xs"
+          title={isAr ? 'إجمالي الكراتين الزائدة خارج المخزن في رحلات لم تُسَوَّ بعد' : 'Total extra cartons out on the road in unreconciled trips'}
+        >
           <span className="text-[11px] font-bold text-teal-800 block">
-            {isAr ? 'زيادات رحلات بالخارج' : 'Extras Out on Road'}
+            {isAr ? 'زيادات خارجية' : 'Road Extras'}
           </span>
           <span className="text-xl font-black font-mono text-teal-900">
             {fmtCtn(kpis.totalExtrasOut)} <span className="text-xs font-sans font-bold">{isAr ? 'كرتونة' : 'ctn'}</span>
@@ -1245,9 +1252,10 @@ export default function TruckDispatchMaster({
           className={`rounded-2xl p-3 border shadow-2xs ${
             kpis.pendingReturns > 0 ? 'bg-rose-50/80 border-rose-200' : 'bg-white border-slate-200'
           }`}
+          title={isAr ? 'رحلات بانتظار تأكيد استلام المخزن أو مطابقة المحاسبة للمرتجعات' : 'Trips awaiting warehouse return receipt or accounting reconciliation'}
         >
           <span className={`text-[11px] font-bold block ${kpis.pendingReturns > 0 ? 'text-rose-800' : 'text-slate-400'}`}>
-            {isAr ? 'بانتظار تسوية / تأكيد مرتجع' : 'Pending Return Handshake'}
+            {isAr ? 'مرتجعات معلقة' : 'Pending Returns'}
           </span>
           <span className={`text-xl font-black font-mono ${kpis.pendingReturns > 0 ? 'text-rose-800' : 'text-slate-900'}`}>
             {kpis.pendingReturns}
@@ -1282,6 +1290,7 @@ export default function TruckDispatchMaster({
                       setDateFilter('today');
                       setStatusFilter('all');
                     }}
+                    title={isAr ? 'إعادة ضبط البحث والفلاتر' : 'Reset search and filters'}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
@@ -1328,7 +1337,7 @@ export default function TruckDispatchMaster({
                     type="text"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder={isAr ? 'بحث برقم الرحلة، الشاحنة، السائق أو العميل...' : 'Search Trip #, truck, driver or client...'}
+                    placeholder={isAr ? 'بحث بالرحلة، الشاحنة، السائق، العميل...' : 'Search trip, truck, driver, client...'}
                     className="w-full ps-9 pe-3 py-1.5 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-blue-600 outline-none"
                   />
                 </div>
@@ -1338,6 +1347,7 @@ export default function TruckDispatchMaster({
                   <button
                     type="button"
                     onClick={() => setDateFilter('today')}
+                    title={isAr ? 'عرض رحلات اليوم فقط' : "Show today's trips only"}
                     className={`px-3 py-1 rounded-lg transition cursor-pointer ${
                       dateFilter === 'today' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
@@ -1347,15 +1357,17 @@ export default function TruckDispatchMaster({
                   <button
                     type="button"
                     onClick={() => setDateFilter('all')}
+                    title={isAr ? 'عرض جميع الرحلات مرتبة من الأحدث' : 'Show all trips sorted most recent first'}
                     className={`px-3 py-1 rounded-lg transition cursor-pointer ${
                       dateFilter === 'all' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {isAr ? 'الأحدث أولاً (الكل)' : 'Most Recent (All)'}
+                    {isAr ? 'الكل' : 'All'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setDateFilter('custom')}
+                    title={isAr ? 'تصفية بتاريخ محدد' : 'Filter by a specific date'}
                     className={`px-3 py-1 rounded-lg transition cursor-pointer ${
                       dateFilter === 'custom' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
@@ -1379,14 +1391,14 @@ export default function TruckDispatchMaster({
                   onChange={(e) => setStatusFilter(e.target.value)}
                   className="text-xs font-bold border border-slate-300 rounded-xl px-3 py-1.5 bg-white outline-none focus:border-blue-600"
                 >
-                  <option value="all">{isAr ? 'كل الحالات' : 'All Fulfillment Statuses'}</option>
+                  <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
                   <option value="not_yet">{isAr ? 'قيد الانتظار' : 'Pending'}</option>
                   <option value="prepare">{isAr ? 'جاري التجهيز' : 'Preparing'}</option>
-                  <option value="shipped">{isAr ? 'جاري التوصيل' : 'Out for Delivery'}</option>
+                  <option value="shipped">{isAr ? 'جاري التوصيل' : 'In Transit'}</option>
                   <option value="delivered">{isAr ? 'تم التسليم' : 'Delivered'}</option>
                   <option value="paid">{isAr ? 'مدفوع' : 'Paid'}</option>
-                  <option value="return_needed">{isAr ? 'يتطلب تأكيد / مطابقة مرتجع' : 'Return Inspection Needed'}</option>
-                  <option value="discrepancy">{isAr ? 'فرق مرتجعات ⚠️' : 'Return Variance ⚠️'}</option>
+                  <option value="return_needed">{isAr ? 'مرتجع معلق' : 'Return Needed'}</option>
+                  <option value="discrepancy">{isAr ? 'فرق مرتجعات' : 'Return Variance'}</option>
                 </select>
               </div>
             )}
@@ -1407,9 +1419,10 @@ export default function TruckDispatchMaster({
             <button
               type="button"
               onClick={() => setDateFilter('all')}
+              title={isAr ? 'عرض أحدث الرحلات المسجلة' : 'Show most recent recorded trips'}
               className="mt-2 px-4 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition cursor-pointer"
             >
-              {isAr ? `عرض أحدث الرحلات (${allTrips.length})` : `Show Most Recent Trips (${allTrips.length})`}
+              {isAr ? `عرض الكل (${allTrips.length})` : `Show All (${allTrips.length})`}
             </button>
           )}
         </div>
@@ -1442,99 +1455,155 @@ export default function TruckDispatchMaster({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   {/* Left Identity & Dual Gate Badges */}
                   <div className="space-y-1.5 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-baseline gap-1 px-2.5 py-1 rounded-xl bg-slate-900 text-white shadow-2xs">
-                        <span className="text-[10px] font-normal text-slate-300 leading-none">
-                          {isAr ? 'تحميل#' : 'Trip#'}
-                        </span>
-                        <span className="font-mono text-base font-black leading-none">
-                          {trip.loadingOrderNumber}
-                        </span>
-                      </span>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-mono font-bold text-slate-700">
-                        <Calendar className="w-3 h-3 text-slate-500" />
-                        {trip.loadingDate}
-                      </span>
-
-                      {/* Synced Fulfillment Status Badge (SSOT across Sales Orders, Loading Plan & Truck Dispatch) */}
-                      {isDisabledPending ? (
-                        <span
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-slate-200 text-slate-700 text-[11px] font-extrabold"
-                          title={isAr ? 'مغلق لحين بدء التجهيز من خطة التحميل' : 'Locked until moved to Preparing in Loading Plan'}
-                        >
-                          <Clock className="w-3 h-3" />
-                          {isAr ? 'قيد الانتظار' : 'Pending'}
-                        </span>
-                      ) : trip.allPaid ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-indigo-100 text-indigo-900 border border-indigo-300 text-[11px] font-black">
-                          <CheckCircle2 className="w-3 h-3" />
-                          {isAr ? 'مدفوع' : 'Paid'}
-                        </span>
-                      ) : trip.allDelivered ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-black">
-                          <CheckCircle2 className="w-3 h-3" />
-                          {isAr ? 'تم التسليم' : 'Delivered'}
-                        </span>
-                      ) : trip.allDispatchedOut ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-sky-100 text-sky-900 border border-sky-300 text-[11px] font-black">
-                          <Truck className="w-3 h-3" />
-                          {isAr ? 'جاري التوصيل' : 'Out for Delivery'}
-                        </span>
-                      ) : (
-                        <>
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-black">
-                            <Boxes className="w-3 h-3" />
-                            {isAr ? 'جاري التجهيز' : 'Preparing'}
+                    <div className="flex flex-wrap items-start gap-2.5">
+                      {/* First-Column Hierarchy: Date / Vehicle bold on top, CopyableCode subtle below */}
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="inline-flex items-center gap-1.5 text-sm font-black text-slate-900"
+                            title={
+                              trip.plateNumber
+                                ? `${trip.vehicleDisplayName} • ${isAr ? 'رقم اللوحة:' : 'Plate #:'} ${trip.plateNumber}`
+                                : trip.vehicleDisplayName
+                            }
+                          >
+                            <Truck className="w-4 h-4 text-teal-600 rtl:-scale-x-100 shrink-0" />
+                            <span className="truncate">{trip.vehicleDisplayName}</span>
                           </span>
-                          {trip.isWarehouseConfirmed && (
-                            <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-100 text-teal-900 border border-teal-300 text-[11px] font-black"
-                              title={isAr ? 'تم إصدار إذن الصرف من مخزن التام' : 'Dispatch document generated'}
-                            >
-                              <PackageCheck className="w-3 h-3" />
-                              {isAr ? 'إذن الصرف ✓' : 'Dispatch Doc ✓'}
-                            </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-mono font-bold text-slate-700">
+                            <Calendar className="w-3 h-3 text-slate-500" />
+                            {trip.loadingDate}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                          <CopyableCode
+                            code={`LO-${trip.loadingOrderNumber}`}
+                            prefix={isAr ? 'تحميل:' : 'Trip:'}
+                            title={isAr ? `نسخ رقم التحميل #${trip.loadingOrderNumber}` : `Copy trip #${trip.loadingOrderNumber}`}
+                          />
+                          {trip.plateNumber && (
+                            <CopyableCode
+                              code={trip.plateNumber}
+                              prefix={isAr ? 'لوحة:' : 'Plate:'}
+                              title={isAr ? `نسخ رقم اللوحة (${trip.plateNumber})` : `Copy plate # (${trip.plateNumber})`}
+                            />
                           )}
-                        </>
-                      )}
+                          {dDoc?.latestDispatchDocNumber && (
+                            <CopyableCode
+                              code={dDoc.latestDispatchDocNumber}
+                              prefix={isAr ? 'صرف:' : 'Doc:'}
+                              title={isAr ? `نسخ رقم إذن الصرف (${dDoc.latestDispatchDocNumber})` : `Copy dispatch doc (${dDoc.latestDispatchDocNumber})`}
+                            />
+                          )}
+                          {dDoc?.latestReturnDocNumber && (
+                            <CopyableCode
+                              code={dDoc.latestReturnDocNumber}
+                              prefix={isAr ? 'مرتجع:' : 'Ret:'}
+                              title={isAr ? `نسخ رقم إذن المرتجع (${dDoc.latestReturnDocNumber})` : `Copy return doc (${dDoc.latestReturnDocNumber})`}
+                            />
+                          )}
+                        </div>
+                      </div>
 
-                      {/* Companion Return Handshake & Discrepancy Alert Chips */}
-                      {trip.returnHandshakeStatus === 'reconciled' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-[11px] font-black">
-                          <CheckCircle2 className="w-3 h-3" />
-                          {isAr ? 'مرتجع مطابق ✓' : 'Return Reconciled ✓'}
-                        </span>
-                      )}
-                      {hasRetDisc && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-400 text-[11px] font-black animate-pulse">
-                          <AlertTriangle className="w-3 h-3 text-rose-600" />
-                          {isAr
-                            ? `⚠️ فرق مرتجع (${trip.returnDiscrepancy.netVariance > 0 ? '+' : ''}${trip.returnDiscrepancy.netVariance} كرتونة)`
-                            : `⚠️ Return Variance (${trip.returnDiscrepancy.netVariance > 0 ? '+' : ''}${trip.returnDiscrepancy.netVariance} ctn)`}
-                        </span>
-                      )}
-                      {trip.returnHandshakeStatus === 'pending_accounting_confirm' && !hasRetDisc && (
-                        <span className="px-2 py-0.5 rounded-lg bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black animate-pulse">
-                          {isAr ? 'تم استلام المخزن — بانتظار تأكيد المحاسبة' : 'WH Received — Pending Acct Align'}
-                        </span>
-                      )}
-                      {trip.returnHandshakeStatus === 'pending_wh_confirm' && !hasRetDisc && (
-                        <span className="px-2 py-0.5 rounded-lg bg-sky-100 text-sky-900 border border-sky-300 text-[10px] font-black animate-pulse">
-                          {isAr ? 'بانتظار تأكيد استلام المخزن' : 'Pending WH Receipt Confirm'}
-                        </span>
-                      )}
-                      {trip.returnDiscrepancy?.hasOpenSettlementTask && (
-                        <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black">
-                          {isAr
-                            ? `مهمة تسوية أوامر (${trip.returnDiscrepancy.openSettlementTasks.length})`
-                            : `Order Task Open (${trip.returnDiscrepancy.openSettlementTasks.length})`}
-                        </span>
-                      )}
-                      {dDoc?.stockReturnDate && (Boolean(dDoc?.whReturnConfirmedAt) || trip.returnHandshakeStatus === 'reconciled') && dDoc.stockReturnDate > todayStr && (
-                        <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-mono font-bold">
-                          {isAr ? `يُضاف للمخزن: ${dDoc.stockReturnDate}` : `Deferred to: ${dDoc.stockReturnDate}`}
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {/* Synced Fulfillment Status Badge (SSOT across Sales Orders, Loading Plan & Truck Dispatch) */}
+                        {isDisabledPending ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-slate-200 text-slate-700 text-[11px] font-extrabold"
+                            title={isAr ? 'مغلق لحين بدء التجهيز من خطة التحميل' : 'Locked until moved to Preparing in Loading Plan'}
+                          >
+                            <Clock className="w-3 h-3" />
+                            {isAr ? 'قيد الانتظار' : 'Pending'}
+                          </span>
+                        ) : trip.allPaid ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-indigo-100 text-indigo-900 border border-indigo-300 text-[11px] font-black">
+                            <CheckCircle2 className="w-3 h-3" />
+                            {isAr ? 'مدفوع' : 'Paid'}
+                          </span>
+                        ) : trip.allDelivered ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-black">
+                            <CheckCircle2 className="w-3 h-3" />
+                            {isAr ? 'تم التسليم' : 'Delivered'}
+                          </span>
+                        ) : trip.allDispatchedOut ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-sky-100 text-sky-900 border border-sky-300 text-[11px] font-black">
+                            <Truck className="w-3 h-3" />
+                            {isAr ? 'جاري التوصيل' : 'In Transit'}
+                          </span>
+                        ) : (
+                          <>
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-black">
+                              <Boxes className="w-3 h-3" />
+                              {isAr ? 'جاري التجهيز' : 'Preparing'}
+                            </span>
+                            {trip.isWarehouseConfirmed && (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-100 text-teal-900 border border-teal-300 text-[11px] font-black"
+                                title={isAr ? 'تم إصدار إذن الصرف من مخزن التام' : 'Dispatch document generated'}
+                              >
+                                <PackageCheck className="w-3 h-3" />
+                                {isAr ? 'إذن الصرف' : 'Dispatched'}
+                              </span>
+                            )}
+                          </>
+                        )}
+
+                        {/* Companion Return Handshake & Discrepancy Alert Chips */}
+                        {trip.returnHandshakeStatus === 'reconciled' && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-[11px] font-black"
+                            title={isAr ? 'تمت مطابقة وإقفال مرتجعات الرحلة بتأكيد المخزن والمحاسبة' : 'Returns verified and closed by warehouse and accounting'}
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            {isAr ? 'مرتجع مطابق' : 'Return Matched'}
+                          </span>
+                        )}
+                        {hasRetDisc && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-400 text-[11px] font-black animate-pulse"
+                            title={isAr ? 'فرق بين المرتجع المتوقع والمستلم بالكرتونة' : 'Variance between expected and received return cartons'}
+                          >
+                            <AlertTriangle className="w-3 h-3 text-rose-600" />
+                            {isAr
+                              ? `فرق مرتجع (${trip.returnDiscrepancy.netVariance > 0 ? '+' : ''}${trip.returnDiscrepancy.netVariance})`
+                              : `Variance (${trip.returnDiscrepancy.netVariance > 0 ? '+' : ''}${trip.returnDiscrepancy.netVariance})`}
+                          </span>
+                        )}
+                        {trip.returnHandshakeStatus === 'pending_accounting_confirm' && !hasRetDisc && (
+                          <span
+                            className="px-2 py-0.5 rounded-lg bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black animate-pulse"
+                            title={isAr ? 'تم استلام المخزن الفعلي وبانتظار تأكيد ومطابقة المحاسبة' : 'Warehouse received returns; awaiting accounting confirmation'}
+                          >
+                            {isAr ? 'بانتظار المحاسبة' : 'Pending Acct'}
+                          </span>
+                        )}
+                        {trip.returnHandshakeStatus === 'pending_wh_confirm' && !hasRetDisc && (
+                          <span
+                            className="px-2 py-0.5 rounded-lg bg-sky-100 text-sky-900 border border-sky-300 text-[10px] font-black animate-pulse"
+                            title={isAr ? 'تم تسجيل المرتجع المتوقع وبانتظار تأكيد استلام أمين المخزن' : 'Expected return logged; awaiting warehouse receipt confirmation'}
+                          >
+                            {isAr ? 'بانتظار المخزن' : 'Pending WH'}
+                          </span>
+                        )}
+                        {trip.returnDiscrepancy?.hasOpenSettlementTask && (
+                          <span
+                            className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black"
+                            title={isAr ? 'مهمة تسوية أوامر بيع مفتوحة مرتبطة بهذه الرحلة' : 'Open sales order settlement task linked to this trip'}
+                          >
+                            {isAr
+                              ? `مهمة تسوية (${trip.returnDiscrepancy.openSettlementTasks.length})`
+                              : `Settlement (${trip.returnDiscrepancy.openSettlementTasks.length})`}
+                          </span>
+                        )}
+                        {dDoc?.stockReturnDate && (Boolean(dDoc?.whReturnConfirmedAt) || trip.returnHandshakeStatus === 'reconciled') && dDoc.stockReturnDate > todayStr && (
+                          <span
+                            className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-mono font-bold"
+                            title={isAr ? 'تاريخ إضافة المرتجع لرصيد المخزن' : 'Date returned stock posts back to inventory'}
+                          >
+                            {isAr ? `يُضاف: ${dDoc.stockReturnDate}` : `Post: ${dDoc.stockReturnDate}`}
+                          </span>
+                        )}
+                      </div>
 
                       {trip.approvalRequestStatus === 'pending_admin_approval' && (() => {
                         const reqFlags = dDoc?.approvalRequestFlags || {};
@@ -1563,37 +1632,49 @@ export default function TruckDispatchMaster({
                             <div className="space-y-1 min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5 font-black">
                                 <Clock className="w-3.5 h-3.5 text-purple-700 shrink-0" />
-                                <span>
-                                  {isAr ? 'طلب موافقة المسؤول العام:' : 'Pending Admin Approval:'}
+                                <span
+                                  title={isAr ? 'طلب موافقة المسؤول العام لتنفيذ استثناء الصرف' : 'General Admin approval request for dispatch exception'}
+                                >
+                                  {isAr ? 'موافقة المسؤول' : 'Admin Approval'}
                                 </span>
                                 {reqBypass && (
-                                  <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-950 border border-indigo-300 text-[10px] font-black">
-                                    {isAr ? 'تجاوز انتقاء الباليتات (يحتاج باليتات لاحقاً)' : 'Bypass Pallet Picking (Needs Palletizing)'}
+                                  <span
+                                    className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-950 border border-indigo-300 text-[10px] font-black"
+                                    title={isAr ? 'تجاوز انتقاء الباليتات (يحتاج تخصيص باليتات لاحقاً)' : 'Bypass pallet picking (needs palletizing later)'}
+                                  >
+                                    {isAr ? 'تجاوز الباليتات' : 'Pallet Bypass'}
                                   </span>
                                 )}
                                 {reqShortage && (
-                                  <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-black">
+                                  <span
+                                    className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-black"
+                                    title={isAr ? 'حفظ مؤقت مع نقص رصيد بالكرتونة' : 'Temporary save with stock shortage in cartons'}
+                                  >
                                     {isAr
-                                      ? `نقص رصيد — حفظ مؤقت (عجز ${roundQty(dDoc?.approvalShortfallTotal || 0)} كرتونة)`
-                                      : `Stock Shortage — Temp Save (Short ${roundQty(dDoc?.approvalShortfallTotal || 0)} ctn)`}
+                                      ? `نقص رصيد (${roundQty(dDoc?.approvalShortfallTotal || 0)})`
+                                      : `Short Stock (${roundQty(dDoc?.approvalShortfallTotal || 0)})`}
                                   </span>
                                 )}
-                                <span className="text-[10px] font-bold text-purple-700">
-                                  ({isAr ? 'بواسطة:' : 'By:'} {dDoc?.approvalRequestedByName || '—'})
+                                <span
+                                  className="text-[10px] font-bold text-purple-700"
+                                  title={isAr ? 'مقدم الطلب' : 'Requested by'}
+                                >
+                                  ({dDoc?.approvalRequestedByName || '—'})
                                 </span>
                               </div>
                               {shortageItems.length > 0 && (
                                 <div className="flex flex-wrap items-center gap-1 text-[10px]">
                                   <span className="font-bold text-amber-900">
-                                    {isAr ? 'الأصناف الناقصة:' : 'Short SKUs:'}
+                                    {isAr ? 'الأصناف:' : 'Short:'}
                                   </span>
                                   {shortageItems.map((si) => (
                                     <span
                                       key={si.colKey}
-                                      className="px-1.5 py-0.5 rounded bg-white border border-amber-300 text-amber-950 font-mono font-bold"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-amber-300 text-amber-950 font-bold"
                                     >
-                                      {si.label}{si.code ? ` [${si.code}]` : ''}: {isAr ? 'عجز' : 'Short'} {si.shortQty}
-                                      {si.reqQty > 0 ? ` / ${si.reqQty}` : ''}
+                                      <span>{si.label}</span>
+                                      {si.code && <CopyableCode code={si.code} />}
+                                      <span className="font-mono">{si.shortQty}{si.reqQty > 0 ? `/${si.reqQty}` : ''}</span>
                                     </span>
                                   ))}
                                 </div>
@@ -1611,9 +1692,10 @@ export default function TruckDispatchMaster({
                                   setActiveDispatchMode('edit');
                                   setActiveDispatchTripId(trip.id);
                                 }}
+                                title={isAr ? 'مراجعة تفاصيل طلب الاستثناء' : 'Review exception request details'}
                                 className="px-2.5 py-1 rounded-lg border border-purple-300 bg-white hover:bg-purple-100 text-purple-900 text-[11px] font-bold cursor-pointer"
                               >
-                                {isAr ? 'مراجعة التفاصيل' : 'Review Details'}
+                                {isAr ? 'مراجعة' : 'Review'}
                               </button>
                               {isGeneralAdmin && (
                                 <>
@@ -1621,16 +1703,18 @@ export default function TruckDispatchMaster({
                                     type="button"
                                     disabled={resolvingApprovalTripId === trip.id}
                                     onClick={() => handleResolveCardApproval(trip.id, 'approve')}
+                                    title={isAr ? 'اعتماد الاستثناء وتنفيذ الصرف' : 'Approve exception and confirm dispatch'}
                                     className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-black cursor-pointer"
                                   >
                                     {resolvingApprovalTripId === trip.id
-                                      ? (isAr ? 'جاري التنفيذ...' : 'Processing...')
-                                      : (isAr ? 'موافقة ✓' : 'Approve ✓')}
+                                      ? (isAr ? 'جاري...' : 'Saving...')
+                                      : (isAr ? 'موافقة' : 'Approve')}
                                   </button>
                                   <button
                                     type="button"
                                     disabled={resolvingApprovalTripId === trip.id}
                                     onClick={() => handleResolveCardApproval(trip.id, 'reject')}
+                                    title={isAr ? 'رفض طلب الاستثناء' : 'Reject exception request'}
                                     className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[11px] font-black cursor-pointer"
                                   >
                                     {isAr ? 'رفض' : 'Reject'}
@@ -1653,7 +1737,7 @@ export default function TruckDispatchMaster({
                           title={isAr ? 'انقر لتخصيص الباليتات الفعلية لهذا الإذن' : 'Click to assign actual pallets to this dispatch'}
                         >
                           <ShieldAlert className="w-3 h-3 text-amber-700" />
-                          <span>{isAr ? 'يحتاج تخصيص باليتات' : 'Needs Palletizing'}</span>
+                          <span>{isAr ? 'تخصيص باليتات' : 'Needs Pallets'}</span>
                         </button>
                       )}
 
@@ -1667,47 +1751,15 @@ export default function TruckDispatchMaster({
                           <AlertTriangle className="w-3 h-3 text-rose-600" />
                           <span>
                             {isAr
-                              ? `معلق - نقص رصيد (عجز ${roundQty(trip.pendingDeductionTotalQty || 0)})`
-                              : `Pending Stock Deduction (Short ${roundQty(trip.pendingDeductionTotalQty || 0)})`}
+                              ? `خصم معلق (${roundQty(trip.pendingDeductionTotalQty || 0)})`
+                              : `Pending Deduct (${roundQty(trip.pendingDeductionTotalQty || 0)})`}
                           </span>
                         </span>
                       )}
                     </div>
 
-                    {/* Vehicle (Name/Model only + Hover Plate + Copy Plate Icon), Driver & Summary Cartons */}
+                    {/* Driver, Orders & Summary Cartons */}
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 font-bold">
-                      <span
-                        className="inline-flex items-center gap-1.5 text-slate-900 font-extrabold"
-                        title={
-                          trip.plateNumber
-                            ? `${trip.vehicleDisplayName} • ${isAr ? 'رقم اللوحة:' : 'Plate #:'} ${trip.plateNumber}`
-                            : trip.vehicleDisplayName
-                        }
-                      >
-                        <Truck className="w-3.5 h-3.5 text-teal-600 rtl:-scale-x-100" />
-                        <span>{trip.vehicleDisplayName}</span>
-                        {trip.plateNumber && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleCopyPlateNumber(trip);
-                            }}
-                            title={isAr ? `نسخ رقم اللوحة (${trip.plateNumber})` : `Copy Plate # (${trip.plateNumber})`}
-                            className={`p-1 rounded-lg border transition cursor-pointer ${
-                              copiedPlateTripId === trip.id
-                                ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                                : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-500 hover:text-slate-800'
-                            }`}
-                          >
-                            {copiedPlateTripId === trip.id ? (
-                              <Check className="w-3 h-3" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
-                          </button>
-                        )}
-                      </span>
                       {trip.primaryDriverName && (
                         <span>{isAr ? 'السائق:' : 'Driver:'} <strong className="text-slate-800">{trip.primaryDriverName}</strong></span>
                       )}
@@ -1790,7 +1842,7 @@ export default function TruckDispatchMaster({
                               <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
                                 <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
                                   <Scale className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                                  <span>{isAr ? 'توزيع الكميات والوزن' : 'Product Qty & Weight'}</span>
+                                  <span>{isAr ? 'الكميات والوزن' : 'Qty & Weight'}</span>
                                 </div>
                                 <div
                                   className={`px-2 py-0.5 rounded-lg font-mono text-[11px] font-black border ${
@@ -1825,7 +1877,7 @@ export default function TruckDispatchMaster({
                                 <table className="w-full border-collapse text-[11px] text-start">
                                   <thead>
                                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
-                                      <th className="py-1.5 px-2 text-start">{isAr ? 'الصنف / التعبئة' : 'Product / Packing'}</th>
+                                      <th className="py-1.5 px-2 text-start">{isAr ? 'الصنف' : 'Product'}</th>
                                       <th className="py-1.5 px-1.5 text-center">{isAr ? 'الكمية' : 'Qty'}</th>
                                       <th className="py-1.5 px-1.5 text-center text-teal-700">{isAr ? 'زيادات' : 'Extras'}</th>
                                       <th className="py-1.5 px-2 text-center">{isAr ? 'الإجمالي' : 'Total'}</th>
@@ -1858,7 +1910,7 @@ export default function TruckDispatchMaster({
                                                       !isBannedDefaultPackingLabel(rawOpt);
                                                     return showOpt ? <span>{rawOpt} </span> : null;
                                                   })()}
-                                                  <span className="font-mono text-slate-400">{col.optionCode}</span>
+                                                  <CopyableCode code={col.optionCode} />
                                                 </div>
                                               </div>
                                             </div>
@@ -1914,58 +1966,70 @@ export default function TruckDispatchMaster({
                           return (
                             <div
                               key={o.id}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-bold text-slate-700"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[10px]"
                             >
                               {isMultiClient && seqNum && (
                                 <span
-                                  className="px-1 py-0.2 rounded bg-indigo-600 text-white font-mono text-[10px] font-black leading-tight"
+                                  className="px-1 py-0.5 rounded bg-indigo-600 text-white font-mono text-[10px] font-black leading-none shrink-0"
                                   title={isAr ? `أولوية التسليم #${seqNum}` : `Delivery Priority #${seqNum}`}
                                 >
                                   #{seqNum}
                                 </span>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const hashUrl = `#sales_orders?module=sales&focusOrder=${encodeURIComponent(orderSerial)}&orderId=${encodeURIComponent(o.id)}`;
-                                  window.location.hash = hashUrl;
-                                  window.dispatchEvent(
-                                    new CustomEvent('app-navigate', {
-                                      detail: { tab: 'sales_orders', module: 'sales', orderId: o.id, focusOrder: orderSerial },
-                                    })
-                                  );
-                                }}
-                                title={isAr ? `عرض الأمر #${orderSerial} في تبويب أوامر البيع` : `Open order #${orderSerial} in Sales Orders`}
-                                className="font-mono text-slate-500 hover:text-indigo-700 hover:underline transition cursor-pointer"
-                              >
-                                #{orderSerial}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (o.clientId) {
-                                    setClientProfileTarget({
-                                      clientId: o.clientId,
-                                      branchId: o.branchId || '',
-                                      branchName: o.branchName || '',
-                                    });
-                                  }
-                                }}
-                                title={isAr ? 'انقر لعرض ملف العميل وسجل الطلبات' : 'Click to view Client Profile'}
-                                className="hover:text-indigo-700 hover:underline transition cursor-pointer"
-                              >
-                                {o.clientName || '—'}
-                              </button>
+                              <div className="flex flex-col leading-tight min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (o.clientId) {
+                                      setClientProfileTarget({
+                                        clientId: o.clientId,
+                                        branchId: o.branchId || '',
+                                        branchName: o.branchName || '',
+                                      });
+                                    }
+                                  }}
+                                  title={isAr ? 'انقر لعرض ملف العميل وسجل الطلبات' : 'Click to view Client Profile'}
+                                  className="font-extrabold text-slate-900 hover:text-indigo-700 hover:underline transition cursor-pointer text-start truncate max-w-[160px]"
+                                >
+                                  {o.clientName || '—'}
+                                </button>
+                                <div className="flex items-center gap-1">
+                                  <CopyableCode
+                                    code={orderSerial}
+                                    prefix="#"
+                                    title={isAr ? `نسخ رقم أمر البيع #${orderSerial}` : `Copy SO #${orderSerial}`}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const hashUrl = `#sales_orders?module=sales&focusOrder=${encodeURIComponent(orderSerial)}&orderId=${encodeURIComponent(o.id)}`;
+                                      window.location.hash = hashUrl;
+                                      window.dispatchEvent(
+                                        new CustomEvent('app-navigate', {
+                                          detail: { tab: 'sales_orders', module: 'sales', orderId: o.id, focusOrder: orderSerial },
+                                        })
+                                      );
+                                    }}
+                                    title={isAr ? `فتح الأمر #${orderSerial} في أوامر البيع` : `Open order #${orderSerial} in Sales Orders`}
+                                    className="text-slate-400 hover:text-indigo-700 transition cursor-pointer shrink-0"
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </div>
                             </div>
                           );
                         });
                       })()}
                       {(dDoc?.loadingWorkers?.length > 0 || dDoc?.offloadingWorkers?.length > 0) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-800">
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-800"
+                          title={isAr ? 'عدد عمال التحميل والتفريغ المخصصين للرحلة' : 'Assigned loading and offloading crew count'}
+                        >
                           <Users className="w-3 h-3" />
                           {isAr
-                            ? `تحميل: ${dDoc.loadingWorkers?.length || 0} | تفريغ: ${dDoc.offloadingWorkers?.length || 0}`
-                            : `Loaders: ${dDoc.loadingWorkers?.length || 0} | Offloaders: ${dDoc.offloadingWorkers?.length || 0}`}
+                            ? `تحميل ${dDoc.loadingWorkers?.length || 0} | تفريغ ${dDoc.offloadingWorkers?.length || 0}`
+                            : `Load ${dDoc.loadingWorkers?.length || 0} | Offload ${dDoc.offloadingWorkers?.length || 0}`}
                         </span>
                       )}
                     </div>
@@ -2000,22 +2064,20 @@ export default function TruckDispatchMaster({
                           ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
                           : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300';
                       const dispDocNum = dDoc?.latestDispatchDocNumber || '';
-                      const verTag = dispDocNum
-                        ? ` ${dispDocNum}`
-                        : latestVerNum > 0
-                        ? ` v${latestVerNum}`
-                        : '';
+                      const verTag = latestVerNum > 0 ? ` v${latestVerNum}` : '';
                       const label =
                         dispPrintState === 'printed_stale'
-                          ? (isAr ? `صرف: إعادة طباعة (v${latestVerNum + 1})` : `Dispatch: Reprint (v${latestVerNum + 1})`)
+                          ? (isAr ? `إعادة طباعة (v${latestVerNum + 1})` : `Reprint (v${latestVerNum + 1})`)
                           : dispPrintState === 'printed_current'
-                          ? (isAr ? `صرف${verTag} ✓` : `Dispatch${verTag} ✓`)
+                          ? (isAr ? `صرف${verTag}` : `Dispatch${verTag}`)
                           : (isAr ? 'طباعة الصرف' : 'Print Dispatch');
                       const tip =
                         dispPrintState === 'printed_stale'
                           ? (isAr ? 'تم تعديل خطة الرحلة أو بيان الصرف بعد آخر طباعة — يرجى إعادة الطباعة' : 'Plan or dispatch edited after last print — reprint needed')
                           : dispPrintState === 'printed_current'
-                          ? (isAr ? 'تمت طباعة أحدث نسخة من إذن الصرف' : 'Latest dispatch document already printed')
+                          ? (isAr
+                              ? `تمت طباعة أحدث نسخة من إذن الصرف${dispDocNum ? ` (${dispDocNum})` : ''}`
+                              : `Latest dispatch document already printed${dispDocNum ? ` (${dispDocNum})` : ''}`)
                           : (isAr ? 'لم تتم طباعة إذن الصرف بعد' : 'Dispatch document not printed yet');
 
                       return (
@@ -2040,21 +2102,20 @@ export default function TruckDispatchMaster({
                               className="px-2.5 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-extrabold inline-flex items-center gap-1 transition cursor-pointer"
                             >
                               <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>{isAr ? `مستندات سابقة (${legacyCount})` : `Legacy Docs (${legacyCount})`}</span>
+                              <span>{isAr ? `السابقة (${legacyCount})` : `Legacy (${legacyCount})`}</span>
                             </button>
                           )}
                         </>
                       );
                     })()}
 
-                    {/* Smart Print Return Document Button (includes RET-XXXXX & highlights Return Discrepancy) */}
+                    {/* Smart Print Return Document Button */}
                     {(Boolean(dDoc?.returnContentUpdatedAt || dDoc?.whReturnConfirmedAt || dDoc?.accountantReturnSubmittedAt) || trip.returnHandshakeStatus === 'reconciled') && (() => {
                       const retPrintState = getDocPrintStatus(
                         dDoc?.returnPrintedAt,
                         dDoc?.returnContentUpdatedAt || dDoc?.whReturnConfirmedAt || dDoc?.accountantReturnSubmittedAt
                       );
                       const retDocNum = dDoc?.latestReturnDocNumber || '';
-                      const retTag = retDocNum ? ` ${retDocNum}` : '';
                       const cls = hasRetDisc
                         ? 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-400 animate-pulse'
                         : retPrintState === 'printed_stale'
@@ -2063,18 +2124,22 @@ export default function TruckDispatchMaster({
                         ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
                         : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300';
                       const label = hasRetDisc
-                        ? (isAr ? `⚠️ مرتجع${retTag} (فرق)` : `⚠️ Return${retTag} (Var)`)
+                        ? (isAr ? 'مرتجع (فرق)' : 'Return (Var)')
                         : retPrintState === 'printed_stale'
-                        ? (isAr ? 'مرتجع: إعادة طباعة' : 'Return: Reprint')
+                        ? (isAr ? 'إعادة طباعة' : 'Reprint Return')
                         : retPrintState === 'printed_current'
-                        ? (isAr ? `مرتجع${retTag} ✓` : `Return${retTag} ✓`)
+                        ? (isAr ? 'إذن المرتجع' : 'Return Printed')
                         : (isAr ? 'طباعة المرتجع' : 'Print Return');
                       const tip = hasRetDisc
-                        ? (isAr ? 'يوجد فرق بين المرتجع المتوقع والمستلم — انقر لطباعة/معاينة إذن المرتجع' : 'Return discrepancy detected — print Return Doc')
+                        ? (isAr
+                            ? `يوجد فرق بين المرتجع المتوقع والمستلم${retDocNum ? ` (${retDocNum})` : ''} — انقر لطباعة إذن المرتجع`
+                            : `Return discrepancy detected${retDocNum ? ` (${retDocNum})` : ''} — print Return Doc`)
                         : retPrintState === 'printed_stale'
                         ? (isAr ? 'تم تعديل المرتجعات بعد آخر طباعة — يرجى إعادة الطباعة' : 'Return edited after last print — reprint needed')
                         : retPrintState === 'printed_current'
-                        ? (isAr ? 'تمت طباعة أحدث نسخة من إذن المرتجع' : 'Latest return document already printed')
+                        ? (isAr
+                            ? `تمت طباعة أحدث نسخة من إذن المرتجع${retDocNum ? ` (${retDocNum})` : ''}`
+                            : `Latest return document already printed${retDocNum ? ` (${retDocNum})` : ''}`)
                         : (isAr ? 'لم تتم طباعة إذن المرتجع بعد' : 'Return document not printed yet');
 
                       return (
@@ -2085,7 +2150,7 @@ export default function TruckDispatchMaster({
                           className={`px-2.5 py-2 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${cls}`}
                         >
                           <Printer className="w-3.5 h-3.5 shrink-0" />
-                          <span className="font-mono">{label}</span>
+                          <span>{label}</span>
                         </button>
                       );
                     })()}
@@ -2113,8 +2178,8 @@ export default function TruckDispatchMaster({
                         <PackageCheck className="w-4 h-4" />
                         <span>
                           {isDisabledPending
-                            ? (isAr ? 'بانتظار التجهيز' : 'Disabled (Pending)')
-                            : (isAr ? 'بدء التحميل والصرف' : 'Start Truck Dispatch')}
+                            ? (isAr ? 'مغلق' : 'Pending')
+                            : (isAr ? 'بدء الصرف' : 'Start Dispatch')}
                         </span>
                       </button>
                     ) : (
@@ -2125,6 +2190,12 @@ export default function TruckDispatchMaster({
                         title={
                           !trip.needsReturnInspection
                             ? (isAr ? 'متاح فور خروج الرحلة إلى قيد التسليم (Shipped)' : 'Unlocks once trip moves to Shipped / Out for Delivery')
+                            : hasRetDisc
+                            ? (isAr ? 'يوجد فرق مرتجع — فتح نافذة التسوية والمراجعة' : 'Return discrepancy detected — open review modal')
+                            : trip.returnHandshakeStatus === 'reconciled'
+                            ? (isAr ? 'مرتجعات مطابقة ومغلقة بتأكيد المخزن والمحاسبة' : 'Returns reconciled and closed by both departments')
+                            : trip.returnHandshakeStatus === 'pending_accounting_confirm'
+                            ? (isAr ? 'بانتظار تأكيد ومطابقة المحاسبة للمرتجعات' : 'Awaiting accounting confirmation and alignment')
                             : (isAr ? 'فتح نافذة استلام ومطابقة المرتجعات' : 'Open Return / Receiving Inspection')
                         }
                         className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 transition ${
@@ -2144,12 +2215,12 @@ export default function TruckDispatchMaster({
                         <RotateCcw className="w-4 h-4" />
                         <span>
                           {hasRetDisc
-                            ? (isAr ? '⚠️ فرق مرتجع — تسوية' : '⚠️ Review Discrepancy')
+                            ? (isAr ? 'تسوية الفرق' : 'Fix Variance')
                             : trip.returnHandshakeStatus === 'reconciled'
-                            ? (isAr ? 'مرتجعات (مطابق ✓)' : 'Return / Receive ✓')
+                            ? (isAr ? 'المرتجعات' : 'Returns')
                             : trip.returnHandshakeStatus === 'pending_accounting_confirm'
-                            ? (isAr ? 'مطابقة الحسابات ⏳' : 'Acct Alignment ⏳')
-                            : (isAr ? 'استلام / مرتجع' : 'Return / Receive')}
+                            ? (isAr ? 'مطابقة الحسابات' : 'Acct Align')
+                            : (isAr ? 'استلام / مرتجع' : 'Receive / Return')}
                         </span>
                       </button>
                     )}
@@ -2182,7 +2253,7 @@ export default function TruckDispatchMaster({
                               className="w-full px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5 text-slate-500" />
-                              <span>{isAr ? 'عرض بيان الصرف' : 'View Dispatch'}</span>
+                              <span>{isAr ? 'عرض الصرف' : 'View Dispatch'}</span>
                             </button>
 
                             <button
@@ -2196,7 +2267,7 @@ export default function TruckDispatchMaster({
                               className="w-full px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-teal-50 hover:text-teal-800 disabled:text-slate-300 disabled:hover:bg-white flex items-center gap-2 transition cursor-pointer disabled:cursor-not-allowed"
                             >
                               <Edit3 className="w-3.5 h-3.5 text-teal-600" />
-                              <span>{isAr ? 'تعديل بيان الصرف' : 'Edit Dispatch'}</span>
+                              <span>{isAr ? 'تعديل الصرف' : 'Edit Dispatch'}</span>
                             </button>
 
                             <div className="my-1 border-t border-slate-100" />
@@ -2213,11 +2284,12 @@ export default function TruckDispatchMaster({
                                     setVersionsModalTab('docs');
                                     setVersionsModalTripId(trip.id);
                                   }}
+                                  title={isAr ? 'عرض إصدارات المستند المطبوعة وسجل التعديلات السابقة' : 'View printed document versions and prior dispatch snapshots'}
                                   className="w-full px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-amber-50 hover:text-amber-900 disabled:text-slate-300 disabled:hover:bg-white flex items-center justify-between gap-2 transition cursor-pointer disabled:cursor-not-allowed"
                                 >
                                   <span className="inline-flex items-center gap-2">
                                     <FileCheck2 className="w-3.5 h-3.5 text-amber-600" />
-                                    <span>{isAr ? 'إصدارات المستند والسجل' : 'Doc Versions & History'}</span>
+                                    <span>{isAr ? 'الإصدارات' : 'Doc Versions'}</span>
                                   </span>
                                   <span className="px-1.5 py-0.2 rounded-md bg-amber-100 font-mono text-[10px] font-black text-amber-900">
                                     {effVers.length}
@@ -2259,22 +2331,26 @@ export default function TruckDispatchMaster({
                   const isNewReleased = Boolean(currentVerObj && currentVerObj.versionNumber > scannedDocAlert.docVersion && !trip.planDrift?.hasPlanDrift);
                   return (
                     <div className="mt-3 p-3 rounded-2xl bg-amber-50 border-2 border-amber-400 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
-                      <div className="flex items-center gap-2 font-black">
+                      <div className="flex flex-wrap items-center gap-2 font-black">
                         <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                         <span>
                           {isAr
                             ? `تنبيه: المستند الممسوح (إصدار #${scannedDocAlert.docVersion}) هو نسخة قديمة قبل التعديل! ${isNewReleased ? `تم إصدار النسخة الأحدث (#${currentVerObj.versionNumber}).` : 'لم يتم إصدار المستند الجديد بعد.'}`
                             : `Warning: Scanned paper (v${scannedDocAlert.docVersion}) is a legacy superseded document! ${isNewReleased ? `Latest version v${currentVerObj.versionNumber} is available.` : 'New version not yet released.'}`}
                         </span>
+                        {scannedDocAlert.docNumber && (
+                          <CopyableCode code={scannedDocAlert.docNumber} />
+                        )}
                       </div>
                       <div className="flex items-center gap-2">
                         {isNewReleased && (
                           <button
                             type="button"
                             onClick={() => handleOpenSavedDocVersion(trip, currentVerObj)}
+                            title={isAr ? `فتح أحدث إصدار معتمد (v${currentVerObj.versionNumber})` : `Open latest approved document (v${currentVerObj.versionNumber})`}
                             className="px-3 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black cursor-pointer"
                           >
-                            {isAr ? `فتح المستند الجديد (v${currentVerObj.versionNumber})` : `Open Latest (v${currentVerObj.versionNumber})`}
+                            {isAr ? `فتح (v${currentVerObj.versionNumber})` : `Open v${currentVerObj.versionNumber}`}
                           </button>
                         )}
                         <button
@@ -2293,12 +2369,13 @@ export default function TruckDispatchMaster({
                 {trip.planDrift?.hasPlanDrift && (
                   <div className="mt-3 p-3 rounded-2xl bg-rose-50 border-2 border-rose-400 shadow-xs space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-black text-rose-900">
+                      <div
+                        className="flex items-center gap-2 text-xs font-black text-rose-900"
+                        title={isAr ? 'تم تعديل خطة التحميل لهذه الرحلة بعد اعتماد الصرف' : 'Loading Plan was modified after this trip was dispatched'}
+                      >
                         <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 animate-bounce" />
                         <span>
-                          {isAr
-                            ? 'تنبيه هام: تم تعديل خطة التحميل لهذه الرحلة بعد اعتماد الصرف!'
-                            : 'ALERT: Loading Plan was modified after this trip was dispatched!'}
+                          {isAr ? 'تعديلات خطة التحميل' : 'Plan Changed'}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -2312,10 +2389,11 @@ export default function TruckDispatchMaster({
                                 setVersionsModalTab('docs');
                                 setVersionsModalTripId(trip.id);
                               }}
+                              title={isAr ? 'عرض المستندات السابقة قبل التعديل' : 'View legacy documents before edit'}
                               className="px-2.5 py-1 rounded-xl bg-white hover:bg-rose-100 border border-rose-300 text-rose-900 text-[11px] font-extrabold inline-flex items-center gap-1 transition cursor-pointer"
                             >
                               <FileCheck2 className="w-3.5 h-3.5" />
-                              <span>{isAr ? `عرض المستندات السابقة (${effVers.length})` : `View Legacy Docs (${effVers.length})`}</span>
+                              <span>{isAr ? `السابقة (${effVers.length})` : `Legacy (${effVers.length})`}</span>
                             </button>
                           );
                         })()}
@@ -2326,10 +2404,11 @@ export default function TruckDispatchMaster({
                             setActiveDispatchMode('edit');
                             setActiveDispatchTripId(trip.id);
                           }}
+                          title={isAr ? 'مراجعة التعديلات وتحديث بيان الصرف' : 'Review plan changes and update dispatch'}
                           className="px-3 py-1 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[11px] font-black inline-flex items-center gap-1 shadow-xs transition cursor-pointer"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
-                          <span>{isAr ? 'مراجعة التعديلات وتحديث الصرف' : 'Review Changes & Update Dispatch'}</span>
+                          <span>{isAr ? 'مراجعة وتحديث' : 'Review & Update'}</span>
                         </button>
                       </div>
                     </div>
@@ -2393,8 +2472,8 @@ export default function TruckDispatchMaster({
             } else if (meta?.isPalletAssigned) {
               showToast(
                 isAr
-                  ? `تم تخصيص الباليتات الفعلية لرحلة #${activeDispatchTrip.loadingOrderNumber} بنجاح ✓`
-                  : `Assigned actual pallets for Trip #${activeDispatchTrip.loadingOrderNumber} ✓`
+                  ? `تم تخصيص الباليتات الفعلية لرحلة #${activeDispatchTrip.loadingOrderNumber} بنجاح`
+                  : `Assigned actual pallets for Trip #${activeDispatchTrip.loadingOrderNumber}`
               );
             } else {
               showToast(
@@ -2432,11 +2511,11 @@ export default function TruckDispatchMaster({
           onSaved={(_payload, evalRes) => {
             showToast(
               evalRes.nextStatus === 'reconciled'
-                ? (isAr ? 'تمت مطابقة وإقفال مرتجعات الرحلة بتأكيد القسمين ✓' : 'Trip returns reconciled & closed by both depts ✓')
+                ? (isAr ? 'تمت مطابقة وإقفال مرتجعات الرحلة بتأكيد القسمين' : 'Trip returns reconciled & closed by both depts')
                 : evalRes.nextStatus === 'discrepancy_pending_accounting'
                 ? (isAr ? 'توجد فروقات مرتجع — يرجى التسوية عبر أوامر البيع' : 'Return discrepancy logged — Sales Order settlement required')
                 : evalRes.nextStatus === 'pending_accounting_confirm'
-                ? (isAr ? 'تم استلام المخزن الفعلي وإخطار المحاسبة للمطابقة ✓' : 'Warehouse receipt locked — Accounting alignment requested ✓')
+                ? (isAr ? 'تم استلام المخزن الفعلي وإخطار المحاسبة للمطابقة' : 'Warehouse receipt locked — Accounting alignment requested')
                 : (isAr ? 'تم تسجيل المرتجع المتوقع وإخطار أمين المخزن' : 'Expected returns saved — Warehouse notified'),
               evalRes.nextStatus === 'discrepancy_pending_accounting' ? 'warning' : 'success'
             );
@@ -2484,15 +2563,27 @@ export default function TruckDispatchMaster({
               onClick={(e) => e.stopPropagation()}
             >
               <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2.5">
-                  <FileCheck2 className="w-5 h-5 text-amber-400" />
-                  <div>
-                    <h3 className="text-sm font-black">
-                      {isAr
-                        ? `إصدارات مستند الصرف وسجل التعديلات — تحميل #${versionsModalTrip.loadingOrderNumber}`
-                        : `Dispatch Document Versions & History — Trip #${versionsModalTrip.loadingOrderNumber}`}
-                    </h3>
-                    <p className="text-[11px] text-slate-300">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <FileCheck2 className="w-5 h-5 text-amber-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-black">
+                        {isAr ? 'إصدارات المستند' : 'Doc Versions'}
+                      </h3>
+                      <CopyableCode
+                        code={`LO-${versionsModalTrip.loadingOrderNumber}`}
+                        className="text-teal-300 hover:text-white"
+                        iconClassName="text-teal-300"
+                      />
+                      {vDoc?.latestDispatchDocNumber && (
+                        <CopyableCode
+                          code={vDoc.latestDispatchDocNumber}
+                          className="text-amber-300 hover:text-white"
+                          iconClassName="text-amber-300"
+                        />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-300 truncate">
                       {versionsModalTrip.loadingDate} • {versionsModalTrip.vehicleDisplayName}
                     </p>
                   </div>
@@ -2516,12 +2607,12 @@ export default function TruckDispatchMaster({
                   tabs={[
                     {
                       id: 'docs',
-                      label: isAr ? 'مستندات الصرف المطبوعة' : 'Printed Dispatch Docs',
+                      label: isAr ? 'المستندات المطبوعة' : 'Printed Docs',
                       count: docVersions.length,
                     },
                     {
                       id: 'history',
-                      label: isAr ? 'سجل بيانات الصرف السابقة' : 'Previous Dispatch Snapshots',
+                      label: isAr ? 'السجلات السابقة' : 'Prior Snapshots',
                       count: dispHistory.length,
                     },
                   ]}
@@ -2560,20 +2651,28 @@ export default function TruckDispatchMaster({
                           <div className="space-y-1 min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               {ver.docNumber && (
-                                <span dir="ltr" className="px-2 py-0.5 rounded-lg bg-slate-900 text-teal-300 font-mono text-xs font-black">
-                                  {ver.docNumber}
-                                </span>
+                                <CopyableCode
+                                  code={ver.docNumber}
+                                  className="px-2 py-0.5 rounded-lg bg-slate-900 text-teal-300 hover:text-teal-100 text-xs font-black"
+                                  iconClassName="text-teal-300"
+                                />
                               )}
                               <span className="px-2 py-0.5 rounded-lg bg-slate-800 text-white font-mono text-xs font-black">
                                 v{ver.versionNumber}
                               </span>
                               {isLegacyVer ? (
-                                <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-300 text-[10px] font-black">
-                                  {isAr ? 'مستند قديم (قبل التعديل) — Legacy' : 'Legacy Document (Superseded)'}
+                                <span
+                                  className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-300 text-[10px] font-black"
+                                  title={isAr ? 'مستند قديم تم إصداره قبل التعديل' : 'Legacy document issued before edit'}
+                                >
+                                  {isAr ? 'قديم (Legacy)' : 'Legacy'}
                                 </span>
                               ) : (
-                                <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-black">
-                                  {isAr ? 'الإصدار الحالي المعتمد ✓' : 'Current Active Version ✓'}
+                                <span
+                                  className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-black"
+                                  title={isAr ? 'الإصدار الحالي المعتمد' : 'Current active approved version'}
+                                >
+                                  {isAr ? 'الإصدار الحالي' : 'Current'}
                                 </span>
                               )}
                               {isLegacyVer && (
@@ -2585,13 +2684,13 @@ export default function TruckDispatchMaster({
                                   }`}
                                 >
                                   {isNewReleased
-                                    ? (isAr ? `تم إصدار النسخة الأحدث (v${currentVerObj.versionNumber})` : `Superseded by v${currentVerObj.versionNumber}`)
-                                    : (isAr ? 'لم يتم إصدار المستند الجديد بعد' : 'New document not released yet')}
+                                    ? (isAr ? `استُبدل بـ v${currentVerObj.versionNumber}` : `Replaced by v${currentVerObj.versionNumber}`)
+                                    : (isAr ? 'بانتظار الإصدار' : 'Pending Release')}
                                 </span>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-600 font-medium">
-                              {isAr ? 'تاريخ الطباعة:' : 'Printed:'}{' '}
+                              {isAr ? 'طُبع:' : 'Printed:'}{' '}
                               <span className="font-mono font-bold">
                                 {ver.printedAt ? new Date(ver.printedAt).toLocaleString(isAr ? 'ar-EG' : 'en-GB') : '—'}
                               </span>
@@ -2608,10 +2707,11 @@ export default function TruckDispatchMaster({
                             <button
                               type="button"
                               onClick={() => handleOpenSavedDocVersion(versionsModalTrip, ver)}
+                              title={isLegacyVer ? (isAr ? 'عرض وطباعة النسخة القديمة' : 'View and print legacy version') : (isAr ? 'عرض وطباعة المستند' : 'View and print document')}
                               className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer"
                             >
                               <Printer className="w-3.5 h-3.5" />
-                              <span>{isLegacyVer ? (isAr ? 'عرض النسخة القديمة' : 'View Legacy Doc') : (isAr ? 'عرض / طباعة' : 'View / Print')}</span>
+                              <span>{isLegacyVer ? (isAr ? 'عرض القديم' : 'View Legacy') : (isAr ? 'عرض / طباعة' : 'View / Print')}</span>
                             </button>
                             {isLegacyVer && isNewReleased && currentVerObj && (
                               <button
@@ -2619,7 +2719,7 @@ export default function TruckDispatchMaster({
                                 onClick={() => handleOpenSavedDocVersion(versionsModalTrip, currentVerObj)}
                                 className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black cursor-pointer"
                               >
-                                {isAr ? `فتح الجديد (v${currentVerObj.versionNumber})` : `Open v${currentVerObj.versionNumber}`}
+                                {isAr ? `فتح (v${currentVerObj.versionNumber})` : `Open v${currentVerObj.versionNumber}`}
                               </button>
                             )}
                           </div>
@@ -2639,7 +2739,7 @@ export default function TruckDispatchMaster({
                       <div key={hist.revisionNumber} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-black text-slate-900">
-                            {isAr ? `النسخة السابقة #${hist.revisionNumber} (قبل التعديل)` : `Prior Snapshot #${hist.revisionNumber}`}
+                            {isAr ? `نسخة #${hist.revisionNumber}` : `Snapshot #${hist.revisionNumber}`}
                           </span>
                           <span className="font-mono text-[10px] text-slate-500">
                             {hist.archivedAt ? new Date(hist.archivedAt).toLocaleString(isAr ? 'ar-EG' : 'en-GB') : '—'}
@@ -2654,12 +2754,12 @@ export default function TruckDispatchMaster({
                         </div>
                         {hist.reasonAr && (
                           <div className="text-[11px] text-indigo-800 font-bold">
-                            {isAr ? 'سبب التحديث:' : 'Update Reason:'} {isAr ? hist.reasonAr : (hist.reasonEn || hist.reasonAr)}
+                            {isAr ? 'السبب:' : 'Reason:'} {isAr ? hist.reasonAr : (hist.reasonEn || hist.reasonAr)}
                           </div>
                         )}
                         {hist.dispatchNotes && (
                           <div className="text-[11px] text-slate-600">
-                            {isAr ? 'ملاحظات الصرف السابقة:' : 'Prior Notes:'} {hist.dispatchNotes}
+                            {isAr ? 'ملاحظات:' : 'Notes:'} {hist.dispatchNotes}
                           </div>
                         )}
                       </div>

@@ -139,7 +139,7 @@ test('Cash & Bank workflow guards and wiring are intact across backend and front
   assert.match(modalSrc, /Save & Print Voucher/);
 
   assert.match(masterSrc, /finalizeCashDraft/);
-  assert.match(masterSrc, /Align Notes & Finalize/);
+  assert.match(masterSrc, /Align Notes/);
   assert.match(masterSrc, /pendingPrintVoucherId/);
 
   assert.match(slipSrc, /MobileDeepLinkQrButton/);

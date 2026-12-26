@@ -153,7 +153,7 @@ export default function OpeningBalancesHub({
     if (action === 'lock_cutover') {
       const hasVariance = reconciliation && !reconciliation.isZeroBalanced;
       const confirmed = await showConfirm({
-        title: isAr ? 'إقفال فترة القطع نهائياً' : 'Complete Cutover & Lock Hub',
+        title: isAr ? 'إقفال فترة القطع' : 'Lock Cutover',
         message: hasVariance
           ? isAr
             ? `تنبيه: حساب التسوية ${OPENING_SUSPENSE_ACCOUNT_CODE} ليس صفراً حالياً (${reconciliation.suspense20105Balance} EGP). سيؤدي الإقفال إلى إيقاف صلاحيات التفويض وقفل كافة التبويبات. هل تريد المتابعة رغماً عن الفرق؟`
@@ -195,7 +195,7 @@ export default function OpeningBalancesHub({
 
     if (action === 'reopen_cutover') {
       const confirmed = await showConfirm({
-        title: isAr ? 'إعادة فتح فترة القطع' : 'Reopen Cutover Hub',
+        title: isAr ? 'إعادة فتح القطع' : 'Reopen Cutover',
         message: isAr
           ? 'هل تريد إعادة فتح وحدة الأرصدة الافتتاحية للسماح بتعديلات الإدارة العامة؟ (تبقى صلاحيات التفويض مغلقة حتى تفعلها يدوياً).'
           : 'Reopen the Opening Balances Hub for General Admin edits? (Delegated access remains disabled unless re-enabled manually).',
@@ -233,11 +233,11 @@ export default function OpeningBalancesHub({
   const handleApproveAndPost = async () => {
     if (!isAdmin || !activeTabDef || !isTabLive || postingTab) return false;
     const confirmed = await showConfirm({
-      title: isAr ? 'اعتماد وترحيل التبويب' : 'Approve & Post Tab',
+      title: isAr ? 'اعتماد وترحيل' : 'Approve & Post',
       message: isAr
         ? `سيتم ترحيل الأرصدة الافتتاحية لتبويب (${activeTabDef.shortLabelAr}) وتحديث الحسابات الفرعية وإنشاء/تحديث القيد الافتتاحي مقابل حساب التسوية ${OPENING_SUSPENSE_ACCOUNT_CODE}. تأكد من حفظ المسودة أولاً. هل تريد المتابعة؟`
         : `This will post opening balances for (${activeTabDef.shortLabelEn}) to live sub-ledgers and update its Opening JE against Suspense ${OPENING_SUSPENSE_ACCOUNT_CODE}. Make sure your draft is saved first. Continue?`,
-      confirmLabel: isAr ? 'اعتماد وترحيل الآن' : 'Approve & Post',
+      confirmLabel: isAr ? 'اعتماد وترحيل' : 'Approve & Post',
       cancelLabel: isAr ? 'إلغاء' : 'Cancel',
       variant: 'warning',
     });
@@ -266,7 +266,7 @@ export default function OpeningBalancesHub({
     } catch (err) {
       console.error('Opening balance post failed:', err);
       showAlert({
-        title: isAr ? 'تعذر الترحيل' : 'Posting Blocked / Failed',
+        title: isAr ? 'فشل الترحيل' : 'Post Failed',
         message: err?.message || 'Failed to post opening balances tab.',
         variant: 'error',
       });
@@ -279,7 +279,7 @@ export default function OpeningBalancesHub({
   const handleUnlockForEdit = async () => {
     if (!isAdmin || !activeTabDef || !isTabLive || postingTab) return;
     const confirmed = await showConfirm({
-      title: isAr ? 'فتح التبويب للتعديل' : 'Unlock Tab for Edit',
+      title: isAr ? 'فتح للتعديل' : 'Unlock Tab',
       message: isAr
         ? `هل تريد فتح تبويب (${activeTabDef.shortLabelAr}) لإجراء تعديلات؟ عند إعادة الترحيل سيتم التحقق من عدم المساس بأي حركات لاحقة (مثل فئات مصروفة أو شيكات محصلة).`
         : `Unlock (${activeTabDef.shortLabelEn}) for admin edits? Re-posting will automatically guard downstream spent notes and cleared cheques.`,
@@ -306,7 +306,7 @@ export default function OpeningBalancesHub({
     } catch (err) {
       console.error('Opening balance unlock failed:', err);
       showAlert({
-        title: isAr ? 'خطأ في فتح التبويب' : 'Unlock Failed',
+        title: isAr ? 'فشل الفتح' : 'Unlock Failed',
         message: err?.message || 'Failed to unlock tab.',
         variant: 'error',
       });
@@ -319,10 +319,15 @@ export default function OpeningBalancesHub({
     return (
       <div className="py-12 text-center space-y-2">
         <Lock className="w-6 h-6 text-slate-400 mx-auto" />
-        <p className="text-xs font-bold text-slate-600">
-          {isAr
-            ? 'لا توجد صلاحية للوصول إلى هذا التبويب.'
-            : 'You do not have access to this opening balances tab.'}
+        <p
+          className="text-xs font-bold text-slate-600"
+          title={
+            isAr
+              ? 'لا توجد صلاحية للوصول إلى هذا التبويب.'
+              : 'You do not have access to this opening balances tab.'
+          }
+        >
+          {isAr ? 'غير مصرح بالوصول' : 'Access Denied'}
         </p>
       </div>
     );
@@ -333,10 +338,24 @@ export default function OpeningBalancesHub({
       {/* 1. Temporary Cutover Equation Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 py-2.5 px-3 rounded-xl bg-amber-50/40 border border-dashed border-amber-300 text-xs">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 border border-dashed border-amber-400 text-amber-900 text-[10px] font-black">
-            {isAr ? 'وحدة مؤقتة • تجهيز الإطلاق' : 'Temporary • Cutover'}
+          <span
+            title={
+              isAr
+                ? 'وحدة مؤقتة لتجهيز أرصدة الإطلاق قبل الترحيل النهائي'
+                : 'Temporary cutover workspace for go-live opening balances'
+            }
+            className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 border border-dashed border-amber-400 text-amber-900 text-[10px] font-black"
+          >
+            {isAr ? 'قطع مؤقت' : 'Cutover Setup'}
           </span>
-          <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
+          <span
+            title={
+              isAr
+                ? 'تاريخ القطع الموحد لكافة القيود الافتتاحية'
+                : 'Global cutover date for all opening journal entries'
+            }
+            className="inline-flex items-center gap-1.5 font-bold text-slate-700"
+          >
             <Calendar className="w-3.5 h-3.5 text-brand-600" />
             <span className="text-slate-500">{isAr ? 'تاريخ القطع:' : 'Cutover:'}</span>
             <span className="font-mono font-black text-slate-900">
@@ -361,6 +380,11 @@ export default function OpeningBalancesHub({
           </span>
 
           <span
+            title={
+              isAr
+                ? `رصيد حساب التسوية (${OPENING_SUSPENSE_ACCOUNT_CODE}) — يجب أن يساوي 0.00 عند الإقفال`
+                : `Suspense account (${OPENING_SUSPENSE_ACCOUNT_CODE}) balance — must equal 0.00 at cutover lock`
+            }
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[11px] font-black tabular-nums ${
               rollup.isBalanced
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -373,7 +397,10 @@ export default function OpeningBalancesHub({
             </span>
           </span>
 
-          <span className="font-semibold text-slate-500">
+          <span
+            title={isAr ? 'عدد التبويبات المُرحّلة من الإجمالي' : 'Posted tabs out of total tabs'}
+            className="font-semibold text-slate-500"
+          >
             {isAr ? 'مُرحّل:' : 'Posted:'}{' '}
             <span className="font-mono font-black text-brand-700 tabular-nums">
               {rollup.postedTabsCount}/{rollup.totalTabsCount}
@@ -382,14 +409,25 @@ export default function OpeningBalancesHub({
         </div>
 
         <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+          <span
+            title={
+              openingConfig?.delegatedAccessEnabled
+                ? isAr
+                  ? 'التفويض مفتوح للمستخدمين المحددين فقط'
+                  : 'Delegated access is enabled for assigned users only'
+                : isAr
+                ? 'الوحدة مخفية عن غير المدير العام'
+                : 'Module is visible to General Admin only'
+            }
+            className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500"
+          >
             <span
               className={`w-2 h-2 rounded-full ${
                 openingConfig?.delegatedAccessEnabled ? 'bg-emerald-500' : 'bg-slate-400'
               }`}
             />
             {openingConfig?.delegatedAccessEnabled
-              ? isAr ? 'التفويض مفتوح' : 'Delegated Open'
+              ? isAr ? 'مفوض' : 'Delegated'
               : isAr ? 'الإدارة فقط' : 'Admin Only'}
           </span>
 
@@ -397,10 +435,15 @@ export default function OpeningBalancesHub({
             <button
               type="button"
               onClick={() => setAccessModalOpen(true)}
+              title={
+                isAr
+                  ? 'إدارة الصلاحيات وتفويض التبويبات وتاريخ القطع'
+                  : 'Manage access switch, tab delegation & cutover date'
+              }
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-black transition cursor-pointer"
             >
               <Settings2 className="w-3.5 h-3.5" />
-              <span>{isAr ? 'الصلاحيات وتاريخ القطع' : 'Access & Cutover'}</span>
+              <span>{isAr ? 'الصلاحيات والقطع' : 'Access & Cutover'}</span>
             </button>
           )}
         </div>
@@ -412,7 +455,7 @@ export default function OpeningBalancesHub({
           <PeacockLoader
             size="md"
             variant="royal"
-            text={isAr ? 'جاري تحميل الجلسة...' : 'Loading session...'}
+            text={isAr ? 'جاري التحميل...' : 'Loading...'}
           />
         </div>
       ) : (

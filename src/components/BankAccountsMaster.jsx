@@ -42,6 +42,7 @@ import BankGroupAvatar from './banks/BankGroupAvatar.jsx';
 import SearchableSelect from './SearchableSelect.jsx';
 import AdaptiveSelect from './banks/AdaptiveSelect.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
+import CopyableCode from './CopyableCode.jsx';
 import { useNotification } from '../context/NotificationContext';
 
 const CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'GBP'];
@@ -381,7 +382,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       {/* KPI Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'إجمالي الحسابات البنكية' : 'Total Bank Accounts'}</span>
+          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'إجمالي الحسابات' : 'Total Accounts'}</span>
           <div className="text-2xl font-black text-slate-900 font-mono mt-1">{banksList.length}</div>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
@@ -391,13 +392,13 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
           </div>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'العملات المسجلة' : 'Currencies'}</span>
+          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'العملات' : 'Currencies'}</span>
           <div className="text-2xl font-black text-indigo-600 font-mono mt-1">
             {new Set(banksList.map((b) => b.currency)).size}
           </div>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'المؤسسات المصرفية' : 'Bank Institutions'}</span>
+          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'البنوك' : 'Banks'}</span>
           <div className="text-2xl font-black text-amber-600 font-mono mt-1">
             {bankGroupsAvailable.length}
           </div>
@@ -421,7 +422,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
           />
 
           <span className="text-xs font-bold text-slate-500">
-            {filteredBanks.length} {isAr ? 'حساب بنكي' : 'accounts'}
+            {filteredBanks.length} {isAr ? 'حساب' : 'accounts'}
           </span>
 
           {canCreate && (
@@ -431,7 +432,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
               className="flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-blue-500 text-white font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
             >
               <Plus className="h-4 w-4" />
-              <span>{isAr ? 'إضافة حساب بنكي جديد +' : 'Add Bank Account +'}</span>
+              <span>{isAr ? 'حساب جديد' : 'New Account'}</span>
             </button>
           )}
         </div>
@@ -444,7 +445,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث باسم البنك، رقم الحساب، أو الآيبان...' : 'Search bank, account #, or IBAN...'}
+                placeholder={isAr ? 'بحث بالحساب أو الآيبان...' : 'Search account/IBAN...'}
+                title={isAr ? 'بحث باسم البنك، رقم الحساب، أو الآيبان' : 'Search bank, account #, or IBAN'}
                 className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
               />
             </div>
@@ -471,7 +473,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
               onChange={(e) => setSelectedNatureFilter(e.target.value)}
               className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
             >
-              <option value="all">{isAr ? 'كل أنواع الحسابات' : 'All Natures'}</option>
+              <option value="all">{isAr ? 'كل الأنواع' : 'All Natures'}</option>
               {BANK_ACCOUNT_NATURES.map((nat) => (
                 <option key={nat.id} value={nat.id}>{isAr ? nat.labelAr : nat.labelEn}</option>
               ))}
@@ -482,7 +484,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
               onChange={(e) => setSelectedCurrencyFilter(e.target.value)}
               className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
             >
-              <option value="all">{isAr ? 'كافة العملات' : 'All Currencies'}</option>
+              <option value="all">{isAr ? 'كل العملات' : 'All Currencies'}</option>
               {CURRENCIES.map((curr) => (
                 <option key={curr} value={curr}>{curr}</option>
               ))}
@@ -497,7 +499,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
           <div className="col-span-full bg-white p-12 text-center rounded-3xl border border-slate-200 text-slate-400 space-y-2">
             <Landmark className="h-10 w-10 mx-auto text-slate-300" />
             <p className="text-xs font-bold">
-              {isAr ? 'لا توجد حسابات بنكية مطابقة لمعايير البحث' : 'No bank accounts match the current filters'}
+              {isAr ? 'لا توجد حسابات مطابقة' : 'No matching accounts'}
             </p>
           </div>
         ) : (
@@ -526,6 +528,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         <h4 className="font-extrabold text-sm text-slate-900 leading-tight truncate">
                           {getAccountDisplayName(bank, isAr)}
                         </h4>
+                        <CopyableCode code={bank.code || bank.id} className="mt-0.5" />
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
                           <span
                             title={isAr ? brand.nameAr : brand.nameEn}
@@ -546,7 +549,6 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                               CPS
                             </span>
                           )}
-                          <span className="font-mono text-[10px] text-slate-400 font-bold">{bank.id}</span>
                         </div>
                       </div>
                     </div>
@@ -579,8 +581,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                     </div>
                     {bank.accountType === 'overdraft' ? (
                       <div className="p-2.5 rounded-2xl bg-amber-50/70 border border-amber-200/70">
-                        <span className="text-[10px] font-bold text-amber-800 block">
-                          {isAr ? 'السقف الائتماني' : 'OD Credit Limit'}
+                        <span className="text-[10px] font-bold text-amber-800 block" title={isAr ? 'الحد الائتماني للسحب على المكشوف' : 'Overdraft Credit Limit'}>
+                          {isAr ? 'السقف الائتماني' : 'Credit Limit'}
                         </span>
                         <span className="font-mono font-black text-sm text-amber-900">
                           {metrics.creditLimit.toLocaleString()}
@@ -609,44 +611,34 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
                   {/* Account Numbers Box */}
                   <div className="p-3 bg-slate-50 border border-slate-100 rounded-2xl space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500 text-[11px] font-bold">{isAr ? 'رقم الحساب:' : 'Account No:'}</span>
-                      <div className="flex items-center gap-1">
-                        <span className="font-mono font-black text-slate-900">{bank.accountNumber}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyText(bank.accountNumber, `acc_${bank.id}`)}
-                          className="p-1 text-slate-400 hover:text-slate-700 rounded transition cursor-pointer"
-                          title={isAr ? 'نسخ رقم الحساب' : 'Copy Account Number'}
-                        >
-                          {copiedId === `acc_${bank.id}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                        </button>
-                      </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 text-[11px] font-bold shrink-0">{isAr ? 'رقم الحساب' : 'Account No'}</span>
+                      <CopyableCode
+                        code={bank.accountNumber}
+                        title={isAr ? `نسخ رقم الحساب: ${bank.accountNumber}` : `Copy Account No: ${bank.accountNumber}`}
+                        className="text-xs font-black text-slate-900 hover:text-slate-950"
+                      />
                     </div>
 
                     {bank.iban && (
-                      <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60">
-                        <span className="text-slate-500 text-[10px] font-bold">{isAr ? 'الآيبان (IBAN):' : 'IBAN:'}</span>
-                        <div className="flex items-center gap-1 max-w-[70%]">
-                          <span className="font-mono text-[10px] font-bold text-slate-700 truncate" title={bank.iban}>
-                            {bank.iban}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyText(bank.iban, `iban_${bank.id}`)}
-                            className="p-1 text-slate-400 hover:text-slate-700 rounded transition cursor-pointer shrink-0"
-                            title={isAr ? 'نسخ الآيبان' : 'Copy IBAN'}
-                          >
-                            {copiedId === `iban_${bank.id}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                          </button>
-                        </div>
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60">
+                        <span className="text-slate-500 text-[10px] font-bold shrink-0">{isAr ? 'الآيبان' : 'IBAN'}</span>
+                        <CopyableCode
+                          code={bank.iban}
+                          title={isAr ? `نسخ الآيبان: ${bank.iban}` : `Copy IBAN: ${bank.iban}`}
+                          className="text-[10px] font-bold text-slate-700 hover:text-slate-950 max-w-[72%]"
+                        />
                       </div>
                     )}
 
                     {bank.swiftCode && (
-                      <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
-                        <span className="text-slate-500 text-[10px] font-bold">{isAr ? 'السويفت (SWIFT):' : 'SWIFT:'}</span>
-                        <span className="font-mono text-[11px] font-bold text-slate-700">{bank.swiftCode}</span>
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/60">
+                        <span className="text-slate-500 text-[10px] font-bold shrink-0">{isAr ? 'السويفت' : 'SWIFT'}</span>
+                        <CopyableCode
+                          code={bank.swiftCode}
+                          title={isAr ? `نسخ السويفت: ${bank.swiftCode}` : `Copy SWIFT: ${bank.swiftCode}`}
+                          className="text-[11px] font-bold text-slate-700 hover:text-slate-950"
+                        />
                       </div>
                     )}
                   </div>
@@ -660,7 +652,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       items={[
                         {
                           key: 'edit',
-                          label: isAr ? 'تعديل البيانات' : 'Edit Details',
+                          label: isAr ? 'تعديل' : 'Edit',
                           icon: Edit2,
                           tone: 'info',
                           hidden: !canEdit,
@@ -668,7 +660,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         },
                         {
                           key: 'delete',
-                          label: isAr ? 'حذف الحساب' : 'Delete Account',
+                          label: isAr ? 'حذف' : 'Delete',
                           icon: Trash2,
                           tone: 'danger',
                           dividerBefore: true,
@@ -696,9 +688,9 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                 </div>
                 <div>
                   <h3 className="font-extrabold text-slate-900 text-sm">
-                    {bankModal.isEdit ? (isAr ? 'تعديل بيانات الحساب البنكي' : 'Edit Bank Account') : (isAr ? 'إضافة حساب بنكي جديد' : 'Add Corporate Bank Account')}
+                    {bankModal.isEdit ? (isAr ? 'تعديل حساب بنكي' : 'Edit Bank Account') : (isAr ? 'حساب بنكي جديد' : 'New Bank Account')}
                   </h3>
-                  <span className="font-mono text-xs text-slate-400 font-bold">{bankModal.id}</span>
+                  <CopyableCode code={bankModal.id} className="font-bold" />
                 </div>
               </div>
               <button
@@ -714,8 +706,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
               <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'المؤسسة المصرفية (مجموعة البنك):' : 'Bank Institution (Group):'} *
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1" title={isAr ? 'المؤسسة المصرفية (مجموعة البنك)' : 'Bank Institution (Group)'}>
+                    {isAr ? 'البنك' : 'Bank'} *
                   </label>
                   <select
                     value={isCustomBankGroup ? '__NEW__' : bankModal.bankGroup}
@@ -758,7 +750,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       ));
                     })()}
                     <option value="__NEW__">
-                      {isAr ? '+ إضافة مؤسسة مصرفية جديدة...' : '+ Add New Bank Group...'}
+                      {isAr ? 'إضافة بنك جديد' : 'Add New Bank'}
                     </option>
                   </select>
                   {isCustomBankGroup && (
@@ -776,7 +768,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'طبيعة الحساب:' : 'Account Nature:'} *
+                    {isAr ? 'طبيعة الحساب' : 'Account Nature'} *
                   </label>
                   <select
                     value={bankModal.accountType}
@@ -803,7 +795,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'اسم الحساب (عربي):' : 'Account Name (Arabic):'} *
+                    {isAr ? 'الاسم (عربي)' : 'Name (AR)'} *
                   </label>
                   <input
                     type="text"
@@ -816,8 +808,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'الاسم المختصر للحساب (Account Label):' : 'Short Account Label (e.g., QNB current):'}
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1" title={isAr ? 'الاسم المختصر للحساب (Account Label)' : 'Short Account Label (e.g., QNB current)'}>
+                    {isAr ? 'الاسم المختصر' : 'Short Label'}
                   </label>
                   <input
                     type="text"
@@ -829,17 +821,15 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'حساب الأستاذ العام المرتبط (اختياري):' : 'Linked GL Account (Optional Override):'}
+              <div title={isAr ? 'افتراضي حسب الطبيعة: 1020103 بنوك / 1020104 صناديق / 2020401 جاري مدين / 2020402–20301 قروض' : 'Auto by Nature: 1020103 Banks / 1020104 Funds / 2020401 OD / 2020402–20301 Loans'}>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1" title={isAr ? 'حساب الأستاذ العام المرتبط (اختياري)' : 'Linked GL Account (Optional Override)'}>
+                  {isAr ? 'حساب الأستاذ العام' : 'GL Account'}
                 </label>
                 <SearchableSelect
                   options={[
                     {
                       value: '',
-                      label: isAr
-                        ? 'افتراضي حسب الطبيعة (1020103 بنوك / 1020104 صناديق / 2020401 جاري مدين / 2020402–20301 قروض)'
-                        : 'Auto by Nature (1020103 Banks / 1020104 Funds / 2020401 OD / 2020402–20301 Loans)',
+                      label: isAr ? 'افتراضي حسب الطبيعة' : 'Auto by Nature',
                       sublabel: 'AUTO',
                     },
                     ...accountsList.map((a) => ({
@@ -858,7 +848,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'اسم الحساب (إنجليزي):' : 'Account Name (English):'}
+                    {isAr ? 'الاسم (إنجليزي)' : 'Name (EN)'}
                   </label>
                   <input
                     type="text"
@@ -870,8 +860,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'الرصيد الافتتاحي وتاريخه:' : 'Opening Balance & Date:'}
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1" title={isAr ? 'الرصيد الافتتاحي وتاريخه' : 'Opening Balance & Date'}>
+                    {isAr ? 'الرصيد الافتتاحي' : 'Opening Balance'}
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
@@ -894,13 +884,13 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
               {/* Nature-Specific Terms Box */}
               <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-2xl space-y-2.5">
-                <div className="text-[11px] font-extrabold text-slate-700">
-                  {isAr ? 'خصائص وشروط طبيعة الحساب' : 'Account Nature Settings & Terms'}
+                <div className="text-[11px] font-extrabold text-slate-700" title={isAr ? 'خصائص وشروط طبيعة الحساب' : 'Account Nature Settings & Terms'}>
+                  {isAr ? 'شروط الحساب' : 'Account Terms'}
                 </div>
 
                 {bankModal.accountType === 'current' && (
                   <div className="flex flex-wrap items-center gap-4">
-                    <label className="flex items-center gap-2 cursor-pointer">
+                    <label className="flex items-center gap-2 cursor-pointer" title={isAr ? 'يدعم دفاتر شيكات' : 'Supports Cheque Books'}>
                       <input
                         type="checkbox"
                         checked={bankModal.chequeBookEnabled}
@@ -908,10 +898,10 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                       />
                       <span className="text-xs font-bold text-slate-700">
-                        {isAr ? 'يدعم دفاتر شيكات' : 'Supports Cheque Books'}
+                        {isAr ? 'دفاتر شيكات' : 'Cheque Books'}
                       </span>
                     </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
+                    <label className="flex items-center gap-2 cursor-pointer" title={isAr ? 'حساب مدفوعات حكومية / ضرائب (CPS)' : 'Government Tax Payment Account (CPS)'}>
                       <input
                         type="checkbox"
                         checked={bankModal.isCps}
@@ -923,7 +913,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                       />
                       <span className="text-xs font-bold text-indigo-800">
-                        {isAr ? 'حساب مدفوعات حكومية / ضرائب (CPS)' : 'Government Tax Payment Account (CPS)'}
+                        {isAr ? 'مدفوعات حكومية (CPS)' : 'Gov. Tax (CPS)'}
                       </span>
                     </label>
                   </div>
@@ -932,8 +922,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                 {bankModal.accountType === 'saving' && (
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'معدل العائد السنوي (%):' : 'Annual Interest Rate (%):'}
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1" title={isAr ? 'معدل العائد السنوي (%)' : 'Annual Interest Rate (%)'}>
+                        {isAr ? 'العائد السنوي (%)' : 'Annual Rate (%)'}
                       </label>
                       <input
                         type="number"
@@ -946,7 +936,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                     </div>
                     <div>
                       <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'دورية الصرف:' : 'Payout Frequency:'}
+                        {isAr ? 'دورية الصرف' : 'Frequency'}
                       </label>
                       <select
                         value={bankModal.interestFrequency}
@@ -965,7 +955,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                   <div className="grid grid-cols-3 gap-2">
                     <div>
                       <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'الحد الائتماني:' : 'Credit Limit:'}
+                        {isAr ? 'الحد الائتماني' : 'Credit Limit'}
                       </label>
                       <input
                         type="number"
@@ -978,7 +968,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                     </div>
                     <div>
                       <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'سعر الفائدة (%):' : 'Interest (%):'}
+                        {isAr ? 'الفائدة (%)' : 'Interest (%)'}
                       </label>
                       <input
                         type="number"
@@ -990,8 +980,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'تاريخ انتهاء التسهيل:' : 'Facility Expiry:'}
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1" title={isAr ? 'تاريخ انتهاء التسهيل الائتماني' : 'Credit Facility Expiry Date'}>
+                        {isAr ? 'تاريخ الانتهاء' : 'Expiry Date'}
                       </label>
                       <input
                         type="date"
@@ -1006,8 +996,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                 {bankModal.accountType === 'investment' && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div className="col-span-2">
-                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'اسم الصندوق / الوديعة:' : 'Fund / Deposit Name:'}
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1" title={isAr ? 'اسم الصندوق أو الوديعة' : 'Fund or Deposit Name'}>
+                        {isAr ? 'اسم الصندوق' : 'Fund Name'}
                       </label>
                       <input
                         type="text"
@@ -1018,8 +1008,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'عدد الوحدات:' : 'Held Units:'}
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1" title={isAr ? 'عدد الوحدات المملوكة' : 'Number of Held Units'}>
+                        {isAr ? 'الوحدات' : 'Units'}
                       </label>
                       <input
                         type="number"
@@ -1032,7 +1022,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                     </div>
                     <div>
                       <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'سعر الوثيقة:' : 'Unit Price:'}
+                        {isAr ? 'سعر الوثيقة' : 'Unit Price'}
                       </label>
                       <input
                         type="number"
@@ -1051,7 +1041,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <div>
                         <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'أصل القرض:' : 'Loan Principal:'}
+                          {isAr ? 'أصل القرض' : 'Principal'}
                         </label>
                         <input
                           type="number"
@@ -1064,7 +1054,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </div>
                       <div>
                         <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'قيمة القسط:' : 'Installment:'}
+                          {isAr ? 'القسط' : 'Installment'}
                         </label>
                         <input
                           type="number"
@@ -1077,7 +1067,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </div>
                       <div>
                         <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'عدد الأقساط:' : 'Installments:'}
+                          {isAr ? 'الأقساط' : 'Installments'}
                         </label>
                         <input
                           type="number"
@@ -1089,7 +1079,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </div>
                       <div>
                         <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'الفائدة (%):' : 'Interest (%):'}
+                          {isAr ? 'الفائدة (%)' : 'Interest (%)'}
                         </label>
                         <input
                           type="number"
@@ -1101,7 +1091,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         />
                       </div>
                     </div>
-                    <label className="flex items-center gap-2 cursor-pointer">
+                    <label className="flex items-center gap-2 cursor-pointer" title={isAr ? 'حساب التمويل يصدر شيكات (مثل CIB LOAN)' : 'Facility issues cheques (e.g., CIB LOAN)'}>
                       <input
                         type="checkbox"
                         checked={bankModal.chequeBookEnabled}
@@ -1109,7 +1099,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                       />
                       <span className="text-[11px] font-bold text-slate-700">
-                        {isAr ? 'حساب التمويل يصدر شيكات (مثل CIB LOAN)' : 'Facility issues cheques (e.g., CIB LOAN)'}
+                        {isAr ? 'يصدر شيكات' : 'Issues Cheques'}
                       </span>
                     </label>
                   </div>
@@ -1119,7 +1109,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'رقم الحساب الجاري:' : 'Account Number:'} *
+                    {isAr ? 'رقم الحساب' : 'Account No'} *
                   </label>
                   <input
                     type="text"
@@ -1133,7 +1123,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'عملة الحساب:' : 'Account Currency:'}
+                    {isAr ? 'العملة' : 'Currency'}
                   </label>
                   <select
                     value={bankModal.currency}
@@ -1148,8 +1138,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'رقم الآيبان الدولي (IBAN):' : 'International Bank Account Number (IBAN):'}
+                <label className="block text-[11px] font-bold text-slate-700 mb-1" title={isAr ? 'رقم الآيبان الدولي (IBAN)' : 'International Bank Account Number (IBAN)'}>
+                  {isAr ? 'الآيبان (IBAN)' : 'IBAN'}
                 </label>
                 <input
                   type="text"
@@ -1162,8 +1152,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'كود السويفت (SWIFT Code):' : 'SWIFT / BIC Code:'}
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1" title={isAr ? 'كود السويفت المصرفي الدولي (SWIFT / BIC)' : 'SWIFT / BIC Code'}>
+                    {isAr ? 'السويفت (SWIFT)' : 'SWIFT Code'}
                   </label>
                   <input
                     type="text"
@@ -1176,7 +1166,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'اسم الفرع:' : 'Branch Name:'}
+                    {isAr ? 'الفرع' : 'Branch'}
                   </label>
                   <input
                     type="text"
@@ -1189,7 +1179,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
               </div>
 
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                <label className="flex items-center gap-2 cursor-pointer">
+                <label className="flex items-center gap-2 cursor-pointer" title={isAr ? 'الحساب نشط ومعتمد للعمليات' : 'Account is active and approved for transactions'}>
                   <input
                     type="checkbox"
                     checked={bankModal.isActive}
@@ -1197,7 +1187,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                     className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                   />
                   <span className="text-xs font-bold text-slate-700">
-                    {isAr ? 'الحساب نشط ومعتمد للعمليات' : 'Account is active'}
+                    {isAr ? 'نشط' : 'Active'}
                   </span>
                 </label>
               </div>
@@ -1217,7 +1207,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                 className="flex items-center gap-1.5 px-6 py-2.5 bg-brand-600 hover:bg-blue-500 text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
-                <span>{isSubmitting ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ الحساب البنكي' : 'Save Account')}</span>
+                <span>{isSubmitting ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ' : 'Save')}</span>
               </button>
             </div>
           </form>

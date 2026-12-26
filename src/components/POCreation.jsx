@@ -48,6 +48,7 @@ import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
 import FilterToggleButton from './FilterToggleButton';
 import VatNumberDisplay from './VatNumberDisplay';
+import CopyableCode from './CopyableCode';
 import { formatVariantLabel, resolveItemAllowFractions } from '../utils/stockResolver';
 import { useNotification } from '../context/NotificationContext';
 import {
@@ -1291,10 +1292,9 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
         <table className="w-full text-start border-collapse text-sm">
           <thead>
             <tr className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200 text-xs">
-              <th className="p-3 text-start" title={isAr ? 'رقم أمر الشراء والإصدار' : 'PO ID & Version'}>{isAr ? 'رقم الأمر' : 'PO #'}</th>
+              <th className="p-3 text-start" title={isAr ? 'تاريخ التوريد المستهدف ورقم أمر الشراء والإصدار' : 'Target Delivery Date, PO ID & Version'}>{isAr ? 'التاريخ والرقم' : 'Date & ID'}</th>
               <th className="p-3 text-start" title={isAr ? 'المورد المعتمد' : 'Approved Supplier'}>{isAr ? 'المورد' : 'Supplier'}</th>
               <th className="p-3 text-start" title={isAr ? 'أصناف الخامات المطلوبة' : 'Order Lines (SKU & Qty)'}>{isAr ? 'الأصناف' : 'Items'}</th>
-              <th className="p-3 text-start" title={isAr ? 'تاريخ التوريد المستهدف' : 'Target Delivery Date'}>{isAr ? 'تاريخ التوريد' : 'Delivery Date'}</th>
               <th className="p-3 text-start" title={isAr ? 'القيمة الإجمالية المستحقة' : 'Total Net Payable'}>{isAr ? 'الإجمالي' : 'Net Total'}</th>
               <th className="p-3 text-start" title={isAr ? 'الحالة وحالة الطباعة' : 'Status & Print Status'}>{isAr ? 'الحالة' : 'Status'}</th>
               <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
@@ -1303,13 +1303,13 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={7} className="p-12 text-center">
+                <td colSpan={6} className="p-12 text-center">
                   <PeacockLoader size="lg" text={isAr ? 'جاري التحميل...' : 'Loading POs...'} />
                 </td>
               </tr>
             ) : filteredOrders.length === 0 ? (
               <tr>
-                <td colSpan={7} className="p-8 text-center text-slate-400 text-sm">
+                <td colSpan={6} className="p-8 text-center text-slate-400 text-sm">
                   {isAr ? 'لا توجد أوامر شراء مطابقة للبحث.' : 'No purchase orders found.'}
                 </td>
               </tr>
@@ -1393,18 +1393,27 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                     data-comment-type="table_row"
                     className={`transition ${po.status === 'cancelled' ? 'bg-slate-50/60 opacity-75' : 'hover:bg-slate-50/70'}`}
                   >
-                    {/* PO ID & Version */}
+                    {/* Date, PO ID & Version */}
                     <td className="p-3 align-top">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-xs font-bold text-slate-800 bg-slate-100 border border-slate-300 px-2.5 py-0.5 rounded">
-                          {po.id}
+                      <div className="flex items-center gap-1.5 text-slate-900 font-bold text-xs tabular-nums">
+                        <Calendar className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                        <span>
+                          {po.deliveryDate ||
+                            (typeof po.createdAt === 'string'
+                              ? po.createdAt.slice(0, 10)
+                              : po.createdAt?.seconds
+                              ? new Date(po.createdAt.seconds * 1000).toISOString().slice(0, 10)
+                              : '—')}
                         </span>
-                        <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.2 rounded font-mono">
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                        <CopyableCode code={po.id} />
+                        <span className="text-[10px] font-medium text-slate-400 font-mono">
                           {formatVersionTag(po.version)}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
-                        <Clock className="h-3 w-3" />
+                      <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1">
+                        <Clock className="h-3 w-3 shrink-0" />
                         <span>{po.createdBy || 'User'}</span>
                       </div>
                     </td>
@@ -1415,7 +1424,9 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                         <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                         <span>{po.supplierName}</span>
                       </div>
-                      <div className="text-xs text-slate-400 font-mono mt-0.5">{po.supplierId}</div>
+                      <div className="mt-0.5">
+                        <CopyableCode code={po.supplierId} />
+                      </div>
                     </td>
 
                     {/* Order Lines */}
@@ -1425,9 +1436,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                         const variantDoc = itemDoc?.variations?.find((v) => v.variantCode === line.variantCode || v.variantCode === line.code);
                         return (
                           <div key={idx} className="flex items-center gap-1.5 text-slate-700 flex-wrap">
-                            <span className="font-mono text-[10px] bg-slate-100 border border-slate-200 px-1 rounded font-semibold">
-                              {line.code}
-                            </span>
+                            <CopyableCode code={line.code} />
                             {variantDoc && (
                               <VariantIdentifierChip variant={variantDoc} size="sm" />
                             )}
@@ -1440,14 +1449,6 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                           </div>
                         );
                       })}
-                    </td>
-
-                    {/* Delivery Date */}
-                    <td className="p-3 align-top text-xs">
-                      <div className="flex items-center gap-1.5 text-slate-800 font-semibold">
-                        <Calendar className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                        <span>{po.deliveryDate}</span>
-                      </div>
                     </td>
 
                     {/* Net Financials with Sensitive Masking */}
@@ -1606,9 +1607,9 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                   }
                 >
                   {modalMode === 'create' && (isAr ? 'أمر شراء جديد' : 'New PO')}
-                  {modalMode === 'review_readonly' && (isAr ? `مراجعة الأمر (${editingPo?.id})` : `Review PO (${editingPo?.id})`)}
-                  {modalMode === 'adjust_minor' && (isAr ? `تعديل الأمر (${editingPo?.id})` : `Adjust PO (${editingPo?.id})`)}
-                  {modalMode === 'edit_major' && (isAr ? `تعديل الأمر (${editingPo?.id})` : `Adjust PO (${editingPo?.id})`)}
+                  {modalMode === 'review_readonly' && (isAr ? 'مراجعة الأمر' : 'Review PO')}
+                  {modalMode === 'adjust_minor' && (isAr ? 'تعديل الأمر' : 'Adjust PO')}
+                  {modalMode === 'edit_major' && (isAr ? 'تعديل الأمر' : 'Adjust PO')}
                 </h3>
                 <p
                   className="text-xs text-slate-500"
@@ -1625,17 +1626,20 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 border border-slate-300 px-3 py-1 rounded-md">
-                  {editingPo 
-                    ? `${editingPo.id} (${formatVersionTag(
-                        modalMode === 'adjust_minor' 
-                          ? getNextMinorVersion(editingPo.version) 
-                          : modalMode === 'edit_major' 
-                          ? getNextMajorVersion(editingPo.version) 
+                <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-md">
+                  <CopyableCode code={editingPo ? editingPo.id : generatePoId()} />
+                  {editingPo && (
+                    <span className="text-[10px] font-medium text-slate-400 font-mono">
+                      {formatVersionTag(
+                        modalMode === 'adjust_minor'
+                          ? getNextMinorVersion(editingPo.version)
+                          : modalMode === 'edit_major'
+                          ? getNextMajorVersion(editingPo.version)
                           : editingPo.version
-                      )})` 
-                    : generatePoId()}
-                </span>
+                      )}
+                    </span>
+                  )}
+                </div>
 
                 <button
                   type="button"
@@ -2245,10 +2249,13 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               </div>
             </div>
 
-            <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-xl border border-slate-200 font-semibold">
-              {isAr
-                ? `نطاق تعديل مواصفات (${specDecisionModal.line.nameAr || specDecisionModal.line.code}):`
-                : `Change scope for (${specDecisionModal.line.nameAr || specDecisionModal.line.code}):`}
+            <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-xl border border-slate-200 font-semibold flex flex-wrap items-center gap-1.5">
+              <span>
+                {isAr
+                  ? `نطاق تعديل مواصفات (${specDecisionModal.line.nameAr || specDecisionModal.line.nameEn || ''}):`
+                  : `Change scope for (${specDecisionModal.line.nameEn || specDecisionModal.line.nameAr || ''}):`}
+              </span>
+              {specDecisionModal.line.code && <CopyableCode code={specDecisionModal.line.code} />}
             </p>
 
             <div className="space-y-2.5 text-xs">
@@ -2307,12 +2314,15 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
             <div className="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <History className="h-5 w-5 text-purple-600" />
-                <h3
-                  className="text-base font-bold text-slate-900"
-                  title={isAr ? `سجل التعديلات والاعتمادات (${auditPoData.id})` : `Audit Trail History (${auditPoData.id})`}
-                >
-                  {isAr ? `سجل التدقيق (${auditPoData.id})` : `Audit Trail (${auditPoData.id})`}
-                </h3>
+                <div>
+                  <h3
+                    className="text-base font-bold text-slate-900"
+                    title={isAr ? `سجل التعديلات والاعتمادات (${auditPoData.id})` : `Audit Trail History (${auditPoData.id})`}
+                  >
+                    {isAr ? 'سجل التدقيق' : 'Audit Trail'}
+                  </h3>
+                  <CopyableCode code={auditPoData.id} />
+                </div>
               </div>
               <button
                 onClick={() => setAuditPoData(null)}

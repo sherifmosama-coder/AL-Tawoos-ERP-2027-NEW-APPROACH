@@ -36,6 +36,7 @@ import FolderTabs from '../FolderTabs';
 import SearchableSelect from '../SearchableSelect';
 import SplitUploadQrButton from '../SplitUploadQrButton';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import MultiLoginEmailsEditor from './MultiLoginEmailsEditor';
 import OnboardingFormPrintSlip from './OnboardingFormPrintSlip';
 import {
@@ -67,31 +68,43 @@ function DocStatusBadge({ docItem, isAr }) {
   const { status, daysRemaining } = evaluateDocumentExpiry(docItem);
   if (status === 'expired') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold whitespace-nowrap">
+      <span
+        title={isAr ? `منتهي منذ ${Math.abs(daysRemaining)} يوم` : `Expired ${Math.abs(daysRemaining)}d ago`}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold whitespace-nowrap"
+      >
         <AlertTriangle className="w-3 h-3" />
-        {isAr ? `منتهي (${Math.abs(daysRemaining)} يوم)` : `Expired (${Math.abs(daysRemaining)}d)`}
+        {isAr ? 'منتهي' : 'Expired'}
       </span>
     );
   }
   if (status === 'expiring_soon') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold whitespace-nowrap">
+      <span
+        title={isAr ? `ينتهي خلال ${daysRemaining} يوم` : `Expires in ${daysRemaining}d`}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold whitespace-nowrap"
+      >
         <Clock className="w-3 h-3" />
-        {isAr ? `ينتهي خلال ${daysRemaining} يوم` : `Expires in ${daysRemaining}d`}
+        {isAr ? 'قريب الانتهاء' : 'Expiring Soon'}
       </span>
     );
   }
   if (status === 'valid') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold whitespace-nowrap">
+      <span
+        title={isAr ? `ساري (${daysRemaining} يوم متبقية)` : `Valid (${daysRemaining}d remaining)`}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold whitespace-nowrap"
+      >
         <CheckCircle2 className="w-3 h-3" />
-        {isAr ? `ساري (${daysRemaining} يوم)` : `Valid (${daysRemaining}d)`}
+        {isAr ? 'ساري' : 'Valid'}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold whitespace-nowrap">
-      {isAr ? 'بدون تاريخ انتهاء' : 'No Expiry'}
+    <span
+      title={isAr ? 'بدون تاريخ انتهاء محدد' : 'No expiry date set'}
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold whitespace-nowrap"
+    >
+      {isAr ? 'دائم' : 'No Expiry'}
     </span>
   );
 }
@@ -479,9 +492,9 @@ export default function EmployeeFullEditor({
               </h2>
               <span
                 dir="ltr"
-                className={`px-2 py-0.5 rounded-md border font-mono text-[11px] font-extrabold ${categoryMeta.codeClass}`}
+                className={`px-2 py-0.5 rounded-md border ${categoryMeta.codeClass}`}
               >
-                {displayCode}
+                <CopyableCode code={displayCode} className="!text-[11px] !font-extrabold !text-current" />
               </span>
               <span
                 className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${
@@ -510,10 +523,11 @@ export default function EmployeeFullEditor({
               type="button"
               disabled={isSaving}
               onClick={handleSave}
+              title={isAr ? 'حفظ التعديلات' : 'Save changes'}
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
             >
               {isSaving ? <PeacockLoader size="xxs" variant="white" inline /> : <Save className="w-3.5 h-3.5" />}
-              <span>{isAr ? 'حفظ التعديلات' : 'Save Changes'}</span>
+              <span>{isAr ? 'حفظ' : 'Save'}</span>
             </button>
           )}
         </div>
@@ -527,17 +541,17 @@ export default function EmployeeFullEditor({
           activeId={activeTab}
           onChange={setActiveTab}
           tabs={[
-            { id: 'basic', icon: Briefcase, label: isAr ? 'البيانات والوظيفة' : 'Basic & Employment' },
-            { id: 'access', icon: ListChecks, label: isAr ? 'القوائم والدخول (Gmail)' : 'Dropdowns & Access' },
-            { id: 'personal', icon: User, label: isAr ? 'شخصي وطوارئ' : 'Personal & Emergency' },
+            { id: 'basic', icon: Briefcase, label: isAr ? 'الأساسية' : 'Basic' },
+            { id: 'access', icon: ListChecks, label: isAr ? 'القوائم والدخول' : 'Access' },
+            { id: 'personal', icon: User, label: isAr ? 'شخصي' : 'Personal' },
             {
               id: 'docs',
               icon: FileText,
               label: isAr
-                ? `المستندات والترقيات${docAlertCount > 0 ? ` (${docAlertCount})` : ''}`
-                : `Docs & Promotions${docAlertCount > 0 ? ` (${docAlertCount})` : ''}`,
+                ? `المستندات${docAlertCount > 0 ? ` (${docAlertCount})` : ''}`
+                : `Documents${docAlertCount > 0 ? ` (${docAlertCount})` : ''}`,
             },
-            { id: 'bank_medical', icon: Landmark, label: isAr ? 'البنك والتأمين الطبي' : 'Bank & Medical' },
+            { id: 'bank_medical', icon: Landmark, label: isAr ? 'البنك والتأمين' : 'Bank & Medical' },
           ]}
         />
 
@@ -546,16 +560,16 @@ export default function EmployeeFullEditor({
           {activeTab === 'basic' && (
             <div className="space-y-4">
               {/* Collar Type Toggle (EMP / WOR prefix) */}
-              <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200">
-                <div>
-                  <div className="font-black text-slate-900">
-                    {isAr ? 'تصنيف الموظف (ياقة بيضاء EMP / ياقة زرقاء WOR)' : 'Collar Type (White Collar EMP / Blue Collar WOR)'}
-                  </div>
-                  <div className="text-[11px] font-medium text-slate-500">
-                    {isAr
-                      ? 'يغيّر بادئة الكود الوظيفي (EMP / WOR) ويُستخدم لاحقاً في حساب العمل الإضافي واللوائح.'
-                      : 'Updates the Employee Code prefix (EMP / WOR) and drives overtime/policy rules.'}
-                  </div>
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200"
+                title={
+                  isAr
+                    ? 'يغيّر بادئة الكود الوظيفي (EMP / WOR) ويُستخدم لاحقاً في حساب العمل الإضافي واللوائح.'
+                    : 'Updates the Employee Code prefix (EMP / WOR) and drives overtime/policy rules.'
+                }
+              >
+                <div className="font-black text-slate-900">
+                  {isAr ? 'تصنيف الموظف' : 'Collar Type'}
                 </div>
                 <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-extrabold">
                   {EMPLOYEE_CATEGORIES.map((cat) => {
@@ -585,21 +599,27 @@ export default function EmployeeFullEditor({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'الكود الوظيفي (غير قابل للتعديل)' : 'Employee Code (Read-only)'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'غير قابل للتعديل' : 'Read-only'}
+                  >
+                    {isAr ? 'الكود الوظيفي' : 'Employee Code'}
                   </label>
                   <div
                     dir="ltr"
+                    title={isAr ? 'غير قابل للتعديل' : 'Read-only'}
                     className={`w-full px-3 py-2 border rounded-xl font-mono font-extrabold flex items-center justify-between ${categoryMeta.codeClass}`}
                   >
-                    <span>{displayCode}</span>
+                    <CopyableCode code={displayCode} className="!text-xs !font-extrabold !text-current" />
                     <span className="text-[10px] font-bold opacity-75">
                       {isAr ? categoryMeta.shortAr : categoryMeta.shortEn}
                     </span>
                   </div>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم (عربي) *' : 'Arabic Name *'}</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isAr ? 'الاسم بالعربية' : 'Arabic Name'} <span className="text-rose-500">*</span>
+                  </label>
                   <input
                     type="text"
                     disabled={!canEdit}
@@ -609,7 +629,7 @@ export default function EmployeeFullEditor({
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم (إنجليزي)' : 'English Name'}</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم بالإنجليزية' : 'English Name'}</label>
                   <input
                     type="text"
                     dir="ltr"
@@ -631,7 +651,7 @@ export default function EmployeeFullEditor({
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'رقم الهاتف' : 'Phone'}</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الهاتف' : 'Phone'}</label>
                   <input
                     type="text"
                     dir="ltr"
@@ -663,7 +683,7 @@ export default function EmployeeFullEditor({
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ انتهاء الخدمة' : 'Termination Date'}</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'نهاية الخدمة' : 'End Date'}</label>
                   <input
                     type="date"
                     dir="ltr"
@@ -674,16 +694,21 @@ export default function EmployeeFullEditor({
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'حالة التوظيف' : 'Employment Status'}</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الحالة' : 'Status'}</label>
                   <select
                     disabled={!canEdit}
                     value={form.hrProfile.statusOverride || 'auto'}
                     onChange={(e) => updateHr({ statusOverride: e.target.value })}
+                    title={
+                      isAr
+                        ? 'تلقائي حسب تاريخ الالتحاق ونهاية الخدمة أو تثبيت يدوي'
+                        : 'Auto by join/end dates or manual override'
+                    }
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold cursor-pointer"
                   >
-                    <option value="auto">{isAr ? 'تلقائي (حسب التواريخ)' : 'Auto (by Join/End dates)'}</option>
-                    <option value="active">{isAr ? 'تثبيت: نشط' : 'Force: Active'}</option>
-                    <option value="inactive">{isAr ? 'تثبيت: موقوف' : 'Force: Inactive'}</option>
+                    <option value="auto">{isAr ? 'تلقائي' : 'Auto'}</option>
+                    <option value="active">{isAr ? 'نشط' : 'Active'}</option>
+                    <option value="inactive">{isAr ? 'موقوف' : 'Inactive'}</option>
                   </select>
                 </div>
                 <div>
@@ -696,8 +721,8 @@ export default function EmployeeFullEditor({
                   >
                     <option value="full_time">{isAr ? 'دوام كامل' : 'Full Time'}</option>
                     <option value="part_time">{isAr ? 'دوام جزئي' : 'Part Time'}</option>
-                    <option value="contract">{isAr ? 'عقد محدد المدة' : 'Fixed-Term Contract'}</option>
-                    <option value="daily">{isAr ? 'يومية / مؤقت' : 'Daily / Temporary'}</option>
+                    <option value="contract">{isAr ? 'عقد محدد' : 'Fixed-Term'}</option>
+                    <option value="daily">{isAr ? 'يومية' : 'Daily'}</option>
                   </select>
                 </div>
                 <div>
@@ -714,7 +739,7 @@ export default function EmployeeFullEditor({
 
               {/* Departments */}
               <div className="space-y-1.5">
-                <label className="block font-bold text-slate-700">{isAr ? 'الأقسام / الإدارات' : 'Department(s)'}</label>
+                <label className="block font-bold text-slate-700">{isAr ? 'الأقسام' : 'Departments'}</label>
                 <div className="flex flex-wrap gap-2">
                   {departments.map((d) => {
                     const selected = form.departmentIds.includes(d.id);
@@ -739,7 +764,7 @@ export default function EmployeeFullEditor({
 
               {/* Direct Managers */}
               <div className="space-y-1.5">
-                <label className="block font-bold text-slate-700">{isAr ? 'المديرون المباشرون' : 'Direct Manager(s)'}</label>
+                <label className="block font-bold text-slate-700">{isAr ? 'المديرون المباشرون' : 'Direct Managers'}</label>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {form.managerIds.map((mid) => {
                     const m = activeManagersPool.find((x) => x.id === mid);
@@ -772,7 +797,7 @@ export default function EmployeeFullEditor({
                           }
                         }}
                         options={managerOptions}
-                        placeholder={isAr ? '+ إضافة مدير...' : '+ Add manager...'}
+                        placeholder={isAr ? 'إضافة مدير' : 'Add manager'}
                         isAr={isAr}
                         allowWrap={true}
                       />
@@ -792,7 +817,7 @@ export default function EmployeeFullEditor({
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'ملاحظات HR' : 'HR Notes'}</label>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'ملاحظات' : 'Notes'}</label>
                 <textarea
                   rows={2}
                   disabled={!canEdit}
@@ -809,22 +834,22 @@ export default function EmployeeFullEditor({
             <div className="space-y-5">
               {/* System Login & Multi-Gmail (Always Prominent at TOP of this tab!) */}
               <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-4">
-                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <label
+                  className="flex items-center justify-between gap-3 cursor-pointer"
+                  title={
+                    isAr
+                      ? 'فعّل لإضافة إيميلات Gmail أو الشركة والسماح بالدخول.'
+                      : 'Enable to link multiple Gmail or company emails for ERP sign-in.'
+                  }
+                >
                   <div className="flex items-center gap-2.5">
                     {form.isSystemUser ? (
                       <UserCheck className="w-5 h-5 text-emerald-600" />
                     ) : (
                       <HardHat className="w-5 h-5 text-slate-500" />
                     )}
-                    <div>
-                      <div className="font-black text-slate-900">
-                        {isAr ? 'مستخدم للنظام (يمتلك حساب دخول)' : 'System User (can log into the ERP)'}
-                      </div>
-                      <div className="text-[11px] font-medium text-slate-500">
-                        {isAr
-                          ? 'فعّل لإضافة إيميلات Gmail أو الشركة والسماح بالدخول.'
-                          : 'Enable to link multiple Gmail or company emails for ERP sign-in.'}
-                      </div>
+                    <div className="font-black text-slate-900">
+                      {isAr ? 'حساب دخول للنظام' : 'System Login'}
                     </div>
                   </div>
                   <input
@@ -861,9 +886,12 @@ export default function EmployeeFullEditor({
                     </div>
                     {isGeneralAdmin && detectedNonGoogleEmails.length > 0 && (
                       <div className="relative w-64">
-                        <label className="block font-bold text-amber-900 mb-1 inline-flex items-center gap-1">
+                        <label
+                          className="block font-bold text-amber-900 mb-1 inline-flex items-center gap-1"
+                          title={isAr ? 'اختياري — لإعادة تعيين كلمة المرور' : 'Optional — reset login password'}
+                        >
                           <KeyRound className="w-3.5 h-3.5" />
-                          {isAr ? 'كلمة مرور جديدة (اختياري)' : 'Reset Password (optional)'}
+                          {isAr ? 'كلمة مرور جديدة' : 'New Password'}
                         </label>
                         <input
                           type={showPwd ? 'text' : 'password'}
@@ -876,6 +904,7 @@ export default function EmployeeFullEditor({
                         <button
                           type="button"
                           onClick={() => setShowPwd((v) => !v)}
+                          title={showPwd ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'إظهار' : 'Show')}
                           className="p-1 text-slate-400 hover:text-slate-700 absolute end-1.5 bottom-1.5 cursor-pointer"
                         >
                           {showPwd ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -889,14 +918,16 @@ export default function EmployeeFullEditor({
               {/* Dropdown Visibility Cards */}
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h4 className="text-sm font-black text-slate-900">
-                      {isAr ? 'أين يظهر اسم الموظف داخل قوائم النظام؟' : 'Visible In Which App Dropdowns?'}
-                    </h4>
-                    <p className="text-[11px] font-medium text-slate-500">
-                      {isAr ? 'حدد الأدوار التشغيلية المرتبطة بالقوائم المنسدلة.' : 'Select operational roles to include this person in linked dropdowns.'}
-                    </p>
-                  </div>
+                  <h4
+                    className="text-sm font-black text-slate-900"
+                    title={
+                      isAr
+                        ? 'حدد الأدوار التشغيلية المرتبطة بالقوائم المنسدلة.'
+                        : 'Select operational roles to include this person in linked dropdowns.'
+                    }
+                  >
+                    {isAr ? 'الظهور بالقوائم' : 'Dropdown Visibility'}
+                  </h4>
                   {canEdit && (
                     <div className="flex gap-1.5 text-[11px] font-bold">
                       <button
@@ -911,7 +942,7 @@ export default function EmployeeFullEditor({
                         onClick={() => setForm((p) => ({ ...p, operationalTags: [] }))}
                         className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
                       >
-                        {isAr ? 'مسح الكل' : 'Clear'}
+                        {isAr ? 'مسح' : 'Clear'}
                       </button>
                     </div>
                   )}
@@ -922,17 +953,13 @@ export default function EmployeeFullEditor({
                     return (
                       <label
                         key={tag.id}
-                        className={`flex items-start gap-2.5 p-3 rounded-2xl border cursor-pointer transition ${
+                        title={isAr ? tag.usedInAr : tag.usedInEn}
+                        className={`flex items-center gap-2.5 p-3 rounded-2xl border cursor-pointer transition ${
                           checked ? 'bg-brand-50/60 border-brand-400 ring-1 ring-brand-200' : 'bg-white border-slate-200 hover:bg-slate-50'
                         }`}
                       >
-                        <input type="checkbox" disabled={!canEdit} checked={checked} onChange={() => toggleTag(tag.id)} className="mt-0.5" />
-                        <div className="min-w-0">
-                          <div className="font-extrabold text-slate-900">{isAr ? tag.labelAr : tag.labelEn}</div>
-                          <div className="text-[10px] font-semibold text-slate-500 mt-0.5 leading-snug">
-                            {isAr ? tag.usedInAr : tag.usedInEn}
-                          </div>
-                        </div>
+                        <input type="checkbox" disabled={!canEdit} checked={checked} onChange={() => toggleTag(tag.id)} />
+                        <span className="font-extrabold text-slate-900 truncate">{isAr ? tag.labelAr : tag.labelEn}</span>
                       </label>
                     );
                   })}
@@ -946,7 +973,7 @@ export default function EmployeeFullEditor({
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ الميلاد' : 'Date of Birth'}</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ الميلاد' : 'Birth Date'}</label>
                   <input type="date" dir="ltr" disabled={!canEdit} value={form.hrProfile.dateOfBirth || ''} onChange={(e) => updateHr({ dateOfBirth: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
                 </div>
                 <div>
@@ -1017,15 +1044,15 @@ export default function EmployeeFullEditor({
                   <input type="text" dir="ltr" disabled={!canEdit} value={form.hrProfile.secondaryPhone || ''} onChange={(e) => updateHr({ secondaryPhone: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المدينة / المنطقة' : 'City / Area'}</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المدينة' : 'City'}</label>
                   <input type="text" disabled={!canEdit} value={form.hrProfile.cityArea || ''} onChange={(e) => updateHr({ cityArea: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المؤهل الدراسي' : 'Education'}</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المؤهل' : 'Education'}</label>
                   <input type="text" disabled={!canEdit} value={form.hrProfile.education || ''} onChange={(e) => updateHr({ education: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
                 </div>
                 <div className="sm:col-span-2 lg:col-span-3">
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'العنوان التفصيلي' : 'Home Address'}</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'العنوان' : 'Address'}</label>
                   <input type="text" disabled={!canEdit} value={form.hrProfile.homeAddress || ''} onChange={(e) => updateHr({ homeAddress: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
                 </div>
               </div>
@@ -1047,9 +1074,12 @@ export default function EmployeeFullEditor({
               {/* Documents */}
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="font-black text-slate-900 inline-flex items-center gap-1.5">
+                  <h4
+                    className="font-black text-slate-900 inline-flex items-center gap-1.5"
+                    title={isAr ? 'المستندات والتجديد الدوري' : 'Documents and periodic renewals'}
+                  >
                     <FileText className="w-4 h-4 text-brand-600" />
-                    {isAr ? 'المستندات والتجديد الدوري' : 'Documents & Periodic Renewals'}
+                    {isAr ? 'المستندات' : 'Documents'}
                   </h4>
                   {canManageDocs && (
                     <div className="flex flex-wrap items-center gap-2">
@@ -1067,7 +1097,7 @@ export default function EmployeeFullEditor({
                           type="text"
                           value={customDocLabel}
                           onChange={(e) => setCustomDocLabel(e.target.value)}
-                          placeholder={isAr ? 'اكتب اسم المستند...' : 'Custom document name...'}
+                          placeholder={isAr ? 'اسم المستند' : 'Document name'}
                           className="px-2.5 py-1.5 bg-white border border-brand-300 rounded-lg font-semibold w-48 focus:outline-none focus:ring-1 focus:ring-brand-400"
                         />
                       )}
@@ -1146,7 +1176,12 @@ export default function EmployeeFullEditor({
                               />
                             )}
                             {canManageDocs && (
-                              <button type="button" onClick={() => updateHr({ documents: docs.filter((x) => x.id !== d.id) })} className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer">
+                              <button
+                                type="button"
+                                onClick={() => updateHr({ documents: docs.filter((x) => x.id !== d.id) })}
+                                title={isAr ? 'حذف المستند' : 'Delete document'}
+                                className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                              >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             )}
@@ -1192,10 +1227,10 @@ export default function EmployeeFullEditor({
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5 items-end">
                     <input type="date" dir="ltr" value={promoDraft.date} onChange={(e) => setPromoDraft((p) => ({ ...p, date: e.target.value }))} className="sm:col-span-3 px-2 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-[11px]" />
                     <input type="text" placeholder={form.hrProfile.jobTitle || (isAr ? 'من مسمى' : 'From Title')} value={promoDraft.fromTitle} onChange={(e) => setPromoDraft((p) => ({ ...p, fromTitle: e.target.value }))} className="sm:col-span-3 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px]" />
-                    <input type="text" placeholder={isAr ? 'المسمى الجديد *' : 'New Title *'} value={promoDraft.toTitle} onChange={(e) => setPromoDraft((p) => ({ ...p, toTitle: e.target.value }))} className="sm:col-span-3 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px]" />
+                    <input type="text" placeholder={isAr ? 'المسمى الجديد' : 'New Title'} value={promoDraft.toTitle} onChange={(e) => setPromoDraft((p) => ({ ...p, toTitle: e.target.value }))} className="sm:col-span-3 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px]" />
                     <div className="sm:col-span-3 flex gap-1.5">
                       <input type="text" placeholder={isAr ? 'ملاحظة' : 'Notes'} value={promoDraft.notes} onChange={(e) => setPromoDraft((p) => ({ ...p, notes: e.target.value }))} className="flex-1 min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px]" />
-                      <button type="button" onClick={handleAddPromotion} className="px-2.5 py-1.5 rounded-lg bg-brand-600 text-white font-bold cursor-pointer"><Plus className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={handleAddPromotion} title={isAr ? 'إضافة ترقية' : 'Add promotion'} className="px-2.5 py-1.5 rounded-lg bg-brand-600 text-white font-bold cursor-pointer"><Plus className="w-3.5 h-3.5" /></button>
                     </div>
                   </div>
                 )}
@@ -1208,7 +1243,7 @@ export default function EmployeeFullEditor({
                       {p.notes && <span className="text-slate-500">({p.notes})</span>}
                     </div>
                     {canManageDocs && (
-                      <button type="button" onClick={() => updateHr({ promotions: form.hrProfile.promotions.filter((x) => x.id !== p.id) })} className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={() => updateHr({ promotions: form.hrProfile.promotions.filter((x) => x.id !== p.id) })} title={isAr ? 'حذف الترقية' : 'Delete promotion'} className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
                     )}
                   </div>
                 ))}
@@ -1221,9 +1256,16 @@ export default function EmployeeFullEditor({
             <div className="space-y-6">
               {/* Confidential Bank Account */}
               <div className="space-y-3">
-                <h4 className="font-black text-slate-900 inline-flex items-center gap-1.5">
+                <h4
+                  className="font-black text-slate-900 inline-flex items-center gap-1.5"
+                  title={
+                    isAr
+                      ? 'طريقة صرف الراتب والبيانات البنكية السرية — تُستكمل فقط إذا كان للموظف حساب في بنك QNB.'
+                      : 'Confidential payment method and bank details — only required for QNB accounts.'
+                  }
+                >
                   <Landmark className="w-4 h-4 text-brand-600" />
-                  {isAr ? 'طريقة صرف الراتب والبيانات البنكية (سرية)' : 'Payment Method & Bank Account (Confidential)'}
+                  {isAr ? 'الحساب البنكي' : 'Bank Account'}
                 </h4>
                 {!canViewBank && !canEditBank ? (
                   <div className="flex items-center gap-2 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold">
@@ -1238,20 +1280,20 @@ export default function EmployeeFullEditor({
                       ))}
                     </select>
                     {form.hrProfile.paymentMethod === 'bank_transfer' && (
-                      <div className="space-y-2.5">
-                        <div className="text-[11px] font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                          {isAr
+                      <div
+                        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+                        title={
+                          isAr
                             ? 'تُستكمل بيانات الحساب فقط إذا كان للموظف حساب في بنك QNB (شريك صرف الرواتب).'
-                            : 'Bank details are only required if the employee has an account at QNB (payroll partner).'}
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                          <input type="text" disabled={!canEditBank} placeholder={isAr ? 'اسم البنك (QNB)' : 'Bank Name (QNB)'} value={form.hrProfile.bankAccount?.bankName || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), bankName: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
-                          <input type="text" disabled={!canEditBank} placeholder={isAr ? 'الفرع (QNB)' : 'Branch (QNB)'} value={form.hrProfile.bankAccount?.branch || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), branch: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
-                          <input type="text" disabled={!canEditBank} placeholder={isAr ? 'اسم صاحب الحساب' : 'Account Holder'} value={form.hrProfile.bankAccount?.accountHolderName || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), accountHolderName: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
-                          <input type="text" dir="ltr" disabled={!canEditBank} placeholder={isAr ? 'رقم الحساب' : 'Account Number'} value={form.hrProfile.bankAccount?.accountNumber || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), accountNumber: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
-                          <input type="text" dir="ltr" disabled={!canEditBank} placeholder="IBAN" value={form.hrProfile.bankAccount?.iban || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), iban: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
-                          <input type="text" dir="ltr" disabled={!canEditBank} placeholder="Customer ID" value={form.hrProfile.bankAccount?.customerId || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), customerId: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
-                        </div>
+                            : 'Bank details are only required if the employee has an account at QNB (payroll partner).'
+                        }
+                      >
+                        <input type="text" disabled={!canEditBank} placeholder={isAr ? 'اسم البنك' : 'Bank Name'} value={form.hrProfile.bankAccount?.bankName || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), bankName: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                        <input type="text" disabled={!canEditBank} placeholder={isAr ? 'الفرع' : 'Branch'} value={form.hrProfile.bankAccount?.branch || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), branch: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                        <input type="text" disabled={!canEditBank} placeholder={isAr ? 'صاحب الحساب' : 'Account Holder'} value={form.hrProfile.bankAccount?.accountHolderName || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), accountHolderName: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                        <input type="text" dir="ltr" disabled={!canEditBank} placeholder={isAr ? 'رقم الحساب' : 'Account Number'} value={form.hrProfile.bankAccount?.accountNumber || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), accountNumber: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                        <input type="text" dir="ltr" disabled={!canEditBank} placeholder="IBAN" value={form.hrProfile.bankAccount?.iban || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), iban: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                        <input type="text" dir="ltr" disabled={!canEditBank} placeholder="Customer ID" value={form.hrProfile.bankAccount?.customerId || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), customerId: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
                       </div>
                     )}
                   </div>
@@ -1260,9 +1302,12 @@ export default function EmployeeFullEditor({
 
               {/* Medical Insurance */}
               <div className="pt-4 border-t border-slate-200 space-y-3">
-                <h4 className="font-black text-slate-900 inline-flex items-center gap-1.5">
+                <h4
+                  className="font-black text-slate-900 inline-flex items-center gap-1.5"
+                  title={isAr ? 'بيانات التأمين الطبي (قسم مبدئي قابل للتوسع)' : 'Medical insurance details (basic section)'}
+                >
                   <HeartPulse className="w-4 h-4 text-rose-500" />
-                  {isAr ? 'التأمين الطبي (قسم مبدئي)' : 'Medical Insurance (Basic)'}
+                  {isAr ? 'التأمين الطبي' : 'Medical Insurance'}
                 </h4>
                 {!canViewMedical && !canEditMedical ? (
                   <div className="flex items-center gap-2 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold">
@@ -1271,9 +1316,12 @@ export default function EmployeeFullEditor({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <label className="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                    <label
+                      className="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer"
+                      title={isAr ? 'مشترك في التأمين الطبي' : 'Enrolled in medical insurance'}
+                    >
                       <input type="checkbox" disabled={!canEditMedical} checked={Boolean(form.hrProfile.medicalInsurance?.enrolled)} onChange={(e) => updateHr({ medicalInsurance: { ...(form.hrProfile.medicalInsurance || {}), enrolled: e.target.checked } })} />
-                      {isAr ? 'مشترك في التأمين الطبي' : 'Enrolled in Medical Insurance'}
+                      {isAr ? 'مشترك بالتأمين' : 'Enrolled'}
                     </label>
                     {form.hrProfile.medicalInsurance?.enrolled && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

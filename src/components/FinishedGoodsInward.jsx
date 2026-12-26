@@ -44,6 +44,7 @@ import { getWarehouseDisplayName, getFinishedGoodsWarehouses } from '../utils/wa
 import { buildLiveStockMatrix, resolveItemOrLotCost } from '../utils/stockResolver';
 import { useNotification } from '../context/NotificationContext';
 import BatchRangeDisplay from './BatchRangeDisplay';
+import CopyableCode from './CopyableCode';
 import PalletThermalPrintModal from './PalletThermalPrintModal';
 import SearchableSelect from './SearchableSelect';
 import FilterToggleButton from './FilterToggleButton';
@@ -1519,7 +1520,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     : 'Pending pallets dispatched from production floor. Click any card to inspect and accept or reject.'
                 }
               >
-                <span>{isAr ? 'بوابة استلام المنتج التام' : 'FG Custodian Inward Gate'}</span>
+                <span>{isAr ? 'بوابة الاستلام' : 'Inward Gate'}</span>
                 <span className="px-2 py-0.5 bg-amber-200 text-amber-950 font-mono font-black text-xs rounded-full">
                   {pendingInwardPallets.length} {isAr ? 'بالتات' : 'pending'}
                 </span>
@@ -1566,20 +1567,32 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
         </div>
 
         {isMobileGateMode && (
-          <div className="px-3 py-2 rounded-2xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
-            <span>
-              {isAr
+          <div
+            className="px-3 py-2 rounded-2xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-bold flex flex-wrap items-center justify-between gap-2"
+            title={
+              isAr
                 ? 'وضع الاستلام الميداني للموبايل نشط — امسح ملصق الباليتة أو اختر البطاقة للاعتماد الفوري.'
-                : 'Mobile Dock Receiving Mode active — scan a pallet tag or tap a card to inspect & accept.'}
+                : 'Mobile Dock Receiving Mode active — scan a pallet tag or tap a card to inspect & accept.'
+            }
+          >
+            <span>
+              {isAr ? 'وضع الموبايل نشط' : 'Mobile Mode Active'}
             </span>
           </div>
         )}
 
         {pendingInwardPallets.length === 0 ? (
-          <div className="p-6 text-center text-amber-900/60 bg-white/60 rounded-2xl border border-amber-200/60 space-y-1">
+          <div
+            className="p-6 text-center text-amber-900/60 bg-white/60 rounded-2xl border border-amber-200/60 space-y-1"
+            title={
+              isAr
+                ? 'تم استلام واعتماد كافة باليتات المنتج التام الواردة بنجاح.'
+                : 'All inbound finished goods pallets have been verified.'
+            }
+          >
             <CheckCircle2 className="h-7 w-7 mx-auto text-emerald-600 opacity-80" />
             <p className="text-xs font-bold">
-              {isAr ? 'تم استلام واعتماد كافة باليتات المنتج التام الواردة بنجاح.' : 'All inbound finished goods pallets have been verified.'}
+              {isAr ? 'كل البالتات مستلمة' : 'All Pallets Verified'}
             </p>
           </div>
         ) : (
@@ -1630,10 +1643,16 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                   </div>
 
                   {/* Subtle Code Chips with Copy Icon */}
-                  <div className="flex flex-wrap gap-1 pt-1.5 border-t border-slate-100">
-                    <SubtleCodeChip label={isAr ? 'أمر' : 'WO'} code={item.orderNumber} idKey={`wo-${item.uniqueKey}`} />
-                    <SubtleCodeChip label={isAr ? 'إذن' : 'TRN'} code={item.trnId} idKey={`trn-${item.uniqueKey}`} />
-                    <SubtleCodeChip label={isAr ? 'بالتة' : 'P'} code={item.palletId} idKey={`p-${item.uniqueKey}`} />
+                  <div className="flex flex-wrap gap-x-2 gap-y-1 pt-1.5 border-t border-slate-100">
+                    {item.orderNumber && item.orderNumber !== '—' && (
+                      <CopyableCode prefix={isAr ? 'أمر:' : 'WO:'} code={item.orderNumber} />
+                    )}
+                    {item.trnId && item.trnId !== '—' && (
+                      <CopyableCode prefix={isAr ? 'إذن:' : 'TRN:'} code={item.trnId} />
+                    )}
+                    {item.palletId && item.palletId !== '—' && (
+                      <CopyableCode prefix={isAr ? 'بالتة:' : 'P:'} code={item.palletId} />
+                    )}
                   </div>
 
                   {/* Consumed Liquid Bulk Tanks & QA Results Badge */}
@@ -1652,7 +1671,9 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                           </span>
                         </div>
                         <div className="flex items-center justify-between text-[10px] text-cyan-700 font-medium pt-0.5 border-t border-cyan-100">
-                          <span>{isAr ? 'تانكات السائل ونتائج QA' : 'Liquid Tanks & QA'}</span>
+                          <span title={isAr ? 'تانكات السائل ونتائج الفحص المعملي (QA)' : 'Liquid Bulk Tanks & QA Lab Results'}>
+                            {isAr ? 'تانكات وجودة' : 'Tanks & QA'}
+                          </span>
                           <span className="text-emerald-700 font-bold bg-emerald-100/70 px-1 py-0.2 rounded flex items-center gap-0.5">
                             <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" />
                             <span>{isAr ? 'معتمد' : 'QA Passed'}</span>
@@ -1692,7 +1713,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                         ) : item.canRejectPallet ? (
                           <>
                             <RotateCcw className="h-3.5 w-3.5" />
-                            <span>{isAr ? 'فحص ورفض الباليتة' : 'Inspect & Reject'}</span>
+                            <span>{isAr ? 'فحص ورفض' : 'Inspect & Reject'}</span>
                           </>
                         ) : (
                           <>
@@ -1764,7 +1785,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                           : '3-tier historical ledger grouped by Date -> Product -> Packaging Option with complete lifetime pallet passport.'
                       }
                     >
-                      <span>{isAr ? 'أرشيف جوازات البالتات المستلمة' : 'Accepted Pallets Ledger'}</span>
+                      <span>{isAr ? 'أرشيف البالتات' : 'Accepted Pallets Ledger'}</span>
                       <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-900 rounded-full font-mono text-xs font-black">
                         {filteredAcceptedPallets.length}
                       </span>
@@ -1809,7 +1830,8 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder={isAr ? 'بحث برقم الباليتة، الصنف، أمر التشغيل...' : 'Search pallet ID, product, order...'}
+                        placeholder={isAr ? 'بحث بالباليتة / الصنف' : 'Search pallet / product'}
+                        title={isAr ? 'بحث برقم الباليتة، الصنف، أو أمر التشغيل' : 'Search pallet ID, product, or work order'}
                         className="w-full pe-9 ps-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
@@ -1838,7 +1860,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                           label: isAr ? (p.nameAr || p.name) : (p.nameEn || p.nameAr || p.name),
                           sublabel: p.code,
                         }))}
-                        placeholder={isAr ? 'جميع الأصناف والمنتجات' : 'All Finished Products'}
+                        placeholder={isAr ? 'كل المنتجات' : 'All Products'}
                         isAr={isAr}
                       />
                     </div>
@@ -1869,10 +1891,17 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
 
         {/* 3-Level Grouped Tabular Ledger View */}
         {groupedAcceptedPallets.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 space-y-2">
+          <div
+            className="p-12 text-center text-slate-400 space-y-2"
+            title={
+              isAr
+                ? 'لا توجد بالتات مستلمة تطابق معايير البحث الحالية.'
+                : 'No received pallets match the current search filters.'
+            }
+          >
             <Boxes className="h-10 w-10 mx-auto text-slate-300 opacity-60" />
             <p className="text-xs font-semibold">
-              {isAr ? 'لا توجد بالتات مستلمة تطابق معايير البحث الحالية.' : 'No received pallets found.'}
+              {isAr ? 'لا توجد بالتات' : 'No Pallets Found'}
             </p>
           </div>
         ) : (
@@ -1947,7 +1976,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                     {prodGroup.productNameAr}
                                   </h4>
                                   <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono mt-0.5">
-                                    <span>[{prodGroup.productId}]</span>
+                                    <CopyableCode code={prodGroup.productId} />
                                     {prodGroup.productNameEn && (
                                       <span className="text-slate-500 font-sans">• {prodGroup.productNameEn}</span>
                                     )}
@@ -1978,12 +2007,26 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                             {optGroup.optionNameAr}
                                           </span>
                                         )}
-                                        <span className="px-1.5 py-0.2 bg-slate-100 text-slate-500 rounded text-[10px] font-mono">
-                                          (1 كرتونة = {optGroup.ratio} عبوة)
+                                        <span
+                                          className="px-1.5 py-0.2 bg-slate-100 text-slate-500 rounded text-[10px] font-mono"
+                                          title={
+                                            isAr
+                                              ? `نسبة التعبئة: 1 كرتونة = ${optGroup.ratio} عبوة`
+                                              : `Packing ratio: 1 carton = ${optGroup.ratio} units`
+                                          }
+                                        >
+                                          ({isAr ? `1=${optGroup.ratio} عبوة` : `1=${optGroup.ratio} units`})
                                         </span>
                                       </div>
-                                      <span className="text-[11px] text-slate-500 font-mono">
-                                        {optGroup.totalLarge} كرتونة ({optGroup.totalSmall} عبوة) • {optGroup.pallets.length} بالتات
+                                      <span
+                                        className="text-[11px] text-slate-500 font-mono"
+                                        title={
+                                          isAr
+                                            ? `${optGroup.totalLarge} كرتونة (${optGroup.totalSmall} عبوة) • ${optGroup.pallets.length} بالتات`
+                                            : `${optGroup.totalLarge} ctns (${optGroup.totalSmall} units) • ${optGroup.pallets.length} pallets`
+                                        }
+                                      >
+                                        {optGroup.totalLarge} {isAr ? 'كرتونة' : 'ctn'} • {optGroup.pallets.length} {isAr ? 'بالتات' : 'plt'}
                                       </span>
                                     </div>
 
@@ -1992,15 +2035,15 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                       <table className="w-full text-start text-xs border-collapse">
                                         <thead>
                                           <tr className="bg-slate-100/90 border-b border-slate-200 text-slate-600 font-bold text-[11px]">
-                                            <th className="py-2 px-3 text-start"># {isAr ? 'الباليتة' : 'Pallet'}</th>
-                                            <th className="py-2 px-3 text-start">{isAr ? 'وقت الاستلام' : 'Time'}</th>
-                                            <th className="py-2 px-3 text-start">{isAr ? 'الكمية (كرتونة)' : 'Cartons'}</th>
-                                            <th className="py-2 px-3 text-start">{isAr ? 'الكمية (عبوة)' : 'Units'}</th>
-                                            <th className="py-2 px-3 text-start">{isAr ? 'تشغيلة الطباعة' : 'Inkjet Batch'}</th>
-                                            <th className="py-2 px-3 text-start">{isAr ? 'التانكات المستهلكة ونتائج الجودة' : 'Consumed Tanks & QA'}</th>
-                                            <th className="py-2 px-3 text-start">{isAr ? 'مسار التشغيل وطاقم العمل' : 'Process & Crew'}</th>
-                                            <th className="py-2 px-3 text-start">{isAr ? 'أمين العهدة' : 'Custodian'}</th>
-                                            <th className="py-2 px-3 text-center">{isAr ? 'معاينة' : 'Inspect'}</th>
+                                            <th className="py-2 px-3 text-start">{isAr ? 'المنتج / الباليتة' : 'Product / Pallet'}</th>
+                                            <th className="py-2 px-3 text-start">{isAr ? 'الوقت' : 'Time'}</th>
+                                            <th className="py-2 px-3 text-start">{isAr ? 'الكراتين' : 'Cartons'}</th>
+                                            <th className="py-2 px-3 text-start">{isAr ? 'العبوات' : 'Units'}</th>
+                                            <th className="py-2 px-3 text-start">{isAr ? 'التشغيلة' : 'Batch'}</th>
+                                            <th className="py-2 px-3 text-start">{isAr ? 'التانكات / الجودة' : 'Tanks / QA'}</th>
+                                            <th className="py-2 px-3 text-start">{isAr ? 'المسار / الطاقم' : 'Process / Crew'}</th>
+                                            <th className="py-2 px-3 text-start">{isAr ? 'الأمين' : 'Custodian'}</th>
+                                            <th className="py-2 px-3 text-center">{isAr ? 'إجراء' : 'Action'}</th>
                                           </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100 bg-white">
@@ -2010,6 +2053,9 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                             const receiptTime = pallet.transferAcceptedAt
                                               ? formatDisplayTime(pallet.transferAcceptedAt)
                                               : (typeof pallet.endTime === 'string' ? pallet.endTime : '—');
+                                            const leadProductName = isAr
+                                              ? (pallet.productNameAr || prodGroup.productNameAr)
+                                              : (pallet.productNameEn || prodGroup.productNameEn || pallet.productNameAr || prodGroup.productNameAr);
 
                                             return (
                                               <tr
@@ -2018,9 +2064,15 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                                 onClick={() => setSelectedPalletPassport(pallet)}
                                                 className="hover:bg-indigo-50/60 cursor-pointer transition-colors group"
                                               >
-                                                <td className="py-2.5 px-3 font-mono font-bold text-indigo-700">
-                                                  <div className="flex items-center">
-                                                    <SubtleCodeChip code={String(pallet.palletId || `P${pallet.palletNumber || ''}`)} label="" idKey={`p-${pallet.palletId}`} />
+                                                <td className="py-2.5 px-3">
+                                                  <div className="font-bold text-slate-900 text-xs truncate max-w-[180px]" title={leadProductName}>
+                                                    {leadProductName}
+                                                  </div>
+                                                  <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                                                    <CopyableCode code={String(pallet.palletId || `P${pallet.palletNumber || ''}`)} />
+                                                    {pallet.orderNumber && pallet.orderNumber !== '—' && (
+                                                      <CopyableCode prefix={isAr ? 'أمر:' : 'WO:'} code={pallet.orderNumber} />
+                                                    )}
                                                   </div>
                                                 </td>
                                                 <td className="py-2.5 px-3 text-slate-600 font-mono text-[11px]">
@@ -2098,14 +2150,14 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                                       items={[
                                                         {
                                                           key: 'print_label',
-                                                          label: isAr ? 'طباعة ملصق الباليت' : 'Print Thermal Label',
+                                                          label: isAr ? 'طباعة الملصق' : 'Print Label',
                                                           icon: Printer,
                                                           tone: 'success',
                                                           onClick: () => handleOpenThermalLabel(pallet),
                                                         },
                                                         {
                                                           key: 'passport',
-                                                          label: isAr ? 'جواز سفر الباليتة' : 'View Pallet Passport',
+                                                          label: isAr ? 'جواز الباليتة' : 'Pallet Passport',
                                                           icon: Eye,
                                                           tone: 'primary',
                                                           onClick: () => setSelectedPalletPassport(pallet),
@@ -2157,11 +2209,16 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     <ShieldCheck className="h-6 w-6" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                      <span>{isAr ? 'فحص واستجابة استلام الباليتة' : 'Inspect & Respond to Inward Pallet'}</span>
-                      <span className="font-mono text-indigo-700 font-black">
-                        #{respondingPallet.palletId}
-                      </span>
+                    <h3
+                      className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                      title={isAr ? 'فحص واستجابة استلام الباليتة' : 'Inspect & Respond to Inward Pallet'}
+                    >
+                      <span>{isAr ? 'فحص الباليتة' : 'Inspect Pallet'}</span>
+                      <CopyableCode
+                        code={respondingPallet.palletId}
+                        prefix="#"
+                        className="text-indigo-700 text-xs sm:text-sm font-bold"
+                      />
                     </h3>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5">
                       <span className="font-bold text-slate-800">{respondingPallet.productNameAr}</span>
@@ -2190,35 +2247,41 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               </div>
 
               {/* Subtle Identification Chips with Click-to-Copy */}
-              <div className="flex flex-wrap items-center gap-1.5 p-2 bg-slate-50 rounded-xl border border-slate-200/80">
-                <span className="text-[11px] text-slate-500 font-bold me-1">{isAr ? 'أكواد التعريف:' : 'Codes:'}</span>
-                <SubtleCodeChip label={isAr ? 'أمر التشغيل' : 'WO'} code={respondingPallet.orderNumber} idKey={`m-wo-${respondingPallet.uniqueKey}`} />
-                <SubtleCodeChip label={isAr ? 'إذن التحويل' : 'TRN'} code={respondingPallet.trnId} idKey={`m-trn-${respondingPallet.uniqueKey}`} />
-                <SubtleCodeChip label={isAr ? 'رقم الباليتة' : 'Pallet'} code={respondingPallet.palletId} idKey={`m-p-${respondingPallet.uniqueKey}`} />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2 bg-slate-50 rounded-xl border border-slate-200/80">
+                <span className="text-[11px] text-slate-500 font-bold">{isAr ? 'الأكواد:' : 'Codes:'}</span>
+                {respondingPallet.orderNumber && respondingPallet.orderNumber !== '—' && (
+                  <CopyableCode prefix={isAr ? 'أمر:' : 'WO:'} code={respondingPallet.orderNumber} />
+                )}
+                {respondingPallet.trnId && respondingPallet.trnId !== '—' && (
+                  <CopyableCode prefix={isAr ? 'إذن:' : 'TRN:'} code={respondingPallet.trnId} />
+                )}
+                {respondingPallet.palletId && respondingPallet.palletId !== '—' && (
+                  <CopyableCode prefix={isAr ? 'بالتة:' : 'P:'} code={respondingPallet.palletId} />
+                )}
               </div>
 
               {/* Key Passport Specs Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الكمية بالكرتونة' : 'Cartons'}</span>
+                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الكراتين' : 'Cartons'}</span>
                   <span className="font-mono font-extrabold text-base text-indigo-900 block">
                     {respondingPallet.qtyLarge} {respondingPallet.outputLargeUnit}
                   </span>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الكمية بالعبوة' : 'Units'}</span>
+                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'العبوات' : 'Units'}</span>
                   <span className="font-mono font-extrabold text-base text-slate-900 block">
                     {respondingPallet.qtySmall} {respondingPallet.outputSmallUnit}
                   </span>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'توقيت الجاهزية' : 'Ready Time'}</span>
+                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الجاهزية' : 'Ready'}</span>
                   <span className="font-mono font-extrabold text-xs text-amber-900 block">
                     {formatRelativeTime(respondingPallet.readyTimestamp)}
                   </span>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'تشغيلة الطباعة' : 'Inkjet Batch'}</span>
+                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'التشغيلة' : 'Batch'}</span>
                   <span className="font-mono font-bold text-xs text-rose-700 block truncate">
                     <BatchRangeDisplay range={respondingPallet.batchRangeDisplay} />
                   </span>
@@ -2231,14 +2294,14 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                 return (
                   <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-2">
                     <div className="flex justify-between items-center">
-                      <span className="font-bold text-slate-700">{isAr ? 'مسار التشغيل المعتمد:' : 'Production Process:'}</span>
+                      <span className="font-bold text-slate-700">{isAr ? 'المسار:' : 'Process:'}</span>
                       <span className="font-bold text-cyan-900 bg-cyan-50 px-2.5 py-0.5 rounded-lg border border-cyan-200">
                         {processName}
                       </span>
                     </div>
                     {stepStaffing.length > 0 && (
                       <div className="space-y-1">
-                        <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'طاقم العمل ومحطات التشغيل:' : 'Crew Stations:'}</span>
+                        <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الطاقم:' : 'Crew:'}</span>
                         <div className="flex flex-wrap gap-1">
                           {stepStaffing.map((st, idx) => (
                             <span key={idx} className="px-2 py-0.5 bg-white text-slate-700 border border-slate-200 rounded text-[10px]">
@@ -2255,11 +2318,11 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               {/* Warehouse & Destination */}
               <div className="p-3 bg-amber-50/60 rounded-2xl border border-amber-200 text-xs flex justify-between items-center text-slate-700">
                 <div>
-                  <span className="text-[10px] text-slate-500 block">{isAr ? 'المستودع المستهدف:' : 'Destination:'}</span>
+                  <span className="text-[10px] text-slate-500 block">{isAr ? 'المستودع:' : 'Destination:'}</span>
                   <b className="text-slate-900">{getWarehouseDisplayName(respondingPallet.transfer?.targetWarehouse, warehouses, isAr)}</b>
                 </div>
                 <div className="text-end">
-                  <span className="text-[10px] text-slate-500 block">{isAr ? 'أمين العهدة المسؤول:' : 'Responsible Custodian:'}</span>
+                  <span className="text-[10px] text-slate-500 block">{isAr ? 'الأمين:' : 'Custodian:'}</span>
                   <b className="text-slate-900">{getUserDisplayName(respondingPallet.transfer?.requiredVerifierId)}</b>
                 </div>
               </div>
@@ -2267,30 +2330,36 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               {/* 4 Lifecycle Milestones */}
               {milestones && (
                 <div className="p-3.5 bg-slate-50/90 rounded-2xl border border-slate-200 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <div
+                    className="flex items-center gap-1.5 text-xs font-bold text-slate-800"
+                    title={isAr ? 'المحطات الزمنية لدورة حياة الباليتة' : 'Pallet Lifecycle Milestones'}
+                  >
                     <Clock className="h-4 w-4 text-indigo-600" />
-                    <span>{isAr ? 'المحطات الزمنية لدورة حياة الباليتة (Lifecycle Milestones):' : 'Pallet Lifecycle Milestones:'}</span>
+                    <span>{isAr ? 'دورة الحياة' : 'Milestones'}</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
                     {/* 1. Release Time */}
-                    <div className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1">
+                    <div
+                      className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1"
+                      title={isAr ? 'وقت إطلاق أمر التشغيل والبدء' : 'Work order release time'}
+                    >
                       <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500">
                         <PackageCheck className="h-3.5 w-3.5 text-blue-600" />
-                        <span>{isAr ? '1. وقت الإطلاق والبدء' : '1. Release Time'}</span>
+                        <span>{isAr ? '1. الإطلاق' : '1. Release'}</span>
                       </div>
                       <div className="font-mono font-bold text-slate-900 text-[11px]">
                         {formatMilestoneDate(milestones.releaseTime)}
                       </div>
-                      <div className="text-[10px] text-slate-400">
-                        {isAr ? 'إطلاق أمر التشغيل' : 'Work order release'}
-                      </div>
                     </div>
 
                     {/* 2. Working Time Frame */}
-                    <div className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1">
+                    <div
+                      className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1"
+                      title={isAr ? 'إطار عمل التعبئة على خط الإنتاج' : 'Production packing time frame'}
+                    >
                       <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500">
                         <Clock className="h-3.5 w-3.5 text-amber-600" />
-                        <span>{isAr ? '2. إطار عمل التعبئة' : '2. Work Time Frame'}</span>
+                        <span>{isAr ? '2. التعبئة' : '2. Packing'}</span>
                       </div>
                       <div className="font-mono font-bold text-slate-900 text-[11px]">
                         {milestones.startTime} → {milestones.endTime}
@@ -2302,10 +2371,13 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     </div>
 
                     {/* 3. Dispatched to FG */}
-                    <div className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1">
+                    <div
+                      className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1"
+                      title={isAr ? 'توقيت ترحيل الباليتة لمستودع المنتج التام' : 'Time dispatched to finished goods warehouse'}
+                    >
                       <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500">
                         <ArrowLeftRight className="h-3.5 w-3.5 text-purple-600" />
-                        <span>{isAr ? '3. ترحيل للمستودع' : '3. Dispatched to FG'}</span>
+                        <span>{isAr ? '3. الترحيل' : '3. Dispatched'}</span>
                       </div>
                       <div className="font-mono font-bold text-slate-900 text-[11px]">
                         {formatMilestoneDate(milestones.dispatchedTime)}
@@ -2316,10 +2388,13 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     </div>
 
                     {/* 4. Accepted in FG WH */}
-                    <div className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1">
+                    <div
+                      className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1"
+                      title={isAr ? 'توقيت اعتماد واستلام أمين العهدة' : 'Time accepted into FG warehouse custody'}
+                    >
                       <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500">
                         <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>{isAr ? '4. اعتماد أمين العهدة' : '4. FG WH Acceptance'}</span>
+                        <span>{isAr ? '4. الاعتماد' : '4. Accepted'}</span>
                       </div>
                       {milestones.acceptedTime ? (
                         <>
@@ -2327,12 +2402,12 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                             {formatMilestoneDate(milestones.acceptedTime)}
                           </div>
                           <div className="text-[10px] text-slate-400 truncate">
-                            {isAr ? `أمين العهدة: ${milestones.acceptedBy || '—'}` : `By: ${milestones.acceptedBy || '—'}`}
+                            {isAr ? `الأمين: ${milestones.acceptedBy || '—'}` : `By: ${milestones.acceptedBy || '—'}`}
                           </div>
                         </>
                       ) : (
                         <div className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                          {isAr ? 'بانتظار الفحص والاعتماد' : 'Pending Custodian Review'}
+                          {isAr ? 'بانتظار الفحص' : 'Pending'}
                         </div>
                       )}
                     </div>
@@ -2343,12 +2418,15 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               {/* Consumed Materials, Variants, Lots & Costs */}
               <div className="p-3.5 bg-slate-50/90 rounded-2xl border border-slate-200 space-y-2.5 text-start">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-b border-slate-200/80 pb-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <div
+                    className="flex items-center gap-1.5 text-xs font-bold text-slate-800"
+                    title={isAr ? 'الخامات المستهلكة، المتغيرات، التشغيلات، والتكاليف' : 'Consumed Materials, Variants, Lots & Costs'}
+                  >
                     <Package className="h-4 w-4 text-indigo-600" />
-                    <span>{isAr ? 'الخامات المستهلكة، المتغيرات، التشغيلات، والتكاليف:' : 'Materials, Variants, Lots & Costs:'}</span>
+                    <span>{isAr ? 'الخامات والتكاليف' : 'Materials & Costs'}</span>
                   </div>
                   <div className="flex items-center gap-2 text-xs font-mono font-bold">
-                    <span className="text-slate-500 text-[11px] font-sans">{isAr ? 'إجمالي تكلفة الخامات:' : 'Total Cost:'}</span>
+                    <span className="text-slate-500 text-[11px] font-sans">{isAr ? 'الإجمالي:' : 'Total:'}</span>
                     <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg">
                       {matData.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'}
                     </span>
@@ -2356,20 +2434,23 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                 </div>
 
                 {matData.components.length === 0 ? (
-                  <div className="text-center py-3 text-slate-400 text-xs font-medium">
-                    {isAr ? 'لا توجد بيانات خامات مسجلة لهذه الباليتة' : 'No material records found for this pallet'}
+                  <div
+                    className="text-center py-3 text-slate-400 text-xs font-medium"
+                    title={isAr ? 'لا توجد بيانات خامات مسجلة لهذه الباليتة' : 'No material records found for this pallet'}
+                  >
+                    {isAr ? 'لا توجد خامات' : 'No Materials'}
                   </div>
                 ) : (
                   <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
                     <table className="w-full text-start text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-100/90 border-b border-slate-200 text-slate-600 font-bold text-[11px]">
-                          <th className="py-2 px-2.5 text-start">{isAr ? 'الخامة / الصنف' : 'Material'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'الخامة' : 'Material'}</th>
                           <th className="py-2 px-2.5 text-start">{isAr ? 'المتغير' : 'Variant'}</th>
-                          <th className="py-2 px-2.5 text-start">{isAr ? 'رقم التشغيلة (Lot)' : 'Lot #'}</th>
-                          <th className="py-2 px-2.5 text-start">{isAr ? 'الكمية المستهلكة' : 'Qty'}</th>
-                          <th className="py-2 px-2.5 text-end">{isAr ? 'تكلفة الوحدة' : 'Unit Cost'}</th>
-                          <th className="py-2 px-2.5 text-end">{isAr ? 'إجمالي التكلفة' : 'Total Cost'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'التشغيلة' : 'Lot'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'الكمية' : 'Qty'}</th>
+                          <th className="py-2 px-2.5 text-end">{isAr ? 'سعر الوحدة' : 'Unit Cost'}</th>
+                          <th className="py-2 px-2.5 text-end">{isAr ? 'الإجمالي' : 'Total'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -2379,19 +2460,27 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                               <div className="truncate max-w-[170px]" title={c.nameAr}>
                                 {c.nameAr}
                               </div>
-                              <span className="text-[10px] text-slate-400 font-mono block">[{c.itemId}]</span>
+                              {c.itemId && c.itemId !== '—' && (
+                                <CopyableCode code={c.itemId} />
+                              )}
                             </td>
                             <td className="py-2 px-2.5 font-mono text-[11px] text-slate-600">
-                              <span className="px-1.5 py-0.5 bg-slate-100 rounded text-[10px]">{c.variantCode}</span>
+                              {c.variantCode && c.variantCode !== '—' ? (
+                                <CopyableCode code={c.variantCode} />
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
                             </td>
                             <td className="py-2 px-2.5 font-mono text-[11px]">
                               {c.isTankLot ? (
                                 <span className="px-2 py-0.5 bg-purple-50 text-purple-900 border border-purple-200/80 rounded-lg font-black shadow-2xs inline-flex items-center gap-1">
                                   <span className="h-1.5 w-1.5 rounded-full bg-purple-600" />
-                                  <span>{c.lotNumber}</span>
+                                  <CopyableCode code={c.lotNumber} className="text-purple-900 font-bold" />
                                 </span>
+                              ) : c.lotNumber && c.lotNumber !== '—' ? (
+                                <CopyableCode code={c.lotNumber} className="text-rose-700 font-bold" />
                               ) : (
-                                <span className="font-bold text-rose-700">{c.lotNumber}</span>
+                                <span className="text-slate-400">—</span>
                               )}
                             </td>
                             <td className="py-2 px-2.5 font-mono text-slate-800">
@@ -2411,11 +2500,11 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                           <td colSpan={4} className="py-2 px-2.5 text-start text-slate-700">
                             <div className="flex flex-wrap gap-3 text-[11px]">
                               <span>
-                                {isAr ? 'تكلفة الكرتونة:' : 'Per Carton:'}{' '}
+                                {isAr ? 'الكرتونة:' : 'Carton:'}{' '}
                                 <b className="text-indigo-800 font-mono">{matData.costPerLarge.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</b>
                               </span>
                               <span>
-                                {isAr ? 'تكلفة العبوة:' : 'Per Unit:'}{' '}
+                                {isAr ? 'العبوة:' : 'Unit:'}{' '}
                                 <b className="text-indigo-800 font-mono">{matData.costPerSmall.toFixed(3)} {isAr ? 'ج.م' : 'EGP'}</b>
                               </span>
                             </div>
@@ -2443,22 +2532,24 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                         <div className="p-1.5 bg-cyan-700 text-white rounded-xl shadow-xs">
                           <Activity className="h-4 w-4" />
                         </div>
-                        <div>
-                          <h4 className="font-extrabold text-xs sm:text-sm text-cyan-950 flex items-center gap-1.5">
-                            <span>{isAr ? 'تانكات السائل الوسيط ونتائج الفحص المعملي (QA Lab Results)' : 'Intermediate Bulk Tanks & QA Lab Results'}</span>
-                          </h4>
-                          <span className="text-[10px] text-cyan-800 font-medium">
-                            {isAr ? 'بيانات التانكات المسحوبة عبر خط الأنابيب، تركيز الحموضة، وشهادات الجودة المعتمدة:' : 'Pipeline tanks drawn, acidity concentration, and certified lab QA test records:'}
-                          </span>
-                        </div>
+                        <h4
+                          className="font-extrabold text-xs sm:text-sm text-cyan-950 flex items-center gap-1.5"
+                          title={
+                            isAr
+                              ? 'بيانات التانكات المسحوبة عبر خط الأنابيب، تركيز الحموضة، وشهادات الجودة المعتمدة'
+                              : 'Pipeline tanks drawn, acidity concentration, and certified lab QA test records'
+                          }
+                        >
+                          <span>{isAr ? 'التانكات وجودة المعمل' : 'Tanks & QA'}</span>
+                        </h4>
                       </div>
                       <div className="flex items-center gap-2 self-start sm:self-auto">
                         <span className="px-2.5 py-0.5 bg-cyan-100 text-cyan-900 rounded-full font-bold font-mono text-[11px]">
-                          {tanksInfo.tanks.length} {isAr ? 'تانكات مرتبطة' : 'tanks'}
+                          {tanksInfo.tanks.length} {isAr ? 'تانكات' : 'tanks'}
                         </span>
                         <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 rounded-full font-bold text-[11px] flex items-center gap-1">
                           <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                          <span>{isAr ? 'معتمد مخبرياً' : 'Lab QA Passed'}</span>
+                          <span>{isAr ? 'معتمد' : 'QA Passed'}</span>
                         </span>
                       </div>
                     </div>
@@ -2468,13 +2559,11 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                         <div key={tk.tankId || tkIdx} className="p-3 bg-white rounded-xl border border-cyan-200 space-y-2 shadow-2xs">
                           {/* Top row: Tank Number, Lot #, and Consumed Liters */}
                           <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                            <span className="font-mono font-black text-cyan-950 text-xs flex items-center gap-1.5">
+                            <span className="font-mono font-black text-cyan-950 text-xs flex items-center gap-1.5 flex-wrap">
                               <span className="h-2.5 w-2.5 rounded-full bg-cyan-600 ring-2 ring-cyan-200" />
                               <span>{isAr ? `تانك #${tk.tankNumber}` : `Tank #${tk.tankNumber}`}</span>
                               {tk.lotNumber && (
-                                <span className="text-[10px] font-normal text-slate-500 font-mono">
-                                  (LOT: {tk.lotNumber})
-                                </span>
+                                <CopyableCode code={tk.lotNumber} prefix="LOT:" />
                               )}
                             </span>
                             <span className="px-2 py-0.5 bg-cyan-50 text-cyan-900 border border-cyan-200 rounded font-mono font-black text-xs">
@@ -2485,15 +2574,15 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                           {/* QA Test Metrics Grid */}
                           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                             <div className="p-1.5 bg-purple-50/70 rounded-lg border border-purple-100">
-                              <span className="text-[10px] text-purple-700 font-bold block">{isAr ? 'تركيز الحموضة:' : 'Acidity:'}</span>
+                              <span className="text-[10px] text-purple-700 font-bold block">{isAr ? 'الحموضة:' : 'Acidity:'}</span>
                               <span className="font-mono font-extrabold text-sm text-purple-900">
                                 {tk.qaAcidity || tk.concentration || '5.0'}%
                               </span>
                             </div>
                             <div className="p-1.5 bg-slate-50 rounded-lg border border-slate-200">
-                              <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'حالة الأكسدة:' : 'Oxidation:'}</span>
+                              <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الأكسدة:' : 'Oxidation:'}</span>
                               <span className="font-bold text-slate-800 text-[11px]">
-                                {tk.oxidation || (isAr ? 'طبيعي / سليم' : 'Normal')}
+                                {tk.oxidation || (isAr ? 'طبيعي' : 'Normal')}
                               </span>
                             </div>
                           </div>
@@ -2501,7 +2590,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                           {/* Analyst & Inspection Timestamp */}
                           <div className="text-[10px] text-slate-600 bg-slate-50/80 p-1.5 rounded-lg border border-slate-100 flex items-center justify-between">
                             <span className="truncate">
-                              <b>{isAr ? 'فاحص الجودة:' : 'Analyst:'}</b> {tk.analyzedBy || 'Auto QA'}
+                              <b>{isAr ? 'الفاحص:' : 'Analyst:'}</b> {tk.analyzedBy || 'Auto QA'}
                             </span>
                             {tk.analyzedAt && (
                               <span className="text-slate-400 font-mono text-[10px]">
@@ -2513,7 +2602,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                           {/* Notes if any */}
                           {tk.notes && (
                             <div className="text-[10px] text-slate-600 bg-amber-50/60 p-1.5 rounded-lg border border-amber-200/60">
-                              <span className="font-bold text-amber-900">{isAr ? 'ملاحظة المعمل:' : 'Lab Notes:'} </span>
+                              <span className="font-bold text-amber-900">{isAr ? 'ملاحظة:' : 'Notes:'} </span>
                               <span>{tk.notes}</span>
                             </div>
                           )}
@@ -2525,9 +2614,10 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                 type="button"
                                 onClick={() => setImagePreviewUrl(tk.labImage)}
                                 className="inline-flex items-center gap-1 px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[10px] font-bold border border-indigo-200 cursor-pointer transition"
+                                title={isAr ? 'عرض تقرير فحص المعمل المرفق' : 'View attached lab certificate'}
                               >
                                 <Camera className="h-3 w-3" />
-                                <span>{isAr ? 'عرض تقرير فحص المعمل المرفق' : 'View Lab Certificate'}</span>
+                                <span>{isAr ? 'تقرير المعمل' : 'Lab Report'}</span>
                               </button>
                             </div>
                           )}
@@ -2540,30 +2630,30 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
 
             {/* Scoped Matrix Authority Indicator Banner */}
             {respondingPallet.canRejectPallet && !respondingPallet.canAcceptPallet && (
-              <div className="flex items-center gap-2.5 p-3 bg-rose-50/90 border border-rose-200 text-rose-800 rounded-2xl text-xs font-semibold">
-                <ShieldAlert className="h-5 w-5 text-rose-600 shrink-0" />
-                <div>
-                  <div className="font-bold text-rose-900">{isAr ? 'صلاحية فحص ورفض الباليتة مفعلة' : 'Authorized for Inspection & Rejection'}</div>
-                  <div className="text-[11px] text-rose-700 font-normal">
-                    {isAr
-                      ? 'وفقاً لمصفوفة الصلاحيات، يمتلك حسابك تفويض فحص ورفض الباليتة وإعادتها لصالة الإنتاج. (صلاحية الاعتماد والاستلام المخزني غير مفعلة).'
-                      : 'According to the permissions matrix, you are authorized to reject and return this pallet to production. Inward acceptance is disabled.'}
-                  </div>
-                </div>
+              <div
+                className="flex items-center gap-2 p-2.5 bg-rose-50/90 border border-rose-200 text-rose-800 rounded-2xl text-xs font-bold"
+                title={
+                  isAr
+                    ? 'وفقاً لمصفوفة الصلاحيات، يمتلك حسابك تفويض فحص ورفض الباليتة وإعادتها لصالة الإنتاج. (صلاحية الاعتماد والاستلام المخزني غير مفعلة).'
+                    : 'According to the permissions matrix, you are authorized to reject and return this pallet to production. Inward acceptance is disabled.'
+                }
+              >
+                <ShieldAlert className="h-4 w-4 text-rose-600 shrink-0" />
+                <span>{isAr ? 'صلاحية الرفض فقط' : 'Reject Only'}</span>
               </div>
             )}
 
             {respondingPallet.canAcceptPallet && !respondingPallet.canRejectPallet && (
-              <div className="flex items-center gap-2.5 p-3 bg-emerald-50/90 border border-emerald-200 text-emerald-800 rounded-2xl text-xs font-semibold">
-                <ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0" />
-                <div>
-                  <div className="font-bold text-emerald-900">{isAr ? 'صلاحية فحص واعتماد الاستلام مفعلة' : 'Authorized for Inward Acceptance'}</div>
-                  <div className="text-[11px] text-emerald-700 font-normal">
-                    {isAr
-                      ? 'وفقاً لمصفوفة الصلاحيات، يمتلك حسابك تفويض اعتماد واستلام الباليتة بالعهدة المخزنية. (صلاحية الرفض غير مفعلة).'
-                      : 'According to the permissions matrix, you are authorized to accept this pallet into warehouse custody.'}
-                  </div>
-                </div>
+              <div
+                className="flex items-center gap-2 p-2.5 bg-emerald-50/90 border border-emerald-200 text-emerald-800 rounded-2xl text-xs font-bold"
+                title={
+                  isAr
+                    ? 'وفقاً لمصفوفة الصلاحيات، يمتلك حسابك تفويض اعتماد واستلام الباليتة بالعهدة المخزنية. (صلاحية الرفض غير مفعلة).'
+                    : 'According to the permissions matrix, you are authorized to accept this pallet into warehouse custody.'
+                }
+              >
+                <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+                <span>{isAr ? 'صلاحية الاعتماد فقط' : 'Accept Only'}</span>
               </div>
             )}
 
@@ -2571,22 +2661,28 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
             {respondingPallet.canRejectPallet && (
               <div className="space-y-1.5 pt-1">
                 <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
-                  <span>
-                    {isAr
-                      ? !respondingPallet.canAcceptPallet
-                        ? 'سبب الرفض والإرجاع لصالة الإنتاج (إلزامي):'
-                        : 'سبب الرفض (إلزامي في حال الرفض والإرجاع لصالة الإنتاج):'
-                      : 'Rejection Reason (required if rejecting):'}
-                  </span>
-                  <span className="text-[10px] text-rose-600 font-normal">
-                    {isAr ? '* مطلوب عند الضغط على زر الرفض' : '* Required for rejection'}
+                  <span>{isAr ? 'سبب الرفض' : 'Rejection Reason'}</span>
+                  <span
+                    className="text-[10px] text-rose-600 font-normal"
+                    title={
+                      isAr
+                        ? 'سبب الرفض إلزامي في حال رفض الباليتة وإرجاعها لصالة الإنتاج'
+                        : 'Rejection reason is required when rejecting and returning the pallet to production'
+                    }
+                  >
+                    {isAr ? '* إلزامي للرفض' : '* Required'}
                   </span>
                 </label>
                 <input
                   type="text"
                   value={modalRejectionReason}
                   onChange={(e) => setModalRejectionReason(e.target.value)}
-                  placeholder={isAr ? 'اكتب سبب الرفض (مثال: تلف بالكراتين، نقص بالعدد، خطأ بالطباعة...)' : 'Enter rejection reason...'}
+                  placeholder={isAr ? 'اكتب سبب الرفض...' : 'Rejection reason...'}
+                  title={
+                    isAr
+                      ? 'مثال: تلف بالكراتين، نقص بالعدد، خطأ بالطباعة'
+                      : 'Example: damaged cartons, missing count, print error'
+                  }
                   className="w-full p-2.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-rose-500 focus:bg-white transition"
                 />
               </div>
@@ -2594,7 +2690,14 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
 
             {/* Multi-pallet batch option if transfer has multiple pallets */}
             {respondingPallet.totalPalletsInTrn > 1 && (
-              <label className="flex items-center gap-2 p-2 bg-slate-50 rounded-xl border border-slate-200 text-xs cursor-pointer select-none">
+              <label
+                className="flex items-center gap-2 p-2 bg-slate-50 rounded-xl border border-slate-200 text-xs cursor-pointer select-none"
+                title={
+                  isAr
+                    ? `تطبيق الإجراء على كافة باليتات إذن التحويل (#${respondingPallet.trnId}) دفعة واحدة (${respondingPallet.totalPalletsInTrn} بالتات)`
+                    : `Apply action to all pallets in transfer #${respondingPallet.trnId} (${respondingPallet.totalPalletsInTrn} pallets)`
+                }
+              >
                 <input
                   type="checkbox"
                   checked={applyToAllInTrn}
@@ -2603,8 +2706,8 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                 />
                 <span className="font-semibold text-slate-800">
                   {isAr
-                    ? `تطبيق الإجراء على كافة باليتات إذن التحويل (#${respondingPallet.trnId}) دفعة واحدة (${respondingPallet.totalPalletsInTrn} بالتات)`
-                    : `Apply action to all pallets in transfer #${respondingPallet.trnId} (${respondingPallet.totalPalletsInTrn} pallets)`}
+                    ? `تطبيق على الكل (${respondingPallet.totalPalletsInTrn})`
+                    : `Apply to all (${respondingPallet.totalPalletsInTrn})`}
                 </span>
               </label>
             )}
@@ -2630,7 +2733,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <RotateCcw className="h-4 w-4" />
-                    <span>{isActionInProgress ? (isAr ? 'جاري الإرجاع...' : 'Processing...') : (isAr ? 'رفض وإرجاع للصالة' : 'Reject & Return')}</span>
+                    <span>{isActionInProgress ? (isAr ? 'جاري الإرجاع...' : 'Processing...') : (isAr ? 'رفض وإرجاع' : 'Reject & Return')}</span>
                   </button>
                 )}
 
@@ -2643,21 +2746,31 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    <span>{isActionInProgress ? (isAr ? 'جاري الاعتماد...' : 'Saving...') : (isAr ? 'اعتماد واستلام بالعهد' : 'Accept & Inward')}</span>
+                    <span>{isActionInProgress ? (isAr ? 'جاري الاعتماد...' : 'Saving...') : (isAr ? 'اعتماد واستلام' : 'Accept & Inward')}</span>
                   </button>
                 )}
 
                 {/* Custodian Assignment Notice: If matrix has canAccept:true but blocked by custodian requirement */}
                 {canAccept && !respondingPallet.canAcceptPallet && respondingPallet.transfer?.requiredVerifierId && (
-                  <span className="text-xs text-amber-800 font-bold bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
-                    {isAr ? `الاعتماد محصور بأمين العهدة المعين: ${getUserDisplayName(respondingPallet.transfer?.requiredVerifierId)}` : 'Acceptance restricted to assigned custodian'}
+                  <span
+                    className="text-xs text-amber-800 font-bold bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200"
+                    title={
+                      isAr
+                        ? `الاعتماد محصور بأمين العهدة المعين: ${getUserDisplayName(respondingPallet.transfer?.requiredVerifierId)}`
+                        : `Acceptance restricted to assigned custodian: ${getUserDisplayName(respondingPallet.transfer?.requiredVerifierId)}`
+                    }
+                  >
+                    {isAr ? 'مقتصر على الأمين' : 'Custodian Only'}
                   </span>
                 )}
 
                 {/* If neither action is permitted */}
                 {!respondingPallet.canAcceptPallet && !respondingPallet.canRejectPallet && (
-                  <span className="text-xs text-slate-500 font-medium px-3 py-1.5 bg-slate-100 rounded-xl">
-                    {isAr ? 'معاينة فقط — لا تملك صلاحية اعتماد أو رفض الشحنة' : 'Read-only: No action authority'}
+                  <span
+                    className="text-xs text-slate-500 font-medium px-3 py-1.5 bg-slate-100 rounded-xl"
+                    title={isAr ? 'لا تملك صلاحية اعتماد أو رفض الشحنة' : 'No action authority for this shipment'}
+                  >
+                    {isAr ? 'معاينة فقط' : 'Read-Only'}
                   </span>
                 )}
               </div>
@@ -2683,16 +2796,24 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     <QrCode className="h-6 w-6" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                      <span>{isAr ? 'جواز سفر الباليتة الرقمي (Digital Pallet Passport)' : 'Digital Pallet Passport'}</span>
-                      <span className="font-mono text-indigo-700 font-black">
-                        #{selectedPalletPassport.palletId}
-                      </span>
+                    <h3
+                      className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                      title={isAr ? 'جواز سفر الباليتة الرقمي' : 'Digital Pallet Passport'}
+                    >
+                      <span>{isAr ? 'جواز الباليتة' : 'Pallet Passport'}</span>
+                      <CopyableCode
+                        code={selectedPalletPassport.palletId}
+                        prefix="#"
+                        className="text-indigo-700 text-xs sm:text-sm font-bold"
+                      />
                     </h3>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5">
-                      <span>{selectedPalletPassport.productNameAr} • أمر #{selectedPalletPassport.orderNumber}</span>
+                      <span className="font-bold text-slate-700">{selectedPalletPassport.productNameAr}</span>
+                      {selectedPalletPassport.orderNumber && selectedPalletPassport.orderNumber !== '—' && (
+                        <CopyableCode prefix={isAr ? 'أمر:' : 'WO:'} code={selectedPalletPassport.orderNumber} />
+                      )}
                       <span className="px-2 py-0.2 bg-emerald-100 text-emerald-900 rounded font-bold text-[10px]">
-                        {isAr ? 'مستلمة في عهدة التام' : 'Accepted in FG'}
+                        {isAr ? 'مستلمة بالتام' : 'Accepted'}
                       </span>
                     </div>
                   </div>
@@ -2718,19 +2839,19 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               {/* Key Passport Specs Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center text-xs">
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الكمية بالكرتونة' : 'Cartons'}</span>
+                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الكراتين' : 'Cartons'}</span>
                   <span className="font-mono font-extrabold text-base text-indigo-900 block">{selectedPalletPassport.qtyLarge}</span>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الكمية بالعبوة' : 'Units'}</span>
+                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'العبوات' : 'Units'}</span>
                   <span className="font-mono font-extrabold text-base text-slate-900 block">{selectedPalletPassport.qtySmall}</span>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'فترة التعبئة' : 'Time Interval'}</span>
+                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'فترة التعبئة' : 'Time Window'}</span>
                   <span className="font-mono font-extrabold text-xs text-slate-900 block">{String(selectedPalletPassport.startTime || '—')} → {String(selectedPalletPassport.endTime || '—')}</span>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'فحص الجودة' : 'QC Status'}</span>
+                  <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الجودة' : 'QC Status'}</span>
                   <span className="font-bold text-xs text-emerald-700 block">{typeof selectedPalletPassport.qcStatus === 'string' ? selectedPalletPassport.qcStatus : 'passed'}</span>
                 </div>
               </div>
@@ -2738,30 +2859,36 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               {/* 4 Lifecycle Milestones */}
               {milestones && (
                 <div className="p-3.5 bg-slate-50/90 rounded-2xl border border-slate-200 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <div
+                    className="flex items-center gap-1.5 text-xs font-bold text-slate-800"
+                    title={isAr ? 'المحطات الزمنية لدورة حياة الباليتة' : 'Pallet Lifecycle Milestones'}
+                  >
                     <Clock className="h-4 w-4 text-indigo-600" />
-                    <span>{isAr ? 'المحطات الزمنية لدورة حياة الباليتة (Lifecycle Milestones):' : 'Pallet Lifecycle Milestones:'}</span>
+                    <span>{isAr ? 'دورة الحياة' : 'Milestones'}</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
                     {/* 1. Release Time */}
-                    <div className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1">
+                    <div
+                      className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1"
+                      title={isAr ? 'وقت إطلاق أمر التشغيل والبدء' : 'Work order release time'}
+                    >
                       <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500">
                         <PackageCheck className="h-3.5 w-3.5 text-blue-600" />
-                        <span>{isAr ? '1. وقت الإطلاق والبدء' : '1. Release Time'}</span>
+                        <span>{isAr ? '1. الإطلاق' : '1. Release'}</span>
                       </div>
                       <div className="font-mono font-bold text-slate-900 text-[11px]">
                         {formatMilestoneDate(milestones.releaseTime)}
                       </div>
-                      <div className="text-[10px] text-slate-400">
-                        {isAr ? 'إطلاق أمر التشغيل' : 'Work order release'}
-                      </div>
                     </div>
 
                     {/* 2. Working Time Frame */}
-                    <div className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1">
+                    <div
+                      className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1"
+                      title={isAr ? 'إطار عمل التعبئة على خط الإنتاج' : 'Production packing time frame'}
+                    >
                       <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500">
                         <Clock className="h-3.5 w-3.5 text-amber-600" />
-                        <span>{isAr ? '2. إطار عمل التعبئة' : '2. Work Time Frame'}</span>
+                        <span>{isAr ? '2. التعبئة' : '2. Packing'}</span>
                       </div>
                       <div className="font-mono font-bold text-slate-900 text-[11px]">
                         {milestones.startTime} → {milestones.endTime}
@@ -2773,10 +2900,13 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     </div>
 
                     {/* 3. Dispatched to FG */}
-                    <div className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1">
+                    <div
+                      className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1"
+                      title={isAr ? 'توقيت ترحيل الباليتة لمستودع المنتج التام' : 'Time dispatched to finished goods warehouse'}
+                    >
                       <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500">
                         <ArrowLeftRight className="h-3.5 w-3.5 text-purple-600" />
-                        <span>{isAr ? '3. ترحيل للمستودع' : '3. Dispatched to FG'}</span>
+                        <span>{isAr ? '3. الترحيل' : '3. Dispatched'}</span>
                       </div>
                       <div className="font-mono font-bold text-slate-900 text-[11px]">
                         {formatMilestoneDate(milestones.dispatchedTime)}
@@ -2787,10 +2917,13 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     </div>
 
                     {/* 4. Accepted in FG WH */}
-                    <div className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1">
+                    <div
+                      className="p-2.5 bg-white rounded-xl border border-slate-200/90 space-y-1"
+                      title={isAr ? 'توقيت اعتماد واستلام أمين العهدة' : 'Time accepted into FG warehouse custody'}
+                    >
                       <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500">
                         <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>{isAr ? '4. اعتماد أمين العهدة' : '4. FG WH Acceptance'}</span>
+                        <span>{isAr ? '4. الاعتماد' : '4. Accepted'}</span>
                       </div>
                       {milestones.acceptedTime ? (
                         <>
@@ -2798,12 +2931,12 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                             {formatMilestoneDate(milestones.acceptedTime)}
                           </div>
                           <div className="text-[10px] text-slate-400 truncate">
-                            {isAr ? `أمين العهدة: ${milestones.acceptedBy || '—'}` : `By: ${milestones.acceptedBy || '—'}`}
+                            {isAr ? `الأمين: ${milestones.acceptedBy || '—'}` : `By: ${milestones.acceptedBy || '—'}`}
                           </div>
                         </>
                       ) : (
                         <div className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                          {isAr ? 'بانتظار الفحص والاعتماد' : 'Pending Custodian Review'}
+                          {isAr ? 'بانتظار الفحص' : 'Pending'}
                         </div>
                       )}
                     </div>
@@ -2818,14 +2951,14 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                   <>
                     <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-2">
                       <div className="flex justify-between items-center">
-                        <span className="font-bold text-slate-700">{isAr ? 'مسار التشغيل المعتمد:' : 'Production Process:'}</span>
+                        <span className="font-bold text-slate-700">{isAr ? 'المسار:' : 'Process:'}</span>
                         <span className="font-bold text-cyan-900 bg-cyan-50 px-2.5 py-0.5 rounded-lg border border-cyan-200">
                           {processName}
                         </span>
                       </div>
                       {selectedPalletPassport.batchRangeDisplay && (
                         <div className="flex justify-between items-center font-mono">
-                          <span className="font-bold text-slate-700 font-sans">{isAr ? 'تشغيلة الطباعة (Inkjet Batch):' : 'Inkjet Batch:'}</span>
+                          <span className="font-bold text-slate-700 font-sans">{isAr ? 'التشغيلة:' : 'Inkjet Batch:'}</span>
                           <span className="font-bold text-rose-700">
                             <BatchRangeDisplay range={selectedPalletPassport.batchRangeDisplay} start={selectedPalletPassport.batchStart} end={selectedPalletPassport.batchEnd} />
                           </span>
@@ -2836,9 +2969,12 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     {/* Crew Roster & SOP Staffing */}
                     {(stepStaffing.length > 0 || crew.length > 0) && (
                       <div className="space-y-2">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                        <div
+                          className="flex items-center gap-1.5 text-xs font-bold text-slate-800"
+                          title={isAr ? 'طاقم العمل وتوزيع خطوات التشغيل (SOP Crew)' : 'Crew Staffing Roster'}
+                        >
                           <Users className="h-4 w-4 text-indigo-600" />
-                          <span>{isAr ? 'طاقم العمل وتوزيع خطوات التشغيل (SOP Crew):' : 'Crew Staffing Roster:'}</span>
+                          <span>{isAr ? 'طاقم العمل' : 'Crew Roster'}</span>
                         </div>
                         {stepStaffing.length > 0 ? (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
@@ -2885,22 +3021,24 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                         <div className="p-1.5 bg-cyan-700 text-white rounded-xl shadow-xs">
                           <Activity className="h-4 w-4" />
                         </div>
-                        <div>
-                          <h4 className="font-extrabold text-xs sm:text-sm text-cyan-950 flex items-center gap-1.5">
-                            <span>{isAr ? 'تانكات السائل الوسيط ونتائج الفحص المعملي (QA Lab Results)' : 'Intermediate Bulk Tanks & QA Lab Results'}</span>
-                          </h4>
-                          <span className="text-[10px] text-cyan-800 font-medium">
-                            {isAr ? 'بيانات التانكات المسحوبة عبر خط الأنابيب، تركيز الحموضة، وشهادات الجودة المعتمدة:' : 'Pipeline tanks drawn, acidity concentration, and certified lab QA test records:'}
-                          </span>
-                        </div>
+                        <h4
+                          className="font-extrabold text-xs sm:text-sm text-cyan-950 flex items-center gap-1.5"
+                          title={
+                            isAr
+                              ? 'بيانات التانكات المسحوبة عبر خط الأنابيب، تركيز الحموضة، وشهادات الجودة المعتمدة'
+                              : 'Pipeline tanks drawn, acidity concentration, and certified lab QA test records'
+                          }
+                        >
+                          <span>{isAr ? 'التانكات وجودة المعمل' : 'Tanks & QA'}</span>
+                        </h4>
                       </div>
                       <div className="flex items-center gap-2 self-start sm:self-auto">
                         <span className="px-2.5 py-0.5 bg-cyan-100 text-cyan-900 rounded-full font-bold font-mono text-[11px]">
-                          {tanksInfo.tanks.length} {isAr ? 'تانكات مرتبطة' : 'tanks'}
+                          {tanksInfo.tanks.length} {isAr ? 'تانكات' : 'tanks'}
                         </span>
                         <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 rounded-full font-bold text-[11px] flex items-center gap-1">
                           <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                          <span>{isAr ? 'معتمد مخبرياً' : 'Lab QA Passed'}</span>
+                          <span>{isAr ? 'معتمد' : 'QA Passed'}</span>
                         </span>
                       </div>
                     </div>
@@ -2910,13 +3048,11 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                         <div key={tk.tankId || tkIdx} className="p-3 bg-white rounded-xl border border-cyan-200 space-y-2 shadow-2xs">
                           {/* Top row: Tank Number, Lot #, and Consumed Liters */}
                           <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                            <span className="font-mono font-black text-cyan-950 text-xs flex items-center gap-1.5">
+                            <span className="font-mono font-black text-cyan-950 text-xs flex items-center gap-1.5 flex-wrap">
                               <span className="h-2.5 w-2.5 rounded-full bg-cyan-600 ring-2 ring-cyan-200" />
                               <span>{isAr ? `تانك #${tk.tankNumber}` : `Tank #${tk.tankNumber}`}</span>
                               {tk.lotNumber && (
-                                <span className="text-[10px] font-normal text-slate-500 font-mono">
-                                  (LOT: {tk.lotNumber})
-                                </span>
+                                <CopyableCode code={tk.lotNumber} prefix="LOT:" />
                               )}
                             </span>
                             <span className="px-2 py-0.5 bg-cyan-50 text-cyan-900 border border-cyan-200 rounded font-mono font-black text-xs">
@@ -2927,15 +3063,15 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                           {/* QA Test Metrics Grid */}
                           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                             <div className="p-1.5 bg-purple-50/70 rounded-lg border border-purple-100">
-                              <span className="text-[10px] text-purple-700 font-bold block">{isAr ? 'تركيز الحموضة:' : 'Acidity:'}</span>
+                              <span className="text-[10px] text-purple-700 font-bold block">{isAr ? 'الحموضة:' : 'Acidity:'}</span>
                               <span className="font-mono font-extrabold text-sm text-purple-900">
                                 {tk.qaAcidity || tk.concentration || '5.0'}%
                               </span>
                             </div>
                             <div className="p-1.5 bg-slate-50 rounded-lg border border-slate-200">
-                              <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'حالة الأكسدة:' : 'Oxidation:'}</span>
+                              <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الأكسدة:' : 'Oxidation:'}</span>
                               <span className="font-bold text-slate-800 text-[11px]">
-                                {tk.oxidation || (isAr ? 'طبيعي / سليم' : 'Normal')}
+                                {tk.oxidation || (isAr ? 'طبيعي' : 'Normal')}
                               </span>
                             </div>
                           </div>
@@ -2943,7 +3079,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                           {/* Analyst & Inspection Timestamp */}
                           <div className="text-[10px] text-slate-600 bg-slate-50/80 p-1.5 rounded-lg border border-slate-100 flex items-center justify-between">
                             <span className="truncate">
-                              <b>{isAr ? 'فاحص الجودة:' : 'Analyst:'}</b> {tk.analyzedBy || 'Auto QA'}
+                              <b>{isAr ? 'الفاحص:' : 'Analyst:'}</b> {tk.analyzedBy || 'Auto QA'}
                             </span>
                             {tk.analyzedAt && (
                               <span className="text-slate-400 font-mono text-[10px]">
@@ -2955,7 +3091,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                           {/* Notes if any */}
                           {tk.notes && (
                             <div className="text-[10px] text-slate-600 bg-amber-50/60 p-1.5 rounded-lg border border-amber-200/60">
-                              <span className="font-bold text-amber-900">{isAr ? 'ملاحظة المعمل:' : 'Lab Notes:'} </span>
+                              <span className="font-bold text-amber-900">{isAr ? 'ملاحظة:' : 'Notes:'} </span>
                               <span>{tk.notes}</span>
                             </div>
                           )}
@@ -2967,9 +3103,10 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                 type="button"
                                 onClick={() => setImagePreviewUrl(tk.labImage)}
                                 className="inline-flex items-center gap-1 px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[10px] font-bold border border-indigo-200 cursor-pointer transition"
+                                title={isAr ? 'عرض تقرير فحص المعمل المرفق' : 'View attached lab certificate'}
                               >
                                 <Camera className="h-3 w-3" />
-                                <span>{isAr ? 'عرض تقرير فحص المعمل المرفق' : 'View Lab Certificate'}</span>
+                                <span>{isAr ? 'تقرير المعمل' : 'Lab Report'}</span>
                               </button>
                             </div>
                           )}
@@ -2984,12 +3121,15 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               {/* Consumed Materials, Variants, Lots & Costs */}
               <div className="p-3.5 bg-slate-50/90 rounded-2xl border border-slate-200 space-y-2.5 text-start">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-b border-slate-200/80 pb-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <div
+                    className="flex items-center gap-1.5 text-xs font-bold text-slate-800"
+                    title={isAr ? 'الخامات المستهلكة، المتغيرات، التشغيلات، والتكاليف' : 'Consumed Materials, Variants, Lots & Costs'}
+                  >
                     <Package className="h-4 w-4 text-indigo-600" />
-                    <span>{isAr ? 'الخامات المستهلكة، المتغيرات، التشغيلات، والتكاليف:' : 'Materials, Variants, Lots & Costs:'}</span>
+                    <span>{isAr ? 'الخامات والتكاليف' : 'Materials & Costs'}</span>
                   </div>
                   <div className="flex items-center gap-2 text-xs font-mono font-bold">
-                    <span className="text-slate-500 text-[11px] font-sans">{isAr ? 'إجمالي تكلفة الخامات:' : 'Total Cost:'}</span>
+                    <span className="text-slate-500 text-[11px] font-sans">{isAr ? 'الإجمالي:' : 'Total:'}</span>
                     <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg">
                       {matData.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'}
                     </span>
@@ -2997,20 +3137,23 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                 </div>
 
                 {matData.components.length === 0 ? (
-                  <div className="text-center py-3 text-slate-400 text-xs font-medium">
-                    {isAr ? 'لا توجد بيانات خامات مسجلة لهذه الباليتة' : 'No material records found for this pallet'}
+                  <div
+                    className="text-center py-3 text-slate-400 text-xs font-medium"
+                    title={isAr ? 'لا توجد بيانات خامات مسجلة لهذه الباليتة' : 'No material records found for this pallet'}
+                  >
+                    {isAr ? 'لا توجد خامات' : 'No Materials'}
                   </div>
                 ) : (
                   <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
                     <table className="w-full text-start text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-100/90 border-b border-slate-200 text-slate-600 font-bold text-[11px]">
-                          <th className="py-2 px-2.5 text-start">{isAr ? 'الخامة / الصنف' : 'Material'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'الخامة' : 'Material'}</th>
                           <th className="py-2 px-2.5 text-start">{isAr ? 'المتغير' : 'Variant'}</th>
-                          <th className="py-2 px-2.5 text-start">{isAr ? 'رقم التشغيلة (Lot)' : 'Lot #'}</th>
-                          <th className="py-2 px-2.5 text-start">{isAr ? 'الكمية المستهلكة' : 'Qty'}</th>
-                          <th className="py-2 px-2.5 text-end">{isAr ? 'تكلفة الوحدة' : 'Unit Cost'}</th>
-                          <th className="py-2 px-2.5 text-end">{isAr ? 'إجمالي التكلفة' : 'Total Cost'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'التشغيلة' : 'Lot'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'الكمية' : 'Qty'}</th>
+                          <th className="py-2 px-2.5 text-end">{isAr ? 'سعر الوحدة' : 'Unit Cost'}</th>
+                          <th className="py-2 px-2.5 text-end">{isAr ? 'الإجمالي' : 'Total'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -3020,19 +3163,27 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                               <div className="truncate max-w-[170px]" title={c.nameAr}>
                                 {c.nameAr}
                               </div>
-                              <span className="text-[10px] text-slate-400 font-mono block">[{c.itemId}]</span>
+                              {c.itemId && c.itemId !== '—' && (
+                                <CopyableCode code={c.itemId} />
+                              )}
                             </td>
                             <td className="py-2 px-2.5 font-mono text-[11px] text-slate-600">
-                              <span className="px-1.5 py-0.5 bg-slate-100 rounded text-[10px]">{c.variantCode}</span>
+                              {c.variantCode && c.variantCode !== '—' ? (
+                                <CopyableCode code={c.variantCode} />
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
                             </td>
                             <td className="py-2 px-2.5 font-mono text-[11px]">
                               {c.isTankLot ? (
                                 <span className="px-2 py-0.5 bg-purple-50 text-purple-900 border border-purple-200/80 rounded-lg font-black shadow-2xs inline-flex items-center gap-1">
                                   <span className="h-1.5 w-1.5 rounded-full bg-purple-600" />
-                                  <span>{c.lotNumber}</span>
+                                  <CopyableCode code={c.lotNumber} className="text-purple-900 font-bold" />
                                 </span>
+                              ) : c.lotNumber && c.lotNumber !== '—' ? (
+                                <CopyableCode code={c.lotNumber} className="text-rose-700 font-bold" />
                               ) : (
-                                <span className="font-bold text-rose-700">{c.lotNumber}</span>
+                                <span className="text-slate-400">—</span>
                               )}
                             </td>
                             <td className="py-2 px-2.5 font-mono text-slate-800">
@@ -3052,11 +3203,11 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                           <td colSpan={4} className="py-2 px-2.5 text-start text-slate-700">
                             <div className="flex flex-wrap gap-3 text-[11px]">
                               <span>
-                                {isAr ? 'تكلفة الكرتونة:' : 'Per Carton:'}{' '}
+                                {isAr ? 'الكرتونة:' : 'Carton:'}{' '}
                                 <b className="text-indigo-800 font-mono">{matData.costPerLarge.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}</b>
                               </span>
                               <span>
-                                {isAr ? 'تكلفة العبوة:' : 'Per Unit:'}{' '}
+                                {isAr ? 'العبوة:' : 'Unit:'}{' '}
                                 <b className="text-indigo-800 font-mono">{matData.costPerSmall.toFixed(3)} {isAr ? 'ج.م' : 'EGP'}</b>
                               </span>
                             </div>
@@ -3075,7 +3226,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               {/* Attached Photo */}
               {selectedPalletPassport.imageUrl && (
                 <div className="space-y-1">
-                  <span className="font-bold text-xs text-slate-700 block">{isAr ? 'صورة الباليتة الموثقة:' : 'Pallet Photo:'}</span>
+                  <span className="font-bold text-xs text-slate-700 block">{isAr ? 'صورة الباليتة' : 'Pallet Photo'}</span>
                   <img
                     src={selectedPalletPassport.imageUrl}
                     alt="Pallet"
@@ -3095,7 +3246,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     title={isAr ? 'طباعة نسخة من ملصق الباليت الحراري (50×38 مم)' : 'Print Pallet Thermal Sticker Label'}
                   >
                     <Printer className="h-4 w-4" />
-                    <span>{isAr ? 'طباعة نسخة ملصق الباليت (حراري)' : 'Print Pallet Label Copy (Thermal)'}</span>
+                    <span>{isAr ? 'ملصق حراري' : 'Thermal Label'}</span>
                   </button>
 
                   {canExport && (
@@ -3103,9 +3254,10 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                       type="button"
                       onClick={() => window.print()}
                       className="px-4 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                      title={isAr ? 'طباعة جواز الباليتة (A4)' : 'Print Pallet Passport (A4)'}
                     >
                       <FileText className="h-4 w-4" />
-                      <span>{isAr ? 'طباعة جواز الباليتة (A4)' : 'Print Pallet Passport (A4)'}</span>
+                      <span>{isAr ? 'طباعة A4' : 'Print A4'}</span>
                     </button>
                   )}
                 </div>

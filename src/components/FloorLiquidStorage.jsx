@@ -54,6 +54,7 @@ import {
 } from 'lucide-react';
 import { useNotification } from '../context/NotificationContext';
 import PeacockLoader from './PeacockLoader';
+import CopyableCode from './CopyableCode';
 import {
   getQuarantineWarehouses,
   getFactoryFloorWarehouse,
@@ -1296,7 +1297,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
   };
 
   if (loading) {
-    return <PeacockLoader text={isAr ? 'جاري تحميل خزانات وتدفق السوائل بالصالة...' : 'Loading Floor Liquid Storage...'} />;
+    return <PeacockLoader text={isAr ? 'جاري التحميل...' : 'Loading...'} />;
   }
 
   return (
@@ -1320,8 +1321,11 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 }
               >
                 <span>{isAr ? 'خزانات السوائل بالصالة' : 'Floor Liquid Storage'}</span>
-                <span className="text-[11px] font-mono font-bold bg-cyan-100 text-cyan-800 px-2 py-0.5 rounded-full">
-                  {isAr ? 'تغذية مستمرة' : 'Continuous Top-up'}
+                <span
+                  className="text-[11px] font-mono font-bold bg-cyan-100 text-cyan-800 px-2 py-0.5 rounded-full"
+                  title={isAr ? 'نظام تغذية مستمرة للخزانات من قسم التحضير' : 'Continuous top-up feed system from preparation'}
+                >
+                  {isAr ? 'تغذية مستمرة' : 'Continuous'}
                 </span>
               </h2>
             </div>
@@ -1330,7 +1334,10 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
           {/* Action Toolbar */}
           <div className="flex flex-wrap items-center gap-2">
             {/* Real-time Sync Status with #liquid_tanks */}
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition bg-slate-50 border-slate-200 text-slate-700 shadow-2xs">
+            <div
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition bg-slate-50 border-slate-200 text-slate-700 shadow-2xs"
+              title={isAr ? 'حالة المزامنة المباشرة مع تبويب تانكات الخلط (#liquid_tanks)' : 'Real-time sync status with #liquid_tanks'}
+            >
               <span className="relative flex h-2.5 w-2.5">
                 {isPumpingActive && (
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -1339,10 +1346,10 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               </span>
               <span className="font-mono text-[11px]">
                 {isPumpingActive 
-                  ? (isAr ? `جاري ضخ تانك #${activePumpingTank?.tankNumber}` : `Pumping #${activePumpingTank?.tankNumber}`)
+                  ? (isAr ? `ضخ #${activePumpingTank?.tankNumber}` : `Pumping #${activePumpingTank?.tankNumber}`)
                   : isPumpingPaused
-                    ? (isAr ? `الضخ متوقف مؤقتاً: #${activePumpingTank?.tankNumber}` : `Paused #${activePumpingTank?.tankNumber}`)
-                    : (isAr ? 'متزامن مع #liquid_tanks' : 'Synced with #liquid_tanks')
+                    ? (isAr ? `متوقف #${activePumpingTank?.tankNumber}` : `Paused #${activePumpingTank?.tankNumber}`)
+                    : (isAr ? 'متزامن' : 'Synced')
                 }
               </span>
               <button
@@ -1360,10 +1367,11 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               <button
                 type="button"
                 onClick={handleOpenConfigModal}
+                title={isAr ? 'ضبط عدد وسعة خزانات الصالة' : 'Configure vessel count and capacity'}
                 className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
               >
                 <Settings2 className="h-3.5 w-3.5 text-slate-600" />
-                <span>{isAr ? 'ضبط سعة الخزانات' : 'Configure Storage'}</span>
+                <span>{isAr ? 'إعداد الخزانات' : 'Configure'}</span>
               </button>
             )}
 
@@ -1375,7 +1383,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 title={isAr ? 'تفريغ وتصفير الخزان وتحديد كمية الهالك (CIP)' : 'CIP Tank Flush, Scrap Quarantine & Pool Reset'}
               >
                 <Waves className="h-3.5 w-3.5 text-amber-700" />
-                <span>{isAr ? 'غسيل وتفريغ (CIP)' : 'CIP Cleanout'}</span>
+                <span>{isAr ? 'غسيل CIP' : 'CIP Cleanout'}</span>
               </button>
             )}
           </div>
@@ -1422,70 +1430,88 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
       {/* ========================================================================= */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {/* Metric 1: Total Volume in Vessel */}
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-1">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-1"
+          title={isAr ? 'إجمالي الرصيد المتاح حالياً بالخزان من التانكات النشطة' : 'Total currently available volume across active tanks'}
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 font-bold">
-            <span>{isAr ? 'الرصيد المتاح بالخزان' : 'Current Vessel Volume'}</span>
+            <span>{isAr ? 'الرصيد المتاح' : 'Available Volume'}</span>
             <Droplet className="h-4 w-4 text-cyan-600" />
           </div>
           <div className="text-xl sm:text-2xl font-black font-mono text-cyan-900">
             {totalActiveVolume.toLocaleString()} <span className="text-xs font-bold text-slate-500">{isAr ? 'لتر' : 'L'}</span>
           </div>
           <div className="text-[11px] text-slate-500 font-medium">
-            {isAr ? `من إجمالي سعة ${maxCapacity.toLocaleString()} لتر` : `of ${maxCapacity.toLocaleString()} L capacity`} ({fillPercentage}%)
+            {isAr ? `من ${maxCapacity.toLocaleString()} لتر` : `of ${maxCapacity.toLocaleString()} L`} ({fillPercentage}%)
           </div>
         </div>
 
         {/* Metric 2: Active Blended Tanks Count (Dynamic max determined by capacity / single batch volume from intermediate_bom) */}
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-1">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-1"
+          title={isAr ? 'عدد التانكات النشطة بالخليط والحد الأقصى المحسوب من السعة ÷ حجم التشغيلة' : 'Active tanks inside the vessel vs max capacity ÷ batch yield'}
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 font-bold">
-            <span>{isAr ? 'التانكات النشطة بالخليط' : 'Active Blended Tanks'}</span>
+            <span>{isAr ? 'التانكات النشطة' : 'Active Tanks'}</span>
             <Layers className="h-4 w-4 text-indigo-600" />
           </div>
           <div className="text-xl sm:text-2xl font-black font-mono text-indigo-900">
-            {activeTanksList.length} <span className="text-xs font-bold text-slate-500">{isAr ? `/ ${calculatedMaxTanks} كحد أقصى` : `/ max ${calculatedMaxTanks} tanks`}</span>
+            {activeTanksList.length} <span className="text-xs font-bold text-slate-500">{isAr ? `/ ${calculatedMaxTanks} أقصى` : `/ ${calculatedMaxTanks} max`}</span>
           </div>
           <div className="text-[10px] text-slate-500 font-medium space-y-0.5">
             <div>
               {isAr 
-                ? `سعة ${maxCapacity.toLocaleString()}L ÷ تشغيلة ${singleBatchVolume.toLocaleString()}L`
-                : `Cap ${maxCapacity.toLocaleString()}L ÷ Batch ${singleBatchVolume.toLocaleString()}L`}
+                ? `${maxCapacity.toLocaleString()}L ÷ ${singleBatchVolume.toLocaleString()}L`
+                : `${maxCapacity.toLocaleString()}L ÷ ${singleBatchVolume.toLocaleString()}L`}
             </div>
             {activeRecipe && (
-              <div className="text-[10px] text-indigo-700 font-mono font-bold flex items-center gap-1 truncate" title={activeRecipe.recipeName || activeRecipe.nameAr}>
+              <div className="flex items-center gap-1 min-w-0">
                 <FlaskConical className="h-3 w-3 text-indigo-500 shrink-0" />
-                <span className="truncate">BOM: {activeRecipe.prepCode ? `[${activeRecipe.prepCode}] ` : ''}{activeRecipe.code}</span>
+                <CopyableCode
+                  code={activeRecipe.code}
+                  label={activeRecipe.prepCode ? `[${activeRecipe.prepCode}] ${activeRecipe.code}` : activeRecipe.code}
+                  prefix="BOM:"
+                  className="text-indigo-700 hover:text-indigo-900 font-bold"
+                  title={activeRecipe.recipeName || activeRecipe.nameAr || activeRecipe.code}
+                />
               </div>
             )}
           </div>
         </div>
 
         {/* Metric 3: Blended Concentration / Acidity */}
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-1">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-1"
+          title={isAr ? 'متوسط نسبة التركيز (الحموضة) المرجح بحجم التانكات المكونة' : 'Volume-weighted average acidity % of active tanks'}
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 font-bold">
-            <span>{isAr ? 'متوسط نسبة التركيز (الخل)' : 'Blended Acidity %'}</span>
+            <span>{isAr ? 'متوسط التركيز' : 'Blended Acidity'}</span>
             <FlaskConical className="h-4 w-4 text-emerald-600" />
           </div>
           <div className="text-xl sm:text-2xl font-black font-mono text-emerald-900">
             {blendedAcidity > 0 ? `${blendedAcidity}%` : '—'}
           </div>
           <div className="text-[11px] text-slate-500 font-medium">
-            {isAr ? 'متوسط مرجح بحجم التانكات المكونة' : 'Volume-weighted average'}
+            {isAr ? 'متوسط مرجح' : 'Weighted avg'}
           </div>
         </div>
 
         {/* Metric 4: Vessel Architecture Topology */}
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-1">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-1"
+          title={isAr ? 'طوبولوجيا وتكوين خزانات الصالة (متصلان أو فردي)' : 'Physical vessel topology (interconnected or single)'}
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 font-bold">
-            <span>{isAr ? 'طوبولوجيا وتكوين الخزانات' : 'Vessel Configuration'}</span>
+            <span>{isAr ? 'تكوين الخزانات' : 'Vessel Config'}</span>
             <Factory className="h-4 w-4 text-purple-600" />
           </div>
           <div className="text-base sm:text-lg font-bold text-slate-800 truncate">
             {currentVessel?.vesselType === 'interconnected'
-              ? (isAr ? `خزانان متصلان (${currentVessel.capacityPerVessel}L × 2)` : `2 Interconnected (${currentVessel.capacityPerVessel}L ea)`)
-              : (isAr ? `خزان فردي (${maxCapacity} لتر)` : `Single Tank (${maxCapacity}L)`)}
+              ? (isAr ? `متصلان (${currentVessel.capacityPerVessel}L×2)` : `Dual (${currentVessel.capacityPerVessel}L×2)`)
+              : (isAr ? `فردي (${maxCapacity}L)` : `Single (${maxCapacity}L)`)}
           </div>
           <div className="text-[11px] text-slate-500 font-medium">
-            {isAr ? `الحد الأدنى للإنذار: ${currentVessel?.lowLevelThreshold || 500} لتر` : `Safety buffer: ${currentVessel?.lowLevelThreshold || 500}L`}
+            {isAr ? `حد الإنذار: ${currentVessel?.lowLevelThreshold || 500} لتر` : `Alert: ${currentVessel?.lowLevelThreshold || 500}L`}
           </div>
         </div>
       </div>
@@ -1503,7 +1529,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
             </div>
             <div>
               <div
-                className="text-sm font-black flex items-center gap-2"
+                className="text-sm font-black flex items-center gap-2 flex-wrap"
                 title={
                   isAr
                     ? 'التدفق المباشر نشط عبر خط الأنابيب العلوي. فور اكتمال الضخ في تبويب #liquid_tanks سينضم التانك تلقائياً لطبقات الخليط النشط.'
@@ -1512,9 +1538,14 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               >
                 <span>
                   {isPumpingActive
-                    ? (isAr ? `جاري ضخ تانك #${activePumpingTank.tankNumber} للصالة` : `Pumping Tank #${activePumpingTank.tankNumber}`)
-                    : (isAr ? `الضخ متوقف مؤقتاً — تانك #${activePumpingTank.tankNumber}` : `Pump Paused — Tank #${activePumpingTank.tankNumber}`)}
+                    ? (isAr ? `ضخ تانك #${activePumpingTank.tankNumber}` : `Pumping #${activePumpingTank.tankNumber}`)
+                    : (isAr ? `توقف مؤقت #${activePumpingTank.tankNumber}` : `Paused #${activePumpingTank.tankNumber}`)}
                 </span>
+                <CopyableCode
+                  code={String(activePumpingTank.lotNumber || activePumpingTank.tankNumber)}
+                  prefix={activePumpingTank.lotNumber ? 'LOT:' : '#'}
+                  className="text-emerald-200 hover:text-white"
+                />
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-800 text-emerald-100">
                   {activePumpingTank.transferQuantity || activePumpingTank.batchYieldQty || 1000} L
                 </span>
@@ -1523,7 +1554,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <span className="text-[11px] font-mono px-3 py-1.5 rounded-xl bg-black/40 border border-white/10">
-              {isAr ? 'الحالة بقسم التحضير:' : 'Prep Floor Status:'}{' '}
+              {isAr ? 'الحالة:' : 'Status:'}{' '}
               <strong className="text-white uppercase">{activePumpingTank.pumpStatus}</strong>
             </span>
           </div>
@@ -1532,13 +1563,20 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
 
       {/* Low-Level Alert Banner */}
       {totalActiveVolume > 0 && totalActiveVolume <= (Number(currentVessel?.lowLevelThreshold) || 500) && (
-        <div className="p-3 bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 animate-in fade-in">
+        <div
+          className="p-3 bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 animate-in fade-in"
+          title={
+            isAr
+              ? `تحذير منسوب منخفض: الرصيد المتبقي بالخزان (${totalActiveVolume} لتر) يقترب من حد الأمان (${currentVessel?.lowLevelThreshold} لتر). يرجى ضخ تانك جديد من قسم التحضير.`
+              : `Low Vessel Level Warning: Volume (${totalActiveVolume}L) is near safety threshold. Prepare and pump fresh tanks.`
+          }
+        >
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
             <span>
               {isAr
-                ? `تحذير منسوب منخفض: الرصيد المتبقي بالخزان (${totalActiveVolume} لتر) يقترب من حد الأمان (${currentVessel?.lowLevelThreshold} لتر). يرجى ضخ تانك جديد من قسم التحضير.`
-                : `Low Vessel Level Warning: Volume (${totalActiveVolume}L) is near safety threshold. Prepare and pump fresh tanks.`}
+                ? `منسوب منخفض: ${totalActiveVolume} لتر (الحد ${currentVessel?.lowLevelThreshold} لتر)`
+                : `Low Level: ${totalActiveVolume}L (Min ${currentVessel?.lowLevelThreshold}L)`}
             </span>
           </div>
         </div>
@@ -1596,23 +1634,25 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               <Waves className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-sm sm:text-base text-white flex items-center gap-2">
-                <span>{isAr ? `المخطط الهيدروليكي للخزانات الرأسية: ${currentMaterial?.nameAr}` : `Industrial Vertical Cylinder Schematic: ${currentMaterial?.nameEn || currentMaterial?.nameAr}`}</span>
+              <h3
+                className="font-extrabold text-sm sm:text-base text-white flex items-center gap-2 flex-wrap"
+                title={
+                  isAr
+                    ? `محاكاة واقعية للخزانات الأسطوانية الرأسية ذات القبة العلوية، مع تدفق السائل الوارد من قسم التحضير والمنصرف لخطوط التعبئة (حتى ${calculatedMaxTanks} تانكات).`
+                    : `Real-life physical vertical cylinder vessels with dished heads, sight gauges, and live fluid inflow/outflow animations (up to ${calculatedMaxTanks} tanks).`
+                }
+              >
+                <span>{isAr ? `مخطط الخزانات: ${currentMaterial?.nameAr}` : `Vessel Schematic: ${currentMaterial?.nameEn || currentMaterial?.nameAr}`}</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-900 text-cyan-200">
                   {fillPercentage}% {isAr ? 'ممتلئ' : 'Full'}
                 </span>
                 {isPumpingActive && (
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-900 text-emerald-200 animate-pulse flex items-center gap-1">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    {isAr ? 'تدفق وارد نشط' : 'Active Inflow Stream'}
+                    {isAr ? 'تدفق نشط' : 'Active Inflow'}
                   </span>
                 )}
               </h3>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                {isAr
-                  ? `محاكاة واقعية للخزانات الأسطوانية الرأسية ذات القبة العلوية، مع تدفق السائل الوارد من قسم التحضير والمنصرف لخطوط التعبئة (حتى ${calculatedMaxTanks} تانكات).`
-                  : `Real-life physical vertical cylinder vessels with dished heads, sight gauges, and live fluid inflow/outflow animations (up to ${calculatedMaxTanks} tanks).`}
-              </p>
             </div>
           </div>
         </div>
@@ -1624,10 +1664,13 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
           {/* COLUMN 1: INFLOW FEED STATION & OVERHEAD PIPELINE                         */}
           {/* ========================================================================= */}
           <div className="lg:col-span-3 space-y-3 p-4 bg-slate-800/70 rounded-2xl border border-slate-700 text-xs">
-            <div className="font-bold text-slate-300 flex items-center justify-between border-b border-slate-700 pb-2">
+            <div
+              className="font-bold text-slate-300 flex items-center justify-between border-b border-slate-700 pb-2"
+              title={isAr ? 'يتم ضخ التانكات المحضرة (~1000L) عبر خط الأنابيب فور اعتماد الجودة' : 'Formulated tanks (~1000L) are pumped via pipeline after QA clearance'}
+            >
               <div className="flex items-center gap-1.5">
                 <Zap className="h-4 w-4 text-emerald-400" />
-                <span>{isAr ? 'خط الضخ والرفع (Inflow)' : 'Inflow Station'}</span>
+                <span>{isAr ? 'خط الضخ' : 'Inflow'}</span>
               </div>
               {/* Pump Turbine Visual */}
               <div className="flex items-center gap-1 text-[10px] font-mono text-slate-400">
@@ -1642,7 +1685,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
             {/* Inflow Pipe Graphic with Marching Fluid Stream */}
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                <span>{isAr ? 'أنبوب السحب العلوي (Header Pipe)' : 'Overhead Transfer Header'}</span>
+                <span>{isAr ? 'أنبوب السحب' : 'Header Pipe'}</span>
                 <span>{isPumpingActive ? '~150 L/min' : '0 L/min'}</span>
               </div>
               <div className="h-4 w-full bg-slate-950 rounded-full border border-slate-700 overflow-hidden relative shadow-inner p-0.5">
@@ -1666,47 +1709,44 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               </div>
             </div>
 
-            <p className="text-[11px] text-slate-400">
-              {isAr ? 'يتم ضخ التانكات المحضرة (~1000L) عبر خط الأنابيب فور اعتماد الجودة:' : 'Formulated tanks (~1000L) are pumped via pipeline after QA clearance:'}
-            </p>
-
             {/* Active or Latest Pumped Tank Card */}
             {activePumpingTank ? (
               <div className="p-3 bg-emerald-950/60 rounded-xl border border-emerald-500/60 text-emerald-300 font-bold space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
-                    <span>{isAr ? 'جاري ضخ تانك:' : 'Currently Pumping:'} #{activePumpingTank.tankNumber}</span>
+                    <span>{isAr ? 'قيد الضخ:' : 'Pumping:'}</span>
+                    <CopyableCode code={String(activePumpingTank.tankNumber)} prefix="#" className="text-emerald-200 hover:text-white font-bold" />
                   </span>
                   <span className="font-mono text-emerald-200">{activePumpingTank.transferQuantity || activePumpingTank.batchYieldQty || 1000} L</span>
                 </div>
                 <div className="text-[10px] text-slate-400 font-mono">
-                  {isAr ? 'تركيز الحموضة:' : 'Concentration:'} {activePumpingTank.qaData?.acidity || 5.0}%
+                  {isAr ? 'التركيز:' : 'Acidity:'} {activePumpingTank.qaData?.acidity || 5.0}%
                 </div>
               </div>
             ) : activeTanksList.length > 0 ? (
               <div className="space-y-1.5">
-                <div className="text-[10px] text-slate-400 font-bold">{isAr ? 'آخر تانك تم ضخه بالخزان:' : 'Latest Pumped Tank:'}</div>
+                <div className="text-[10px] text-slate-400 font-bold">{isAr ? 'آخر تانك:' : 'Latest Tank:'}</div>
                 <div className="p-2.5 bg-slate-900/80 rounded-xl border border-emerald-500/40 text-emerald-300 font-bold flex items-center justify-between">
-                  <span>#{activeTanksList[activeTanksList.length - 1].tankNumber}</span>
+                  <CopyableCode code={String(activeTanksList[activeTanksList.length - 1].tankNumber)} prefix="#" className="text-emerald-300 hover:text-white font-bold text-xs" />
                   <span className="font-mono text-[10px]">{activeTanksList[activeTanksList.length - 1].initialVolume || 1000} L</span>
                 </div>
               </div>
             ) : (
               <div className="text-[11px] text-slate-500 italic py-2">
-                {isAr ? 'لا توجد تانكات مضخوخة حالياً' : 'No tanks pumped'}
+                {isAr ? 'لا توجد تانكات' : 'No tanks'}
               </div>
             )}
 
             <div className="pt-2 border-t border-slate-700/60 flex items-center justify-between text-[11px] text-slate-400">
-              <span>{isAr ? 'حالة الطلمبة:' : 'Pump Status:'}</span>
+              <span>{isAr ? 'الطلمبة:' : 'Pump:'}</span>
               <span className={`font-bold flex items-center gap-1.5 ${isPumpingActive ? 'text-emerald-400' : isPumpingPaused ? 'text-amber-400' : 'text-slate-400'}`}>
                 <span className={`h-2 w-2 rounded-full ${isPumpingActive ? 'bg-emerald-400 animate-pulse' : isPumpingPaused ? 'bg-amber-400' : 'bg-slate-500'}`} />
                 {isPumpingActive 
-                  ? (isAr ? 'ضخ نشط بالصالة' : 'Active Inflow')
+                  ? (isAr ? 'نشطة' : 'Active')
                   : isPumpingPaused 
-                    ? (isAr ? 'متوقف مؤقتاً' : 'Pump Paused')
-                    : (isAr ? 'جاهزة للاستقبال' : 'Ready for Inflow')}
+                    ? (isAr ? 'متوقفة' : 'Paused')
+                    : (isAr ? 'جاهزة' : 'Ready')}
               </span>
             </div>
           </div>
@@ -1742,7 +1782,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   {/* ========================================== */}
                   <div className="flex flex-col items-center">
                     <div className="text-[11px] font-bold text-slate-300 flex items-center gap-1 mb-1">
-                      <span>{isAr ? 'خزان الصالة (A)' : 'Floor Vessel A'}</span>
+                      <span>{isAr ? 'خزان A' : 'Vessel A'}</span>
                       <span className="text-[10px] text-cyan-400 font-mono">({currentVessel.capacityPerVessel || 3000}L)</span>
                     </div>
 
@@ -1756,7 +1796,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                       {/* Top Inlet Nozzle Flange */}
                       <div className="w-8 h-3 bg-slate-400 border border-slate-600 rounded-t-sm shadow-xs z-20" />
                       {/* Breather / Vent Valve on Shoulder */}
-                      <div className="absolute top-1.5 right-3 w-3 h-3.5 bg-slate-500 rounded-t-full border border-slate-600 z-10" title="Breather Vent Valve" />
+                      <div className="absolute top-1.5 right-3 w-3 h-3.5 bg-slate-500 rounded-t-full border border-slate-600 z-10" title={isAr ? 'صمام تنفيس' : 'Breather Vent Valve'} />
 
                       {/* Cascading Inflow Liquid Stream (when pumping is active) */}
                       {isPumpingActive && (
@@ -1879,7 +1919,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   {/* ========================================== */}
                   <div className="flex flex-col items-center">
                     <div className="text-[11px] font-bold text-slate-300 flex items-center gap-1 mb-1">
-                      <span>{isAr ? 'خزان الصالة (B)' : 'Floor Vessel B'}</span>
+                      <span>{isAr ? 'خزان B' : 'Vessel B'}</span>
                       <span className="text-[10px] text-cyan-400 font-mono">({currentVessel.capacityPerVessel || 3000}L)</span>
                     </div>
 
@@ -1893,7 +1933,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                       {/* Top Inlet Nozzle Flange */}
                       <div className="w-8 h-3 bg-slate-400 border border-slate-600 rounded-t-sm shadow-xs z-20" />
                       {/* Breather / Vent Valve on Shoulder */}
-                      <div className="absolute top-1.5 left-3 w-3 h-3.5 bg-slate-500 rounded-t-full border border-slate-600 z-10" title="Breather Vent Valve" />
+                      <div className="absolute top-1.5 left-3 w-3 h-3.5 bg-slate-500 rounded-t-full border border-slate-600 z-10" title={isAr ? 'صمام تنفيس' : 'Breather Vent Valve'} />
 
                       {/* Cascading Inflow Liquid Stream (when pumping is active) */}
                       {isPumpingActive && (
@@ -2026,9 +2066,12 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 </div>
 
                 {/* Overall Vessel Bottom System Metrics */}
-                <div className="mt-8 text-center bg-slate-800/80 px-4 py-2 rounded-2xl border border-slate-700">
+                <div
+                  className="mt-8 text-center bg-slate-800/80 px-4 py-2 rounded-2xl border border-slate-700"
+                  title={isAr ? `نظام خزانين رأسيين متصلين هيدروليكياً (${maxCapacity.toLocaleString()} لتر)` : `Dual interconnected vertical cylinder system (${maxCapacity.toLocaleString()}L)`}
+                >
                   <div className="text-xs font-bold text-cyan-300">
-                    {isAr ? 'نظام خزانين رأسيين متصلين هيدروليكياً (٦٠٠٠ لتر)' : 'Dual Interconnected Vertical Cylinder System (6,000L)'}
+                    {isAr ? 'خزانان متصلان' : 'Dual Vessels'}
                   </div>
                   <div className="font-mono text-sm font-black text-white mt-0.5">
                     {totalActiveVolume.toLocaleString()} / {maxCapacity.toLocaleString()} L
@@ -2039,7 +2082,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               /* SINGLE VERTICAL CYLINDRICAL VESSEL (e.g. Apple Vinegar) */
               <div className="w-full max-w-xs flex flex-col items-center">
                 <div className="text-[11px] font-bold text-slate-300 flex items-center gap-1 mb-1">
-                  <span>{isAr ? 'خزان الصالة الموحد' : 'Unified Vertical Floor Vessel'}</span>
+                  <span>{isAr ? 'خزان موحد' : 'Single Vessel'}</span>
                   <span className="text-[10px] text-cyan-400 font-mono">({maxCapacity}L)</span>
                 </div>
 
@@ -2171,10 +2214,13 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
           {/* COLUMN 3: OUTFLOW PACKAGING FEED STATION & PIPELINE                       */}
           {/* ========================================================================= */}
           <div className="lg:col-span-3 space-y-3 p-4 bg-slate-800/70 rounded-2xl border border-slate-700 text-xs">
-            <div className="font-bold text-slate-300 flex items-center justify-between border-b border-slate-700 pb-2">
+            <div
+              className="font-bold text-slate-300 flex items-center justify-between border-b border-slate-700 pb-2"
+              title={isAr ? 'تسحب خطوط التعبئة السائل من أقدم التانكات تباعاً، وترث الباليتات أرقامها' : 'Packaging lines draw from oldest active tanks first; pallets inherit tank numbers'}
+            >
               <div className="flex items-center gap-1.5">
                 <Package className="h-4 w-4 text-cyan-400" />
-                <span>{isAr ? 'خط السحب والتعبئة (Outflow)' : 'Outflow Station'}</span>
+                <span>{isAr ? 'خط السحب' : 'Outflow'}</span>
               </div>
               <div className="text-[10px] font-mono text-cyan-300 font-bold bg-cyan-950/80 px-2 py-0.5 rounded-full border border-cyan-800">
                 LINE-1
@@ -2184,8 +2230,8 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
             {/* Outflow Pipe Graphic with Marching Fluid Stream to Bottling */}
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                <span>{isAr ? 'أنبوب التغذية لصالة التعبئة' : 'Feed to Packaging'}</span>
-                <span>{activeTanksList.length > 0 ? 'Active Feed' : 'Closed'}</span>
+                <span>{isAr ? 'أنبوب التعبئة' : 'Feed Pipe'}</span>
+                <span>{activeTanksList.length > 0 ? (isAr ? 'نشط' : 'Active') : (isAr ? 'مغلق' : 'Closed')}</span>
               </div>
               <div className="h-4 w-full bg-slate-950 rounded-full border border-slate-700 overflow-hidden relative shadow-inner p-0.5">
                 <div
@@ -2204,24 +2250,23 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               </div>
             </div>
 
-            <p className="text-[11px] text-slate-400">
-              {isAr ? 'تسحب خطوط التعبئة السائل من أقدم التانكات تباعاً، وترث الباليتات أرقامها:' : 'Packaging lines draw from oldest active tanks first; pallets inherit tank numbers:'}
-            </p>
-
             {activeTanksList.length > 0 ? (
               <div className="space-y-1.5">
-                <div className="text-[10px] text-slate-400 font-bold">{isAr ? 'التانك قيد الاستهلاك الحالي (الأقدم):' : 'Current Feeding Tank (Oldest):'}</div>
+                <div className="text-[10px] text-slate-400 font-bold">{isAr ? 'التانك الحالي:' : 'Feeding Tank:'}</div>
                 <div className="p-2.5 bg-slate-900/80 rounded-xl border border-cyan-500/40 text-cyan-300 font-bold flex items-center justify-between">
-                  <span>#{activeTanksList[0].tankNumber}</span>
+                  <CopyableCode code={String(activeTanksList[0].tankNumber)} prefix="#" className="text-cyan-300 hover:text-white font-bold text-xs" />
                   <span className="font-mono text-[10px] text-amber-300">{activeTanksList[0].remainingVolume} L {isAr ? 'متبقي' : 'left'}</span>
                 </div>
               </div>
             ) : null}
 
             <div className="pt-2 border-t border-slate-700/60 flex items-center justify-between text-[11px] text-slate-400">
-              <span>{isAr ? 'سلسلة الربط:' : 'Lineage Mode:'}</span>
-              <span className="text-cyan-400 font-bold">
-                {isAr ? 'أقل عدد تانكات ممكن' : 'Least-Tank Pairing'}
+              <span>{isAr ? 'الربط:' : 'Lineage:'}</span>
+              <span
+                className="text-cyan-400 font-bold"
+                title={isAr ? 'سحب بأقل عدد تانكات ممكن (الأقدم أولاً)' : 'Least-tank pairing (oldest first)'}
+              >
+                {isAr ? 'أقل تانكات' : 'Least-Tank'}
               </span>
             </div>
           </div>
@@ -2246,7 +2291,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                     : 'Breakdown of each contributing tank, remaining volume, lab test results, and raw material (R-material) LOT numbers.'
                 }
               >
-                <span>{isAr ? 'التانكات النشطة بالخزان' : 'Active Tanks'}</span>
+                <span>{isAr ? 'التانكات النشطة' : 'Active Tanks'}</span>
                 <span className="text-xs font-mono font-bold bg-indigo-100 text-indigo-900 px-2 py-0.5 rounded-full">
                   {activeTanksList.length} / {calculatedMaxTanks}
                 </span>
@@ -2256,15 +2301,22 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
         </div>
 
         {activeTanksList.length === 0 ? (
-          <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300 space-y-2">
+          <div
+            className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300 space-y-2"
+            title={
+              isAr
+                ? 'عند إكمال ضخ تانك جديد من تبويب #liquid_tanks، سيظهر آلياً في هذا الحوض.'
+                : 'Pumping a tank in #liquid_tanks will automatically enter it into this active pool.'
+            }
+          >
             <Waves className="h-8 w-8 text-slate-400 mx-auto" />
             <h4 className="font-bold text-sm text-slate-700">
-              {isAr ? 'لا توجد تانكات نشطة داخل الخزان حالياً' : 'No Active Tanks in Vessel'}
+              {isAr ? 'لا توجد تانكات' : 'No Active Tanks'}
             </h4>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
               {isAr
-                ? 'عند إكمال ضخ تانك جديد من تبويب #liquid_tanks، سيظهر آلياً في هذا الحوض.'
-                : 'Pumping a tank in #liquid_tanks will automatically enter it into this active pool.'}
+                ? 'تظهر تلقائياً عند الضخ'
+                : 'Appear automatically when pumped'}
             </p>
           </div>
         ) : (
@@ -2282,42 +2334,60 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   className="p-4 rounded-2xl border border-slate-200 bg-white hover:border-indigo-300 hover:shadow-md transition space-y-3 relative group"
                 >
                   {/* Card Header */}
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className={`h-3 w-3 rounded-full ${color.bg}`} />
-                      <span className="font-black text-sm text-slate-900 font-mono">
-                        {isAr ? `تانك #${tank.tankNumber}` : `Tank #${tank.tankNumber}`}
-                      </span>
-                      {idx === 0 && (
-                        <span className="px-1.5 py-0.2 bg-amber-100 text-amber-900 rounded font-bold text-[10px] flex items-center gap-1">
-                          <span>↓</span>
-                          <span>{isAr ? 'أسبقية السحب (قاع الخزان)' : 'First Feeding (Bottom Sump)'}</span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className={`h-3 w-3 rounded-full shrink-0 ${color.bg}`} />
+                        <span className="font-black text-sm text-slate-900">
+                          {isAr ? `تانك ${tank.tankNumber}` : `Tank ${tank.tankNumber}`}
                         </span>
-                      )}
-                      {idx === activeTanksList.length - 1 && activeTanksList.length > 1 && (
-                        <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-900 rounded font-bold text-[10px] flex items-center gap-1">
-                          <span>↑</span>
-                          <span>{isAr ? 'الأحدث (أعلى الخزان)' : 'Latest Inflow (Top Layer)'}</span>
-                        </span>
-                      )}
+                        {idx === 0 && (
+                          <span
+                            className="px-1.5 py-0.2 bg-amber-100 text-amber-900 rounded font-bold text-[10px] flex items-center gap-1"
+                            title={isAr ? 'أسبقية السحب (قاع الخزان - الأقدم)' : 'First Feeding (Bottom Sump - Oldest)'}
+                          >
+                            <span>↓</span>
+                            <span>{isAr ? 'أولوية السحب' : 'First Feed'}</span>
+                          </span>
+                        )}
+                        {idx === activeTanksList.length - 1 && activeTanksList.length > 1 && (
+                          <span
+                            className="px-1.5 py-0.2 bg-emerald-100 text-emerald-900 rounded font-bold text-[10px] flex items-center gap-1"
+                            title={isAr ? 'الأحدث (أعلى الخزان)' : 'Latest Inflow (Top Layer)'}
+                          >
+                            <span>↑</span>
+                            <span>{isAr ? 'الأحدث' : 'Newest'}</span>
+                          </span>
+                        )}
+                      </div>
+                      <CopyableCode
+                        code={String(tank.lotNumber || tank.tankNumber)}
+                        prefix={tank.lotNumber && tank.lotNumber !== tank.tankNumber ? 'LOT:' : '#'}
+                        className="mt-0.5 ps-5"
+                      />
                     </div>
-                    <span className="font-mono text-xs font-extrabold text-indigo-700">
+                    <span className="font-mono text-xs font-extrabold text-indigo-700 shrink-0">
                       {remainingLiters.toLocaleString()} <span className="text-[10px] text-slate-400 font-normal">/ {initialLiters.toLocaleString()} L</span>
                     </span>
                   </div>
 
                   {/* Formula / Recipe Badge if Available */}
                   {(tank.prepCode || tank.recipeId) && (
-                    <div className="flex items-center gap-1 text-[10px] text-indigo-700 font-mono font-bold bg-indigo-50/70 border border-indigo-100 px-2 py-0.5 rounded-lg w-fit">
+                    <div className="flex items-center gap-1 bg-indigo-50/70 border border-indigo-100 px-2 py-0.5 rounded-lg w-fit max-w-full">
                       <FlaskConical className="h-3 w-3 text-indigo-500 shrink-0" />
-                      <span>{tank.prepCode ? `[${tank.prepCode}] ` : ''}{tank.recipeId || tank.recipeName}</span>
+                      <CopyableCode
+                        code={String(tank.recipeId || tank.recipeName || tank.prepCode)}
+                        label={tank.prepCode ? `[${tank.prepCode}] ${tank.recipeId || tank.recipeName || ''}`.trim() : (tank.recipeId || tank.recipeName)}
+                        className="text-indigo-700 hover:text-indigo-900 font-bold"
+                        title={tank.recipeName || tank.recipeId || ''}
+                      />
                     </div>
                   )}
 
                   {/* Volume Share Progress */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[10px] text-slate-500 font-bold">
-                      <span>{isAr ? 'حصة التانك من الخليط الحالي:' : 'Share of Blend:'}</span>
+                      <span>{isAr ? 'الحصة:' : 'Share:'}</span>
                       <span className="font-mono text-slate-700">{tankSharePct}%</span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -2328,13 +2398,13 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   {/* Lab QC Specs */}
                   <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-slate-100">
                     <div>
-                      <span className="text-slate-400 text-[10px] block">{isAr ? 'نسبة التركيز (حموضة):' : 'Concentration:'}</span>
+                      <span className="text-slate-400 text-[10px] block">{isAr ? 'التركيز:' : 'Acidity:'}</span>
                       <span className="font-bold text-slate-800 font-mono">
                         {tank.qaAcidity ? `${tank.qaAcidity}%` : '—'}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-400 text-[10px] block">{isAr ? 'توقيت الضخ بالصالة:' : 'Pumped At:'}</span>
+                      <span className="text-slate-400 text-[10px] block">{isAr ? 'وقت الضخ:' : 'Pumped:'}</span>
                       <span className="font-bold text-slate-800 text-[10px]">
                         {tank.pumpFinishedAt ? new Date(tank.pumpFinishedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}
                       </span>
@@ -2344,9 +2414,12 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   {/* Constituent LOT Codes (Names hidden for confidentiality) */}
                   <div className="pt-2 border-t border-slate-100 space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1">
+                      <span
+                        className="text-[10px] font-bold text-slate-500 flex items-center gap-1"
+                        title={isAr ? 'أرقام تشغيلات الخامات الأولية المكونة (الأسماء مخفية للسرية)' : 'Constituent raw material LOT codes (names hidden for confidentiality)'}
+                      >
                         <Boxes className="h-3 w-3 text-indigo-600" />
-                        <span>{isAr ? 'أرقام تشغيلات الخامات المكونة (LOT Codes):' : 'Constituent LOT Codes:'}</span>
+                        <span>{isAr ? 'تشغيلات الخامات' : 'Raw LOTs'}</span>
                       </span>
                       <span className="text-[10px] text-slate-400 font-mono">
                         {rLots.length} {isAr ? 'تشغيلة' : 'LOTs'}
@@ -2358,36 +2431,21 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                         {rLots.map((r, rIdx) => {
                           const lotStr = String(r.lotNumber || r.lot || r || '').trim();
                           if (!lotStr) return null;
-                          const isCopied = copiedLot === lotStr;
                           return (
-                            <span
+                            <CopyableCode
                               key={rIdx}
-                              className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-slate-100 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-slate-800 rounded-lg text-[10px] font-mono font-bold transition select-all"
+                              code={lotStr}
+                              label={lotStr.replace(/^#/, '')}
+                              prefix="#"
+                              className="px-2 py-0.5 bg-slate-100 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-indigo-950 hover:text-indigo-950 rounded-lg font-bold"
                               title={isAr ? `رقم التشغيلة: ${lotStr}` : `LOT Code: ${lotStr}`}
-                            >
-                              <span className="text-indigo-950">#{lotStr.replace(/^#/, '')}</span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCopyLot(lotStr);
-                                }}
-                                className="p-0.5 text-slate-400 hover:text-indigo-600 rounded transition cursor-pointer"
-                                title={isAr ? 'نسخ رقم التشغيلة' : 'Copy LOT Code'}
-                              >
-                                {isCopied ? (
-                                  <Check className="h-3 w-3 text-emerald-600 animate-in zoom-in" />
-                                ) : (
-                                  <Copy className="h-3 w-3 hover:scale-110 transition-transform" />
-                                )}
-                              </button>
-                            </span>
+                            />
                           );
                         })}
                       </div>
                     ) : (
                       <span className="text-[10px] text-slate-400 italic">
-                        {isAr ? 'لا توجد أرقام تشغيلات مسجلة' : 'No constituent LOT codes recorded'}
+                        {isAr ? 'لا توجد تشغيلات' : 'No LOTs'}
                       </span>
                     )}
                   </div>
@@ -2402,15 +2460,16 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                         title={isAr ? 'فحص الارتباطات المحاسبية وإلغاء التانك' : 'Audit Downstream Dependencies & Reversal'}
                       >
                         <ShieldAlert className="h-3.5 w-3.5 text-purple-600" />
-                        <span>{isAr ? 'إلغاء / فحص الارتباطات' : 'Audit / Reversal'}</span>
+                        <span>{isAr ? 'فحص / إلغاء' : 'Audit / Reverse'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleRetireTank(tank)}
                         className="text-[10px] font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer flex items-center gap-1"
+                        title={isAr ? 'استبعاد التانك يدوياً إلى الأرشيف' : 'Retire tank manually to archive'}
                       >
                         <RotateCcw className="h-3 w-3" />
-                        <span>{isAr ? 'استبعاد يدوياً' : 'Retire'}</span>
+                        <span>{isAr ? 'استبعاد' : 'Retire'}</span>
                       </button>
                     </div>
                   ) : canAdminOverrideTanks ? (
@@ -2419,9 +2478,10 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                         type="button"
                         onClick={() => handleRetireTank(tank)}
                         className="text-[10px] font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer flex items-center gap-1"
+                        title={isAr ? 'استبعاد التانك يدوياً (المسؤول العام)' : 'Retire tank manually (Admin)'}
                       >
                         <RotateCcw className="h-3 w-3" />
-                        <span>{isAr ? 'استبعاد التانك يدوياً (Admin)' : 'Retire Tank (Admin)'}</span>
+                        <span>{isAr ? 'استبعاد' : 'Retire'}</span>
                       </button>
                     </div>
                   ) : null}
@@ -2450,7 +2510,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                     : 'Detailed audit trail of where each tank ended up: Finished Goods Work Orders, Pallet Passports, or Scrap/Drain.'
                 }
               >
-                <span>{isAr ? 'سجل تصريف التانكات' : 'Tank Outflow Tracking'}</span>
+                <span>{isAr ? 'تصريف التانكات' : 'Tank Outflow'}</span>
               </h3>
             </div>
           </div>
@@ -2478,7 +2538,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               }`}
             >
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>{isAr ? 'نشطة قيد التغذية' : 'Active'} ({(currentVessel?.activeTanks || []).length})</span>
+              <span>{isAr ? 'نشطة' : 'Active'} ({(currentVessel?.activeTanks || []).length})</span>
             </button>
             <button
               type="button"
@@ -2489,7 +2549,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {isAr ? 'مستهلكة سابقة' : 'Depleted'} ({(currentVessel?.historyTanks || []).length})
+              {isAr ? 'مستهلكة' : 'Depleted'} ({(currentVessel?.historyTanks || []).length})
             </button>
           </div>
         </div>
@@ -2497,18 +2557,18 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
         {/* Tanks Outflow Table */}
         {lifecycleTanks.length === 0 ? (
           <div className="p-8 text-center text-slate-400 text-xs italic bg-slate-50 rounded-2xl">
-            {isAr ? 'لا توجد تانكات مسجلة وفق معيار التصفية المختار.' : 'No tanks recorded matching selected filter.'}
+            {isAr ? 'لا توجد تانكات' : 'No tanks'}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-start border-collapse text-xs">
               <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
                 <tr>
-                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? 'رقم التانك' : 'Tank #'}</th>
-                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? 'الحجم الإجمالي / المتبقي' : 'Initial / Remaining'}</th>
-                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? 'تاريخ واكتمال الضخ' : 'Pump Date'}</th>
-                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? 'المصير والوجهة (Destination)' : 'Outflow Destination'}</th>
-                  <th className="py-2.5 px-3 text-start font-bold min-w-[220px]">{isAr ? 'أوامر التشغيل والبالتات المرتبطة' : 'Linked WOs & Pallets'}</th>
+                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? 'التانك' : 'Tank'}</th>
+                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? 'الحجم / المتبقي' : 'Initial / Rem.'}</th>
+                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? 'تاريخ الضخ' : 'Pump Date'}</th>
+                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? 'الوجهة' : 'Destination'}</th>
+                  <th className="py-2.5 px-3 text-start font-bold min-w-[220px]">{isAr ? 'الأوامر والباليتات' : 'WOs & Pallets'}</th>
                   <th className="py-2.5 px-3 text-start font-bold">{isAr ? 'الحالة' : 'Status'}</th>
                   <th className="py-2.5 px-3 text-center font-bold">{isAr ? 'التفاصيل' : 'Audit'}</th>
                 </tr>
@@ -2522,13 +2582,16 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
 
                   return (
                     <tr key={`${t.isCurrentActive ? 'act' : 'hist'}-${t.tankId || t.tankNumber || idx}`} className="hover:bg-slate-50 transition">
-                      {/* 1. Tank Number */}
-                      <td className="py-2.5 px-3 font-mono font-bold text-slate-900">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-sm font-extrabold text-indigo-700">#{t.tankNumber}</span>
-                          {t.lotNumber && t.lotNumber !== t.tankNumber && (
-                            <span className="text-[10px] text-slate-400 font-mono">[{t.lotNumber}]</span>
-                          )}
+                      {/* 1. Tank Name (bold) + CopyableCode below */}
+                      <td className="py-2.5 px-3">
+                        <div className="flex flex-col items-start gap-0.5">
+                          <span className="text-sm font-bold text-slate-900">
+                            {isAr ? `تانك ${t.tankNumber}` : `Tank ${t.tankNumber}`}
+                          </span>
+                          <CopyableCode
+                            code={String(t.lotNumber && t.lotNumber !== t.tankNumber ? t.lotNumber : t.tankNumber)}
+                            prefix={t.lotNumber && t.lotNumber !== t.tankNumber ? 'LOT:' : '#'}
+                          />
                         </div>
                       </td>
 
@@ -2562,20 +2625,20 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                           <div className="flex flex-col gap-0.5">
                             <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold text-[10px] w-fit flex items-center gap-1">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                              <span>{isAr ? 'قيد التغذية بالصالة' : 'Feeding Lines'}</span>
+                              <span>{isAr ? 'تغذية نشطة' : 'Feeding'}</span>
                             </span>
                             <span className="text-[10px] text-slate-500 font-medium">
-                              {isAr ? `تم تعبئة ${Math.max(0, initialVol - remVol).toLocaleString()} لتر حتى الآن` : `${Math.max(0, initialVol - remVol).toLocaleString()}L consumed so far`}
+                              {isAr ? `مستهلك: ${Math.max(0, initialVol - remVol).toLocaleString()} لتر` : `Used: ${Math.max(0, initialVol - remVol).toLocaleString()}L`}
                             </span>
                           </div>
                         ) : t.status === 'cip_drained' ? (
                           <div className="flex flex-col gap-0.5">
                             <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px] w-fit">
-                              {isAr ? `تفريغ غسيل (CIP): ${t.drainedLiters || 0} لتر` : `CIP Drain: ${t.drainedLiters || 0}L`}
+                              {isAr ? `غسيل: ${t.drainedLiters || 0} لتر` : `CIP: ${t.drainedLiters || 0}L`}
                             </span>
                             {Number(t.scrappedLiters) > 0 && (
                               <span className="text-[10px] font-mono text-rose-700 font-bold">
-                                {isAr ? `منها هالك: ${t.scrappedLiters} لتر` : `Scrapped: ${t.scrappedLiters}L`}
+                                {isAr ? `هالك: ${t.scrappedLiters} لتر` : `Scrap: ${t.scrappedLiters}L`}
                                 {t.targetWarehouseId && (
                                   <span className="text-slate-500 font-normal">
                                     {' → '}{getWarehouseDisplayName(t.targetWarehouseId, warehouses, isAr)}
@@ -2585,17 +2648,17 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                             )}
                             {Number(t.flushedLiters) > 0 && Number(t.scrappedLiters) > 0 && (
                               <span className="text-[10px] font-mono text-slate-500">
-                                {isAr ? `منصرف صرف: ${t.flushedLiters} لتر` : `Flushed/Rinse: ${t.flushedLiters}L`}
+                                {isAr ? `صرف: ${t.flushedLiters} لتر` : `Rinse: ${t.flushedLiters}L`}
                               </span>
                             )}
                           </div>
                         ) : t.status === 'admin_retired' ? (
                           <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 font-bold text-[10px]">
-                            {isAr ? 'استبعاد يدوي من المسؤول' : 'Admin Manual Retired'}
+                            {isAr ? 'استبعاد يدوي' : 'Manual Retired'}
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-900 font-bold text-[10px]">
-                            {isAr ? 'تعبئة كاملة بمنتج تام (FG)' : '100% Bottled into FG'}
+                            {isAr ? 'منتج تام' : 'Bottled (FG)'}
                           </span>
                         )}
                       </td>
@@ -2610,9 +2673,13 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                                 className="p-2 bg-slate-50 border border-slate-200/80 rounded-xl space-y-1 shadow-2xs"
                               >
                                 <div className="flex items-center justify-between gap-1 text-[11px]">
-                                  <span className="font-bold text-indigo-700 font-mono flex items-center gap-1">
-                                    <Package className="h-3 w-3 text-indigo-500" />
-                                    <span>{isAr ? `أمر #${grp.orderNumber}` : `WO #${grp.orderNumber}`}</span>
+                                  <span className="flex items-center gap-1 min-w-0">
+                                    <Package className="h-3 w-3 text-indigo-500 shrink-0" />
+                                    <CopyableCode
+                                      code={grp.orderNumber}
+                                      prefix={isAr ? 'أمر #' : 'WO #'}
+                                      className="text-indigo-700 hover:text-indigo-900 font-bold text-[11px]"
+                                    />
                                   </span>
                                   {grp.totalLiters > 0 && (
                                     <span className="font-mono font-bold text-slate-700 text-[10px] bg-white px-1.5 py-0.5 rounded border border-slate-200">
@@ -2627,7 +2694,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                                 )}
                                 <div className="flex flex-wrap items-center gap-1 pt-0.5">
                                   <span className="text-[10px] text-slate-400 font-medium font-sans">
-                                    {isAr ? 'البالتات:' : 'Pallets:'}
+                                    {isAr ? 'باليتات:' : 'Pallets:'}
                                   </span>
                                   {grp.pallets.map((pNum) => (
                                     <span
@@ -2644,8 +2711,8 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                         ) : (
                           <span className="text-slate-400 italic text-[11px]">
                             {isCurrentActive
-                              ? (isAr ? 'جاهز للتعبئة بأوامر الصالة' : 'Ready for filling lines')
-                              : (isAr ? 'أوامر تعبئة الصالة' : 'Filling orders')}
+                              ? (isAr ? 'جاهز للتعبئة' : 'Ready')
+                              : '—'}
                           </span>
                         )}
                       </td>
@@ -2654,11 +2721,11 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                       <td className="py-2.5 px-3">
                         {isCurrentActive ? (
                           <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            {isAr ? 'نشط قيد الاستهلاك' : 'Active Feeding'}
+                            {isAr ? 'نشط' : 'Active'}
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-slate-100 text-slate-700">
-                            {isAr ? 'مستهلك بالكامل' : 'Depleted'}
+                            {isAr ? 'مستهلك' : 'Depleted'}
                           </span>
                         )}
                       </td>
@@ -2696,12 +2763,18 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   <Settings2 className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    {isAr ? `ضبط سعة خزانات الصالة: ${currentMaterial?.nameAr}` : `Configure Storage: ${currentMaterial?.nameEn || currentMaterial?.nameAr}`}
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={isAr ? 'تحديد عدد الخزانات، اتصالها الهيدروليكي، وسعتها الإجمالية' : 'Configure vessel count, interconnection, and total capacity'}
+                  >
+                    {isAr ? 'إعداد الخزانات' : 'Storage Config'}
                   </h3>
-                  <span className="text-[10px] text-slate-500">
-                    {isAr ? 'تحديد عدد الخزانات، اتصالها الهيدروليكي، وسعتها الإجمالية' : 'Configure vessel count, interconnection, and total capacity'}
-                  </span>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="text-[11px] text-slate-600 font-medium">
+                      {isAr ? currentMaterial?.nameAr : (currentMaterial?.nameEn || currentMaterial?.nameAr)}
+                    </span>
+                    <CopyableCode code={currentMaterial?.code} />
+                  </div>
                 </div>
               </div>
               <button
@@ -2719,7 +2792,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 {/* Field 1: Vessel Topology Type */}
                 <div className="space-y-1.5">
                   <label className="font-bold text-slate-700 block">
-                    {isAr ? 'طبيعة وتكوين الخزانات *' : 'Vessel Topology *'}
+                    {isAr ? 'تكوين الخزانات *' : 'Topology *'}
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -2731,8 +2804,8 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                           : 'border-slate-200 bg-white text-slate-700'
                       }`}
                     >
-                      <div className="font-bold">{isAr ? 'خزانان متصلان' : 'Interconnected (Dual)'}</div>
-                      <div className="text-[10px] text-slate-500 mt-0.5">{isAr ? 'مثل الخل الأبيض (2 × 3000L)' : 'e.g. White Vinegar'}</div>
+                      <div className="font-bold">{isAr ? 'خزانان متصلان' : 'Dual Tanks'}</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">{isAr ? 'مثل الخل الأبيض' : 'e.g. White Vinegar'}</div>
                     </button>
 
                     <button
@@ -2744,8 +2817,8 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                           : 'border-slate-200 bg-white text-slate-700'
                       }`}
                     >
-                      <div className="font-bold">{isAr ? 'خزان فردي موحد' : 'Single Vessel'}</div>
-                      <div className="text-[10px] text-slate-500 mt-0.5">{isAr ? 'مثل خل التفاح (1 × سعة مخصصة)' : 'e.g. Apple Vinegar'}</div>
+                      <div className="font-bold">{isAr ? 'خزان فردي' : 'Single Tank'}</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">{isAr ? 'سعة مخصصة' : 'Custom capacity'}</div>
                     </button>
                   </div>
                 </div>
@@ -2770,7 +2843,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
 
                   <div className="space-y-1.5">
                     <label className="font-bold text-slate-700 block">
-                      {isAr ? 'سعة الخزان الواحد (لتر) *' : 'Capacity per Vessel (L) *'}
+                      {isAr ? 'سعة الخزان (لتر) *' : 'Tank Capacity *'}
                     </label>
                     <input
                       type="number"
@@ -2788,10 +2861,13 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 {/* Formula Selection from intermediate_bom */}
                 {materialRecipes.length > 0 && (
                   <div className="space-y-1.5">
-                    <label className="font-bold text-slate-700 flex items-center justify-between">
-                      <span>{isAr ? 'تركيبة الإنتاج المعتمدة (من تبويب #intermediate_bom):' : 'Production Formula (from #intermediate_bom):'}</span>
+                    <label
+                      className="font-bold text-slate-700 flex items-center justify-between"
+                      title={isAr ? 'تركيبة الإنتاج المعتمدة من تبويب #intermediate_bom' : 'Approved production formula from #intermediate_bom'}
+                    >
+                      <span>{isAr ? 'تركيبة الإنتاج' : 'Formula'}</span>
                       <span className="text-[10px] text-indigo-600 font-mono font-bold">
-                        {materialRecipes.length} {isAr ? 'تركيبات مسجلة' : 'Formulas Available'}
+                        {materialRecipes.length} {isAr ? 'تركيبة' : 'formulas'}
                       </span>
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto p-1 bg-slate-50 border border-slate-200 rounded-xl">
@@ -2835,13 +2911,23 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 {/* Field 4: Single Batch Volume (Read-Only SSOT from Intermediate BOM) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="font-bold text-slate-700 flex items-center gap-1.5">
+                    <label
+                      className="font-bold text-slate-700 flex items-center gap-1.5"
+                      title={
+                        isAr
+                          ? 'هذا الحقل للقراءة فقط ومستمد حصراً من حجم تشغيلة تركيبة الإنتاج المعتمدة (#intermediate_bom) كـ SSOT لحساب السعة القصوى للتانكات.'
+                          : 'Read-only field strictly derived from the approved Intermediate BOM batch yield (#intermediate_bom) as SSOT.'
+                      }
+                    >
                       <Lock className="h-3.5 w-3.5 text-amber-600" />
-                      <span>{isAr ? 'حجم تشغيلة التانك الواحد (لتر) - قراءة فقط (SSOT) *' : 'Single Batch Yield Volume (L) - Read Only (SSOT) *'}</span>
+                      <span>{isAr ? 'حجم التشغيلة *' : 'Batch Yield *'}</span>
                     </label>
-                    <span className="text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full flex items-center gap-1 font-mono">
+                    <span
+                      className="text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full flex items-center gap-1 font-mono"
+                      title={isAr ? 'مصدر الحقيقة: تركيبة الإنتاج (#intermediate_bom)' : 'Single Source of Truth: #intermediate_bom'}
+                    >
                       <ShieldCheck className="h-3 w-3 text-amber-600" />
-                      <span>{isAr ? 'مصدر الحقيقة: تركيبة الإنتاج (#intermediate_bom)' : 'SSOT: #intermediate_bom'}</span>
+                      <span>{isAr ? 'مرجع BOM' : 'BOM SSOT'}</span>
                     </span>
                   </div>
 
@@ -2856,29 +2942,23 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                     />
                     <div className="absolute inset-y-0 end-3 flex items-center gap-1.5 pointer-events-none text-slate-400 text-xs font-mono font-bold">
                       <Lock className="h-3.5 w-3.5 text-slate-400" />
-                      <span>{isAr ? 'لتر / تشغيلة' : 'L / batch'}</span>
+                      <span>{isAr ? 'لتر' : 'L'}</span>
                     </div>
                   </div>
-
-                  <span className="text-[10px] text-slate-500 block">
-                    {isAr
-                      ? 'هذا الحقل للقراءة فقط ومستمد حصراً من حجم تشغيلة تركيبة الإنتاج المعتمدة كـ Single Source of Truth (SSOT) لحساب السعة القصوى للتانكات بدقة تامة.'
-                      : 'This field is read-only and strictly derived from the approved Intermediate BOM batch yield as the Single Source of Truth (SSOT).'}
-                  </span>
                 </div>
 
                 {/* Calculated Total Capacity & Dynamic Max Tanks Display */}
                 <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-2xl text-xs space-y-2 text-indigo-950">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold">{isAr ? 'السعة الإجمالية المحسوبة للصالة:' : 'Calculated Total Capacity:'}</span>
+                    <span className="font-bold">{isAr ? 'السعة الإجمالية:' : 'Total Capacity:'}</span>
                     <span className="font-mono font-black text-sm text-indigo-900">
                       {(Number(configFormData.capacityPerVessel) * Number(configFormData.vesselCount)).toLocaleString()} {isAr ? 'لتر' : 'L'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-indigo-200/60">
-                    <span className="font-bold">{isAr ? 'الحد الأقصى للتانكات المتزامنة:' : 'Calculated Max Active Tanks:'}</span>
+                    <span className="font-bold">{isAr ? 'أقصى تانكات:' : 'Max Tanks:'}</span>
                     <span className="font-mono font-black text-sm text-emerald-700 bg-white px-2 py-0.5 rounded-lg border border-indigo-200">
-                      {Math.max(1, Math.ceil((Number(configFormData.capacityPerVessel) * Number(configFormData.vesselCount)) / (Number(configFormData.singleBatchVolume) || 1000)))} {isAr ? 'تانكات' : 'tanks'}
+                      {Math.max(1, Math.ceil((Number(configFormData.capacityPerVessel) * Number(configFormData.vesselCount)) / (Number(configFormData.singleBatchVolume) || 1000)))} {isAr ? 'تانك' : 'tanks'}
                     </span>
                   </div>
                 </div>
@@ -2886,7 +2966,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 {/* Field 5: Low-level Safety Threshold */}
                 <div className="space-y-1.5">
                   <label className="font-bold text-slate-700 block">
-                    {isAr ? 'حد إنذار انخفاض المنسوب (لتر) *' : 'Low-Level Warning Threshold (L) *'}
+                    {isAr ? 'حد الإنذار (لتر) *' : 'Low Alert (L) *'}
                   </label>
                   <input
                     type="number"
@@ -2915,7 +2995,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   disabled={isSaving}
                   className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition cursor-pointer shadow-xs disabled:opacity-50"
                 >
-                  {isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ الإعدادات' : 'Save Config')}
+                  {isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ' : 'Save')}
                 </button>
               </div>
             </form>
@@ -2936,12 +3016,18 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   <Waves className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    {isAr ? 'تفريغ وتطهير الخزان (CIP Cleanout) وتحديد الهالك' : 'CIP Tank Flush & Scrap Quarantine'}
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={isAr ? 'تصفير الحوض، توثيق كمية الهالك ونقلها لمستودع الهالك/الحجر' : 'Reset pool, log scrapped volume to quarantine, & archive active tanks'}
+                  >
+                    {isAr ? 'غسيل وتفريغ CIP' : 'CIP Cleanout'}
                   </h3>
-                  <span className="text-[10px] text-slate-500">
-                    {isAr ? 'تصفير الحوض، توثيق كمية الهالك ونقلها لمستودع الهالك/الحجر' : 'Reset pool, log scrapped volume to quarantine, & archive active tanks'}
-                  </span>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="text-[11px] text-slate-600 font-medium">
+                      {isAr ? currentMaterial?.nameAr : (currentMaterial?.nameEn || currentMaterial?.nameAr)}
+                    </span>
+                    <CopyableCode code={currentMaterial?.code} />
+                  </div>
                 </div>
               </div>
               <button
@@ -2954,20 +3040,28 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
             </div>
 
             {/* Vessel & Volume Current State Banner */}
-            <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl text-xs space-y-1.5">
+            <div
+              className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl text-xs space-y-1.5"
+              title={
+                isAr
+                  ? `الرصيد المتبقي حالياً في الحوض هو (${totalActiveVolume.toLocaleString()} لتر) عبر (${activeTanksList.length} تانك). حدد أدناه كمية الهالك المسكوبة المراد نقلها لمستودع الهالك.`
+                  : `Active remaining volume is ${totalActiveVolume.toLocaleString()} L across ${activeTanksList.length} tanks. Specify below the scrapped volume to move to scrap warehouse.`
+              }
+            >
               <div className="font-bold flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                  <span>{isAr ? 'تنبيه: سيتم تصفير رصيد الخزان بالكامل' : 'Warning: Complete Pool Reset'}</span>
+                  <span>{isAr ? 'تصفير رصيد الخزان' : 'Pool Reset Warning'}</span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 font-mono text-[11px] font-bold">
-                  {currentMaterial?.code}
-                </span>
+                <CopyableCode
+                  code={currentMaterial?.code}
+                  className="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 hover:text-amber-950 font-bold text-[11px]"
+                />
               </div>
               <p className="text-[11px] text-amber-800 leading-relaxed">
                 {isAr
-                  ? `الرصيد المتبقي حالياً في الحوض هو (${totalActiveVolume.toLocaleString()} لتر) عبر (${activeTanksList.length} تانك). حدد أدناه كمية الهالك المسكوبة المراد نقلها لمستودع الهالك.`
-                  : `Active remaining volume is ${totalActiveVolume.toLocaleString()} L across ${activeTanksList.length} tanks. Specify below the scrapped volume to move to scrap warehouse.`}
+                  ? `الرصيد الحالي: ${totalActiveVolume.toLocaleString()} لتر (${activeTanksList.length} تانك)`
+                  : `Active: ${totalActiveVolume.toLocaleString()} L (${activeTanksList.length} tanks)`}
               </p>
             </div>
 
@@ -2975,29 +3069,32 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
             <div className="space-y-1.5 text-xs">
               <div className="flex items-center justify-between">
                 <label className="font-bold text-slate-800 flex items-center gap-1">
-                  <span>{isAr ? 'كمية الهالك المسكوب (لتر) لنقلها للمستودع:' : 'Scrapped Volume (Liters) to Transfer:'}</span>
+                  <span>{isAr ? 'كمية الهالك (لتر)' : 'Scrap Volume (L)'}</span>
                 </label>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => setCleanoutScrapVolume(String(totalActiveVolume))}
+                    title={isAr ? 'تحويل كامل الرصيد كهالك' : 'Scrap 100% of volume'}
                     className="px-2 py-0.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[10px] font-bold cursor-pointer transition"
                   >
-                    {isAr ? '١٠٠٪ هالك' : '100% Scrap'}
+                    100%
                   </button>
                   <button
                     type="button"
                     onClick={() => setCleanoutScrapVolume(String(Math.round(totalActiveVolume / 2)))}
+                    title={isAr ? 'تحويل نصف الرصيد كهالك' : 'Scrap 50% of volume'}
                     className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded text-[10px] font-bold cursor-pointer transition"
                   >
-                    {isAr ? '٥٠٪ نصف' : '50% Half'}
+                    50%
                   </button>
                   <button
                     type="button"
                     onClick={() => setCleanoutScrapVolume('0')}
+                    title={isAr ? 'غسيل فقط دون هالك' : 'Rinse only, 0% scrap'}
                     className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded text-[10px] font-bold cursor-pointer transition"
                   >
-                    {isAr ? '٠٪ غسيل فقط' : '0% Rinse'}
+                    0%
                   </button>
                 </div>
               </div>
@@ -3025,8 +3122,8 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               {Number(cleanoutScrapVolume) > totalActiveVolume && (
                 <p className="text-[11px] text-rose-600 font-bold">
                   {isAr
-                    ? `تنبيه: لا يمكن لكمية الهالك أن تتجاوز رصيد الخزان (${totalActiveVolume.toLocaleString()} لتر)`
-                    : `Cannot exceed current active volume (${totalActiveVolume} L)`}
+                    ? `يتجاوز رصيد الخزان (${totalActiveVolume.toLocaleString()} لتر)`
+                    : `Exceeds active volume (${totalActiveVolume} L)`}
                 </p>
               )}
             </div>
@@ -3035,7 +3132,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="p-3 bg-rose-50/80 border border-rose-200 rounded-2xl space-y-1">
                 <div className="flex items-center justify-between text-[11px] font-bold text-rose-800">
-                  <span>{isAr ? 'الهالك المنقول للمستودع' : 'Scrapped (Quarantine)'}</span>
+                  <span>{isAr ? 'هالك منقول' : 'Scrapped'}</span>
                   <Package className="h-3.5 w-3.5 text-rose-600" />
                 </div>
                 <div className="text-lg font-black font-mono text-rose-900">
@@ -3043,21 +3140,21 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 </div>
                 <div className="text-[10px] text-rose-700 leading-tight">
                   {Number(cleanoutScrapVolume) > 0
-                    ? (isAr ? 'يتم إصدار إذن تحويل مخزني (TRN) رسمي' : 'Generates official TRN stock voucher')
-                    : (isAr ? 'لا يوجد هالك مسكوب' : 'No scrap generated')}
+                    ? (isAr ? 'إذن تحويل مخزني' : 'Generates TRN')
+                    : (isAr ? 'لا يوجد هالك' : 'No scrap')}
                 </div>
               </div>
 
               <div className="p-3 bg-sky-50/80 border border-sky-200 rounded-2xl space-y-1">
                 <div className="flex items-center justify-between text-[11px] font-bold text-sky-800">
-                  <span>{isAr ? 'منصرف غسيل (صرف)' : 'Drained Rinse / Wastewater'}</span>
+                  <span>{isAr ? 'منصرف غسيل' : 'Rinse Drain'}</span>
                   <Droplet className="h-3.5 w-3.5 text-sky-600" />
                 </div>
                 <div className="text-lg font-black font-mono text-sky-900">
                   {Math.max(0, totalActiveVolume - (Number(cleanoutScrapVolume) || 0)).toLocaleString()} L
                 </div>
                 <div className="text-[10px] text-sky-700 leading-tight">
-                  {isAr ? 'يفرغ في شبكة الصرف دون أثر مخزني' : 'Flushed to drain without stock trace'}
+                  {isAr ? 'دون أثر مخزني' : 'No stock impact'}
                 </div>
               </div>
             </div>
@@ -3066,7 +3163,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
             {Number(cleanoutScrapVolume) > 0 ? (
               <div className="space-y-1.5 text-xs">
                 <label className="font-bold text-slate-800 block">
-                  {isAr ? 'مستودع الهالك / الحجر المستهدف لاستقبال الكمية:' : 'Target Scrap / Quarantine Warehouse:'}
+                  {isAr ? 'مستودع الهالك' : 'Scrap Warehouse'}
                 </label>
                 {quarantineWarehouses.length > 0 ? (
                   <select
@@ -3076,7 +3173,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   >
                     {quarantineWarehouses.map((w) => (
                       <option key={w.id || w.code} value={w.id || w.code}>
-                        {isAr ? (w.nameAr || w.code) : (w.nameEn || w.nameAr || w.code)} ({w.code || w.id}) — [{w.classification === 'scrap' ? (isAr ? 'هالك' : 'Scrap') : w.classification === 'quarantine' ? (isAr ? 'حجر' : 'Quarantine') : (isAr ? 'مرتجعات' : 'Returns')}]
+                        {isAr ? (w.nameAr || w.code) : (w.nameEn || w.nameAr || w.code)} ({w.code || w.id}) — {w.classification === 'scrap' ? (isAr ? 'هالك' : 'Scrap') : w.classification === 'quarantine' ? (isAr ? 'حجر' : 'Quarantine') : (isAr ? 'مرتجعات' : 'Returns')}
                       </option>
                     ))}
                   </select>
@@ -3084,15 +3181,15 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   <div className="space-y-2">
                     <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-800">
                       {isAr
-                        ? 'تنبيه: لم يتم العثور على مستودع مصنف صراحة كـ "هالك" أو "حجر". يمكنك الاختيار من المستودعات المتاحة:'
-                        : 'Notice: No warehouse is currently tagged as "scrap" or "quarantine". Please select from available warehouses:'}
+                        ? 'لا يوجد مستودع هالك مصنف؛ اختر مستودعاً:'
+                        : 'No scrap warehouse tagged; select one:'}
                     </div>
                     <select
                       value={cleanoutTargetWarehouseId}
                       onChange={(e) => setCleanoutTargetWarehouseId(e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 cursor-pointer"
                     >
-                      <option value="">{isAr ? '-- اختر المستودع --' : '-- Select Warehouse --'}</option>
+                      <option value="">{isAr ? 'اختر المستودع' : 'Select Warehouse'}</option>
                       {warehouses.map((w) => (
                         <option key={w.id || w.code} value={w.id || w.code}>
                           {isAr ? (w.nameAr || w.code) : (w.nameEn || w.nameAr || w.code)} ({w.code || w.id})
@@ -3107,8 +3204,8 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 <Info className="h-4 w-4 text-slate-400 shrink-0" />
                 <span>
                   {isAr
-                    ? 'الكمية بالكامل منصرف غسيل، ولن يتم إنشاء إذن تحويل مخزني.'
-                    : 'Entire volume is marked as rinse effluent; no inventory transfer is required.'}
+                    ? 'غسيل فقط — بدون إذن تحويل'
+                    : 'Rinse only — no transfer needed'}
                 </span>
               </div>
             )}
@@ -3116,13 +3213,13 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
             {/* CIP Notes / Reason */}
             <div className="space-y-1.5 text-xs">
               <label className="font-bold text-slate-700 block">
-                {isAr ? 'سبب أو ملاحظات الغسيل والتطهير (CIP):' : 'Cleanout Notes / Reason:'}
+                {isAr ? 'ملاحظات الغسيل' : 'Cleanout Notes'}
               </label>
               <input
                 type="text"
                 value={cleanoutReason}
                 onChange={(e) => setCleanoutReason(e.target.value)}
-                placeholder={isAr ? 'مثال: غسيل وتطهير دوري أسبوعي، تغيير الصنف...' : 'e.g. Weekly sanitation, product change...'}
+                placeholder={isAr ? 'غسيل دوري، تغيير الصنف...' : 'Weekly sanitation, product change...'}
                 className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs"
               />
             </div>
@@ -3150,8 +3247,8 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 {isSaving
                   ? (isAr ? 'جاري التنفيذ...' : 'Processing...')
                   : Number(cleanoutScrapVolume) > 0
-                    ? (isAr ? 'تأكيد تخريد وغسيل الخزان' : 'Confirm CIP Cleanout & Transfer')
-                    : (isAr ? 'تأكيد غسيل وتصفير الخزان' : 'Confirm CIP Reset')}
+                    ? (isAr ? 'تأكيد الهالك والغسيل' : 'Confirm Scrap & CIP')
+                    : (isAr ? 'تأكيد الغسيل' : 'Confirm Reset')}
               </button>
             </div>
           </div>
@@ -3180,15 +3277,27 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   <div>
                     <div className="flex items-center gap-2">
                       <h3 className="font-extrabold text-base text-slate-900">
-                        {isAr ? `سجل تدقيق واستهلاك التانك #${t.tankNumber}` : `Consumption Audit: Tank #${t.tankNumber}`}
+                        {isAr ? `تدقيق التانك ${t.tankNumber}` : `Audit Tank ${t.tankNumber}`}
                       </h3>
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isCurrentActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>
-                        {isCurrentActive ? (isAr ? 'نشط بالصالة' : 'Active Feeding') : (isAr ? 'مستهلك' : 'Depleted')}
+                        {isCurrentActive ? (isAr ? 'نشط' : 'Active') : (isAr ? 'مستهلك' : 'Depleted')}
                       </span>
                     </div>
-                    <span className="text-xs text-slate-500 font-mono">
-                      {currentMaterial?.nameAr || currentMaterial?.code} • {isAr ? 'تشغيلة:' : 'LOT:'} {t.lotNumber || `#${t.tankNumber}`}
-                    </span>
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                      <span className="text-xs text-slate-600 font-medium">
+                        {isAr ? (currentMaterial?.nameAr || currentMaterial?.code) : (currentMaterial?.nameEn || currentMaterial?.nameAr || currentMaterial?.code)}
+                      </span>
+                      <CopyableCode
+                        code={String(t.lotNumber || t.tankNumber)}
+                        prefix="LOT:"
+                      />
+                      {t.lotNumber && String(t.lotNumber) !== String(t.tankNumber) && (
+                        <CopyableCode
+                          code={String(t.tankNumber)}
+                          prefix="#"
+                        />
+                      )}
+                    </div>
                   </div>
                 </div>
                 <button
@@ -3205,19 +3314,19 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 {/* Metrics Grid */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
-                    <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الحجم الإجمالي' : 'Initial Vol'}</span>
+                    <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الإجمالي' : 'Initial'}</span>
                     <span className="font-mono font-black text-sm text-slate-900">{initialVol.toLocaleString()} L</span>
                   </div>
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
-                    <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'المستهلك الفعلي' : 'Consumed'}</span>
+                    <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'المستهلك' : 'Consumed'}</span>
                     <span className="font-mono font-black text-sm text-indigo-700">{consumedVol.toLocaleString()} L</span>
                   </div>
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
-                    <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'المتبقي بالخزان' : 'Remaining'}</span>
+                    <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'المتبقي' : 'Remaining'}</span>
                     <span className="font-mono font-black text-sm text-emerald-700">{remVol.toLocaleString()} L</span>
                   </div>
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
-                    <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'الحموضة / التركيز' : 'Acidity %'}</span>
+                    <span className="text-[10px] text-slate-500 font-bold block">{isAr ? 'التركيز %' : 'Acidity %'}</span>
                     <span className="font-mono font-black text-sm text-purple-700">{(Number(t.qaAcidity) || 5.0).toFixed(1)}%</span>
                   </div>
                 </div>
@@ -3225,18 +3334,18 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 {/* Timeline Info */}
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-1.5 font-mono text-[11px]">
                   <div className="flex items-center justify-between text-slate-600">
-                    <span className="font-sans font-medium text-slate-500">{isAr ? 'تاريخ واكتمال الضخ للصالة:' : 'Pumped to Floor:'}</span>
+                    <span className="font-sans font-medium text-slate-500">{isAr ? 'تاريخ الضخ:' : 'Pumped At:'}</span>
                     <span className="font-bold text-slate-900">{t.pumpFinishedAt ? new Date(t.pumpFinishedAt).toLocaleString() : '—'}</span>
                   </div>
                   {t.depletedAt && (
                     <div className="flex items-center justify-between text-slate-600">
-                      <span className="font-sans font-medium text-slate-500">{isAr ? 'تاريخ استهلاك/تفريغ التانك:' : 'Depleted At:'}</span>
+                      <span className="font-sans font-medium text-slate-500">{isAr ? 'تاريخ التفريغ:' : 'Depleted At:'}</span>
                       <span className="font-bold text-slate-900">{new Date(t.depletedAt).toLocaleString()}</span>
                     </div>
                   )}
                   {t.recipeName && (
                     <div className="flex items-center justify-between text-slate-600">
-                      <span className="font-sans font-medium text-slate-500">{isAr ? 'تركيبة التحضير (#intermediate_bom):' : 'Formula:'}</span>
+                      <span className="font-sans font-medium text-slate-500">{isAr ? 'التركيبة:' : 'Formula:'}</span>
                       <span className="font-bold text-indigo-700">{t.recipeName}</span>
                     </div>
                   )}
@@ -3247,26 +3356,28 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   <div className="flex items-center justify-between">
                     <h4 className="font-extrabold text-xs text-slate-900 flex items-center gap-1.5">
                       <Package className="h-4 w-4 text-indigo-600" />
-                      <span>{isAr ? 'أوامر التشغيل والبالتات المستهلكة من هذا التانك:' : 'Consumed Work Orders & Pallets:'}</span>
+                      <span>{isAr ? 'الأوامر والباليتات' : 'Orders & Pallets'}</span>
                     </h4>
                     <span className="text-[10px] font-bold text-indigo-600 font-mono">
-                      {linkedOutflow.length} {isAr ? 'أوامر تشغيل' : 'Orders'}
+                      {linkedOutflow.length} {isAr ? 'أمر' : 'WO'}
                     </span>
                   </div>
 
                   {linkedOutflow.length === 0 ? (
                     <div className="p-6 text-center text-slate-400 text-xs italic bg-slate-50 rounded-2xl border border-slate-200/60">
-                      {isAr ? 'لم تسجل عمليات سحب أو تعبئة بالتات من هذا التانك حتى الآن.' : 'No consumption or pallets logged for this tank yet.'}
+                      {isAr ? 'لا توجد حركات سحب' : 'No consumption logged'}
                     </div>
                   ) : (
                     <div className="space-y-2.5">
                       {linkedOutflow.map((grp) => (
                         <div key={grp.orderNumber} className="p-3 bg-white border border-slate-200 rounded-2xl space-y-2 shadow-2xs">
                           <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold font-mono text-xs text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-lg border border-indigo-200">
-                                {isAr ? `أمر تشغيل #${grp.orderNumber}` : `Work Order #${grp.orderNumber}`}
-                              </span>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <CopyableCode
+                                code={grp.orderNumber}
+                                prefix={isAr ? 'أمر #' : 'WO #'}
+                                className="font-bold text-xs text-indigo-700 hover:text-indigo-900 bg-indigo-50 px-2 py-0.5 rounded-lg border border-indigo-200"
+                              />
                               {grp.productName && (
                                 <span className="font-bold text-xs text-slate-800">{grp.productName}</span>
                               )}
@@ -3278,7 +3389,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
 
                           <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
                             <span className="text-[10px] text-slate-500 font-medium">
-                              {isAr ? 'البالتات المنتجة:' : 'Pallets Produced:'}
+                              {isAr ? 'باليتات:' : 'Pallets:'}
                             </span>
                             {grp.pallets.map((pNum) => (
                               <span
@@ -3324,10 +3435,17 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 </div>
                 <div>
                   <h3 className="font-extrabold text-sm sm:text-base text-slate-900">
-                    {isAr ? 'إجراء محظور - وجود حركات لاحقة مرتبطة بالتانك' : 'Action Blocked - Downstream Dependencies'}
+                    {isAr ? 'إجراء محظور' : 'Action Blocked'}
                   </h3>
-                  <span className="text-[11px] text-rose-600 font-bold">
-                    {isAr ? 'قاعدة الأسبقية الصارمة (Strict Dependency Blocker - LIFO)' : 'Strict LIFO Cascade Policy Active'}
+                  <span
+                    className="text-[11px] text-rose-600 font-bold"
+                    title={
+                      isAr
+                        ? 'قاعدة الأسبقية الصارمة: يجب إلغاء حركات السحب اللاحقة قبل إلغاء التانك'
+                        : 'Strict LIFO Cascade Policy: reverse downstream consumptions before reversing this tank'
+                    }
+                  >
+                    {isAr ? 'حركات مرتبطة (LIFO)' : 'Downstream (LIFO)'}
                   </span>
                 </div>
               </div>
@@ -3348,16 +3466,20 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
               <div className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
                 <GitBranch className="h-4 w-4 text-indigo-600" />
-                <span>{isAr ? 'مسار الارتباط المخزني التابع:' : 'Downstream Dependency Chain:'}</span>
+                <span>{isAr ? 'سلسلة الارتباط' : 'Dependency Chain'}</span>
               </div>
 
               <div className="space-y-1.5 text-xs font-mono">
                 {/* Tank Level */}
                 <div className="flex items-center gap-2 p-2 bg-white rounded-xl border border-slate-200 shadow-2xs">
                   <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded text-[10px] font-bold">
-                    {isAr ? 'تانك تحضير' : 'Tank'}
+                    {isAr ? 'تانك' : 'Tank'}
                   </span>
-                  <span className="font-bold text-slate-900">#{adminDependencyModal.tank.tankNumber || adminDependencyModal.tank.lotNumber}</span>
+                  <CopyableCode
+                    code={String(adminDependencyModal.tank.tankNumber || adminDependencyModal.tank.lotNumber)}
+                    prefix="#"
+                    className="font-bold text-slate-900 hover:text-indigo-700 text-xs"
+                  />
                   <span className="text-slate-500 font-sans">({currentMaterial?.nameAr || currentMaterial?.code})</span>
                 </div>
 
@@ -3366,7 +3488,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   <CornerDownRight className="h-3.5 w-3.5" />
                   <div className="flex-1 flex items-center gap-2 p-2 bg-white rounded-xl border border-slate-200 text-slate-600 shadow-2xs">
                     <span className="px-1.5 py-0.5 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded text-[10px] font-bold font-sans">
-                      {isAr ? 'خزان صالة الإنتاج' : 'Floor Storage Pool'}
+                      {isAr ? 'خزان الصالة' : 'Floor Pool'}
                     </span>
                     <span className="font-sans text-xs font-bold text-slate-800">{currentMaterial?.nameAr || currentMaterial?.code}</span>
                   </div>
@@ -3420,7 +3542,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 onClick={() => setAdminDependencyModal({ open: false, tank: null, blockers: [], details: '' })}
                 className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
               >
-                {isAr ? 'فهمت، إغلاق النافذة' : 'Understood, Close'}
+                {isAr ? 'إغلاق' : 'Close'}
               </button>
             </div>
           </div>

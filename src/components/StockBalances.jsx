@@ -46,6 +46,7 @@ import {
 import { RowCommentButton, useRecordComments } from './comments';
 import PeacockLoader from './PeacockLoader';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import CopyableCode from './CopyableCode';
 import StockLifecycleSubTab from './StockLifecycleSubTab';
 import StockThresholdsTab from './StockThresholdsTab';
 import FilterToggleButton from './FilterToggleButton';
@@ -1207,9 +1208,15 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                             {/* Item Master Name & Code (Span across variants) */}
                             {isFirstVar && (
                               <td rowSpan={variations.length} className="p-3 align-top border-e border-slate-100 bg-slate-50/30">
-                                <span className="font-mono font-extrabold text-slate-900 block text-xs">{item.code}</span>
-                                <span className="font-bold text-slate-800 block mt-0.5">{item.nameAr}</span>
-                                {item.nameEn && <span className="text-[10px] text-slate-400 block">{item.nameEn}</span>}
+                                <span className="font-bold text-slate-900 block text-xs">
+                                  {isAr ? (item.nameAr || item.nameEn) : (item.nameEn || item.nameAr)}
+                                </span>
+                                {isAr && item.nameEn && item.nameEn !== item.nameAr && (
+                                  <span className="text-[10px] text-slate-400 block">{item.nameEn}</span>
+                                )}
+                                <div className="mt-0.5">
+                                  <CopyableCode code={item.code} />
+                                </div>
                                 {(item.lowStockThresholds?.reorder || item.reorderLevel || item.minStockLevel) > 0 && (
                                   <span className="text-[10px] text-amber-700 block mt-1 font-semibold">
                                     {isAr ? 'حد الطلب:' : 'Reorder:'} {Number(item.lowStockThresholds?.reorder || item.reorderLevel || item.minStockLevel).toLocaleString()} {item.smallUnit}
@@ -1221,7 +1228,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                             {/* Variant Code & Specs */}
                             <td className="p-3 align-top">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-mono font-extrabold text-indigo-700 text-xs">{v.resolvedCode}</span>
+                                <CopyableCode code={v.resolvedCode} className="text-indigo-700 hover:text-indigo-900 font-semibold" />
                                 <VariantIdentifierChip variant={v} size="sm" />
                               </div>
                               {v.resolvedSpecs && <span className="text-[11px] text-slate-600 block mt-0.5">{v.resolvedSpecs}</span>}
@@ -1396,8 +1403,8 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             <table className="w-full text-start border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-                  <th className="p-2.5 text-start" title={isAr ? 'رقم اللوط (FIFO)' : 'Lot Number (FIFO)'}>{isAr ? 'اللوط' : 'Lot'}</th>
-                  <th className="p-2.5 text-start" title={isAr ? 'الصنف والتنوع' : 'Item & Variant'}>{isAr ? 'الصنف' : 'Item'}</th>
+                  <th className="p-2.5 text-start" title={isAr ? 'اسم الصنف ورقم اللوط (FIFO)' : 'Item Name & Lot Number (FIFO)'}>{isAr ? 'الصنف / اللوط' : 'Item / Lot'}</th>
+                  <th className="p-2.5 text-start" title={isAr ? 'التنوع والمواصفات' : 'Variant & Specs'}>{isAr ? 'التنوع' : 'Variant'}</th>
                   <th className="p-2.5 text-center" title={isAr ? 'الرصيد المتاح' : 'Available Qty'}>{isAr ? 'الرصيد' : 'Available'}</th>
                   {canViewPrices && <th className="p-2.5 text-end" title={isAr ? 'سعر الوحدة' : 'Unit Cost'}>{isAr ? 'السعر' : 'Unit Cost'}</th>}
                   {canViewPrices && <th className="p-2.5 text-end" title={isAr ? 'إجمالي القيمة' : 'Total Value'}>{isAr ? 'القيمة' : 'Value'}</th>}
@@ -1415,11 +1422,17 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                 ) : (
                   filteredLotsList.map((lot) => (
                     <tr key={`${lot.lotNumber}_${lot.warehouseId}`} className="hover:bg-slate-50/70 transition">
-                      <td className="p-2.5 font-mono font-extrabold text-indigo-700">{lot.lotNumber}</td>
                       <td className="p-2.5">
-                        <span className="font-bold text-slate-900 block">{lot.nameAr}</span>
-                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                          <span className="text-[10px] text-slate-500 font-mono">{lot.variantCode}</span>
+                        <span className="font-bold text-slate-900 block">
+                          {isAr ? (lot.nameAr || lot.nameEn) : (lot.nameEn || lot.nameAr)}
+                        </span>
+                        <div className="mt-0.5">
+                          <CopyableCode code={lot.lotNumber} />
+                        </div>
+                      </td>
+                      <td className="p-2.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <CopyableCode code={lot.variantCode} className="text-slate-600" />
                           {(() => {
                             const item = itemsMaster.find((i) => i.code === lot.itemId || i.id === lot.itemId);
                             const vObj = item?.variations?.find((v) => v.variantCode === lot.variantCode || v.suffix === lot.variantCode || (v.suffix && lot.variantCode?.endsWith(`-${v.suffix}`)));
@@ -1479,8 +1492,8 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
           <table className="w-full text-start border-collapse text-xs">
             <thead>
               <tr className="bg-slate-100/80 text-slate-700 font-bold border-b border-slate-200">
-                <th className="p-3 text-start" title={isAr ? 'رقم اللوط (FIFO)' : 'Lot Number (FIFO)'}>{isAr ? 'اللوط' : 'Lot'}</th>
-                <th className="p-3 text-start" title={isAr ? 'الصنف والتنوع' : 'Item & Variant'}>{isAr ? 'الصنف' : 'Item'}</th>
+                <th className="p-3 text-start" title={isAr ? 'اسم الصنف ورقم اللوط (FIFO)' : 'Item Name & Lot Number (FIFO)'}>{isAr ? 'الصنف / اللوط' : 'Item / Lot'}</th>
+                <th className="p-3 text-start" title={isAr ? 'التنوع والمواصفات' : 'Variant & Specs'}>{isAr ? 'التنوع' : 'Variant'}</th>
                 <th className="p-3 text-start" title={isAr ? 'المستودع المحفوظ به' : 'Warehouse Location'}>{isAr ? 'المستودع' : 'Warehouse'}</th>
                 <th className="p-3 text-center" title={isAr ? 'الرصيد المتاح' : 'Available Qty'}>{isAr ? 'الرصيد' : 'Available'}</th>
                 {canViewPrices && <th className="p-3 text-end" title={isAr ? 'سعر الوحدة' : 'Unit Cost'}>{isAr ? 'السعر' : 'Unit Cost'}</th>}
@@ -1505,22 +1518,24 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
               ) : (
                 filteredLotsList.map((lot) => (
                   <tr key={`${lot.lotNumber}_${lot.warehouseId}`} className="hover:bg-slate-50/70 transition">
-                    <td className="p-3 font-mono font-extrabold text-indigo-700 align-top">
-                      <div className="flex items-center gap-1.5">
-                        <Tag className="h-3.5 w-3.5 text-indigo-600" />
-                        <span>{lot.lotNumber}</span>
+                    <td className="p-3 align-top">
+                      <span className="font-bold text-slate-900 block">
+                        {isAr ? (lot.nameAr || lot.nameEn) : (lot.nameEn || lot.nameAr)}
+                      </span>
+                      <div className="flex items-center gap-1 mt-0.5">
+                        <Tag className="h-3 w-3 text-slate-400 shrink-0" />
+                        <CopyableCode code={lot.lotNumber} />
                       </div>
                       {lot.supplierBatchNo && (
-                        <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
-                          {isAr ? 'تشغيلة المورد:' : 'Batch:'} {lot.supplierBatchNo}
-                        </span>
+                        <div className="mt-0.5">
+                          <CopyableCode code={lot.supplierBatchNo} prefix={isAr ? 'تشغيلة المورد:' : 'Batch:'} />
+                        </div>
                       )}
                     </td>
 
                     <td className="p-3 align-top">
-                      <span className="font-bold text-slate-900 block">{lot.nameAr}</span>
-                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                        <span className="text-[10px] text-slate-500 font-mono">{lot.variantCode}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <CopyableCode code={lot.variantCode} className="text-slate-600" />
                         {(() => {
                           const item = itemsMaster.find((i) => i.code === lot.itemId || i.id === lot.itemId);
                           const vObj = item?.variations?.find((v) => v.variantCode === lot.variantCode || v.suffix === lot.variantCode || (v.suffix && lot.variantCode?.endsWith(`-${v.suffix}`)));
@@ -1637,9 +1652,11 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     >
                       {isAr ? 'كارت الصنف' : 'Stock Card'}
                     </h3>
-                    <span className="text-[11px] font-mono text-slate-300 bg-slate-800 px-2.5 py-0.5 rounded-lg border border-slate-700">
-                      {kardexTarget.variantCode || kardexTarget.itemId}
-                    </span>
+                    <CopyableCode
+                      code={kardexTarget.variantCode || kardexTarget.itemId}
+                      className="text-[11px] text-slate-200! hover:text-white! bg-slate-800 px-2.5 py-0.5 rounded-lg border border-slate-700"
+                      iconClassName="text-slate-200"
+                    />
                     {(() => {
                       const item = itemsMaster.find(i => i.code === kardexTarget.itemId || i.id === kardexTarget.itemId);
                       const vObj = item?.variations?.find(v => v.variantCode === kardexTarget.variantCode || v.suffix === kardexTarget.variantCode || (v.suffix && kardexTarget.variantCode?.endsWith(`-${v.suffix}`)));
@@ -1652,9 +1669,12 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     {kardexTarget.specs && <span>• {kardexTarget.specs}</span>}
                     {kardexTarget.smallUnit && <span className="text-indigo-300 font-semibold">• ({kardexTarget.smallUnit})</span>}
                     {kardexTarget.lotNumber ? (
-                      <span className="bg-indigo-600 text-white px-2 py-0.5 rounded-md font-bold text-[11px]">
-                        {isAr ? 'لوط:' : 'Lot:'} {kardexTarget.lotNumber}
-                      </span>
+                      <CopyableCode
+                        code={kardexTarget.lotNumber}
+                        prefix={isAr ? 'لوط:' : 'Lot:'}
+                        className="bg-indigo-600 text-white! hover:text-indigo-100! px-2 py-0.5 rounded-md font-semibold text-[11px]"
+                        iconClassName="text-white"
+                      />
                     ) : (
                       <span
                         className="bg-slate-700 text-slate-300 px-2 py-0.5 rounded-md text-[11px]"
@@ -2080,26 +2100,26 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                           <tr key={mIdx} className={`hover:bg-slate-50/80 transition ${mov.isReconciliation ? 'bg-purple-50/25' : ''}`}>
                             <td className="p-2.5 text-center font-mono text-slate-400 text-[11px] align-top">{mIdx + 1}</td>
                             <td className="p-2.5 align-top">
-                              <div className="font-mono text-slate-600 text-[11px] space-y-0.5">
-                                <span className="block font-bold text-slate-800">{mov.date}</span>
+                              <div className="space-y-0.5">
+                                <span className="block font-bold text-slate-900 font-mono text-[11px]">{mov.date}</span>
                                 {mov.time && (
                                   <span className="block text-[10px] text-slate-400 font-mono">
                                     {mov.time}
                                   </span>
                                 )}
+                                {mov.docId && <CopyableCode code={mov.docId} />}
                               </div>
                             </td>
 
                             <td className="p-2.5 align-top">
                               <span
-                                className={`inline-block px-2 py-0.5 rounded-lg text-[10px] font-extrabold font-mono border ${
+                                className={`inline-block px-2 py-0.5 rounded-lg text-[10px] font-extrabold border ${
                                   mov.badgeClass || 'bg-slate-50 text-slate-700 border-slate-200'
                                 }`}
                                 title={mov.typeLabel}
                               >
-                                {mov.type}: {mov.docId}
+                                {mov.typeLabel}
                               </span>
-                              <span className="block text-[10px] text-slate-500 mt-0.5">{mov.typeLabel}</span>
                             </td>
 
                             <td className="p-2.5 align-top">
@@ -2108,9 +2128,10 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
 
                             <td className="p-2.5 align-top font-mono text-[11px] text-slate-600">
                               {mov.lotNumber ? (
-                                <span className="bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 font-semibold text-slate-800">
-                                  {mov.lotNumber}
-                                </span>
+                                <CopyableCode
+                                  code={mov.lotNumber}
+                                  className="bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 text-slate-700"
+                                />
                               ) : (
                                 '—'
                               )}

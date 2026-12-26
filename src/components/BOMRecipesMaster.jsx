@@ -59,6 +59,7 @@ import PeacockLoader from './PeacockLoader';
 import FilterToggleButton from './FilterToggleButton';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import CopyableCode from './CopyableCode';
 import { resolveDisplayPackingOptionLabel, isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
 import { useNotification } from '../context/NotificationContext';
 export default function BOMRecipesMaster({ currentUser = {}, permissions = null }) {
@@ -183,7 +184,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
   // Helper: Live Validity Evaluator
   const getValidityStatus = (recipe) => {
     if (recipe.status === 'archived' || recipe.status === 'inactive') {
-      return { status: 'inactive', labelAr: 'معطلة / مؤرشفة', labelEn: 'Inactive', color: 'slate' };
+      return { status: 'inactive', labelAr: 'معطلة', labelEn: 'Inactive', color: 'slate' };
     }
 
     const todayStr = new Date().toISOString().split('T')[0];
@@ -191,14 +192,14 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
     const end = recipe.endDate || null;
 
     if (start > todayStr) {
-      return { status: 'upcoming', labelAr: 'تبدأ مستقبلاً', labelEn: 'Upcoming', color: 'indigo' };
+      return { status: 'upcoming', labelAr: 'قادمة', labelEn: 'Upcoming', color: 'indigo' };
     }
 
     if (recipe.validityType === 'custom_range' && end && end < todayStr) {
-      return { status: 'expired', labelAr: 'منتهية الصلاحية', labelEn: 'Expired', color: 'rose' };
+      return { status: 'expired', labelAr: 'منتهية', labelEn: 'Expired', color: 'rose' };
     }
 
-    return { status: 'active', labelAr: 'سارية ومتاحة للتشغيل', labelEn: 'Active & Valid', color: 'emerald' };
+    return { status: 'active', labelAr: 'سارية', labelEn: 'Active', color: 'emerald' };
   };
 
   // Helper: Auto-Generate Concise Recipe Name based on Product & Scope
@@ -1017,7 +1018,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
     const opts = [
       {
         value: 'all',
-        label: isAr ? '📦 كافة المنتجات التامة' : 'All Finished Products',
+        label: isAr ? 'كافة المنتجات' : 'All Products',
         sublabel: '',
       },
     ];
@@ -1092,14 +1093,17 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
       {/* Top Action Bar: Recipe Coverage KPI & Matrix Workspace Launch */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
         {/* Unique Product Recipe Coverage KPI Chip */}
-        <div className="flex items-center gap-2.5 px-3.5 py-1.5 bg-indigo-50/80 border border-indigo-200 rounded-2xl shadow-2xs">
+        <div
+          className="flex items-center gap-2.5 px-3.5 py-1.5 bg-indigo-50/80 border border-indigo-200 rounded-2xl shadow-2xs"
+          title={isAr ? 'نسبة المنتجات التامة التي لها تركيبة إنتاج مسجلة' : 'Percentage of finished products with a configured BOM recipe'}
+        >
           <div className="flex flex-col items-start">
             <span className="text-[10px] font-bold text-indigo-900 flex items-center gap-1">
               <CheckCheck className="h-3.5 w-3.5 text-indigo-600" />
-              <span>{isAr ? 'نسبة تغطية التركيبات:' : 'Recipe Coverage:'}</span>
+              <span>{isAr ? 'نسبة التغطية' : 'Coverage'}</span>
             </span>
             <span className="text-xs font-mono font-extrabold text-indigo-950">
-              {coverageMetrics.configuredProductsCount} / {coverageMetrics.totalProducts} {isAr ? 'منتج تام' : 'Products'} ({coverageMetrics.percent}%)
+              {coverageMetrics.configuredProductsCount} / {coverageMetrics.totalProducts} {isAr ? 'منتج' : 'Items'} ({coverageMetrics.percent}%)
             </span>
           </div>
           <div className="w-16 bg-indigo-200 h-2 rounded-full overflow-hidden shrink-0">
@@ -1129,15 +1133,19 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
             <button
               type="button"
               onClick={handleOpenMatrixModal}
+              title={isAr ? 'مصفوفة تركيبات الإنتاج ثنائية الأبعاد (Matrix Editor)' : '2D BOM Formulation Matrix Editor'}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Grid className="h-4 w-4" />
-              <span>{isAr ? 'مصفوفة تركيبات الإنتاج (Matrix Editor)' : 'BOM Formulation Matrix'}</span>
+              <span>{isAr ? 'مصفوفة التركيبات' : 'BOM Matrix'}</span>
             </button>
           ) : (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+            <div
+              title={isAr ? 'ليس لديك صلاحية التعديل' : 'You do not have edit permissions'}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium"
+            >
               <Lock className="h-3.5 w-3.5" />
-              <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+              <span>{isAr ? 'قراءة فقط' : 'Read-Only'}</span>
             </div>
           )}
         </div>
@@ -1151,7 +1159,8 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
           <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
           <input
             type="text"
-            placeholder={isAr ? 'بحث بالاسم، الكود، الخامات...' : 'Search name, code, materials...'}
+            placeholder={isAr ? 'بحث...' : 'Search...'}
+            title={isAr ? 'بحث بالاسم، الكود، الخامات' : 'Search name, code, materials'}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
@@ -1162,13 +1171,14 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
         <div className="lg:col-span-3">
           <select
             value={categoryFilter}
+            title={isAr ? 'تصفية حسب خط الإنتاج' : 'Filter by production line'}
             onChange={(e) => {
               setCategoryFilter(e.target.value);
               setProductFilter('all');
             }}
             className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 cursor-pointer"
           >
-            <option value="all">{isAr ? `🏭 كافة خطوط الإنتاج (${categories.length})` : `All Production Lines (${categories.length})`}</option>
+            <option value="all">{isAr ? `كافة الخطوط (${categories.length})` : `All Lines (${categories.length})`}</option>
             {categories.map((cat) => (
               <option key={cat.id} value={cat.key || cat.id}>
                 {isAr ? cat.nameAr : (cat.nameEn || cat.nameAr)}
@@ -1183,7 +1193,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
             value={productFilter === 'all' ? '' : productFilter}
             onChange={(val) => setProductFilter(val || 'all')}
             options={productFilterOptions}
-            placeholder={isAr ? '📦 كافة المنتجات التامة' : 'All Finished Products'}
+            placeholder={isAr ? 'كافة المنتجات' : 'All Products'}
             isAr={isAr}
           />
         </div>
@@ -1192,13 +1202,14 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
         <div className="lg:col-span-2">
           <select
             value={validityFilter}
+            title={isAr ? 'تصفية حسب حالة السريان' : 'Filter by validity status'}
             onChange={(e) => setValidityFilter(e.target.value)}
             className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
           >
-            <option value="all">{isAr ? '⏳ جميع حالات السريان' : 'All Validity States'}</option>
-            <option value="active">{isAr ? '🟢 سارية ومتاحة' : 'Active & Valid'}</option>
-            <option value="expired">{isAr ? '🔴 منتهية الصلاحية' : 'Expired'}</option>
-            <option value="upcoming">{isAr ? '⏳ تبدأ مستقبلاً' : 'Upcoming'}</option>
+            <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+            <option value="active">{isAr ? 'سارية' : 'Active'}</option>
+            <option value="expired">{isAr ? 'منتهية' : 'Expired'}</option>
+            <option value="upcoming">{isAr ? 'قادمة' : 'Upcoming'}</option>
           </select>
         </div>
 
@@ -1206,10 +1217,11 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
         <div className="lg:col-span-1">
           <select
             value={scopeFilter}
+            title={isAr ? 'تصفية حسب النطاق' : 'Filter by scope'}
             onChange={(e) => setScopeFilter(e.target.value)}
             className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
           >
-            <option value="all">{isAr ? '🎯 النطاق' : 'Scope'}</option>
+            <option value="all">{isAr ? 'النطاق' : 'Scope'}</option>
             <option value="product_general">{isAr ? 'عام' : 'General'}</option>
             <option value="option_specific">{isAr ? 'خاص' : 'Option'}</option>
           </select>
@@ -1223,12 +1235,14 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
           <thead>
             <tr className="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-200">
               <th className="p-3 text-center w-10"></th>
-              <th className="p-3 text-start">{isAr ? 'اسم التركيبة ووصفها' : 'Recipe Name'}</th>
-              <th className="p-3 text-start">{isAr ? 'المنتج التام المستهدف والنطاق' : 'Target Product & Scope'}</th>
-              <th className="p-3 text-start">{isAr ? 'فترة السريان والصلاحية' : 'Validity Period'}</th>
-              <th className="p-3 text-start">{isAr ? 'المعيار القياسي للإنتاج' : 'Standard Yield'}</th>
-              <th className="p-3 text-center">{isAr ? 'عدد المكونات' : 'Components'}</th>
-              <th className="p-3 text-start">{isAr ? 'حالة السريان' : 'Status'}</th>
+              <th className="p-3 text-start">{isAr ? 'التركيبة' : 'Recipe'}</th>
+              <th className="p-3 text-start">{isAr ? 'المنتج والنطاق' : 'Product & Scope'}</th>
+              <th className="p-3 text-start">{isAr ? 'فترة السريان' : 'Validity'}</th>
+              <th className="p-3 text-start" title={isAr ? 'المعيار القياسي لإنتاج وحدة كبرى واحدة' : 'Standard yield per 1 large unit'}>
+                {isAr ? 'معيار الإنتاج' : 'Std Yield'}
+              </th>
+              <th className="p-3 text-center">{isAr ? 'المكونات' : 'Components'}</th>
+              <th className="p-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
               <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
             </tr>
           </thead>
@@ -1269,14 +1283,12 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                         </button>
                       </td>
 
-                      {/* Descriptive Name as Primary */}
+                      {/* Descriptive Name as Primary (First-Column Hierarchy Rule) */}
                       <td className="p-3 align-top">
                         <span className="font-bold text-slate-900 block text-xs">{recipe.nameAr}</span>
                         <div className="flex items-center gap-1.5 mt-0.5">
-                          <span className="font-mono text-[10px] text-slate-400 bg-slate-100 px-1.5 py-0.2 rounded">
-                            {recipe.code}
-                          </span>
-                          {recipe.nameEn && <span className="text-[10px] text-slate-400">({recipe.nameEn})</span>}
+                          <CopyableCode code={recipe.code} />
+                          {recipe.nameEn && <span className="text-[10px] text-slate-400 truncate">({recipe.nameEn})</span>}
                         </div>
                       </td>
 
@@ -1285,14 +1297,21 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                         <div className="font-bold text-slate-900 text-xs">
                           {recipe.finishedProductNameAr || recipe.finishedProductId}
                         </div>
-                        <div className="flex items-center gap-1 text-[10px]">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <CopyableCode code={recipe.finishedProductId} />
                           {recipe.scopeType === 'option_specific' ? (
-                            <span className="px-1.5 py-0.5 bg-blue-50 text-blue-900 border border-blue-200 rounded-md font-bold">
-                              {isAr ? `خاص بالخيار (${recipe.packagingOptionSuffix})` : `Option (${recipe.packagingOptionSuffix}) Specific`}
+                            <span
+                              className="px-1.5 py-0.5 bg-blue-50 text-blue-900 border border-blue-200 rounded-md font-bold"
+                              title={isAr ? `خاص بخيار التعبئة (${recipe.packagingOptionSuffix})` : `Specific to packaging option (${recipe.packagingOptionSuffix})`}
+                            >
+                              {isAr ? `خيار (${recipe.packagingOptionSuffix})` : `Option (${recipe.packagingOptionSuffix})`}
                             </span>
                           ) : (
-                            <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded-md font-medium">
-                              {isAr ? 'عام للصنف الرئيسي' : 'General Product'}
+                            <span
+                              className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded-md font-medium"
+                              title={isAr ? 'عام للصنف الرئيسي' : 'General for parent product'}
+                            >
+                              {isAr ? 'عام' : 'General'}
                             </span>
                           )}
                         </div>
@@ -1302,9 +1321,14 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                       <td className="p-3 align-top text-xs text-slate-700">
                         {recipe.validityType === 'open' ? (
                           <div>
-                            <span className="font-bold text-emerald-800">{isAr ? 'سريان مفتوح' : 'Open-Ended'}</span>
+                            <span
+                              className="font-bold text-emerald-800"
+                              title={isAr ? 'سريان مفتوح بدون تاريخ نهاية' : 'Open-ended validity with no end date'}
+                            >
+                              {isAr ? 'مفتوح' : 'Open'}
+                            </span>
                             <span className="text-[10px] text-slate-400 block mt-0.5">
-                              {isAr ? 'من تاريخ:' : 'From:'} {recipe.startDate || '—'}
+                              {isAr ? 'من:' : 'From:'} {recipe.startDate || '—'}
                             </span>
                           </div>
                         ) : (
@@ -1386,15 +1410,17 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                 <span className="font-bold text-xs text-slate-900">
                                   {recipe.nameAr}
                                 </span>
-                                <span className="font-mono text-[10px] text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded font-bold">
-                                  {recipe.code}
-                                </span>
+                                <CopyableCode
+                                  code={recipe.code}
+                                  className="text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded font-bold"
+                                />
                               </div>
 
                               {/* Tabs: Breakdown Editor vs Audit Trail */}
                               <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
                                 <button
                                   type="button"
+                                  title={isAr ? 'تعديل وإدارة المكونات' : 'Edit & manage components'}
                                   onClick={() => setExpandedSubTabs((prev) => ({ ...prev, [recipe.code]: 'breakdown' }))}
                                   className={`flex items-center gap-1.5 px-3 py-1 rounded-lg transition cursor-pointer ${
                                     currentSubTab === 'breakdown'
@@ -1403,11 +1429,12 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                   }`}
                                 >
                                   <SlidersHorizontal className="h-3.5 w-3.5" />
-                                  <span>{isAr ? 'تعديل وإدارة المكونات' : 'Component Editor'}</span>
+                                  <span>{isAr ? 'المكونات' : 'Components'}</span>
                                 </button>
 
                                 <button
                                   type="button"
+                                  title={isAr ? 'سجل التدقيق والمراجعة' : 'Audit Trail & Revision History'}
                                   onClick={() => setExpandedSubTabs((prev) => ({ ...prev, [recipe.code]: 'audit' }))}
                                   className={`flex items-center gap-1.5 px-3 py-1 rounded-lg transition cursor-pointer ${
                                     currentSubTab === 'audit'
@@ -1416,7 +1443,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                   }`}
                                 >
                                   <History className="h-3.5 w-3.5" />
-                                  <span>{isAr ? 'سجل التدقيق والمراجعة' : 'Audit Trail'}</span>
+                                  <span>{isAr ? 'سجل التدقيق' : 'Audit Trail'}</span>
                                   {Array.isArray(recipe.auditTrail) && recipe.auditTrail.length > 0 && (
                                     <span className="font-mono text-[10px] bg-indigo-100 text-indigo-900 px-1.5 py-0.2 rounded-full">
                                       {recipe.auditTrail.length}
@@ -1430,10 +1457,20 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                             {currentSubTab === 'breakdown' && (
                               <div className="space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span className="text-[11px] text-slate-500">
-                                    {isAr
-                                      ? `الكميات محسوبة لإنتاج: 1 ${recipe.outputLargeUnit || 'كرتونة'} (${recipe.packagingRatio || 12} ${recipe.outputSmallUnit || 'عبوة'}). يمكنك إضافة وحذف وتعديل الخامات مباشرة.`
-                                      : `Quantities configured for 1 ${recipe.outputLargeUnit || 'Carton'} (${recipe.packagingRatio || 12} Units). Edit components inline.`}
+                                  <span
+                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500"
+                                    title={
+                                      isAr
+                                        ? `الكميات محسوبة لإنتاج: 1 ${recipe.outputLargeUnit || 'كرتونة'} (${recipe.packagingRatio || 12} ${recipe.outputSmallUnit || 'عبوة'}). يمكنك إضافة وحذف وتعديل الخامات مباشرة.`
+                                        : `Quantities configured for 1 ${recipe.outputLargeUnit || 'Carton'} (${recipe.packagingRatio || 12} Units). Edit components inline.`
+                                    }
+                                  >
+                                    <Info className="h-3.5 w-3.5 text-slate-400" />
+                                    <span>
+                                      {isAr
+                                        ? `المعيار: 1 ${recipe.outputLargeUnit || 'كرتونة'} (${recipe.packagingRatio || 12} ${recipe.outputSmallUnit || 'عبوة'})`
+                                        : `Basis: 1 ${recipe.outputLargeUnit || 'Carton'} (${recipe.packagingRatio || 12} ${recipe.outputSmallUnit || 'Units'})`}
+                                    </span>
                                   </span>
 
                                   <div className="flex items-center gap-2">
@@ -1444,7 +1481,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                         className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
                                       >
                                         <Plus className="h-3.5 w-3.5" />
-                                        <span>{isAr ? 'إضافة خامة / مكون' : 'Add Component'}</span>
+                                        <span>{isAr ? 'إضافة مكون' : 'Add Component'}</span>
                                       </button>
                                     )}
 
@@ -1456,7 +1493,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                         className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-xs disabled:opacity-50"
                                       >
                                         {editState.isSaving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="h-3.5 w-3.5" />}
-                                        <span>{isAr ? 'حفظ تعديلات المكونات' : 'Save Changes'}</span>
+                                        <span>{isAr ? 'حفظ التعديلات' : 'Save Changes'}</span>
                                       </button>
                                     )}
                                   </div>
@@ -1467,12 +1504,16 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                     <thead>
                                       <tr className="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-200">
                                         <th className="p-2.5 text-center w-8">#</th>
-                                        <th className="p-2.5 text-start min-w-[200px]">{isAr ? 'الخامة (Flag F) *' : 'Raw Material (Flag F) *'}</th>
-                                        <th className="p-2.5 text-start min-w-[190px]">{isAr ? 'التنوع المعتمد' : 'Variant'}</th>
-                                        <th className="p-2.5 text-start min-w-[140px]">{isAr ? 'سياسة التوريد' : 'Policy'}</th>
-                                        <th className="p-2.5 text-center min-w-[110px]">{isAr ? 'الكمية للكرتونة *' : 'Qty per Carton *'}</th>
-                                        <th className="p-2.5 text-center min-w-[90px]">{isAr ? 'الهالك (%)' : 'Scrap %'}</th>
-                                        <th className="p-2.5 text-center w-12">{isAr ? 'إجراء' : 'Actions'}</th>
+                                        <th className="p-2.5 text-start min-w-[200px]" title={isAr ? 'خامة تعبئة أو تغليف (Flag F)' : 'Raw Material (Flag F)'}>
+                                          {isAr ? 'الخامة *' : 'Material *'}
+                                        </th>
+                                        <th className="p-2.5 text-start min-w-[190px]">{isAr ? 'التنوع' : 'Variant'}</th>
+                                        <th className="p-2.5 text-start min-w-[140px]">{isAr ? 'السياسة' : 'Policy'}</th>
+                                        <th className="p-2.5 text-center min-w-[110px]" title={isAr ? 'الكمية القياسية لكل كرتونة' : 'Standard quantity per carton'}>
+                                          {isAr ? 'الكمية *' : 'Quantity *'}
+                                        </th>
+                                        <th className="p-2.5 text-center min-w-[90px]">{isAr ? 'الهالك %' : 'Scrap %'}</th>
+                                        <th className="p-2.5 text-center w-12">{isAr ? 'إجراء' : 'Action'}</th>
                                       </tr>
                                     </thead>
 
@@ -1520,7 +1561,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                                   onChange={(val) => handleBreakdownChangeComponent(recipe.code, compIdx, 'variantCode', val)}
                                                   disabled={!canEdit}
                                                   allowGeneric={true}
-                                                  genericLabel={isAr ? 'عام للخامة (أي مورد)' : 'Generic'}
+                                                  genericLabel={isAr ? 'عام (أي مورد)' : 'Generic'}
                                                   isAr={isAr}
                                                   size="sm"
                                                 />
@@ -1531,6 +1572,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                                 {isVariantSelected ? (
                                                   <select
                                                     disabled={!canEdit}
+                                                    title={isAr ? 'مفضل: يقبل البديل • إلزامي: لا يقبل البديل' : 'Preferred: allows alternatives • Mandatory: strict requirement'}
                                                     value={comp.variantPolicy || 'preferred'}
                                                     onChange={(e) => handleBreakdownChangeComponent(recipe.code, compIdx, 'variantPolicy', e.target.value)}
                                                     className={`w-full p-1.5 border rounded-xl text-[11px] font-bold ${
@@ -1539,8 +1581,8 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                                         : 'border-amber-400 bg-amber-50 text-amber-950'
                                                     }`}
                                                   >
-                                                    <option value="preferred">{isAr ? '🔘 مفضل (يقبل البديل)' : 'Preferred'}</option>
-                                                    <option value="mandatory">{isAr ? '🔒 إلزامي (A Must)' : 'Mandatory'}</option>
+                                                    <option value="preferred">{isAr ? 'مفضل' : 'Preferred'}</option>
+                                                    <option value="mandatory">{isAr ? 'إلزامي' : 'Mandatory'}</option>
                                                   </select>
                                                 ) : (
                                                   <span className="text-slate-400 italic text-[11px] block px-2">—</span>
@@ -1608,14 +1650,17 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                             {currentSubTab === 'audit' && (
                               <div className="space-y-3">
                                 <div className="flex items-center justify-between">
-                                  <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                                  <span
+                                    className="font-bold text-slate-800 text-xs flex items-center gap-1.5"
+                                    title={isAr ? 'سجل العمليات والتدقيق للتركيبة' : 'Audit Trail & Revision History'}
+                                  >
                                     <History className="h-4 w-4 text-indigo-600" />
-                                    <span>{isAr ? 'سجل العمليات والتدقيق للتركيبة (Audit Trail):' : 'Audit Trail & Revision History:'}</span>
+                                    <span>{isAr ? 'سجل التدقيق' : 'Audit Trail'}</span>
                                   </span>
 
                                   {recipe.createdBy && (
                                     <span className="text-[11px] text-slate-500">
-                                      {isAr ? 'أنشئت بواسطة:' : 'Created By:'} <b className="text-slate-800">{recipe.createdBy.name}</b>
+                                      {isAr ? 'المنشئ:' : 'By:'} <b className="text-slate-800">{recipe.createdBy.name}</b>
                                     </span>
                                   )}
                                 </div>
@@ -1684,11 +1729,11 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                     className="font-extrabold text-sm text-slate-900"
                     title={
                       isAr
-                        ? 'تنقل بالأسهم ⬆️⬇️⬅️➡️ • انسخ والصق أي سطر كامل • متابعة حالة الخامات والتعديل فورياً'
-                        : 'Navigate via Arrow Keys • Copy/Paste Entire Rows • Live Formulation Progress'
+                        ? 'مصفوفة تركيبات الإنتاج ثنائية الأبعاد • تنقل بالأسهم • انسخ والصق أي سطر كامل • متابعة حالة الخامات والتعديل فورياً'
+                        : '2D BOM Formulation Matrix • Navigate via Arrow Keys • Copy/Paste Entire Rows • Live Formulation Progress'
                     }
                   >
-                    {isAr ? 'مصفوفة تركيبات الإنتاج (2D BOM)' : '2D BOM Matrix'}
+                    {isAr ? 'مصفوفة التركيبات' : 'BOM Matrix'}
                   </h3>
                 </div>
               </div>
@@ -1696,12 +1741,19 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
               {/* Filters & Actions */}
               <div className="flex flex-wrap items-center gap-2">
                 {copiedRowBuffer && (
-                  <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl text-[11px] font-bold animate-in fade-in">
+                  <div
+                    className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl text-[11px] font-bold animate-in fade-in"
+                    title={
+                      isAr
+                        ? `تم نسخ سطر (${copiedRowBuffer.type === 'variant' ? 'التنوع' : copiedRowBuffer.type === 'policy' ? 'السياسة' : 'الكمية'}) من (${copiedRowBuffer.sourceRecipeName})`
+                        : `Copied ${copiedRowBuffer.type} row from ${copiedRowBuffer.sourceRecipeName}`
+                    }
+                  >
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                     <span>
                       {isAr
-                        ? `تم نسخ سطر (${copiedRowBuffer.type === 'variant' ? 'التنوع' : copiedRowBuffer.type === 'policy' ? 'السياسة' : 'الكمية'}) من (${copiedRowBuffer.sourceRecipeName})`
-                        : `Copied ${copiedRowBuffer.type} row`}
+                        ? `نسخ: ${copiedRowBuffer.type === 'variant' ? 'التنوع' : copiedRowBuffer.type === 'policy' ? 'السياسة' : 'الكمية'}`
+                        : `Copied: ${copiedRowBuffer.type}`}
                     </span>
                     <button
                       type="button"
@@ -1717,7 +1769,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                   <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                   <input
                     type="text"
-                    placeholder={isAr ? 'بحث بالمنتجات...' : 'Filter products...'}
+                    placeholder={isAr ? 'بحث المنتجات...' : 'Filter products...'}
                     value={matrixSearchTerm}
                     onChange={(e) => setMatrixSearchTerm(e.target.value)}
                     className="w-full ps-8 pe-2.5 py-1 bg-slate-50 border border-slate-300 rounded-xl text-xs"
@@ -1728,7 +1780,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                   <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                   <input
                     type="text"
-                    placeholder={isAr ? 'تصفية أعمدة الخامات...' : 'Filter material columns...'}
+                    placeholder={isAr ? 'بحث الخامات...' : 'Filter materials...'}
                     value={matrixMaterialFilter}
                     onChange={(e) => setMatrixMaterialFilter(e.target.value)}
                     className="w-full ps-8 pe-2.5 py-1 bg-slate-50 border border-slate-300 rounded-xl text-xs"
@@ -1751,22 +1803,27 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                 <thead className="sticky top-0 z-30 bg-slate-900 text-white shadow-md">
                   <tr>
                     {/* Frozen Left Anchor: Target Product, Scope & Status */}
-                    <th className="p-3 text-start border-e border-slate-700 min-w-[250px] sticky start-0 bg-slate-900 z-40">
-                      <div className="font-bold text-xs">{isAr ? 'اسم المنتج التام ونطاق التركيبة' : 'Finished Product & Scope'}</div>
-                      <div className="text-[10px] text-indigo-300 font-normal">
-                        {isAr ? 'المعيار: 1 وحدة كبرى (كرتونة)' : 'Yield: 1 Large Unit (Carton)'}
-                      </div>
+                    <th
+                      className="p-3 text-start border-e border-slate-700 min-w-[250px] sticky start-0 bg-slate-900 z-40"
+                      title={isAr ? 'اسم المنتج التام ونطاق التركيبة — المعيار: 1 وحدة كبرى (كرتونة)' : 'Finished Product & Scope — Yield: 1 Large Unit (Carton)'}
+                    >
+                      <div className="font-bold text-xs">{isAr ? 'المنتج والنطاق' : 'Product & Scope'}</div>
                     </th>
 
                     {/* Frozen Left Anchor: Validity Engine */}
-                    <th className="p-3 text-start border-e border-slate-700 min-w-[170px] sticky start-[250px] bg-slate-900 z-40">
-                      <div className="font-bold text-xs">{isAr ? 'فترة السريان' : 'Validity Period'}</div>
-                      <div className="text-[10px] text-slate-400 font-normal">{isAr ? 'تاريخ البداية والنهاية' : 'Start & End Dates'}</div>
+                    <th
+                      className="p-3 text-start border-e border-slate-700 min-w-[170px] sticky start-[250px] bg-slate-900 z-40"
+                      title={isAr ? 'تاريخ البداية والنهاية لفترة السريان' : 'Start & End Dates for Validity'}
+                    >
+                      <div className="font-bold text-xs">{isAr ? 'فترة السريان' : 'Validity'}</div>
                     </th>
 
                     {/* Frozen Left Anchor: Row Metric Identifier & Copy/Paste Controls */}
-                    <th className="p-3 text-center border-e border-slate-700 min-w-[145px] sticky start-[420px] bg-slate-900 z-40">
-                      <div className="font-bold text-xs">{isAr ? 'نوع السطر والنسخ' : 'Row Type & Copy'}</div>
+                    <th
+                      className="p-3 text-center border-e border-slate-700 min-w-[145px] sticky start-[420px] bg-slate-900 z-40"
+                      title={isAr ? 'نوع السطر وأدوات النسخ واللصق' : 'Row Type & Copy/Paste Controls'}
+                    >
+                      <div className="font-bold text-xs">{isAr ? 'نوع السطر' : 'Row Type'}</div>
                     </th>
 
                     {/* Dynamic F-Materials Horizontal Column Headers */}
@@ -1779,9 +1836,10 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                           {mat.nameAr}
                         </div>
                         <div className="flex items-center justify-center gap-1.5 mt-0.5">
-                          <span className="font-mono text-[10px] text-indigo-300 bg-slate-800 px-1.5 py-0.2 rounded border border-slate-700">
-                            {mat.code}
-                          </span>
+                          <CopyableCode
+                            code={mat.code}
+                            className="text-indigo-300 hover:text-white bg-slate-800 px-1.5 py-0.2 rounded border border-slate-700"
+                          />
                           <span className="text-[10px] text-slate-400 font-normal">
                             ({mat.smallUnit})
                           </span>
@@ -1818,8 +1876,10 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                 <div className="font-extrabold text-slate-900 text-xs leading-snug">
                                   {row.finishedProductNameAr}
                                 </div>
-                                <div className="font-mono text-[10px] text-slate-400 mt-0.5">
-                                  [{row.finishedProductId}] • <b className="text-indigo-700">{row.recipeCode}</b>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  <CopyableCode code={row.finishedProductId} />
+                                  <span className="text-slate-300 text-[10px]">•</span>
+                                  <CopyableCode code={row.recipeCode} className="text-indigo-700 font-bold" />
                                 </div>
                               </div>
 
@@ -1841,12 +1901,12 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                               {activeItemsCount > 0 ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-md text-[10px] font-bold">
                                   <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                                  <span>{activeItemsCount} {isAr ? 'خامات محددة' : 'Items'}</span>
+                                  <span>{activeItemsCount} {isAr ? 'خامات' : 'Items'}</span>
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 text-slate-500 border border-slate-300 rounded-md text-[10px] font-medium">
                                   <CircleDot className="h-3 w-3 text-slate-400" />
-                                  <span>{isAr ? 'بدون خامات (0)' : 'Empty (0)'}</span>
+                                  <span>{isAr ? 'فارغة (0)' : 'Empty (0)'}</span>
                                 </span>
                               )}
 
@@ -1854,31 +1914,40 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                               {isRowUnsaved && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 text-amber-900 border border-amber-300 rounded-md text-[10px] font-bold animate-pulse">
                                   <Sparkles className="h-3 w-3 text-amber-600" />
-                                  <span>{isAr ? 'تعديل غير محفوظ' : 'Unsaved'}</span>
+                                  <span>{isAr ? 'غير محفوظ' : 'Unsaved'}</span>
                                 </span>
                               )}
 
                               {/* 3. Inactive in Master Badge */}
                               {isInactiveInMaster && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-rose-50 text-rose-800 border border-rose-200 rounded-md text-[10px] font-bold">
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-rose-50 text-rose-800 border border-rose-200 rounded-md text-[10px] font-bold"
+                                  title={isAr ? 'صنف موقوف في البيانات الأساسية — يمكن تخطيه' : 'Inactive in Master Data — can be skipped'}
+                                >
                                   <Ban className="h-3 w-3 text-rose-600" />
-                                  <span>{isAr ? 'صنف موقوف (يمكن تخطيه)' : 'Inactive in Master'}</span>
+                                  <span>{isAr ? 'موقوف' : 'Inactive'}</span>
                                 </span>
                               )}
                             </div>
 
                             <div className="space-y-1">
                               {row.scopeType === 'option_specific' ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-blue-900 border border-blue-200 rounded-md text-[10px] font-bold">
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-blue-900 border border-blue-200 rounded-md text-[10px] font-bold"
+                                  title={isAr ? `خاص بخيار التعبئة (${row.packagingOptionSuffix})` : `Specific to packaging option (${row.packagingOptionSuffix})`}
+                                >
                                   {isAr
                                     ? (row.packagingOptionNameAr && !isBannedDefaultPackingLabel(row.packagingOptionNameAr)
-                                        ? `خاص بالخيار: ${row.packagingOptionNameAr}`
+                                        ? `${row.packagingOptionNameAr}`
                                         : `خيار (${row.packagingOptionSuffix})`)
                                     : `Option (${row.packagingOptionSuffix})`}
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md text-[10px] font-medium">
-                                  {isAr ? 'عام للصنف الرئيسي' : 'General Product'}
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md text-[10px] font-medium"
+                                  title={isAr ? 'عام للصنف الرئيسي' : 'General for parent product'}
+                                >
+                                  {isAr ? 'عام' : 'General'}
                                 </span>
                               )}
 
@@ -1896,7 +1965,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                 title={isAr ? 'استنساخ وإنشاء تركيبة بديلة لهذا المنتج' : 'Duplicate recipe row'}
                               >
                                 <Plus className="h-3 w-3" />
-                                <span>{isAr ? 'استنساخ تركيبة بديلة' : 'Duplicate Recipe'}</span>
+                                <span>{isAr ? 'نسخ بديل' : 'Duplicate'}</span>
                               </button>
                             </div>
                           </td>
@@ -1909,7 +1978,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                 onChange={(e) => handleMatrixMetaChange(rowKey, 'validityType', e.target.value)}
                                 className="w-full p-1 bg-slate-50 border border-slate-300 rounded-lg text-[10px] font-bold"
                               >
-                                <option value="open">{isAr ? 'سريان مفتوح' : 'Open-Ended'}</option>
+                                <option value="open">{isAr ? 'مفتوح' : 'Open'}</option>
                                 <option value="custom_range">{isAr ? 'فترة محددة' : 'Custom Range'}</option>
                               </select>
                             </div>
@@ -1940,7 +2009,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                           {/* Parameter 1 Label & Copy/Paste */}
                           <td className="p-2 border-e-2 border-slate-300 sticky start-[420px] bg-slate-50 z-20 font-bold text-slate-700 text-[11px]">
                             <div className="flex items-center justify-between gap-1">
-                              <span>{isAr ? '١- تنوع المورد' : '1. Variant'}</span>
+                              <span>{isAr ? '١. التنوع' : '1. Variant'}</span>
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
@@ -1976,7 +2045,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                   value={cVal.variantCode || ''}
                                   onChange={(val) => handleMatrixCellChange(rowKey, mat.code, 'variantCode', val)}
                                   allowGeneric={true}
-                                  genericLabel={isAr ? 'عام للخامة (أي مورد)' : 'Generic'}
+                                  genericLabel={isAr ? 'عام (أي مورد)' : 'Generic'}
                                   isAr={isAr}
                                   size="sm"
                                 />
@@ -1989,7 +2058,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                         <tr className={`transition ${isInactiveInMaster ? 'bg-slate-100/70 opacity-80' : 'bg-white hover:bg-slate-50/80'}`}>
                           <td className="p-2 border-e-2 border-slate-300 sticky start-[420px] bg-slate-50 z-20 font-bold text-slate-700 text-[11px]">
                             <div className="flex items-center justify-between gap-1">
-                              <span>{isAr ? '٢- سياسة التوريد' : '2. Policy'}</span>
+                              <span>{isAr ? '٢. السياسة' : '2. Policy'}</span>
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
@@ -2023,6 +2092,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                 {hasVariant ? (
                                   <select
                                     id={`matrix-cell-${rIdx}-1-${cIdx}`}
+                                    title={isAr ? 'مفضل: يقبل البديل • إلزامي: لا يقبل البديل' : 'Preferred: allows alternatives • Mandatory: strict requirement'}
                                     value={cVal.variantPolicy || 'preferred'}
                                     onKeyDown={(e) => handleMatrixKeyDown(e, rIdx, 1, cIdx, totalRows, totalCols)}
                                     onChange={(e) => handleMatrixCellChange(rowKey, mat.code, 'variantPolicy', e.target.value)}
@@ -2032,8 +2102,8 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                         : 'border-amber-400 bg-amber-50 text-amber-950'
                                     }`}
                                   >
-                                    <option value="preferred">{isAr ? '🔘 مفضل (يقبل البديل)' : 'Preferred'}</option>
-                                    <option value="mandatory">{isAr ? '🔒 إلزامي (A Must)' : 'Mandatory'}</option>
+                                    <option value="preferred">{isAr ? 'مفضل' : 'Preferred'}</option>
+                                    <option value="mandatory">{isAr ? 'إلزامي' : 'Mandatory'}</option>
                                   </select>
                                 ) : (
                                   <span className="text-[10px] text-slate-300 italic block text-center">—</span>
@@ -2047,7 +2117,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                         <tr className={`transition ${isInactiveInMaster ? 'bg-slate-200/50 opacity-80' : 'bg-indigo-50/20 hover:bg-indigo-50/40'}`}>
                           <td className="p-2 border-e-2 border-slate-300 sticky start-[420px] bg-indigo-50 z-20 font-extrabold text-indigo-900 text-[11px]">
                             <div className="flex items-center justify-between gap-1">
-                              <span>{isAr ? '٣- الكمية للكرتونة' : '3. Qty / Carton'}</span>
+                              <span title={isAr ? 'الكمية للكرتونة الواحدة' : 'Quantity per 1 Carton'}>{isAr ? '٣. الكمية' : '3. Quantity'}</span>
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
@@ -2108,10 +2178,15 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
 
             {/* Footer Summary & Save Matrix Button */}
             <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-              <span className="text-slate-500 font-medium">
-                {isAr
-                  ? `تم تجهيز (${filteredMatrixProductRows.length}) صفوف أصناف و (${filteredMatrixMaterialColumns.length}) أعمدة خامات (Flag F)`
-                  : `Configuring (${filteredMatrixProductRows.length}) product rows across (${filteredMatrixMaterialColumns.length}) F-material columns`}
+              <span
+                className="text-slate-500 font-medium"
+                title={
+                  isAr
+                    ? `تم تجهيز (${filteredMatrixProductRows.length}) صفوف أصناف و (${filteredMatrixMaterialColumns.length}) أعمدة خامات (Flag F)`
+                    : `Configuring (${filteredMatrixProductRows.length}) product rows across (${filteredMatrixMaterialColumns.length}) F-material columns`
+                }
+              >
+                {filteredMatrixProductRows.length} {isAr ? 'أصناف' : 'Products'} • {filteredMatrixMaterialColumns.length} {isAr ? 'خامات' : 'Materials'}
               </span>
 
               <div className="flex items-center gap-2">
@@ -2130,7 +2205,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                   className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" />
-                  <span>{isAr ? 'حفظ وتطبيق المصفوفة' : 'Save Matrix'}</span>
+                  <span>{isAr ? 'حفظ المصفوفة' : 'Save Matrix'}</span>
                 </button>
               </div>
             </div>

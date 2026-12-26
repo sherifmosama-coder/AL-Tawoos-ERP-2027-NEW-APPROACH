@@ -12,6 +12,7 @@ import {
 import { db } from '../../firebase';
 import { Plus, Trash2, Download, Upload, Save, Search, Boxes } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import MultiplierCountInput from '../shared/MultiplierCountInput';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
@@ -361,7 +362,7 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
   if (loading) {
     return (
       <div className="py-10 flex items-center justify-center">
-        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري تحميل الخامات...' : 'Loading raw materials...'} />
+        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
       </div>
     );
   }
@@ -377,7 +378,8 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث بالكود أو الاسم أو اللوط...' : 'Search code, name, or lot...'}
+              placeholder={isAr ? 'بحث...' : 'Search...'}
+              title={isAr ? 'بحث بالكود أو الاسم أو اللوط' : 'Search by code, name, or lot'}
               className="h-8 ps-8 pe-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:border-brand-600 outline-none w-52"
             />
           </div>
@@ -385,9 +387,10 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
           <select
             value={flagFilter}
             onChange={(e) => setFlagFilter(e.target.value)}
+            title={isAr ? 'تصفية حسب نوع الصنف (R خامات، M وسيطة، X قطع غيار)' : 'Filter by item type (R Raw, M Intermediate, X Spare Parts)'}
             className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-700 focus:border-brand-600 outline-none"
           >
-            <option value="all">{isAr ? 'الكل' : 'All Types'}</option>
+            <option value="all">{isAr ? 'الكل' : 'All'}</option>
             <option value="R">{isAr ? 'خامات (R)' : 'Raw (R)'}</option>
             <option value="M">{isAr ? 'وسيطة (M)' : 'Intermediate (M)'}</option>
             <option value="X">{isAr ? 'قطع غيار (X)' : 'Spare Parts (X)'}</option>
@@ -398,6 +401,7 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
           <button
             type="button"
             onClick={handleExportTemplate}
+            title={isAr ? 'تحميل قالب Excel للخامات' : 'Download raw materials Excel template'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
@@ -410,6 +414,7 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
+                title={isAr ? 'استيراد أرصدة الخامات من ملف Excel' : 'Import raw materials balances from Excel'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -420,6 +425,7 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
                 type="button"
                 disabled={saving}
                 onClick={handleSaveDraft}
+                title={isAr ? 'حفظ مسودة أرصدة الخامات واللوطات' : 'Save raw materials and lots draft'}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
               >
                 {saving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="w-3.5 h-3.5" />}
@@ -431,22 +437,55 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
       </div>
 
       {filteredRows.length === 0 ? (
-        <div className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl">
+        <div
+          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
+          title={isAr ? 'لا توجد خامات مطابقة لمعايير البحث أو التصفية' : 'No raw materials match the current search or filter'}
+        >
           <Boxes className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr ? 'لا توجد خامات مطابقة.' : 'No matching raw materials found.'}
+          {isAr ? 'لا توجد خامات.' : 'No raw materials.'}
         </div>
       ) : (
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-[11px] border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="py-2 px-3 text-start font-black min-w-[200px]">{isAr ? 'الصنف / المتغير' : 'Item / Variation'}</th>
+                <th
+                  className="py-2 px-3 text-start font-black min-w-[200px]"
+                  title={isAr ? 'اسم الصنف والمتغير وكود SKU واللوط' : 'Item name, variation SKU code, and lot'}
+                >
+                  {isAr ? 'الصنف' : 'Item'}
+                </th>
                 <th className="py-2 px-2 text-start font-black min-w-[115px]">{isAr ? 'المستودع' : 'Warehouse'}</th>
-                <th className="py-2 px-2 text-start font-black min-w-[115px]">{isAr ? 'التشغيلة / اللوط' : 'Batch / Lot'}</th>
-                <th className="py-2 px-2 text-center font-black min-w-[120px]">{isAr ? 'الصلاحية' : 'Expiry'}</th>
-                <th className="py-2 px-2 text-center font-black min-w-[140px]">{isAr ? 'الكمية (صغرى)' : 'Qty (Small)'}</th>
-                <th className="py-2 px-2 text-center font-black min-w-[95px]">{isAr ? 'التكلفة / وحدة' : 'Unit Cost'}</th>
-                <th className="py-2 px-3 text-end font-black min-w-[105px]">{isAr ? 'القيمة (ج.م)' : 'Value (EGP)'}</th>
+                <th
+                  className="py-2 px-2 text-start font-black min-w-[115px]"
+                  title={isAr ? 'رقم التشغيلة أو اللوط' : 'Batch or lot number'}
+                >
+                  {isAr ? 'اللوط' : 'Batch / Lot'}
+                </th>
+                <th
+                  className="py-2 px-2 text-center font-black min-w-[120px]"
+                  title={isAr ? 'تاريخ انتهاء الصلاحية' : 'Expiry date'}
+                >
+                  {isAr ? 'الصلاحية' : 'Expiry'}
+                </th>
+                <th
+                  className="py-2 px-2 text-center font-black min-w-[140px]"
+                  title={isAr ? 'الكمية بالوحدة الصغرى' : 'Quantity in small unit'}
+                >
+                  {isAr ? 'الكمية' : 'Qty'}
+                </th>
+                <th
+                  className="py-2 px-2 text-center font-black min-w-[95px]"
+                  title={isAr ? 'التكلفة للوحدة الصغرى' : 'Cost per small unit'}
+                >
+                  {isAr ? 'التكلفة' : 'Unit Cost'}
+                </th>
+                <th
+                  className="py-2 px-3 text-end font-black min-w-[105px]"
+                  title={isAr ? 'إجمالي القيمة بالجنيه المصري' : 'Total value in EGP'}
+                >
+                  {isAr ? 'القيمة' : 'Value'}
+                </th>
                 <th className="py-2 px-2 text-start font-black min-w-[120px]">{isAr ? 'ملاحظات' : 'Notes'}</th>
                 <th className="py-2 px-2 text-center w-24" />
               </tr>
@@ -461,8 +500,14 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
                       <div className="font-black text-slate-900 truncate max-w-[205px]">
                         {isAr ? r.nameAr : r.nameEn}
                       </div>
-                      <div className="text-[10px] font-mono text-slate-400">
-                        {r.variantCode} • {r.smallUnit}
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <CopyableCode code={r.variantCode} />
+                        {r.smallUnit && (
+                          <span className="text-[10px] text-slate-400">{r.smallUnit}</span>
+                        )}
+                        {String(r.batchNo || '').trim() && (
+                          <CopyableCode code={String(r.batchNo).trim()} prefix="LOT" />
+                        )}
                       </div>
                     </td>
                     <td className="py-1.5 px-2">
@@ -541,7 +586,7 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
                         />
                       </div>
                       {formula && (
-                        <div className="text-[10px] font-mono text-brand-700 mt-0.5 truncate max-w-[155px]">
+                        <div className="text-[10px] font-mono text-brand-700 mt-0.5 truncate max-w-[155px]" title={formula}>
                           {formula}
                         </div>
                       )}
@@ -613,10 +658,14 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
             </tbody>
             <tfoot className="bg-slate-900 text-white text-xs font-black">
               <tr>
-                <td colSpan={6} className="py-2.5 px-3 text-start">
+                <td
+                  colSpan={6}
+                  className="py-2.5 px-3 text-start"
+                  title={isAr ? 'المتغيرات المرصودة من الإجمالي وعدد اللوطات النشطة' : 'Counted variations out of total and active lots count'}
+                >
                   {isAr
-                    ? `المتغيرات المرصودة: ${summary.completedItems}/${summary.totalItems} • إجمالي اللوطات: ${summary.activeLotsCount}`
-                    : `Counted Variations: ${summary.completedItems}/${summary.totalItems} • Lots: ${summary.activeLotsCount}`}
+                    ? `المرصود: ${summary.completedItems}/${summary.totalItems} • اللوطات: ${summary.activeLotsCount}`
+                    : `Counted: ${summary.completedItems}/${summary.totalItems} • Lots: ${summary.activeLotsCount}`}
                 </td>
                 <td className="py-2.5 px-3 text-end font-mono tabular-nums">
                   {summary.totalDebitEgp.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP

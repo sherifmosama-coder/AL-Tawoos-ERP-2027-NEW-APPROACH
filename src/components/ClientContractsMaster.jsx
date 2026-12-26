@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import FolderTabs from './FolderTabs';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import PeacockLoader from './PeacockLoader';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import ContractEditorModal from './contracts/ContractEditorModal';
@@ -682,6 +683,28 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     });
   };
 
+  const getBrandShortLabel = (brandId) => {
+    const map = {
+      tawoos: isAr ? 'الطاووس' : 'Tawoos',
+      private_label: isAr ? 'برايفت لابل' : 'Private Label',
+      both: isAr ? 'الكل' : 'Both'
+    };
+    const b = CONTRACT_BRAND_LINES.find((x) => x.id === brandId) || CONTRACT_BRAND_LINES[0];
+    return map[brandId] || (isAr ? b.labelAr : b.labelEn);
+  };
+
+  const getEtaShortLabel = (statusId) => {
+    const map = {
+      not_applicable: isAr ? 'غير مطلوب' : 'N/A',
+      pending: isAr ? 'معلقة' : 'Pending',
+      received: isAr ? 'مستلمة' : 'Received',
+      verified: isAr ? 'مطابقة' : 'Verified',
+      discrepancy: isAr ? 'يوجد فرق' : 'Discrepancy'
+    };
+    const def = ETA_INVOICE_STATUSES.find((s) => s.id === statusId) || ETA_INVOICE_STATUSES[0];
+    return map[statusId] || (isAr ? def.labelAr : def.labelEn);
+  };
+
   const renderBrandBadge = (brandLine) => {
     const b = CONTRACT_BRAND_LINES.find((x) => x.id === brandLine) || CONTRACT_BRAND_LINES[0];
     const cls =
@@ -691,8 +714,11 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
           ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
           : 'bg-amber-50 text-amber-800 border-amber-200';
     return (
-      <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black border ${cls}`}>
-        {isAr ? b.labelAr : b.labelEn}
+      <span
+        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black border ${cls}`}
+        title={isAr ? b.labelAr : b.labelEn}
+      >
+        {getBrandShortLabel(brandLine)}
       </span>
     );
   };
@@ -706,14 +732,24 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       terminated: 'bg-rose-50 text-rose-700 border-rose-200'
     };
     const labels = {
-      active: isAr ? 'ساري (Active)' : 'Active',
-      scheduled: isAr ? 'مجدول (Scheduled)' : 'Scheduled',
-      expired: isAr ? 'منتهي (Expired)' : 'Expired',
-      draft: isAr ? 'مسودة (Draft)' : 'Draft',
-      terminated: isAr ? 'ملغي (Terminated)' : 'Terminated'
+      active: isAr ? 'ساري' : 'Active',
+      scheduled: isAr ? 'مجدول' : 'Scheduled',
+      expired: isAr ? 'منتهي' : 'Expired',
+      draft: isAr ? 'مسودة' : 'Draft',
+      terminated: isAr ? 'ملغي' : 'Terminated'
+    };
+    const titles = {
+      active: isAr ? 'ساري حالياً' : 'Currently active',
+      scheduled: isAr ? 'مجدول للبدء لاحقاً' : 'Scheduled to start later',
+      expired: isAr ? 'منتهي الصلاحية' : 'Expired period',
+      draft: isAr ? 'مسودة غير مفعلة' : 'Inactive draft',
+      terminated: isAr ? 'ملغي / موقوف' : 'Terminated / cancelled'
     };
     return (
-      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${styles[status] || styles.draft}`}>
+      <span
+        className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${styles[status] || styles.draft}`}
+        title={titles[status] || status}
+      >
         {labels[status] || status}
       </span>
     );
@@ -721,7 +757,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
   const renderRuleChips = (rules = []) => {
     if (!rules || rules.length === 0) {
-      return <span className="text-[11px] text-slate-400">{isAr ? 'بدون بنود خصم' : 'No rules'}</span>;
+      return <span className="text-[11px] text-slate-400">{isAr ? 'بدون بنود' : 'No rules'}</span>;
     }
     return (
       <div className="flex flex-wrap gap-1.5">
@@ -786,13 +822,18 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1.5 flex-1 min-w-[260px]">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono font-black text-xs text-slate-900">{c.contractNumber || c.id}</span>
+              <div className="flex flex-col min-w-0">
+                <span className="font-mono font-black text-xs text-slate-900">
+                  {c.startDate || '—'} → {c.endDate || (isAr ? 'مفتوح' : 'Open')}
+                </span>
+                <CopyableCode code={c.contractNumber || c.id} />
+              </div>
               {renderLifecycleBadge(c.lifecycleStatus)}
-              <span className="font-mono text-[11px] text-slate-600">
-                {c.startDate || '—'} → {c.endDate || (isAr ? 'مفتوح' : 'Open')}
-              </span>
               {c.deducts1PctWht !== false && (
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-white text-slate-700 border border-slate-200">
+                <span
+                  className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-white text-slate-700 border border-slate-200"
+                  title={isAr ? 'يخصم 1% ضريبة خصم من المنبع' : 'Deducts 1% withholding tax (WHT)'}
+                >
                   -1% WHT
                 </span>
               )}
@@ -823,9 +864,12 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                 {c.payoutDayRule ? ` (${c.payoutDayRule})` : ''}
               </span>
               {csNames.length > 0 && (
-                <span className="inline-flex items-center gap-1 text-indigo-700 font-bold">
+                <span
+                  className="inline-flex items-center gap-1 text-indigo-700 font-bold"
+                  title={isAr ? 'المخازن المركزية المشمولة في العقد' : 'Central warehouses included in contract'}
+                >
                   <Building2 className="w-3.5 h-3.5" />
-                  {isAr ? 'مخازن مركزية:' : 'Central Warehouses:'} {csNames.join('، ')}
+                  {isAr ? 'مركزية:' : 'Central:'} {csNames.join('، ')}
                 </span>
               )}
             </div>
@@ -839,7 +883,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
               items={[
                 canEdit && {
                   key: 'edit',
-                  label: isAr ? 'تعديل العقد' : 'Edit Contract',
+                  label: isAr ? 'تعديل' : 'Edit',
                   icon: Edit3,
                   tone: 'amber',
                   onClick: () => {
@@ -850,14 +894,14 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                 },
                 canCreate && {
                   key: 'renew',
-                  label: isAr ? 'تجديد العقد' : 'Renew Contract',
+                  label: isAr ? 'تجديد' : 'Renew',
                   icon: Copy,
                   tone: 'sky',
                   onClick: () => handleRenewContract(c)
                 },
                 {
                   key: 'audit',
-                  label: isAr ? 'سجل التدقيق' : 'Audit Trail',
+                  label: isAr ? 'التدقيق' : 'Audit Log',
                   icon: History,
                   tone: 'indigo',
                   badgeCount: Array.isArray(c.auditTrail) ? c.auditTrail.length : 0,
@@ -865,7 +909,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                 },
                 canDelete && {
                   key: 'delete',
-                  label: isAr ? 'حذف العقد' : 'Delete Contract',
+                  label: isAr ? 'حذف' : 'Delete',
                   icon: Trash2,
                   tone: 'danger',
                   dividerBefore: true,
@@ -898,19 +942,26 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1.5 flex-1 min-w-[260px]">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono font-black text-xs text-slate-900">{s.code || s.id}</span>
+              <div className="flex flex-col min-w-0">
+                <span className="font-mono font-black text-xs text-slate-900">
+                  {s.effectiveStartDate || '—'} → {s.effectiveEndDate || (isAr ? 'مفتوح' : 'Open')}
+                </span>
+                <CopyableCode code={s.code || s.id} />
+              </div>
               {renderLifecycleBadge(s.lifecycleStatus)}
-              <span className="font-mono text-[11px] text-slate-600">
-                {s.effectiveStartDate || '—'} → {s.effectiveEndDate || (isAr ? 'مفتوح' : 'Open')}
-              </span>
             </div>
 
             <div className="text-[11px] font-bold">
               {s.applyToAllBranches !== false ? (
-                <span className="text-emerald-700">{isAr ? 'نطاق الفروع: جميع فروع العميل' : 'Scope: All Client Branches'}</span>
+                <span
+                  className="text-emerald-700"
+                  title={isAr ? 'ينطبق على جميع فروع العميل' : 'Applies to all client branches'}
+                >
+                  {isAr ? 'كل الفروع' : 'All Branches'}
+                </span>
               ) : (
                 <span className="text-indigo-700">
-                  {isAr ? 'الفروع المحددة:' : 'Branches:'} {branchNames.join('، ')}
+                  {isAr ? 'فروع محددة:' : 'Branches:'} {branchNames.join('، ')}
                 </span>
               )}
             </div>
@@ -918,13 +969,17 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             <div className="flex flex-wrap gap-1.5 pt-0.5">
               {entries.map(([pid, pct]) => {
                 const p = productsById[pid];
-                const pLabel = p ? (isAr ? p.nameAr : (p.nameEn || p.nameAr)) : pid;
+                const pLabel = p ? (isAr ? p.nameAr : (p.nameEn || p.nameAr)) : null;
                 return (
                   <span
                     key={pid}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white text-slate-800 border border-slate-200 text-[10px] font-bold"
                   >
-                    <span className="truncate max-w-[160px]">{pLabel}:</span>
+                    {pLabel ? (
+                      <span className="truncate max-w-[160px]">{pLabel}:</span>
+                    ) : (
+                      <CopyableCode code={pid} className="text-slate-600" />
+                    )}
                     <span className="font-mono text-emerald-700">{pct}%</span>
                   </span>
                 );
@@ -938,7 +993,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
               items={[
                 canEdit && {
                   key: 'edit',
-                  label: isAr ? 'تعديل الجدول' : 'Edit Schedule',
+                  label: isAr ? 'تعديل' : 'Edit',
                   icon: Edit3,
                   tone: 'emerald',
                   onClick: () => {
@@ -949,14 +1004,14 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                 },
                 canCreate && {
                   key: 'renew',
-                  label: isAr ? 'تجديد / فترة جديدة' : 'Renew / New Period',
+                  label: isAr ? 'تجديد' : 'Renew',
                   icon: Copy,
                   tone: 'sky',
                   onClick: () => handleCloneSchedule(s)
                 },
                 {
                   key: 'audit',
-                  label: isAr ? 'سجل التدقيق' : 'Audit Trail',
+                  label: isAr ? 'التدقيق' : 'Audit Log',
                   icon: History,
                   tone: 'indigo',
                   badgeCount: Array.isArray(s.auditTrail) ? s.auditTrail.length : 0,
@@ -964,7 +1019,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                 },
                 canDelete && {
                   key: 'delete',
-                  label: isAr ? 'حذف الجدول' : 'Delete Schedule',
+                  label: isAr ? 'حذف' : 'Delete',
                   icon: Trash2,
                   tone: 'danger',
                   dividerBefore: true,
@@ -989,9 +1044,12 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       rose: 'bg-rose-50 text-rose-700 border-rose-200'
     };
     return (
-      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${colorMap[def.color] || colorMap.slate}`}>
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${colorMap[def.color] || colorMap.slate}`}
+        title={isAr ? def.labelAr : def.labelEn}
+      >
         <FileCheck2 className="w-3 h-3" />
-        <span>{isAr ? def.labelAr : def.labelEn}</span>
+        <span>{getEtaShortLabel(statusId)}</span>
       </span>
     );
   };
@@ -1004,7 +1062,9 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold text-slate-500">{isAr ? 'العقود السارية' : 'Active Contracts'}</p>
+            <p className="text-[11px] font-bold text-slate-500" title={isAr ? 'العقود السارية حالياً' : 'Currently active client contracts'}>
+              {isAr ? 'العقود السارية' : 'Active Contracts'}
+            </p>
             <p className="text-2xl font-black text-slate-900 font-mono mt-0.5">{kpis.activeContracts}</p>
           </div>
           <div className="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
@@ -1014,7 +1074,9 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold text-slate-500">{isAr ? 'جداول خصم الفواتير السارية' : 'Active Invoice Discounts'}</p>
+            <p className="text-[11px] font-bold text-slate-500" title={isAr ? 'جداول خصم الفواتير السارية' : 'Active fixed invoice discount schedules'}>
+              {isAr ? 'خصومات سارية' : 'Active Discounts'}
+            </p>
             <p className="text-2xl font-black text-emerald-700 font-mono mt-0.5">{kpis.activeSchedules}</p>
           </div>
           <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
@@ -1024,8 +1086,8 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold text-slate-500">
-              {isAr ? `خصومات مفتوحة متوقعة (${selectedYear})` : `Open Deductions (${selectedYear})`}
+            <p className="text-[11px] font-bold text-slate-500" title={isAr ? `خصومات مفتوحة متوقعة لعام ${selectedYear}` : `Expected open deductions for ${selectedYear}`}>
+              {isAr ? `خصومات مفتوحة (${selectedYear})` : `Open Deductions (${selectedYear})`}
             </p>
             <p className="text-2xl font-black text-violet-700 font-mono mt-0.5">
               {kpis.openRemainingEgp.toLocaleString()} <span className="text-xs font-bold text-slate-400">EGP</span>
@@ -1038,7 +1100,9 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold text-slate-500">{isAr ? 'فواتير ETA معلقة / بملاحظات' : 'Pending Client ETA Invoices'}</p>
+            <p className="text-[11px] font-bold text-slate-500" title={isAr ? 'فواتير ETA معلقة أو بملاحظات' : 'Pending or discrepancy client ETA invoices'}>
+              {isAr ? 'ETA معلقة' : 'Pending ETA'}
+            </p>
             <p className="text-2xl font-black text-rose-600 font-mono mt-0.5">{kpis.pendingEtaCount}</p>
           </div>
           <div className="w-11 h-11 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
@@ -1051,7 +1115,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       <div>
         <FolderTabs
           size="md"
-          ariaLabel={isAr ? 'تبويبات عقود العملاء والخصومات' : 'Client Contracts & Deductions Subtabs'}
+          ariaLabel={isAr ? 'تبويبات العقود' : 'Contract Tabs'}
           activeId={subTab}
           onChange={(id) => {
             setSubTab(id);
@@ -1067,13 +1131,13 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             {
               id: 'invoice_discounts',
               icon: Tag,
-              label: isAr ? 'خصومات الفواتير الثابتة' : 'Fixed Invoice Discounts',
+              label: isAr ? 'خصومات الفواتير' : 'Invoice Discounts',
               count: invoiceDiscountSchedules.length,
             },
             {
               id: 'deductions',
               icon: Receipt,
-              label: isAr ? 'خصومات العقود والتسويات و ETA' : 'Deductions & ETA Ledger',
+              label: isAr ? 'الخصومات و ETA' : 'Deductions & ETA',
               count: allVouchers.length,
             },
           ]}
@@ -1082,12 +1146,21 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
           {/* Separated Workspace Header + Primary CTA */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-            <span className="text-xs font-extrabold text-slate-600">
+            <span
+              className="text-xs font-extrabold text-slate-600"
+              title={
+                subTab === 'contracts'
+                  ? (isAr ? 'إدارة العقود السنوية ومعدلات الخصم' : 'Annual Client Contracts & Tier Rates')
+                  : subTab === 'invoice_discounts'
+                    ? (isAr ? 'إدارة جداول خصومات الفواتير الثابتة' : 'Fixed On-Invoice Discount Schedules')
+                    : (isAr ? 'متابعة إشعارات الخصم ومطابقة فواتير ETA' : 'Contract Deduction Vouchers & ETA Matching')
+              }
+            >
               {subTab === 'contracts'
-                ? (isAr ? 'إدارة العقود السنوية ومعدلات الخصم' : 'Annual Client Contracts & Tier Rates')
+                ? (isAr ? 'العقود السنوية' : 'Annual Contracts')
                 : subTab === 'invoice_discounts'
-                  ? (isAr ? 'إدارة جداول خصومات الفواتير الثابتة' : 'Fixed On-Invoice Discount Schedules')
-                  : (isAr ? 'متابعة إشعارات الخصم ومطابقة فواتير ETA' : 'Contract Deduction Vouchers & ETA Matching')}
+                  ? (isAr ? 'جداول الخصم' : 'Discount Schedules')
+                  : (isAr ? 'إشعارات الخصم' : 'Deduction Vouchers')}
             </span>
 
             {canCreate && (
@@ -1100,10 +1173,11 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                       setEditingContract(null);
                       setContractModalOpen(true);
                     }}
+                    title={isAr ? 'إضافة عقد عميل جديد' : 'Add a new client contract'}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>{isAr ? 'إضافة عقد عميل' : 'New Contract'}</span>
+                    <span>{isAr ? 'عقد جديد' : 'New Contract'}</span>
                   </button>
                 )}
                 {subTab === 'invoice_discounts' && (
@@ -1114,20 +1188,22 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                       setEditingSchedule(null);
                       setDiscountModalOpen(true);
                     }}
+                    title={isAr ? 'إضافة جدول خصم فاتورة ثابت' : 'Add a new fixed invoice discount schedule'}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>{isAr ? 'إضافة جدول خصم فاتورة' : 'New Invoice Discount'}</span>
+                    <span>{isAr ? 'جدول خصم' : 'New Discount'}</span>
                   </button>
                 )}
                 {subTab === 'deductions' && (
                   <button
                     type="button"
                     onClick={() => { setEditingManual(null); setManualModalOpen(true); }}
+                    title={isAr ? 'إضافة خصم يدوي جديد (X-)' : 'Add a new manual deduction (X-)'}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>{isAr ? 'إضافة خصم يدوي (X-)' : 'New Manual Deduction (X-)'}</span>
+                    <span>{isAr ? 'خصم يدوي' : 'Manual Deduction'}</span>
                   </button>
                 )}
               </div>
@@ -1148,12 +1224,21 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         return (
           <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-slate-700">
+              <span
+                className="text-xs font-extrabold text-slate-700"
+                title={
+                  subTab === 'deductions'
+                    ? (isAr ? 'سجل الإشعارات والخصومات' : 'Deduction Vouchers Ledger')
+                    : subTab === 'invoice_discounts'
+                      ? (isAr ? 'خصومات الفواتير المباشرة' : 'Direct On-Invoice Discounts')
+                      : (isAr ? 'عقود العملاء والاتفاقيات' : 'Client Contracts & Agreements')
+                }
+              >
                 {subTab === 'deductions'
-                  ? isAr ? 'سجل الإشعارات والخصومات' : 'Deduction Vouchers'
+                  ? isAr ? 'سجل الخصومات' : 'Deduction Ledger'
                   : subTab === 'invoice_discounts'
-                    ? isAr ? 'خصومات الفواتير المباشرة' : 'Invoice Discounts'
-                    : isAr ? 'عقود العملاء والاتفاقيات' : 'Client Contracts'}
+                    ? isAr ? 'خصومات الفواتير' : 'Invoice Discounts'
+                    : isAr ? 'عقود العملاء' : 'Client Contracts'}
               </span>
 
               <div className="flex items-center gap-2 ms-auto">
@@ -1189,6 +1274,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                       setSourceFilter('all');
                       setEtaFilter('all');
                     }}
+                    title={isAr ? 'إعادة ضبط الفلاتر' : 'Reset all filters'}
                     className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
                   >
                     {isAr ? 'ضبط' : 'Reset'}
@@ -1213,7 +1299,8 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={isAr ? 'بحث برقم العقد، الكود، اسم العميل، أو الملاحظات...' : 'Search by code, client, or notes...'}
+                    placeholder={isAr ? 'بحث بالكود أو العميل...' : 'Search code or client...'}
+                    title={isAr ? 'بحث برقم العقد، الكود، اسم العميل، أو الملاحظات' : 'Search by contract number, code, client name, or notes'}
                     className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-blue-500"
                   />
                 </div>
@@ -1239,7 +1326,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                   >
                     <option value="all">{isAr ? 'كل البراندات' : 'All Brands'}</option>
                     {CONTRACT_BRAND_LINES.map((b) => (
-                      <option key={b.id} value={b.id}>{isAr ? b.labelAr : b.labelEn}</option>
+                      <option key={b.id} value={b.id}>{getBrandShortLabel(b.id)}</option>
                     ))}
                   </select>
                 )}
@@ -1259,21 +1346,23 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                     <select
                       value={sourceFilter}
                       onChange={(e) => setSourceFilter(e.target.value)}
+                      title={isAr ? 'تصفية حسب المصدر (تلقائي من العقد أو يدوي X-)' : 'Filter by source (auto contract or manual X-)'}
                       className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
                     >
-                      <option value="all">{isAr ? 'كل المصادر (تلقائي + يدوي)' : 'All Sources'}</option>
-                      <option value="auto">{isAr ? 'تلقائي من العقد' : 'Auto Contract'}</option>
+                      <option value="all">{isAr ? 'كل المصادر' : 'All Sources'}</option>
+                      <option value="auto">{isAr ? 'تلقائي' : 'Auto'}</option>
                       <option value="manual">{isAr ? 'يدوي (X-)' : 'Manual (X-)'}</option>
                     </select>
 
                     <select
                       value={etaFilter}
                       onChange={(e) => setEtaFilter(e.target.value)}
+                      title={isAr ? 'تصفية حسب حالة فاتورة ETA الإلكترونية' : 'Filter by ETA e-invoice status'}
                       className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
                     >
-                      <option value="all">{isAr ? 'كل حالات ETA' : 'All ETA Statuses'}</option>
+                      <option value="all">{isAr ? 'حالات ETA' : 'All ETA'}</option>
                       {ETA_INVOICE_STATUSES.map((st) => (
-                        <option key={st.id} value={st.id}>{isAr ? st.labelAr : st.labelEn}</option>
+                        <option key={st.id} value={st.id}>{getEtaShortLabel(st.id)}</option>
                       ))}
                     </select>
                   </>
@@ -1287,18 +1376,18 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                   <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
                   {subTab === 'deductions' ? (
                     <>
-                      <option value="upcoming">{isAr ? 'قادم (Upcoming)' : 'Upcoming'}</option>
-                      <option value="open">{isAr ? 'مفتوح (Open)' : 'Open'}</option>
+                      <option value="upcoming">{isAr ? 'قادم' : 'Upcoming'}</option>
+                      <option value="open">{isAr ? 'مفتوح' : 'Open'}</option>
                       <option value="partial">{isAr ? 'مسدد جزئياً' : 'Partial'}</option>
-                      <option value="settled">{isAr ? 'مسوى بالكامل' : 'Settled'}</option>
+                      <option value="settled">{isAr ? 'مسوى' : 'Settled'}</option>
                     </>
                   ) : (
                     <>
-                      <option value="active">{isAr ? 'ساري (Active)' : 'Active'}</option>
-                      <option value="scheduled">{isAr ? 'مجدول (Scheduled)' : 'Scheduled'}</option>
-                      <option value="expired">{isAr ? 'منتهي (Expired)' : 'Expired'}</option>
-                      <option value="draft">{isAr ? 'مسودة (Draft)' : 'Draft'}</option>
-                      <option value="terminated">{isAr ? 'ملغي (Terminated)' : 'Terminated'}</option>
+                      <option value="active">{isAr ? 'ساري' : 'Active'}</option>
+                      <option value="scheduled">{isAr ? 'مجدول' : 'Scheduled'}</option>
+                      <option value="expired">{isAr ? 'منتهي' : 'Expired'}</option>
+                      <option value="draft">{isAr ? 'مسودة' : 'Draft'}</option>
+                      <option value="terminated">{isAr ? 'ملغي' : 'Terminated'}</option>
                     </>
                   )}
                 </select>
@@ -1311,13 +1400,13 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       {/* Main Content Area */}
       {loading ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
-          <PeacockLoader size="md" text={isAr ? 'جاري تحميل العقود والخصومات...' : 'Loading contracts & deductions...'} />
+          <PeacockLoader size="md" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
         </div>
       ) : subTab === 'contracts' ? (
         /* SUB-TAB 1: GROUPED BY CLIENT -> BRAND -> ACTIVE ON TOP + DESCENDING HISTORY */
         groupedContractClients.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs font-bold text-slate-400">
-            {isAr ? 'لا توجد عقود عملاء مطابقة للبحث.' : 'No client contracts found.'}
+            {isAr ? 'لا توجد عقود مطابقة.' : 'No matching contracts.'}
           </div>
         ) : (
           <div className="space-y-3">
@@ -1325,9 +1414,16 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
               const isCollapsed = !expandedContractClients.has(cg.clientId);
               return (
                 <div key={cg.clientId} className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-                  <button
-                    type="button"
+                  <div
+                    role="button"
+                    tabIndex={0}
                     onClick={() => toggleContractClientExpanded(cg.clientId)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleContractClientExpanded(cg.clientId);
+                      }
+                    }}
                     className="w-full px-4 py-3 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-200 flex items-center justify-between gap-3 cursor-pointer text-start"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1336,10 +1432,12 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                       ) : (
                         <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
                       )}
-                      <span className="font-black text-sm text-slate-900 truncate">
-                        {isAr ? cg.clientName : cg.clientNameEn}
-                      </span>
-                      <span className="font-mono text-[11px] text-slate-400">#{cg.clientCode}</span>
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-black text-sm text-slate-900 truncate">
+                          {isAr ? cg.clientName : cg.clientNameEn}
+                        </span>
+                        <CopyableCode code={cg.clientCode} prefix="#" />
+                      </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {cg.activeCount > 0 && (
@@ -1351,7 +1449,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                         {cg.totalContracts} {isAr ? 'عقد' : 'contracts'}
                       </span>
                     </div>
-                  </button>
+                  </div>
 
                   {!isCollapsed && (
                     <div className="p-4 space-y-4">
@@ -1376,13 +1474,14 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                                 <button
                                   type="button"
                                   onClick={() => toggleHistoryExpanded(histKey)}
+                                  title={isAr ? 'السجل التاريخي والمجدول للعقود' : 'Historical and scheduled contracts'}
                                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
                                 >
                                   <History className="w-3.5 h-3.5" />
                                   <span>
                                     {isAr
-                                      ? `السجل التاريخي والمجدول (${bg.historyContracts.length})`
-                                      : `History & Scheduled (${bg.historyContracts.length})`}
+                                      ? `السجل (${bg.historyContracts.length})`
+                                      : `History (${bg.historyContracts.length})`}
                                   </span>
                                   {histOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                                 </button>
@@ -1408,7 +1507,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         /* SUB-TAB 2: GROUPED BY CLIENT (ACTIVE ON TOP + DESCENDING HISTORY) */
         groupedDiscountClients.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs font-bold text-slate-400">
-            {isAr ? 'لا توجد جداول خصم فواتير ثابتة.' : 'No fixed invoice discount schedules found.'}
+            {isAr ? 'لا توجد جداول خصم.' : 'No discount schedules.'}
           </div>
         ) : (
           <div className="space-y-3">
@@ -1418,9 +1517,16 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
               const histOpen = expandedHistoryKeys.has(histKey) || cg.activeSchedules.length === 0;
               return (
                 <div key={cg.clientId} className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-                  <button
-                    type="button"
+                  <div
+                    role="button"
+                    tabIndex={0}
                     onClick={() => toggleDiscountClientCollapsed(cg.clientId)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleDiscountClientCollapsed(cg.clientId);
+                      }
+                    }}
                     className="w-full px-4 py-3 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-200 flex items-center justify-between gap-3 cursor-pointer text-start"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1429,9 +1535,12 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                       ) : (
                         <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
                       )}
-                      <span className="font-black text-sm text-slate-900 truncate">
-                        {isAr ? cg.clientName : cg.clientNameEn}
-                      </span>
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-black text-sm text-slate-900 truncate">
+                          {isAr ? cg.clientName : cg.clientNameEn}
+                        </span>
+                        <CopyableCode code={cg.clientCode} prefix="#" />
+                      </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {cg.activeSchedules.length > 0 && (
@@ -1443,7 +1552,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                         {cg.totalCount}
                       </span>
                     </div>
-                  </button>
+                  </div>
 
                   {!isCollapsed && (
                     <div className="p-4 space-y-2.5">
@@ -1454,13 +1563,14 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                           <button
                             type="button"
                             onClick={() => toggleHistoryExpanded(histKey)}
+                            title={isAr ? 'الجداول السابقة والمجدولة' : 'Previous and scheduled discount schedules'}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
                           >
                             <History className="w-3.5 h-3.5" />
                             <span>
                               {isAr
-                                ? `جداول سابقة ومجدولة (${cg.historySchedules.length})`
-                                : `History & Scheduled (${cg.historySchedules.length})`}
+                                ? `السجل (${cg.historySchedules.length})`
+                                : `History (${cg.historySchedules.length})`}
                             </span>
                             {histOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                           </button>
@@ -1486,14 +1596,24 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             <table className="w-full text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                 <tr>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'كود الخصم' : 'Voucher Code'}</th>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'العميل والبيان' : 'Client & Description'}</th>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'صالح من' : 'Usable After'}</th>
+                  <th className="py-3 px-3 text-start font-extrabold" title={isAr ? 'اسم العميل، كود الخصم، والمصدر' : 'Client name, voucher code, and source'}>
+                    {isAr ? 'العميل' : 'Client'}
+                  </th>
+                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'البيان' : 'Description'}</th>
+                  <th className="py-3 px-3 text-start font-extrabold" title={isAr ? 'تاريخ الاستحقاق / صالح للاستخدام بعد' : 'Usable after date'}>
+                    {isAr ? 'صالح من' : 'Usable'}
+                  </th>
                   <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'وعاء المبيعات' : 'Sales Base'}</th>
-                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'المستحق (Expected)' : 'Expected'}</th>
-                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'المخصوم (PAID)' : 'Applied'}</th>
+                  <th className="py-3 px-3 text-end font-extrabold" title={isAr ? 'المبلغ المستحق المتوقع' : 'Expected deduction amount'}>
+                    {isAr ? 'المستحق' : 'Expected'}
+                  </th>
+                  <th className="py-3 px-3 text-end font-extrabold" title={isAr ? 'المبلغ المخصوم والمدفوع فعلياً' : 'Applied / paid deduction amount'}>
+                    {isAr ? 'المخصوم' : 'Applied'}
+                  </th>
                   <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'المتبقي' : 'Remaining'}</th>
-                  <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'فاتورة العميل (ETA)' : 'Client ETA Inv'}</th>
+                  <th className="py-3 px-3 text-center font-extrabold" title={isAr ? 'حالة فاتورة العميل الإلكترونية (ETA)' : 'Client ETA e-invoice status'}>
+                    {isAr ? 'فاتورة ETA' : 'ETA Invoice'}
+                  </th>
                   <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'إجراءات' : 'Actions'}</th>
                 </tr>
               </thead>
@@ -1501,9 +1621,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                 {filteredVouchers.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-12 text-center text-slate-400 font-bold">
-                      {isAr
-                        ? 'لا توجد خصومات عقود أو بنود يدوية مطابقة للفلاتر المحددة.'
-                        : 'No deduction vouchers match the selected filters.'}
+                      {isAr ? 'لا توجد إشعارات مطابقة.' : 'No matching vouchers.'}
                     </td>
                   </tr>
                 ) : (
@@ -1514,27 +1632,41 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                       partial: 'bg-sky-50 text-sky-700 border-sky-200',
                       settled: 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     }[v.status] || 'bg-slate-100 text-slate-600 border-slate-200';
+                    const statusLabel = {
+                      upcoming: isAr ? 'قادم' : 'Upcoming',
+                      open: isAr ? 'مفتوح' : 'Open',
+                      partial: isAr ? 'جزئي' : 'Partial',
+                      settled: isAr ? 'مسوى' : 'Settled'
+                    }[v.status] || v.status;
                     const persistedDoc = v.id ? contractDocsById[v.id] : null;
                     const voucherAuditTrail = persistedDoc?.auditTrail || v.auditTrail || [];
 
                     return (
                       <tr key={v.voucherCode} className="hover:bg-slate-50/70 align-top">
                         <td className="py-3 px-3">
-                          <div className="font-mono font-black text-slate-900">{v.voucherCode}</div>
-                          <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-black border ${
-                            v.sourceType === 'manual'
-                              ? 'bg-violet-50 text-violet-700 border-violet-200'
-                              : 'bg-amber-50 text-amber-700 border-amber-200'
-                          }`}>
-                            {v.sourceType === 'manual' ? (isAr ? 'يدوي X-' : 'MANUAL X-') : (isAr ? 'تلقائي من العقد' : 'AUTO CONTRACT')}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3">
                           <div className="font-bold text-slate-900">
                             {v.clientName || clientsById[v.clientId]?.tradeNameAr || v.clientId}
                           </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">{isAr ? v.description : (v.descriptionEn || v.description)}</div>
-                          <div className="mt-1">{renderBrandBadge(v.brandLine || 'tawoos')}</div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <CopyableCode code={v.voucherCode} />
+                            <span
+                              title={v.sourceType === 'manual' ? (isAr ? 'خصم يدوي (X-)' : 'Manual Deduction (X-)') : (isAr ? 'تلقائي من العقد' : 'Auto Contract Deduction')}
+                              className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-black border ${
+                                v.sourceType === 'manual'
+                                  ? 'bg-violet-50 text-violet-700 border-violet-200'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200'
+                              }`}
+                            >
+                              {v.sourceType === 'manual' ? (isAr ? 'يدوي' : 'Manual') : (isAr ? 'تلقائي' : 'Auto')}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="text-[11px] text-slate-700">{isAr ? v.description : (v.descriptionEn || v.description)}</div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {renderBrandBadge(v.brandLine || 'tawoos')}
+                            {v.contractNumber && <CopyableCode code={v.contractNumber} />}
+                          </div>
                         </td>
                         <td className="py-3 px-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
                           {v.usableAfterDate || '—'}
@@ -1565,7 +1697,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                         <td className="py-3 px-3 text-end font-mono">
                           <div className="font-black text-slate-900">{Number(v.remainingAmount || 0).toLocaleString()}</div>
                           <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${statusBadge}`}>
-                            {v.status}
+                            {statusLabel}
                           </span>
                         </td>
                         <td className="py-3 px-3 text-center">
@@ -1578,7 +1710,9 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                             {renderEtaStatusBadge(v.etaInvoice)}
                           </button>
                           {v.etaInvoice?.etaInternalId && (
-                            <div className="text-[10px] font-mono text-slate-500 mt-0.5">{v.etaInvoice.etaInternalId}</div>
+                            <div className="mt-0.5 flex justify-center">
+                              <CopyableCode code={v.etaInvoice.etaInternalId} />
+                            </div>
                           )}
                         </td>
                         <td className="py-3 px-3 text-center">
@@ -1588,28 +1722,28 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                               items={[
                                 canEdit && {
                                   key: 'settle',
-                                  label: isAr ? 'تسوية ومطابقة التحصيل' : 'Reconcile Settlement',
+                                  label: isAr ? 'تسوية' : 'Settle',
                                   icon: Coins,
                                   tone: 'emerald',
                                   onClick: () => setSettlementModalVoucher(v)
                                 },
                                 canEdit && {
                                   key: 'eta',
-                                  label: isAr ? 'بيانات فاتورة ETA' : 'ETA Invoice',
+                                  label: isAr ? 'فاتورة ETA' : 'ETA Invoice',
                                   icon: FileCheck2,
                                   tone: 'sky',
                                   onClick: () => setEtaModalVoucher(v)
                                 },
                                 v.sourceType === 'manual' && canEdit && {
                                   key: 'edit',
-                                  label: isAr ? 'تعديل الخصم اليدوي' : 'Edit Manual Deduction',
+                                  label: isAr ? 'تعديل' : 'Edit',
                                   icon: Edit3,
                                   tone: 'violet',
                                   onClick: () => { setEditingManual(v); setManualModalOpen(true); }
                                 },
                                 {
                                   key: 'audit',
-                                  label: isAr ? 'سجل التدقيق' : 'Audit Trail',
+                                  label: isAr ? 'التدقيق' : 'Audit Log',
                                   icon: History,
                                   tone: 'indigo',
                                   badgeCount: voucherAuditTrail.length,
@@ -1617,7 +1751,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                                 },
                                 v.sourceType === 'manual' && canDelete && {
                                   key: 'delete',
-                                  label: isAr ? 'حذف الإشعار' : 'Delete Voucher',
+                                  label: isAr ? 'حذف' : 'Delete',
                                   icon: Trash2,
                                   tone: 'danger',
                                   dividerBefore: true,

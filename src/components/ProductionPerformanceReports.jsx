@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import { isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
 
 // Helper time converters
@@ -616,7 +617,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
                 { id: 'week', labelAr: 'هذا الأسبوع', labelEn: 'This Week' },
                 { id: 'month', labelAr: 'هذا الشهر', labelEn: 'This Month' },
                 { id: 'all', labelAr: 'كافة الفترات', labelEn: 'All Time' },
-                { id: 'custom', labelAr: 'مخصص...', labelEn: 'Custom...' },
+                { id: 'custom', labelAr: 'مخصص', labelEn: 'Custom' },
               ].map((preset) => (
                 <button
                   key={preset.id}
@@ -636,7 +637,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
             {dateRangePreset === 'custom' && (
               <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-3 animate-in fade-in duration-150">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-600">{isAr ? 'من تاريخ:' : 'From:'}</span>
+                  <span className="text-xs font-bold text-slate-600">{isAr ? 'من:' : 'From:'}</span>
                   <input
                     type="date"
                     value={customStartDate}
@@ -645,7 +646,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-600">{isAr ? 'إلى تاريخ:' : 'To:'}</span>
+                  <span className="text-xs font-bold text-slate-600">{isAr ? 'إلى:' : 'To:'}</span>
                   <input
                     type="date"
                     value={customEndDate}
@@ -662,10 +663,13 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
       {/* TOP EXECUTIVE SCORECARD (KPIs) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {/* Net Production Uptime */}
-        <div className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1"
+          title={isAr ? 'صافي وقت تشغيل المصنع الفعلي' : 'Total net factory production uptime'}
+        >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-slate-500 block">
-              {isAr ? 'صافي تشغيل المصنع' : 'Net Production'}
+              {isAr ? 'صافي التشغيل' : 'Net Uptime'}
             </span>
             <div className="p-1.5 bg-emerald-50 text-emerald-700 rounded-xl">
               <Activity className="h-4 w-4" />
@@ -674,16 +678,22 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
           <span className="font-mono font-black text-xl text-emerald-700 block">
             {formatDuration(reportData.kpis.totalFactoryUptimeMins, isAr)}
           </span>
-          <span className="text-[10px] text-slate-400 font-mono block">
-            {reportData.kpis.totalFactoryUptimeMins} {isAr ? 'دقيقة تشغيل فعلي' : 'mins uptime'}
+          <span
+            className="text-[10px] text-slate-400 font-mono block"
+            title={isAr ? 'دقيقة تشغيل فعلي' : 'Minutes of actual production uptime'}
+          >
+            {reportData.kpis.totalFactoryUptimeMins} {isAr ? 'دقيقة' : 'mins'}
           </span>
         </div>
 
         {/* Downtime / Waste */}
-        <div className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1"
+          title={isAr ? 'الوقت المهدر والتوقف بدون تشغيل' : 'Idle downtime and wasted shift minutes'}
+        >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-slate-500 block">
-              {isAr ? 'الوقت المهدر (توقف)' : 'Downtime / Waste'}
+              {isAr ? 'الوقت المهدر' : 'Downtime'}
             </span>
             <div className="p-1.5 bg-rose-50 text-rose-700 rounded-xl">
               <AlertTriangle className="h-4 w-4" />
@@ -692,13 +702,19 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
           <span className="font-mono font-black text-xl text-rose-700 block">
             {formatDuration(reportData.kpis.totalWasteMins, isAr)}
           </span>
-          <span className="text-[10px] text-slate-400 font-mono block">
-            {reportData.kpis.totalWasteMins} {isAr ? 'دقيقة بدون تشغيل' : 'mins idle'}
+          <span
+            className="text-[10px] text-slate-400 font-mono block"
+            title={isAr ? 'دقيقة بدون تشغيل' : 'Minutes with no active line'}
+          >
+            {reportData.kpis.totalWasteMins} {isAr ? 'دقيقة' : 'mins'}
           </span>
         </div>
 
         {/* Breaks */}
-        <div className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1"
+          title={isAr ? 'أوقات الراحة والاستراحات المسجلة' : 'Recorded shift break minutes'}
+        >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-slate-500 block">
               {isAr ? 'أوقات الراحة' : 'Shift Breaks'}
@@ -710,13 +726,19 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
           <span className="font-mono font-black text-xl text-amber-700 block">
             {formatDuration(reportData.kpis.totalBreakMins, isAr)}
           </span>
-          <span className="text-[10px] text-slate-400 font-mono block">
-            {reportData.kpis.totalBreakMins} {isAr ? 'دقيقة استراحة' : 'mins breaks'}
+          <span
+            className="text-[10px] text-slate-400 font-mono block"
+            title={isAr ? 'دقيقة استراحة' : 'Minutes of breaks'}
+          >
+            {reportData.kpis.totalBreakMins} {isAr ? 'دقيقة' : 'mins'}
           </span>
         </div>
 
         {/* Overtime */}
-        <div className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1"
+          title={isAr ? 'الوقت الإضافي بعد انتهاء الوردية' : 'Minutes worked past shift end'}
+        >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-slate-500 block">
               {isAr ? 'الوقت الإضافي' : 'Overtime'}
@@ -728,16 +750,22 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
           <span className="font-mono font-black text-xl text-purple-700 block">
             {formatDuration(reportData.kpis.totalOvertimeMins, isAr)}
           </span>
-          <span className="text-[10px] text-slate-400 font-mono block">
-            {reportData.kpis.totalOvertimeMins} {isAr ? 'دقيقة بعد الوردية' : 'mins overtime'}
+          <span
+            className="text-[10px] text-slate-400 font-mono block"
+            title={isAr ? 'دقيقة بعد الوردية' : 'Minutes after shift end'}
+          >
+            {reportData.kpis.totalOvertimeMins} {isAr ? 'دقيقة' : 'mins'}
           </span>
         </div>
 
         {/* Time Efficiency / OEE */}
-        <div className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1"
+          title={isAr ? 'كفاءة استغلال الوقت (التشغيل الفعلي مقابل التوقف)' : 'Time efficiency ratio (uptime vs downtime)'}
+        >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-slate-500 block">
-              {isAr ? 'كفاءة استغلال الوقت' : 'Time Efficiency'}
+              {isAr ? 'كفاءة الوقت' : 'Time Efficiency'}
             </span>
             <div className="p-1.5 bg-blue-50 text-blue-700 rounded-xl">
               <TrendingUp className="h-4 w-4" />
@@ -746,16 +774,22 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
           <span className="font-mono font-black text-xl text-blue-700 block">
             {reportData.kpis.timeEfficiencyPct}%
           </span>
-          <span className="text-[10px] text-slate-400 block">
-            {isAr ? 'نسبة التشغيل الفعلي' : 'Uptime vs Downtime'}
+          <span
+            className="text-[10px] text-slate-400 block"
+            title={isAr ? 'نسبة التشغيل الفعلي مقارنة بالتوقف' : 'Actual uptime ratio versus idle downtime'}
+          >
+            {isAr ? 'تشغيل / توقف' : 'Uptime / Idle'}
           </span>
         </div>
 
         {/* Total Produced Output Cartons */}
-        <div className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-1"
+          title={isAr ? 'إجمالي كراتين الإنتاج التام' : 'Total finished output cartons'}
+        >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-slate-500 block">
-              {isAr ? 'إجمالي كراتين الإنتاج' : 'Output Cartons'}
+              {isAr ? 'كراتين الإنتاج' : 'Output Cartons'}
             </span>
             <div className="p-1.5 bg-indigo-50 text-indigo-700 rounded-xl">
               <Boxes className="h-4 w-4" />
@@ -764,8 +798,11 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
           <span className="font-mono font-black text-xl text-indigo-900 block">
             {reportData.kpis.totalCartonsAll.toLocaleString(undefined, { maximumFractionDigits: 1 })}
           </span>
-          <span className="text-[10px] text-slate-400 font-mono block">
-            {reportData.kpis.totalUnitsAll.toLocaleString()} {isAr ? 'عبوة تامة' : 'units'}
+          <span
+            className="text-[10px] text-slate-400 font-mono block"
+            title={isAr ? 'إجمالي العبوات التامة المنتجة' : 'Total finished units produced'}
+          >
+            {reportData.kpis.totalUnitsAll.toLocaleString()} {isAr ? 'عبوة' : 'units'}
           </span>
         </div>
       </div>
@@ -779,8 +816,11 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
               <div className="p-1.5 bg-indigo-50 text-indigo-700 rounded-xl">
                 <PieChart className="h-4 w-4" />
               </div>
-              <h3 className="font-extrabold text-sm text-slate-900">
-                {isAr ? 'توزيع وقت الوردية والمصنع' : 'Shift Time Distribution'}
+              <h3
+                className="font-extrabold text-sm text-slate-900"
+                title={isAr ? 'توزيع وقت الوردية والمصنع بين التشغيل والتوقف والاستراحات' : 'Shift and factory time distribution across uptime, downtime, and breaks'}
+              >
+                {isAr ? 'توزيع وقت الوردية' : 'Shift Time Breakdown'}
               </h3>
             </div>
           </div>
@@ -842,12 +882,12 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
             <div className="space-y-2 text-xs">
               <div className="flex items-center gap-2">
                 <span className="w-3 h-3 rounded-full bg-emerald-500 shrink-0"></span>
-                <span className="text-slate-600 font-medium">{isAr ? 'تشغيل إنتاج:' : 'Uptime:'}</span>
+                <span className="text-slate-600 font-medium">{isAr ? 'تشغيل:' : 'Uptime:'}</span>
                 <b className="font-mono text-slate-900">{donutData.prodPct}%</b>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-3 h-3 rounded-full bg-rose-500 shrink-0"></span>
-                <span className="text-slate-600 font-medium">{isAr ? 'وقت مهدر:' : 'Downtime:'}</span>
+                <span className="text-slate-600 font-medium">{isAr ? 'مهدر:' : 'Downtime:'}</span>
                 <b className="font-mono text-slate-900">{donutData.wastePct}%</b>
               </div>
               <div className="flex items-center gap-2">
@@ -866,15 +906,16 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
               <div className="p-1.5 bg-blue-50 text-blue-700 rounded-xl">
                 <BarChart3 className="h-4 w-4" />
               </div>
-              <div>
+              <div
+                className="flex items-center gap-1.5"
+                title={isAr
+                  ? 'توزيع دقائق عمل المصنع حسب عدد خطوط الإنتاج المشغلة في نفس اللحظة مع تحميل الطاقة وفق العمالة.'
+                  : 'Distribution of factory uptime by number of simultaneously running orders.'}
+              >
                 <h3 className="font-extrabold text-sm text-slate-900">
-                  {isAr ? 'تزامن خطوط الإنتاج والتشغيل المتوازي' : 'Line Concurrency & Parallel Packaging'}
+                  {isAr ? 'تزامن الخطوط' : 'Line Concurrency'}
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  {isAr
-                    ? 'توزيع دقائق عمل المصنع حسب عدد خطوط الإنتاج المشغلة في نفس اللحظة مع تحميل الطاقة وفق العمالة.'
-                    : 'Distribution of factory uptime by number of simultaneously running orders.'}
-                </p>
+                <Info className="h-3.5 w-3.5 text-slate-400 shrink-0" />
               </div>
             </div>
           </div>
@@ -884,9 +925,12 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
             {/* Solo (1 Line) */}
             <div className="space-y-1">
               <div className="flex justify-between items-center text-xs">
-                <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                <span
+                  className="font-bold text-slate-700 flex items-center gap-1.5"
+                  title={isAr ? 'خط واحد يعمل فقط' : '1 line running solo'}
+                >
                   <span className="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
-                  <span>{isAr ? 'تشغيل منفرد (خط واحد يعمل فقط)' : 'Solo Run (1 Line)'}</span>
+                  <span>{isAr ? 'تشغيل منفرد' : 'Solo Run'}</span>
                 </span>
                 <span className="font-mono font-bold text-slate-900">
                   {formatDuration(reportData.concurrency.solo, isAr)} ({reportData.kpis.totalFactoryUptimeMins > 0 ? Math.round((reportData.concurrency.solo / reportData.kpis.totalFactoryUptimeMins) * 100) : 0}%)
@@ -903,9 +947,12 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
             {/* Parallel 2 Lines */}
             <div className="space-y-1">
               <div className="flex justify-between items-center text-xs">
-                <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                <span
+                  className="font-bold text-slate-700 flex items-center gap-1.5"
+                  title={isAr ? 'خطان يعملان معاً في نفس الدقيقة' : '2 lines running simultaneously'}
+                >
                   <span className="w-2.5 h-2.5 rounded-full bg-purple-500"></span>
-                  <span>{isAr ? 'تشغيل متوازي (خطين معاً في نفس الدقيقة)' : 'Parallel Run (2 Lines Simultaneous)'}</span>
+                  <span>{isAr ? 'خطان متوازيان' : '2 Parallel Lines'}</span>
                 </span>
                 <span className="font-mono font-bold text-slate-900">
                   {formatDuration(reportData.concurrency.parallel2, isAr)} ({reportData.kpis.totalFactoryUptimeMins > 0 ? Math.round((reportData.concurrency.parallel2 / reportData.kpis.totalFactoryUptimeMins) * 100) : 0}%)
@@ -922,9 +969,12 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
             {/* Parallel 3+ Lines */}
             <div className="space-y-1">
               <div className="flex justify-between items-center text-xs">
-                <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                <span
+                  className="font-bold text-slate-700 flex items-center gap-1.5"
+                  title={isAr ? '3 خطوط أو أكثر تعمل معاً في نفس الدقيقة' : '3 or more lines running simultaneously'}
+                >
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                  <span>{isAr ? 'تشغيل مكثف (3 خطوط أو أكثر متوازية)' : 'Intensive Run (3+ Lines Simultaneous)'}</span>
+                  <span>{isAr ? '3+ خطوط متوازية' : '3+ Parallel Lines'}</span>
                 </span>
                 <span className="font-mono font-bold text-slate-900">
                   {formatDuration(reportData.concurrency.parallel3Plus, isAr)} ({reportData.kpis.totalFactoryUptimeMins > 0 ? Math.round((reportData.concurrency.parallel3Plus / reportData.kpis.totalFactoryUptimeMins) * 100) : 0}%)
@@ -948,15 +998,16 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
             <div className="p-2 bg-indigo-50 text-indigo-700 rounded-2xl">
               <Scale className="h-5 w-5" />
             </div>
-            <div>
+            <div
+              className="flex items-center gap-1.5"
+              title={isAr
+                ? 'مقارنة بين زمن التشغيل الفعلي والزمن المحمل مالياً بعد اقتسام الطاقة بنسبة حجم العمالة.'
+                : 'Comparison between physical runtime and labor-weighted financial loaded time.'}
+            >
               <h3 className="font-extrabold text-base text-slate-900">
-                {isAr ? 'جدول تحميل الطاقة وتكلفة الدقيقة بالعمالة للمنتجات' : 'Product Capacity Dilution & Labor Cost Table'}
+                {isAr ? 'تحميل الطاقة والعمالة' : 'Capacity & Labor'}
               </h3>
-              <p className="text-xs text-slate-500">
-                {isAr
-                  ? 'مقارنة بين زمن التشغيل الفعلي والزمن المحمل مالياً بعد اقتسام الطاقة بنسبة حجم العمالة.'
-                  : 'Comparison between physical runtime and labor-weighted financial loaded time.'}
-              </p>
+              <Info className="h-4 w-4 text-slate-400 shrink-0" />
             </div>
           </div>
 
@@ -975,7 +1026,8 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
               <Search className="absolute start-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
-                placeholder={isAr ? 'بحث بالاسم أو الكود...' : 'Search by name or code...'}
+                placeholder={isAr ? 'بحث...' : 'Search...'}
+                title={isAr ? 'بحث باسم الصنف أو الكود' : 'Search by product name or code'}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500/20"
@@ -991,7 +1043,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
                   label: p.productNameAr,
                   sublabel: p.productId,
                 }))}
-                placeholder={isAr ? 'كافة الأصناف (الكل)' : 'All Products'}
+                placeholder={isAr ? 'كافة الأصناف' : 'All Products'}
                 isAr={isAr}
               />
             </div>
@@ -1003,22 +1055,26 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
           <table className="w-full text-start border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-600 font-extrabold border-b border-slate-200 text-center">
-                <th className="p-3 text-start">{isAr ? 'الصنف والتعبئة' : 'Product & Packaging'}</th>
-                <th className="p-3">{isAr ? 'الكمية المنتجة' : 'Output Quantity'}</th>
-                <th className="p-3">{isAr ? 'صافي وقت التشغيل الفعلي' : 'Physical Runtime'}</th>
-                <th className="p-3 bg-indigo-50/50 text-indigo-950 font-black">
-                  {isAr ? 'الوقت المحمل مالياً (وفق العمالة)' : 'Labor-Weighted Time'}
+                <th className="p-3 text-start" title={isAr ? 'الصنف والتعبئة' : 'Product & Packaging'}>{isAr ? 'الصنف' : 'Product'}</th>
+                <th className="p-3" title={isAr ? 'إجمالي الكمية المنتجة' : 'Total output quantity'}>{isAr ? 'الكمية المنتجة' : 'Output Qty'}</th>
+                <th className="p-3" title={isAr ? 'صافي وقت التشغيل الفعلي' : 'Net physical operational runtime'}>{isAr ? 'التشغيل الفعلي' : 'Physical Time'}</th>
+                <th className="p-3 bg-indigo-50/50 text-indigo-950 font-black" title={isAr ? 'الوقت المحمل مالياً وفق حجم العمالة' : 'Labor-weighted financial loaded time'}>
+                  {isAr ? 'الوقت المحمل' : 'Weighted Time'}
                 </th>
-                <th className="p-3">{isAr ? 'نسبة استهلاك الطاقة %' : 'Capacity Share %'}</th>
-                <th className="p-3">{isAr ? 'متوسط الوقت المحمل للكرتونة' : 'Mins per Carton'}</th>
+                <th className="p-3" title={isAr ? 'نسبة استهلاك الطاقة %' : 'Capacity share percentage'}>{isAr ? 'نسبة الطاقة' : 'Capacity %'}</th>
+                <th className="p-3" title={isAr ? 'متوسط الوقت المحمل للكرتونة' : 'Average loaded minutes per carton'}>{isAr ? 'الوقت للكرتونة' : 'Mins / Carton'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {displayedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-8 text-center text-slate-400">
+                  <td
+                    colSpan={6}
+                    className="p-8 text-center text-slate-400"
+                    title={isAr ? 'لا توجد بيانات إنتاج مسجلة ضمن هذه الفترة المحددة.' : 'No production records found in this range.'}
+                  >
                     <Boxes className="h-8 w-8 mx-auto text-slate-300 opacity-60 mb-1" />
-                    <span>{isAr ? 'لا توجد بيانات إنتاج مسجلة ضمن هذه الفترة المحددة.' : 'No production records found in this range.'}</span>
+                    <span>{isAr ? 'لا توجد بيانات إنتاج' : 'No production data'}</span>
                   </td>
                 </tr>
               ) : (
@@ -1038,16 +1094,16 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
                             <Package className="h-4 w-4" />
                           </div>
                         )}
-                        <div>
-                          <div className="font-extrabold text-slate-900 leading-snug">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 leading-snug">
                             {row.productNameAr}
                           </div>
-                          <div className="text-[11px] text-slate-400 font-mono flex items-center gap-1.5 mt-0.5">
-                            <span>[{row.productId}]</span>
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <CopyableCode code={row.productId} />
                             {row.packagingOptionNameAr && !isBannedDefaultPackingLabel(row.packagingOptionNameAr) && (
                               <>
-                                <span>•</span>
-                                <span className="text-indigo-700 font-semibold">{row.packagingOptionNameAr}</span>
+                                <span className="text-slate-300 text-[10px]">•</span>
+                                <span className="text-[10px] text-indigo-700 font-semibold">{row.packagingOptionNameAr}</span>
                               </>
                             )}
                           </div>
@@ -1071,8 +1127,11 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
                       <div className="font-mono font-bold text-slate-800">
                         {formatDuration(row.rawOperationalMins, isAr)}
                       </div>
-                      <div className="text-[10px] text-slate-400 font-mono">
-                        {Math.round(row.rawOperationalMins)} {isAr ? 'دقيقة فعلية' : 'mins physical'}
+                      <div
+                        className="text-[10px] text-slate-400 font-mono"
+                        title={isAr ? 'دقيقة تشغيل فعلية' : 'Physical runtime minutes'}
+                      >
+                        {Math.round(row.rawOperationalMins)} {isAr ? 'دقيقة' : 'mins'}
                       </div>
                     </td>
 
@@ -1081,8 +1140,11 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
                       <div className="font-mono font-black text-indigo-900 text-sm">
                         {formatDuration(row.dilutedFinancialMins, isAr)}
                       </div>
-                      <div className="text-[10px] text-indigo-600 font-mono font-bold">
-                        {Number(row.dilutedFinancialMins.toFixed(1))} {isAr ? 'دقيقة محملة' : 'diluted mins'}
+                      <div
+                        className="text-[10px] text-indigo-600 font-mono font-bold"
+                        title={isAr ? 'دقيقة محملة مالياً بالعمالة' : 'Labor-weighted diluted minutes'}
+                      >
+                        {Number(row.dilutedFinancialMins.toFixed(1))} {isAr ? 'دقيقة' : 'mins'}
                       </div>
                     </td>
 
@@ -1103,12 +1165,18 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
 
                     {/* Loaded Time per Carton */}
                     <td className="p-3 text-center">
-                      <div className="font-mono font-black text-slate-900">
-                        {row.loadedMinsPerCarton} <span className="text-[10px] text-slate-500 font-normal">{isAr ? 'دقيقة/كرتونة' : 'm/ctn'}</span>
+                      <div
+                        className="font-mono font-black text-slate-900"
+                        title={isAr ? 'دقيقة لكل كرتونة' : 'Minutes per carton'}
+                      >
+                        {row.loadedMinsPerCarton} <span className="text-[10px] text-slate-500 font-normal">{isAr ? 'د/كرتونة' : 'm/ctn'}</span>
                       </div>
-                      <div className="text-[10px] text-slate-400 font-mono">
+                      <div
+                        className="text-[10px] text-slate-400 font-mono"
+                        title={isAr ? 'ثانية لكل عبوة' : 'Seconds per unit'}
+                      >
                         {row.totalProducedUnits > 0
-                          ? `${((row.dilutedFinancialMins / row.totalProducedUnits) * 60).toFixed(1)} ${isAr ? 'ثانية/عبوة' : 's/unit'}`
+                          ? `${((row.dilutedFinancialMins / row.totalProducedUnits) * 60).toFixed(1)} ${isAr ? 'ث/عبوة' : 's/unit'}`
                           : '—'}
                       </div>
                     </td>
@@ -1120,7 +1188,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
             {displayedRows.length > 0 && (
               <tfoot>
                 <tr className="bg-slate-100 font-black text-slate-900 border-t-2 border-slate-300 text-center">
-                  <td className="p-3 text-start">{isAr ? 'الإجمالي العام' : 'Total'}</td>
+                  <td className="p-3 text-start">{isAr ? 'الإجمالي' : 'Total'}</td>
                   <td className="p-3 font-mono">
                     {displayedRows.reduce((s, r) => s + r.totalProducedCartons, 0).toLocaleString(undefined, { maximumFractionDigits: 1 })}
                   </td>

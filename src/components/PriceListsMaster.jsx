@@ -67,6 +67,7 @@ import {
 } from '../utils/priceListRevisionHelpers';
 import SearchableSelect from './SearchableSelect';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import PricePeriodAuditModal from './PricePeriodAuditModal';
 import {
   DEFAULT_PRICING_STRATEGIES,
@@ -495,7 +496,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
     const options = [
       {
         value: 'all',
-        label: isAr ? 'جميع العملاء (كافة النطاقات)' : 'All Clients / Scopes',
+        label: isAr ? 'كل العملاء' : 'All Clients',
         sublabel: '',
         icon: Building2,
         iconColor: '#3b82f6',
@@ -506,7 +507,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
     if (tier1.length > 0) {
       options.push({
         value: '__tier1_header__',
-        label: isAr ? '⭐ عملاء ملفهم الأساسي أسعار خاصة' : '⭐ Profile: Special Pricing',
+        label: isAr ? 'ملف أسعار خاصة' : 'Special Profile',
         disabled: true
       });
       options.push(...tier1);
@@ -514,7 +515,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
     if (tier2.length > 0) {
       options.push({
         value: '__tier2_header__',
-        label: isAr ? '⚡ عملاء لديهم أسعار خاصة سارية حالياً' : '⚡ Active Special Pricing Contracts',
+        label: isAr ? 'عقود خاصة نشطة' : 'Active Contracts',
         disabled: true
       });
       options.push(...tier2);
@@ -522,7 +523,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
     if (tier3.length > 0) {
       options.push({
         value: '__tier3_header__',
-        label: isAr ? 'عملاء باستراتيجيات تسعير أخرى' : 'Other Client Strategies',
+        label: isAr ? 'استراتيجيات أخرى' : 'Other Strategies',
         disabled: true
       });
       options.push(...tier3);
@@ -837,61 +838,76 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
     <div className="space-y-4">
       {/* KPI Cards Ribbon */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs flex items-center gap-3">
+        <div
+          className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs flex items-center gap-3"
+          title={isAr ? 'فترات الأسعار النشطة والسارية حالياً' : 'Currently active price periods'}
+        >
           <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
           <div>
             <span className="block text-slate-400 text-xs font-semibold">
-              {isAr ? 'فترات أسعار نشطة حالياً' : 'Active Price Periods'}
+              {isAr ? 'فترات نشطة' : 'Active Periods'}
             </span>
             <span className="text-xl font-black text-slate-800">{kpis.active}</span>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs flex items-center gap-3">
+        <div
+          className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs flex items-center gap-3"
+          title={isAr ? 'حملات العروض الترويجية النشطة حالياً' : 'Active promotional campaigns'}
+        >
           <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
             <Zap className="w-5 h-5" />
           </div>
           <div>
             <span className="block text-slate-400 text-xs font-semibold">
-              {isAr ? 'حملات عروض ترويجية' : 'Promotional Campaigns'}
+              {isAr ? 'عروض ترويجية' : 'Promotions'}
             </span>
             <span className="text-xl font-black text-slate-800">{kpis.promo}</span>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs flex items-center gap-3">
+        <div
+          className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs flex items-center gap-3"
+          title={isAr ? 'مسودات قوائم أسعار قيد الإعداد لم تُفعّل بعد' : 'Draft price lists pending activation'}
+        >
           <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
             <FileText className="w-5 h-5" />
           </div>
           <div>
             <span className="block text-slate-400 text-xs font-semibold">
-              {isAr ? 'مسودات قيد الإعداد' : 'Draft Lists'}
+              {isAr ? 'مسودات' : 'Drafts'}
             </span>
             <span className="text-xl font-black text-slate-800">{kpis.drafts}</span>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs flex items-center gap-3">
+        <div
+          className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs flex items-center gap-3"
+          title={isAr ? 'فترات سارية حتى إشعار آخر بدون تاريخ انتهاء' : 'Open-ended lists without an end date'}
+        >
           <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
             <Calendar className="w-5 h-5" />
           </div>
           <div>
             <span className="block text-slate-400 text-xs font-semibold">
-              {isAr ? 'فترات سارية حتى إشعار آخر' : 'Open-Ended Lists'}
+              {isAr ? 'فترات مفتوحة' : 'Open-Ended'}
             </span>
             <span className="text-xl font-black text-slate-800">{kpis.indefinite}</span>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs flex items-center gap-3">
+        <div
+          className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs flex items-center gap-3"
+          title={isAr ? 'إجمالي الأصناف التامة المسجلة في الكتالوج' : 'Total finished goods in catalog'}
+        >
           <div className="w-11 h-11 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
             <Boxes className="w-5 h-5" />
           </div>
           <div>
             <span className="block text-slate-400 text-xs font-semibold">
-              {isAr ? 'أصناف تامة في الكتالوج' : 'Finished Goods Catalog'}
+              {isAr ? 'أصناف الكتالوج' : 'Catalog Items'}
             </span>
             <span className="text-xl font-black text-slate-800">{products.length}</span>
           </div>
@@ -951,7 +967,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                   title={isAr ? 'تخصيص استراتيجيات وبطاقات التسعير' : 'Configure Pricing Strategies'}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
-                  <span>{isAr ? 'إعداد الاستراتيجيات' : 'Strategies'}</span>
+                  <span>{isAr ? 'الاستراتيجيات' : 'Strategies'}</span>
                 </button>
 
                 {/* Primary New Period Button */}
@@ -959,9 +975,10 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                   type="button"
                   onClick={handleOpenNewPeriod}
                   className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                  title={isAr ? 'إضافة فترة أسعار جديدة' : 'Add a new price period'}
                 >
                   <Plus className="w-4 h-4" />
-                  <span>{isAr ? 'إضافة فترة أسعار جديدة' : 'New Price Period'}</span>
+                  <span>{isAr ? 'فترة جديدة' : 'New Period'}</span>
                 </button>
               </div>
             </div>
@@ -974,7 +991,8 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={isAr ? 'بحث بالكود، العميل، الاستراتيجية، أو الملاحظات...' : 'Search code, client, strategy...'}
+                    placeholder={isAr ? 'ابحث بالكود أو العميل...' : 'Search code or client...'}
+                    title={isAr ? 'بحث بالكود، العميل، الاستراتيجية، أو الملاحظات' : 'Search by code, client, strategy, or notes'}
                     className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
@@ -988,10 +1006,10 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                         value={clientFilter}
                         onChange={(val) => setClientFilter(val || 'all')}
                         options={filterClientOptions}
-                        placeholder={isAr ? 'جميع العملاء (كافة النطاقات)' : 'All Clients / Scopes'}
+                        placeholder={isAr ? 'كل العملاء' : 'All Clients'}
                         isAr={isAr}
                         className="w-full text-xs font-bold"
-                        emptyText={isAr ? 'لا يوجد عميل مطابق' : 'No matching client'}
+                        emptyText={isAr ? 'لا يوجد عميل' : 'No matching client'}
                       />
                     </div>
                   </div>
@@ -1003,7 +1021,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                       onChange={(e) => setStrategyFilter(e.target.value)}
                       className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
                     >
-                      <option value="all">{isAr ? 'جميع الاستراتيجيات' : 'All Strategies'}</option>
+                      <option value="all">{isAr ? 'كل الاستراتيجيات' : 'All Strategies'}</option>
                       {strategies.map((s) => (
                         <option key={s.id} value={s.id}>
                           {isAr ? s.nameAr : s.nameEn}
@@ -1019,9 +1037,9 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                       onChange={(e) => setTypeFilter(e.target.value)}
                       className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
                     >
-                      <option value="all">{isAr ? 'رسمي وعروض' : 'All Types'}</option>
-                      <option value="official">{isAr ? 'رسمي (Official)' : 'Official'}</option>
-                      <option value="promotional">{isAr ? 'عرض ترويجي (Promotional)' : 'Promotional'}</option>
+                      <option value="all">{isAr ? 'كل الأنواع' : 'All Types'}</option>
+                      <option value="official">{isAr ? 'رسمي' : 'Official'}</option>
+                      <option value="promotional">{isAr ? 'ترويجي' : 'Promotional'}</option>
                     </select>
                   </div>
 
@@ -1032,11 +1050,11 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                       onChange={(e) => setStatusFilter(e.target.value)}
                       className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
                     >
-                      <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-                      <option value="active">{isAr ? 'ساري حالياً' : 'Active Now'}</option>
-                      <option value="draft">{isAr ? 'مسودات قيد الإعداد' : 'Drafts'}</option>
+                      <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+                      <option value="active">{isAr ? 'نشط' : 'Active'}</option>
+                      <option value="draft">{isAr ? 'مسودة' : 'Draft'}</option>
                       <option value="upcoming">{isAr ? 'مستقبلي' : 'Upcoming'}</option>
-                      <option value="expired">{isAr ? 'منتهي ومغلق' : 'Expired / Closed'}</option>
+                      <option value="expired">{isAr ? 'مغلق' : 'Closed'}</option>
                     </select>
                   </div>
                 </div>
@@ -1050,13 +1068,13 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         {loading ? (
           <div className="p-14 text-center">
-            <PeacockLoader size="md" text={isAr ? 'جاري تحميل قوائم وفترات الأسعار...' : 'Loading price lists...'} />
+            <PeacockLoader size="md" text={isAr ? 'جاري التحميل...' : 'Loading price lists...'} />
           </div>
         ) : filteredPeriods.length === 0 ? (
           <div className="p-12 text-center space-y-3">
             <BadgeDollarSign className="w-12 h-12 text-slate-300 mx-auto" />
             <p className="text-slate-500 font-bold text-xs">
-              {isAr ? 'لا توجد فترات أسعار تطابق معايير البحث' : 'No matching price periods found'}
+              {isAr ? 'لا توجد فترات مطابقة' : 'No matching periods'}
             </p>
           </div>
         ) : (
@@ -1064,13 +1082,38 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
             <table className="w-full text-start border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-black text-slate-500 uppercase tracking-wider whitespace-nowrap">
-                  <th className="py-3 px-4 text-start">{isAr ? 'الاستراتيجية وكود الفترة' : 'Strategy & Period Code'}</th>
-                  <th className="py-3 px-4 text-start">{isAr ? 'نطاق التطبيق (العميل / الفروع)' : 'Scope & Target'}</th>
-                  <th className="py-3 px-4 text-start">{isAr ? 'نوع الفترة' : 'Type'}</th>
-                  <th className="py-3 px-4 text-start">{isAr ? 'صلاحية الفترة' : 'Validity'}</th>
-                  <th className="py-3 px-4 text-start">{isAr ? 'الأصناف المسعرة' : 'Priced Items'}</th>
+                  <th
+                    className="py-3 px-4 text-start"
+                    title={isAr ? 'استراتيجية التسعير وكود الفترة' : 'Pricing strategy and period code'}
+                  >
+                    {isAr ? 'القائمة' : 'Price List'}
+                  </th>
+                  <th
+                    className="py-3 px-4 text-start"
+                    title={isAr ? 'نطاق التطبيق (العميل / الفروع)' : 'Scope (client and branches)'}
+                  >
+                    {isAr ? 'النطاق' : 'Scope'}
+                  </th>
+                  <th
+                    className="py-3 px-4 text-start"
+                    title={isAr ? 'رسمي أو عرض ترويجي' : 'Official base or promotional'}
+                  >
+                    {isAr ? 'النوع' : 'Type'}
+                  </th>
+                  <th
+                    className="py-3 px-4 text-start"
+                    title={isAr ? 'فترة صلاحية الأسعار' : 'Price validity period'}
+                  >
+                    {isAr ? 'الصلاحية' : 'Validity'}
+                  </th>
+                  <th
+                    className="py-3 px-4 text-start"
+                    title={isAr ? 'عدد الأصناف المسعرة بسعر أكبر من صفر' : 'Count of non-zero priced items'}
+                  >
+                    {isAr ? 'الأصناف' : 'Items'}
+                  </th>
                   <th className="py-3 px-4 text-start">{isAr ? 'الحالة' : 'Status'}</th>
-                  <th className="py-3 px-4 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
+                  <th className="py-3 px-4 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
@@ -1125,18 +1168,17 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                             isAr={isAr}
                           />
 
-                          {/* Subtle Serial & Audit Counter (Low Prominence - Bottom) */}
+                          {/* Subtle Copyable Serial & Audit Counter (Low Prominence - Bottom) */}
                           <div className="flex items-center gap-2">
-                            <span
-                              className="font-mono text-[11px] text-slate-400 font-medium tracking-tight select-all"
+                            <CopyableCode
+                              code={periodSerial}
+                              prefix="#"
                               title={
                                 isAr
                                   ? `كود الفترة: #${periodSerial}${period.id && period.id !== periodSerial ? ` (${period.id})` : ''}`
                                   : `Period Code: #${periodSerial}${period.id && period.id !== periodSerial ? ` (${period.id})` : ''}`
                               }
-                            >
-                              #{periodSerial}
-                            </span>
+                            />
                             {period.auditTrail?.length > 0 && (
                               <button
                                 type="button"
@@ -1188,25 +1230,37 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                                   <SegIcon className="w-3.5 h-3.5 shrink-0" />
                                 )}
                               </span>
-                              <span>{period.clientName || period.clientId || 'عميل محدد'}</span>
+                              <span>{period.clientName || (isAr ? 'عميل محدد' : 'Client')}</span>
+                              {(matchedClient?.code || (!period.clientName && period.clientId)) && (
+                                <CopyableCode
+                                  code={matchedClient?.code || period.clientId}
+                                  title={isAr ? 'كود العميل' : 'Client code'}
+                                />
+                              )}
                             </span>
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
                               <MapPin className="w-3 h-3 text-slate-400" />
                               <span>
                                 {period.allBranches
-                                  ? (isAr ? 'جميع فروع العميل' : 'All Branches')
-                                  : (period.branchName || isAr ? 'فرع محدد' : 'Specific Branch')}
+                                  ? (isAr ? 'كل الفروع' : 'All Branches')
+                                  : (period.branchName || (isAr ? 'فرع محدد' : 'Branch'))}
                               </span>
                             </span>
                           </div>
                         ) : (
                           <div className="flex flex-col gap-0.5">
-                            <span className="font-semibold text-slate-600">
-                              {isAr ? 'كتالوج عام (جميع عملاء الاستراتيجية)' : 'General Strategy Catalog'}
+                            <span
+                              className="font-semibold text-slate-600"
+                              title={isAr ? 'كتالوج عام ينطبق على جميع عملاء الاستراتيجية' : 'Applies to all clients in this strategy'}
+                            >
+                              {isAr ? 'كتالوج عام' : 'General Catalog'}
                             </span>
                             {clientFilter !== 'all' && (
-                              <span className="text-[10px] text-indigo-600 font-bold bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100 w-fit">
-                                {isAr ? 'ينطبق على العميل عبر استراتيجيته الأساسية' : 'Applies to client via profile strategy'}
+                              <span
+                                className="text-[10px] text-indigo-600 font-bold bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100 w-fit"
+                                title={isAr ? 'ينطبق على العميل عبر استراتيجيته الأساسية' : 'Applies to client via profile strategy'}
+                              >
+                                {isAr ? 'عبر الاستراتيجية' : 'Via Strategy'}
                               </span>
                             )}
                           </div>
@@ -1216,14 +1270,20 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                       {/* Type Badge */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         {period.type === 'promotional' ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                          <span
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200"
+                            title={isAr ? 'حملة عرض ترويجي محددة المدة' : 'Time-limited promotional campaign'}
+                          >
                             <Zap className="w-3.5 h-3.5" />
-                            <span>{isAr ? 'عرض ترويجي' : 'Promotional'}</span>
+                            <span>{isAr ? 'ترويجي' : 'Promo'}</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          <span
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200"
+                            title={isAr ? 'قائمة الأسعار الرسمية الأساسية' : 'Official base price list'}
+                          >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{isAr ? 'أسعار رسمية' : 'Official Base'}</span>
+                            <span>{isAr ? 'رسمي' : 'Official'}</span>
                           </span>
                         )}
                       </td>
@@ -1234,10 +1294,13 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                           <span className="text-slate-700 font-bold">
                             {isAr ? 'من:' : 'From:'} {period.startDate}
                           </span>
-                          <span className={period.endDate ? 'text-slate-600' : 'text-emerald-700 font-bold'}>
+                          <span
+                            className={period.endDate ? 'text-slate-600' : 'text-emerald-700 font-bold'}
+                            title={period.endDate ? undefined : (isAr ? 'ساري حتى إشعار آخر' : 'Valid indefinitely')}
+                          >
                             {period.endDate
                               ? `${isAr ? 'إلى:' : 'To:'} ${period.endDate}`
-                              : (isAr ? 'ساري حتى إشعار آخر' : 'Valid Indefinitely')}
+                              : (isAr ? 'مفتوح' : 'Open-ended')}
                           </span>
                         </div>
                       </td>
@@ -1279,7 +1342,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                         ) : status === 'active' ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                            <span>{isAr ? 'نشط حالياً' : 'Active'}</span>
+                            <span>{isAr ? 'نشط' : 'Active'}</span>
                           </span>
                         ) : status === 'upcoming' ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
@@ -1289,7 +1352,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-slate-100 text-slate-500 border border-slate-200">
                             <XCircle className="w-3.5 h-3.5" />
-                            <span>{isAr ? 'منتهي ومغلق' : 'Closed'}</span>
+                            <span>{isAr ? 'مغلق' : 'Closed'}</span>
                           </span>
                         )}
                       </td>
@@ -1386,10 +1449,11 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                     setActionsMenuAnchor(null);
                     handleActivateDraft(period);
                   }}
+                  title={isAr ? 'اعتماد وتفعيل المسودة الآن' : 'Activate this draft period now'}
                   className="w-full px-3 py-2 text-start hover:bg-emerald-50 text-emerald-800 flex items-center gap-2 cursor-pointer font-bold"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>{isAr ? 'اعتماد وتفعيل المسودة' : 'Activate Draft'}</span>
+                  <span>{isAr ? 'تفعيل المسودة' : 'Activate Draft'}</span>
                 </button>
               )}
 
@@ -1400,10 +1464,11 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                   setActionsMenuAnchor(null);
                   handleOpenEditPeriod(period);
                 }}
+                title={isAr ? 'تعديل الأسعار وبيانات الفترة' : 'Edit prices and period details'}
                 className="w-full px-3 py-2 text-start hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5 text-blue-600" />
-                <span>{isAr ? 'تعديل الأسعار والفترة' : 'Edit Prices'}</span>
+                <span>{isAr ? 'تعديل الفترة' : 'Edit Period'}</span>
               </button>
 
               <button
@@ -1413,10 +1478,11 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                   setActionsMenuAnchor(null);
                   handleDuplicatePeriod(period);
                 }}
+                title={isAr ? 'تكرار الأسعار كفترة جديدة' : 'Duplicate prices as a new period'}
                 className="w-full px-3 py-2 text-start hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5 text-slate-600" />
-                <span>{isAr ? 'تكرار كفترة جديدة' : 'Duplicate Period'}</span>
+                <span>{isAr ? 'تكرار الفترة' : 'Duplicate'}</span>
               </button>
 
               {/* Audit Trail History */}
@@ -1427,10 +1493,11 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                   setActiveActionsMenuId(null);
                   setActionsMenuAnchor(null);
                 }}
+                title={isAr ? 'عرض سجل التدقيق والتعديلات' : 'View audit trail history'}
                 className="w-full px-3 py-2 text-start hover:bg-indigo-50 text-indigo-800 flex items-center gap-2 cursor-pointer font-bold"
               >
                 <History className="w-3.5 h-3.5 text-indigo-600" />
-                <span>{isAr ? 'سجل التدقيق والتعديلات' : 'Audit Trail History'}</span>
+                <span>{isAr ? 'سجل التدقيق' : 'Audit Trail'}</span>
                 {period.auditTrail?.length > 0 && (
                   <span className="ms-auto text-[10px] px-1.5 py-0.2 rounded-full bg-indigo-100 text-indigo-700">
                     {period.auditTrail.length}
@@ -1446,10 +1513,11 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                     setActionsMenuAnchor(null);
                     handleClosePeriodNow(period);
                   }}
+                  title={isAr ? 'إنهاء وإغلاق صلاحية الفترة فوراً' : 'Close period validity immediately'}
                   className="w-full px-3 py-2 text-start hover:bg-amber-50 text-amber-800 flex items-center gap-2 cursor-pointer"
                 >
                   <Clock className="w-3.5 h-3.5 text-amber-600" />
-                  <span>{isAr ? 'إغلاق الفترة فوراً' : 'Close Period Now'}</span>
+                  <span>{isAr ? 'إغلاق الآن' : 'Close Now'}</span>
                 </button>
               )}
 
@@ -1463,7 +1531,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                 className="w-full px-3 py-2 text-start hover:bg-rose-50 text-rose-600 flex items-center gap-2 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>{isAr ? 'حذف الفترة' : 'Delete'}</span>
+                <span>{isAr ? 'حذف' : 'Delete'}</span>
               </button>
             </div>
           );
@@ -1501,11 +1569,19 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
               <div className="flex items-center gap-2 min-w-0">
                 <Boxes className="w-4 h-4 text-brand-600 shrink-0" />
                 <div className="min-w-0">
-                  <div className="font-extrabold text-slate-900 truncate">
-                    {isAr ? `الأصناف المسعرة (#${serialLabel})` : `Priced Items (#${serialLabel})`}
+                  <div className="font-extrabold text-slate-900 flex items-center gap-1.5 truncate">
+                    <span>{isAr ? 'الأصناف المسعرة' : 'Priced Items'}</span>
+                    <CopyableCode
+                      code={serialLabel}
+                      prefix="#"
+                      title={isAr ? `كود الفترة: #${serialLabel}` : `Period code: #${serialLabel}`}
+                    />
                   </div>
-                  <div className="text-[10px] text-slate-500 font-semibold truncate">
-                    {targetPeriod.clientName || (isAr ? 'السعر للوحدة الكبرى' : 'Price per large unit')}
+                  <div
+                    className="text-[10px] text-slate-500 font-semibold truncate"
+                    title={targetPeriod.clientName ? undefined : (isAr ? 'السعر للوحدة الكبرى' : 'Price per large unit')}
+                  >
+                    {targetPeriod.clientName || (isAr ? 'للوحدة الكبرى' : 'Per large unit')}
                   </div>
                 </div>
               </div>
@@ -1537,11 +1613,17 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                   >
                     <div className="min-w-0">
                       <div className="font-bold text-slate-800 truncate">{entry.productName}</div>
-                      {entry.packLabel && (
-                        <span className="inline-flex items-center mt-0.5 px-1.5 py-0.2 rounded bg-brand-50 text-brand-700 border border-brand-100 text-[10px] font-bold">
-                          {entry.packLabel}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                        <CopyableCode
+                          code={entry.key}
+                          title={isAr ? `كود الصنف: ${entry.key}` : `Item code: ${entry.key}`}
+                        />
+                        {entry.packLabel && (
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-brand-50 text-brand-700 border border-brand-100 text-[10px] font-bold">
+                            {entry.packLabel}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div className="text-end shrink-0 font-mono">
                       <div className="font-black text-slate-900">
@@ -1616,12 +1698,15 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
               <AlertTriangle className="w-5 h-5" />
             </div>
             <h4 className="font-black text-slate-800 text-sm">
-              {isAr ? 'تأكيد حذف فترة الأسعار؟' : 'Delete Price Period?'}
+              {isAr ? 'حذف الفترة؟' : 'Delete Period?'}
             </h4>
-            <p className="text-xs text-slate-500">
-              {isAr
-                ? `هل أنت متأكد من حذف قائمة الأسعار (#${resolvePeriodSerial(deleteConfirmPeriod, priceLists)})؟`
-                : `Are you sure you want to delete price period (#${resolvePeriodSerial(deleteConfirmPeriod, priceLists)})?`}
+            <p className="text-xs text-slate-500 flex items-center justify-center gap-1.5 flex-wrap">
+              <span>{isAr ? 'هل أنت متأكد من حذف القائمة' : 'Delete price list'}</span>
+              <CopyableCode
+                code={resolvePeriodSerial(deleteConfirmPeriod, priceLists)}
+                prefix="#"
+              />
+              <span>{isAr ? '؟' : '?'}</span>
             </p>
             <div className="flex items-center justify-center gap-2 pt-2">
               <button
@@ -1636,7 +1721,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                 onClick={() => handleDeletePeriod(deleteConfirmPeriod.id)}
                 className="px-4 py-1.5 bg-rose-600 text-white rounded-xl text-xs font-bold hover:bg-rose-700 cursor-pointer"
               >
-                {isAr ? 'حذف نهائي' : 'Delete'}
+                {isAr ? 'حذف' : 'Delete'}
               </button>
             </div>
           </div>
@@ -1723,17 +1808,17 @@ function PriceListEditorModal({
       const hasActiveSpecial = activeSpecialClientIds.has(c.id);
 
       let rank = 3;
-      let group = isAr ? 'عملاء باستراتيجيات تسعير أخرى' : 'Other Client Strategies';
+      let group = isAr ? 'استراتيجيات أخرى' : 'Other Strategies';
       let badgeText = '';
 
       if (isProfileSpecial) {
         rank = 1;
-        group = isAr ? '⭐ عملاء ملفهم الأساسي أسعار خاصة' : '⭐ Special Pricing Profile';
-        badgeText = isAr ? 'ملف خاص' : 'Special Profile';
+        group = isAr ? 'ملف أسعار خاصة' : 'Special Profile';
+        badgeText = isAr ? 'ملف خاص' : 'Special';
       } else if (hasActiveSpecial) {
         rank = 2;
-        group = isAr ? '⚡ عملاء لديهم أسعار خاصة سارية حالياً' : '⚡ Active Special Pricing';
-        badgeText = isAr ? 'عقد ساري' : 'Active Contract';
+        group = isAr ? 'عقود خاصة نشطة' : 'Active Contracts';
+        badgeText = isAr ? 'عقد ساري' : 'Active';
       }
 
       const clientName = c.tradeNameAr || c.name || c.tradeNameEn || c.id;
@@ -1809,7 +1894,7 @@ function PriceListEditorModal({
     const opts = [
       {
         value: '',
-        label: isAr ? '📦 كافة الأصناف والمنتجات التامة' : 'All Finished Products',
+        label: isAr ? 'كل الأصناف' : 'All Products',
         sublabel: ''
       }
     ];
@@ -2622,16 +2707,20 @@ function PriceListEditorModal({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-mono text-xs px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold">
-                  #{formData.serial || formData.id}
-                </span>
+                <CopyableCode
+                  code={formData.serial || formData.id}
+                  prefix="#"
+                  className="px-2 py-0.5 rounded bg-blue-500/20 !text-blue-200 hover:!text-white text-[11px] font-bold"
+                  iconClassName="text-blue-200"
+                  title={isAr ? `كود الفترة: #${formData.serial || formData.id}` : `Period code: #${formData.serial || formData.id}`}
+                />
                 <h3
                   className="text-base font-black"
                   title={isAr ? 'تحديد نطاق التطبيق، الفترات الزمنية، وجدول أسعار المنتجات التامة' : 'Configure strategy, dates, and finished goods prices'}
                 >
                   {editingPeriod
-                    ? (isAr ? 'تعديل فترة الأسعار' : 'Edit Price Period')
-                    : (isAr ? 'فترة أسعار جديدة' : 'New Price Period')}
+                    ? (isAr ? 'تعديل الفترة' : 'Edit Period')
+                    : (isAr ? 'فترة جديدة' : 'New Period')}
                 </h3>
               </div>
             </div>
@@ -2695,8 +2784,11 @@ function PriceListEditorModal({
           <div className="p-4 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs shrink-0">
             {/* 1. Strategy Selector */}
             <div>
-              <label className="block text-slate-600 font-bold mb-1">
-                {isAr ? 'استراتيجية التسعير *' : 'Strategy *'}
+              <label
+                className="block text-slate-600 font-bold mb-1"
+                title={isAr ? 'استراتيجية التسعير المستهدفة' : 'Target pricing strategy'}
+              >
+                {isAr ? 'الاستراتيجية *' : 'Strategy *'}
               </label>
               <select
                 value={formData.strategyId}
@@ -2705,7 +2797,7 @@ function PriceListEditorModal({
               >
                 {strategies.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {isAr ? s.nameAr : s.nameEn} {s.isSpecialPricing ? (isAr ? '⭐ (أسعار خاصة)' : '⭐ (Special)') : ''}
+                    {isAr ? s.nameAr : s.nameEn} {s.isSpecialPricing ? (isAr ? '(خاص)' : '(Special)') : ''}
                   </option>
                 ))}
               </select>
@@ -2713,8 +2805,11 @@ function PriceListEditorModal({
 
             {/* 2. Period Type (Official vs Promo) */}
             <div>
-              <label className="block text-slate-600 font-bold mb-1">
-                {isAr ? 'نوع الفترة *' : 'Period Type *'}
+              <label
+                className="block text-slate-600 font-bold mb-1"
+                title={isAr ? 'قائمة أسعار رسمية أو عرض ترويجي' : 'Official price list or promotional campaign'}
+              >
+                {isAr ? 'النوع *' : 'Type *'}
               </label>
               <div className="grid grid-cols-2 gap-1.5 p-1 bg-white border border-slate-200 rounded-xl">
                 <button
@@ -2746,8 +2841,11 @@ function PriceListEditorModal({
 
             {/* 3. Start Date */}
             <div>
-              <label className="block text-slate-600 font-bold mb-1">
-                {isAr ? 'تاريخ البداية (ساري من) *' : 'Start Date *'}
+              <label
+                className="block text-slate-600 font-bold mb-1"
+                title={isAr ? 'تاريخ بداية سريان الأسعار' : 'Date prices become active'}
+              >
+                {isAr ? 'تاريخ البداية *' : 'Start Date *'}
               </label>
               <input
                 type="date"
@@ -2760,41 +2858,47 @@ function PriceListEditorModal({
 
             {/* 4. End Date (Optional for official, Strictly Required for promotional) */}
             <div>
-              <label className="block text-slate-600 font-bold mb-1">
+              <label
+                className="block text-slate-600 font-bold mb-1"
+                title={
+                  formData.type === 'promotional'
+                    ? (isAr ? 'حملات العروض الترويجية تتطلب تحديد تاريخ انتهاء' : 'Promotional campaigns require an end date')
+                    : (isAr ? 'اتركه فارغاً للسريان حتى إشعار آخر' : 'Leave empty for indefinite validity')
+                }
+              >
                 {formData.type === 'promotional'
-                  ? (isAr ? 'تاريخ الانتهاء (إلزامي للعروض) *' : 'End Date (Required for Promo) *')
-                  : (isAr ? 'تاريخ الانتهاء (اختياري)' : 'End Date (Optional)')}
+                  ? (isAr ? 'تاريخ الانتهاء *' : 'End Date *')
+                  : (isAr ? 'تاريخ الانتهاء' : 'End Date')}
               </label>
               <input
                 type="date"
                 required={formData.type === 'promotional'}
                 value={formData.endDate}
                 onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
-                placeholder={isAr ? 'ساري حتى إشعار آخر' : 'Valid indefinitely'}
+                placeholder={isAr ? 'مفتوح' : 'Open-ended'}
+                title={
+                  formData.type === 'promotional'
+                    ? (isAr ? 'إلزامي لحملات العروض الترويجية' : 'Required for promotional campaigns')
+                    : (isAr ? 'اتركه فارغاً للسريان حتى إشعار آخر' : 'Leave empty for indefinite validity')
+                }
                 className={`w-full px-3 py-1.5 bg-white border rounded-xl font-bold font-mono text-slate-800 focus:outline-none focus:ring-2 ${
                   formData.type === 'promotional' && !formData.endDate
                     ? 'border-rose-300 focus:ring-rose-500 bg-rose-50/20'
                     : 'border-slate-200 focus:ring-blue-500'
                 }`}
               />
-              <span
-                className={`block text-[10px] mt-0.5 ${
-                  formData.type === 'promotional' ? 'text-rose-600 font-semibold' : 'text-slate-400'
-                }`}
-              >
-                {formData.type === 'promotional'
-                  ? (isAr ? 'حملات العروض الترويجية تتطلب تحديد تاريخ انتهاء' : 'Promotional campaigns require an end date')
-                  : (isAr ? 'اتركه فارغاً للسريان حتى إشعار آخر' : 'Leave empty for indefinite validity')}
-              </span>
             </div>
           </div>
 
           {/* Special Pricing Target Client & Branch Selector */}
           {isSpecialPricing && (
             <div className="p-3 bg-purple-50/50 border-b border-purple-100 flex flex-wrap items-center gap-3 text-xs shrink-0">
-              <div className="flex items-center gap-1 text-purple-900 font-bold shrink-0">
+              <div
+                className="flex items-center gap-1 text-purple-900 font-bold shrink-0"
+                title={isAr ? 'العميل المستهدف بالأسعار الخاصة' : 'Target client for special pricing'}
+              >
                 <Building2 className="w-4 h-4 text-purple-600" />
-                <span>{isAr ? 'العميل المستهدف بالأسعار الخاصة:' : 'Target Special Client:'}</span>
+                <span>{isAr ? 'العميل:' : 'Client:'}</span>
               </div>
 
               {/* Client SearchableSelect with Tier Prioritization */}
@@ -2803,10 +2907,10 @@ function PriceListEditorModal({
                   value={formData.clientId}
                   onChange={(val) => setFormData({ ...formData, clientId: val, branchId: '' })}
                   options={clientOptions}
-                  placeholder={isAr ? '🔍 ابحث عن العميل بالاسم أو الكود...' : 'Search client by name or code...'}
+                  placeholder={isAr ? 'ابحث عن عميل...' : 'Search client...'}
                   isAr={isAr}
                   required={isSpecialPricing}
-                  emptyText={isAr ? 'لا يوجد عميل مطابق' : 'No matching client'}
+                  emptyText={isAr ? 'لا يوجد عميل' : 'No matching client'}
                 />
               </div>
 
@@ -2821,7 +2925,7 @@ function PriceListEditorModal({
                       onChange={() => setFormData({ ...formData, allBranches: true, branchId: '' })}
                       className="text-purple-600 focus:ring-0"
                     />
-                    <span>{isAr ? 'جميع الفروع' : 'All Branches'}</span>
+                    <span>{isAr ? 'كل الفروع' : 'All Branches'}</span>
                   </label>
 
                   <label className="inline-flex items-center gap-1.5 cursor-pointer font-bold text-slate-700">
@@ -2841,7 +2945,7 @@ function PriceListEditorModal({
                       onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
                       className="px-2.5 py-1 bg-white border border-purple-200 rounded-lg font-bold text-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-purple-500 cursor-pointer"
                     >
-                      <option value="">{isAr ? '-- اختر الفرع --' : '-- Select Branch --'}</option>
+                      <option value="">{isAr ? 'اختر الفرع' : 'Select Branch'}</option>
                       {(selectedClient.branches || []).map((b) => (
                         <option key={b.id} value={b.id}>
                           {b.nameAr || b.nameEn} {b.region ? `(${b.region})` : ''}
@@ -2863,9 +2967,9 @@ function PriceListEditorModal({
                   value={selectedProductId}
                   onChange={(val) => setSelectedProductId(val)}
                   options={productOptions}
-                  placeholder={isAr ? '🔍 كافة الأصناف والمنتجات التامة...' : 'All Finished Products...'}
+                  placeholder={isAr ? 'كل الأصناف...' : 'All Products...'}
                   isAr={isAr}
-                  emptyText={isAr ? 'لا يوجد منتج مطابق' : 'No matching product'}
+                  emptyText={isAr ? 'لا يوجد منتج' : 'No matching product'}
                 />
               </div>
 
@@ -2875,7 +2979,7 @@ function PriceListEditorModal({
                 onChange={(e) => handleCategoryChange(e.target.value)}
                 className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 text-xs focus:outline-none cursor-pointer"
               >
-                <option value="all">{isAr ? 'جميع التصنيفات' : 'All Categories'}</option>
+                <option value="all">{isAr ? 'كل التصنيفات' : 'All Categories'}</option>
                 {availableCategories.map((cat) => (
                   <option key={cat.key} value={cat.key}>
                     {cat.label}
@@ -2898,7 +3002,10 @@ function PriceListEditorModal({
               </button>
 
               {/* Bulk % Adjustment */}
-              <div className="flex items-center gap-1 bg-slate-100 px-2 py-1 rounded-xl">
+              <div
+                className="flex items-center gap-1 bg-slate-100 px-2 py-1 rounded-xl"
+                title={isAr ? 'تعديل جماعي للأسعار بنسبة مئوية (موجبة أو سالبة)' : 'Bulk adjust prices by percentage (+/-)'}
+              >
                 <Percent className="w-3.5 h-3.5 text-slate-500" />
                 <input
                   type="number"
@@ -2954,15 +3061,42 @@ function PriceListEditorModal({
             <table className="w-full text-start border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 shadow-2xs font-black text-slate-500 uppercase tracking-wider">
                 <tr>
-                  <th className="py-2.5 px-3 text-start">{isAr ? 'كود الصنف' : 'Code'}</th>
-                  <th className="py-2.5 px-3 text-start">{isAr ? 'المنتج التام' : 'Finished Good'}</th>
-                  <th className="py-2.5 px-3 text-start">{isAr ? 'الملكية' : 'Brand'}</th>
-                  <th className="py-2.5 px-3 text-end">{isAr ? 'الرسمي الحالي (مرجعي)' : 'Ref Official'}</th>
-                  <th className="py-2.5 px-3 text-end">{isAr ? 'العرض الحالي (مرجعي)' : 'Ref Promo'}</th>
-                  <th className="py-2.5 px-4 text-center w-36 bg-blue-50/60 text-blue-900 border-x border-blue-200">
-                    {isAr ? 'السعر الجديد (ج.م) *' : 'New Price (EGP) *'}
+                  <th
+                    className="py-2.5 px-3 text-start"
+                    title={isAr ? 'اسم المنتج التام وكود الصنف' : 'Finished good name and SKU code'}
+                  >
+                    {isAr ? 'الصنف' : 'Product'}
                   </th>
-                  <th className="py-2.5 px-3 text-center">{isAr ? 'فرق السعر' : 'Variance'}</th>
+                  <th
+                    className="py-2.5 px-3 text-start"
+                    title={isAr ? 'علامة الطاووس أو تصنيع للغير' : 'Own brand or private label'}
+                  >
+                    {isAr ? 'الملكية' : 'Brand'}
+                  </th>
+                  <th
+                    className="py-2.5 px-3 text-end"
+                    title={isAr ? 'السعر الرسمي النشط حالياً للمقارنة' : 'Current active official price for reference'}
+                  >
+                    {isAr ? 'الرسمي الحالي' : 'Ref Official'}
+                  </th>
+                  <th
+                    className="py-2.5 px-3 text-end"
+                    title={isAr ? 'سعر العرض النشط حالياً للمقارنة' : 'Current active promo price for reference'}
+                  >
+                    {isAr ? 'العرض الحالي' : 'Ref Promo'}
+                  </th>
+                  <th
+                    className="py-2.5 px-4 text-center w-36 bg-blue-50/60 text-blue-900 border-x border-blue-200"
+                    title={isAr ? 'السعر الجديد للوحدة الكبرى بالجنيه المصري' : 'New price per large unit in EGP'}
+                  >
+                    {isAr ? 'السعر الجديد (ج.م)' : 'New Price (EGP)'}
+                  </th>
+                  <th
+                    className="py-2.5 px-3 text-center"
+                    title={isAr ? 'نسبة الفرق مقارنة بالسعر الرسمي الحالي' : 'Variance percentage vs current official price'}
+                  >
+                    {isAr ? 'الفرق' : 'Variance'}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
@@ -2988,16 +3122,15 @@ function PriceListEditorModal({
 
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/70 transition">
-                      {/* Code */}
-                      <td className="py-2 px-3 font-mono font-bold text-blue-700">
-                        {p.id}
-                      </td>
-
-                      {/* Product Name */}
+                      {/* First Column: Product Name bold on top + Copyable SKU below */}
                       <td className="py-2 px-3">
                         <div className="flex flex-col">
                           <span className="font-bold text-slate-800">{p.nameAr || p.name}</span>
-                          <div className="flex items-center gap-1.5 mt-0.5">
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <CopyableCode
+                              code={p.id}
+                              title={isAr ? `كود الصنف: ${p.id}` : `Product SKU: ${p.id}`}
+                            />
                             {p.nameEn && (
                               <span className="text-[10px] text-slate-400 font-semibold" dir="ltr">
                                 {p.nameEn}
@@ -3015,12 +3148,18 @@ function PriceListEditorModal({
                       {/* Ownership / Private Label Badge */}
                       <td className="py-2 px-3 whitespace-nowrap">
                         {isPl ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
-                            <span>{isAr ? 'خاص / Private Label' : 'Private Label'}</span>
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200"
+                            title={isAr ? 'منتج تصنيع للغير (Private Label)' : 'Private label product'}
+                          >
+                            <span>{isAr ? 'خاص' : 'Private'}</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600">
-                            <span>{isAr ? 'علامة الطاووس' : 'Own Brand'}</span>
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600"
+                            title={isAr ? 'منتج علامة الطاووس' : 'Al Tawoos own brand'}
+                          >
+                            <span>{isAr ? 'الطاووس' : 'Own Brand'}</span>
                           </span>
                         )}
                       </td>
@@ -3052,8 +3191,11 @@ function PriceListEditorModal({
                           }`}
                         />
                         {isPromoExceeding && (
-                          <span className="block text-[10px] text-rose-600 font-black mt-0.5 whitespace-nowrap animate-pulse">
-                            {isAr ? '⚠️ أعلى من الرسمي!' : '⚠️ Exceeds official!'}
+                          <span
+                            className="block text-[10px] text-rose-600 font-black mt-0.5 whitespace-nowrap animate-pulse"
+                            title={isAr ? 'لا يمكن أن يتجاوز سعر العرض الترويجي السعر الرسمي النشط' : 'Promotional price cannot exceed active official price'}
+                          >
+                            {isAr ? 'أعلى من الرسمي' : 'Above official'}
                           </span>
                         )}
                       </td>
@@ -3064,8 +3206,11 @@ function PriceListEditorModal({
                           variancePct === 0 ? (
                             <span className="text-slate-400">0%</span>
                           ) : variancePct > 0 ? (
-                            <span className={isPromoExceeding ? 'text-rose-600 font-black' : 'text-emerald-600'}>
-                              {isPromoExceeding ? `⚠️ +${variancePct}%` : `+${variancePct}%`}
+                            <span
+                              className={isPromoExceeding ? 'text-rose-600 font-black' : 'text-emerald-600'}
+                              title={isPromoExceeding ? (isAr ? 'يتجاوز السعر الرسمي النشط' : 'Exceeds active official price') : undefined}
+                            >
+                              {`+${variancePct}%`}
                             </span>
                           ) : (
                             <span className="text-rose-600">{variancePct}%</span>
@@ -3083,8 +3228,11 @@ function PriceListEditorModal({
 
           {/* Modal Footer */}
           <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500 font-semibold">
-              <span>{isAr ? 'الأصناف المسعرة:' : 'Priced Products:'}</span>
+            <div
+              className="flex items-center gap-2 text-xs text-slate-500 font-semibold"
+              title={isAr ? 'عدد الأصناف المسعرة من إجمالي الأصناف الظاهرة' : 'Priced items out of visible products'}
+            >
+              <span>{isAr ? 'المسعرة:' : 'Priced:'}</span>
               <span className="font-mono font-bold text-slate-800">
                 {Object.keys(formData.items).length} / {visibleProducts.length}
               </span>
@@ -3111,7 +3259,7 @@ function PriceListEditorModal({
                   ) : (
                     <CheckCircle2 className="w-4 h-4" />
                   )}
-                  <span>{isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ التعديلات' : 'Save Changes'}</span>
+                  <span>{isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ' : 'Save'}</span>
                 </button>
               ) : (
                 <>
@@ -3119,16 +3267,18 @@ function PriceListEditorModal({
                     type="button"
                     disabled={isSaving}
                     onClick={() => handleSaveWithStatus('draft')}
+                    title={isAr ? 'حفظ الفترة كمسودة دون إغلاق الفترات النشطة' : 'Save as draft without closing active periods'}
                     className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <FileText className="w-4 h-4 text-amber-600" />
-                    <span>{isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ كمسودة' : 'Save as Draft'}</span>
+                    <span>{isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ مسودة' : 'Save Draft'}</span>
                   </button>
 
                   <button
                     type="button"
                     disabled={isSaving}
                     onClick={() => handleSaveWithStatus('active')}
+                    title={isAr ? 'اعتماد وتفعيل الفترة وإغلاق أي فترة متداخلة' : 'Activate this period and close any overlapping period'}
                     className="px-5 py-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer flex items-center gap-1.5"
                   >
                     {isSaving ? (
@@ -3136,7 +3286,7 @@ function PriceListEditorModal({
                     ) : (
                       <CheckCircle2 className="w-4 h-4" />
                     )}
-                    <span>{isSaving ? (isAr ? 'جاري الاعتماد...' : 'Activating...') : isAr ? 'اعتماد وتفعيل الفترة' : 'Activate Period'}</span>
+                    <span>{isSaving ? (isAr ? 'جاري التفعيل...' : 'Activating...') : isAr ? 'اعتماد وتفعيل' : 'Activate'}</span>
                   </button>
                 </>
               )}
@@ -3163,57 +3313,70 @@ function PriceListEditorModal({
                 impactPrompt.mode === 'has_fulfilled' ? 'text-rose-600' : 'text-amber-600'
               }`} />
               <div>
-                <h4 className="font-black text-sm">
+                <h4
+                  className="font-black text-sm"
+                  title={
+                    impactPrompt.mode === 'has_fulfilled'
+                      ? (isAr ? 'لا يمكن تعديل القائمة الحالية مباشرة؛ يجب حفظ التعديل كفترة جديدة وإغلاق الفترة الحالية.' : 'Overwriting is blocked to protect locked prices. Saving as a new period is mandatory.')
+                      : (isAr ? 'اختر ما إذا كنت تريد إنشاء فترة جديدة أو تحديث القائمة وإعادة تسعير الأوامر غير المنفذة.' : 'Choose to create a new period or overwrite and reprice the affected unfulfilled orders.')
+                  }
+                >
                   {impactPrompt.mode === 'has_fulfilled'
-                    ? (isAr ? 'تم العثور على أوامر بيع مشحونة / مُفوترة' : 'Fulfilled / Locked Orders Detected')
-                    : (isAr ? 'تم العثور على أوامر بيع غير منفذة' : 'Unfulfilled Orders Affected')}
+                    ? (isAr ? 'أوامر مقفلة' : 'Locked Orders')
+                    : (isAr ? 'أوامر غير منفذة' : 'Unfulfilled Orders')}
                 </h4>
-                <p className="text-[11px] font-semibold opacity-90">
-                  {impactPrompt.mode === 'has_fulfilled'
-                    ? (isAr
-                        ? 'لا يمكن تعديل القائمة الحالية مباشرة؛ يجب حفظ التعديل كفترة جديدة وإغلاق الفترة الحالية.'
-                        : 'Overwriting is blocked to protect locked prices. Saving as a new period is mandatory.')
-                    : (isAr
-                        ? 'اختر ما إذا كنت تريد إنشاء فترة جديدة أو تحديث القائمة وإعادة تسعير الأوامر غير المنفذة.'
-                        : 'Choose to create a new period or overwrite and reprice the affected unfulfilled orders.')}
-                </p>
               </div>
             </div>
 
             <div className="p-5 space-y-4">
               <div className="flex flex-wrap gap-2">
                 {impactPrompt.fulfilledOrders?.length > 0 && (
-                  <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold">
+                  <span
+                    className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold"
+                    title={isAr ? 'طلبات مشحونة أو مفوترة مقفلة' : 'Shipped or invoiced locked orders'}
+                  >
                     {isAr
-                      ? `${impactPrompt.fulfilledOrders.length} طلب مقفل / منفّذ`
-                      : `${impactPrompt.fulfilledOrders.length} locked order(s)`}
+                      ? `${impactPrompt.fulfilledOrders.length} طلب مقفل`
+                      : `${impactPrompt.fulfilledOrders.length} locked`}
                   </span>
                 )}
                 {impactPrompt.unfulfilledOrders?.length > 0 && (
-                  <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">
+                  <span
+                    className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold"
+                    title={isAr ? 'طلبات غير منفذة قيد الانتظار أو التجهيز' : 'Pending or preparing unfulfilled orders'}
+                  >
                     {isAr
-                      ? `${impactPrompt.unfulfilledOrders.length} طلب غير منفّذ (قيد الانتظار / التجهيز)`
-                      : `${impactPrompt.unfulfilledOrders.length} unfulfilled order(s)`}
+                      ? `${impactPrompt.unfulfilledOrders.length} غير منفذ`
+                      : `${impactPrompt.unfulfilledOrders.length} unfulfilled`}
                   </span>
                 )}
               </div>
 
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <div className="font-extrabold text-slate-800">
-                  {isAr ? 'تخصيص التواريخ الذكي للفترة الجديدة' : 'Smart Date Allocation for New Period'}
+                <div
+                  className="font-extrabold text-slate-800"
+                  title={isAr ? 'تخصيص التواريخ الذكي للفترة الجديدة وإغلاق الحالية' : 'Smart date allocation for new period'}
+                >
+                  {isAr ? 'تواريخ الفترة الجديدة' : 'New Period Dates'}
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                      {isAr ? 'تاريخ إغلاق الفترة الحالية:' : 'Close Current Period On:'}
+                    <label
+                      className="block text-[10px] font-bold text-slate-500 mb-1"
+                      title={isAr ? 'تاريخ إغلاق الفترة الحالية تلقائياً' : 'Current period will close on this date'}
+                    >
+                      {isAr ? 'إغلاق الحالية' : 'Close Current'}
                     </label>
                     <div className="px-2.5 py-2 rounded-lg bg-slate-100 border border-slate-200 font-mono font-bold text-slate-700">
                       {impactPrompt.newStartDate ? shiftIsoDate(impactPrompt.newStartDate, -1) : '—'}
                     </div>
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                      {isAr ? 'تاريخ بداية الفترة الجديدة:' : 'New Period Start Date:'}
+                    <label
+                      className="block text-[10px] font-bold text-slate-500 mb-1"
+                      title={isAr ? 'تاريخ بداية الفترة الجديدة' : 'Start date for the revised period'}
+                    >
+                      {isAr ? 'بداية الجديدة' : 'New Start'}
                     </label>
                     <input
                       type="date"
@@ -3226,10 +3389,13 @@ function PriceListEditorModal({
                   </div>
                 </div>
                 {impactPrompt.latestLockedOrderDate && (
-                  <p className="text-[10px] text-slate-500 font-semibold">
+                  <p
+                    className="text-[10px] text-slate-500 font-semibold"
+                    title={isAr ? 'أحدث طلب منفّذ/مقفل يمنع التداخل قبله' : 'Latest locked order date'}
+                  >
                     {isAr
-                      ? `أحدث طلب منفّذ/مقفل بتاريخ: ${impactPrompt.latestLockedOrderDate}`
-                      : `Latest locked order date: ${impactPrompt.latestLockedOrderDate}`}
+                      ? `آخر قفل: ${impactPrompt.latestLockedOrderDate}`
+                      : `Last locked: ${impactPrompt.latestLockedOrderDate}`}
                   </p>
                 )}
               </div>
@@ -3255,13 +3421,14 @@ function PriceListEditorModal({
                     type="button"
                     disabled={isSaving}
                     onClick={handleConfirmOverwriteAndReprice}
+                    title={isAr ? 'تحديث القائمة الحالية وإعادة تسعير الأوامر غير المنفذة' : 'Overwrite current period and reprice unfulfilled orders'}
                     className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold cursor-pointer flex items-center gap-1.5"
                   >
                     {isSaving && <PeacockLoader size="xxs" inline variant="white" />}
                     <span>
                       {isAr
-                        ? `تحديث القائمة وإعادة تسعير (${impactPrompt.unfulfilledOrders.length})`
-                        : `Overwrite & Reprice (${impactPrompt.unfulfilledOrders.length})`}
+                        ? `إعادة تسعير (${impactPrompt.unfulfilledOrders.length})`
+                        : `Reprice (${impactPrompt.unfulfilledOrders.length})`}
                     </span>
                   </button>
                 )}
@@ -3270,11 +3437,12 @@ function PriceListEditorModal({
                   type="button"
                   disabled={isSaving}
                   onClick={handleConfirmSaveAsNewPeriod}
+                  title={isAr ? 'حفظ كفترة جديدة وإغلاق الفترة الحالية' : 'Save as a new period and close current period'}
                   className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-bold cursor-pointer flex items-center gap-1.5"
                 >
                   {isSaving && <PeacockLoader size="xxs" inline variant="white" />}
                   <span>
-                    {isAr ? 'حفظ كفترة جديدة وإغلاق الحالية' : 'Save as New Period & Close Current'}
+                    {isAr ? 'فترة جديدة وإغلاق' : 'Save New Period'}
                   </span>
                 </button>
               </div>

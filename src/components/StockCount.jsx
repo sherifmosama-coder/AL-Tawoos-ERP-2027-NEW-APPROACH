@@ -60,6 +60,7 @@ import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import CopyableCode from './CopyableCode';
 import {
   buildLiveStockMatrix,
   matchWarehouse,
@@ -1343,8 +1344,8 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
           <table className="w-full text-start border-collapse text-xs">
             <thead>
               <tr className="bg-slate-100/80 text-slate-700 font-bold border-b border-slate-200">
-                <th className="p-3 text-start" title={isAr ? 'رقم دورة الجرد' : 'Stock Count Session ID'}>{isAr ? 'رقم الدورة' : 'Session ID'}</th>
-                <th className="p-3 text-start">{isAr ? 'التاريخ والمنسق' : 'Date & Auditor'}</th>
+                <th className="p-3 text-start" title={isAr ? 'تاريخ ورقم دورة الجرد' : 'Stock Count Date & Session ID'}>{isAr ? 'التاريخ والدورة' : 'Date & Session'}</th>
+                <th className="p-3 text-start">{isAr ? 'المنسق' : 'Auditor'}</th>
                 <th className="p-3 text-start" title={isAr ? 'نطاق الجرد' : 'Count Scope'}>{isAr ? 'النطاق' : 'Scope'}</th>
                 <th className="p-3 text-center" title={isAr ? 'حالة ملفات Excel والطباعة' : 'Excel & Print Sheet Status'}>{isAr ? 'الملفات' : 'Files'}</th>
                 <th className="p-3 text-center">{isAr ? 'المرفقات' : 'Proof'}</th>
@@ -1369,10 +1370,14 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                 sessions.map((sess) => {
                   return (
                     <tr key={sess.id} className="hover:bg-slate-50/70 transition">
-                      <td className="p-3 font-mono font-extrabold text-indigo-700">{sess.id}</td>
-                      <td className="p-3">
-                        <span className="font-mono font-semibold text-slate-700 block">{sess.sessionDate}</span>
-                        <span className="text-[10px] text-slate-400 block">{sess.createdBy}</span>
+                      <td className="p-3 align-top">
+                        <div className="flex flex-col items-start gap-0.5">
+                          <span className="font-bold text-slate-900 text-xs tabular-nums">{sess.sessionDate}</span>
+                          <CopyableCode code={sess.id} />
+                        </div>
+                      </td>
+                      <td className="p-3 align-top">
+                        <span className="font-semibold text-slate-700 text-xs block">{sess.createdBy}</span>
                       </td>
 
                       {/* Scope Summary */}
@@ -1497,7 +1502,13 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               </button>
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="font-mono font-extrabold text-base text-indigo-900">{activeSession.id}</h3>
+                  <h3 className="font-extrabold text-base text-indigo-900">
+                    <CopyableCode
+                      code={activeSession.id}
+                      className="text-base font-extrabold text-indigo-900 hover:text-indigo-700"
+                      iconClassName="h-3.5 w-3.5"
+                    />
+                  </h3>
                   {renderStatusBadge(activeSession.status, activeSession.lines)}
                 </div>
                 <span
@@ -1723,16 +1734,14 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                         <td className="p-3 align-top">
                           <span className="font-bold text-slate-900 block">{line.itemNameAr}</span>
-                          <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                            <span className="font-mono text-slate-600 font-semibold">{line.variantCode}</span>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <CopyableCode code={line.variantCode} />
                             {(() => {
                               const itm = itemsMaster.find((i) => i.code === line.itemId || i.id === line.itemId);
                               const vr = itm?.variations?.find((v) => v.variantCode === line.variantCode || v.suffix === line.variantCode);
                               return vr ? <VariantIdentifierChip variant={vr} size="sm" /> : null;
                             })()}
-                            <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-1 py-0.2 rounded border border-indigo-200">
-                              Lot: {line.lotNumber}
-                            </span>
+                            <CopyableCode code={line.lotNumber} prefix="Lot:" className="text-indigo-600/80 hover:text-indigo-800" />
                           </div>
                         </td>
 
@@ -2293,12 +2302,17 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Edit3 className="h-5 w-5 text-indigo-600" />
-                <h3
-                  className="font-extrabold text-sm text-slate-900"
-                  title={isAr ? 'إدخال نتائج الجرد الفعلي' : 'Enter Actual Count Findings'}
-                >
-                  {isAr ? 'تسجيل الجرد' : 'Enter Count'}
-                </h3>
+                <div>
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={isAr ? 'إدخال نتائج الجرد الفعلي' : 'Enter Actual Count Findings'}
+                  >
+                    {isAr ? 'تسجيل الجرد' : 'Enter Count'}
+                  </h3>
+                  {showEditLineModal.session?.id && (
+                    <CopyableCode code={showEditLineModal.session.id} />
+                  )}
+                </div>
               </div>
               <button onClick={() => setShowEditLineModal(null)} className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer">
                 <X className="h-5 w-5" />
@@ -2308,8 +2322,9 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
             <form onSubmit={handleSaveLineFoundCount} className="space-y-3 text-xs">
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
                 <span className="font-bold text-slate-900 block">{showEditLineModal.line.itemNameAr}</span>
-                <div className="font-mono text-slate-500">
-                  {showEditLineModal.line.variantCode} • Lot: {showEditLineModal.line.lotNumber}
+                <div className="flex flex-wrap items-center gap-2">
+                  <CopyableCode code={showEditLineModal.line.variantCode} />
+                  <CopyableCode code={showEditLineModal.line.lotNumber} prefix="Lot:" className="text-indigo-600/80 hover:text-indigo-800" />
                 </div>
                 <div className="text-[11px] font-bold text-slate-700 pt-1 border-t border-slate-200 flex justify-between">
                   <span>{isAr ? 'الرصيد الدفتري' : 'Book Qty'}</span>
@@ -2460,7 +2475,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   >
                     {isAr ? 'مرفقات الجرد' : 'Attachments'}
                   </h3>
-                  <span className="text-[10px] text-slate-400 font-mono">{showAttachmentModal.id}</span>
+                  <CopyableCode code={showAttachmentModal.id} />
                 </div>
               </div>
               <button onClick={() => setShowAttachmentModal(null)} className="p-1 text-slate-400 hover:text-slate-700 rounded-lg">
@@ -2661,9 +2676,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   >
                     {isAr ? 'سجل التدقيق' : 'Audit Trail'}
                   </h3>
-                  <span className="text-xs font-mono text-indigo-700 font-bold">
-                    {showSessionAuditModal.id} • {showSessionAuditModal.sessionDate}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                    <CopyableCode code={showSessionAuditModal.id} className="text-indigo-700 hover:text-indigo-900" />
+                    <span className="text-[10px] text-slate-400">•</span>
+                    <span className="text-[10px] font-mono text-slate-500 tabular-nums">{showSessionAuditModal.sessionDate}</span>
+                  </div>
                 </div>
               </div>
               <button
@@ -2703,9 +2720,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       </span>
 
                       {log.details && (
-                        <div className="text-[10px] font-mono text-slate-500">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-500">
                           {log.details.item && <span>{log.details.item} • </span>}
-                          {log.details.lotNumber && <span className="font-bold text-indigo-700">Lot: {log.details.lotNumber} </span>}
+                          {log.details.lotNumber && (
+                            <CopyableCode code={log.details.lotNumber} prefix="Lot:" className="text-indigo-600/80 hover:text-indigo-800" />
+                          )}
                           {log.details.newActual !== undefined && (
                             <span>
                               [{log.details.previousActual} {isAr ? '←' : '➔'} <b className="text-emerald-700">{log.details.newActual} {log.details.unit}</b>]
@@ -2748,15 +2767,24 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   <History className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3
-                    className="font-extrabold text-sm text-slate-900"
-                    title={isAr ? 'سجل وتاريخ تعديلات اللوط' : 'Lot Count Change History'}
-                  >
-                    {isAr ? 'سجل اللوط' : 'Lot History'}
-                  </h3>
-                  <span className="text-[10px] font-mono text-indigo-700 font-bold block">
-                    {showLineHistoryModal.line.itemNameAr} • Lot: {showLineHistoryModal.line.lotNumber}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <h3
+                      className="font-extrabold text-sm text-slate-900"
+                      title={isAr ? 'سجل وتاريخ تعديلات اللوط' : 'Lot Count Change History'}
+                    >
+                      {isAr ? 'سجل اللوط' : 'Lot History'}
+                    </h3>
+                    {showLineHistoryModal.session?.id && (
+                      <CopyableCode code={showLineHistoryModal.session.id} />
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                    <span className="text-[11px] font-semibold text-slate-700">{showLineHistoryModal.line.itemNameAr}</span>
+                    {showLineHistoryModal.line.variantCode && (
+                      <CopyableCode code={showLineHistoryModal.line.variantCode} />
+                    )}
+                    <CopyableCode code={showLineHistoryModal.line.lotNumber} prefix="Lot:" className="text-indigo-600/80 hover:text-indigo-800" />
+                  </div>
                 </div>
               </div>
               <button
@@ -3070,6 +3098,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       />
                     </div>
                   </div>
+                  {(itemId || variantCode) && (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/70">
+                      {itemId && <CopyableCode code={itemId} prefix={isAr ? 'الصنف:' : 'Item:'} />}
+                      {variantCode && <CopyableCode code={variantCode} prefix={isAr ? 'التنوع:' : 'Variant:'} />}
+                    </div>
+                  )}
                 </div>
 
                 {/* 2. Lot Mode Toggle (Existing Lot vs New Lot) */}
@@ -3167,8 +3201,11 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       </select>
 
                       {selectedLotNumber && (
-                        <div className="p-2.5 bg-indigo-50/70 border border-indigo-200 rounded-xl flex items-center justify-between text-[11px] mt-2 font-mono">
-                          <span className="font-bold text-indigo-950">{isAr ? 'الرصيد الدفتري' : 'Book Balance'}</span>
+                        <div className="p-2.5 bg-indigo-50/70 border border-indigo-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-[11px] mt-2 font-mono">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-indigo-950">{isAr ? 'الرصيد الدفتري' : 'Book Balance'}</span>
+                            <CopyableCode code={selectedLotNumber} prefix="Lot:" className="text-indigo-700 hover:text-indigo-900" />
+                          </div>
                           <span className="font-extrabold text-indigo-800 bg-white px-2 py-0.5 rounded border border-indigo-200">
                             {Number(bookSmallQty).toLocaleString()} {selectedVariant.smallUnit || selectedItem?.smallUnit || 'قطعة'}
                           </span>
@@ -3180,12 +3217,15 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                     <div className="space-y-2.5">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
-                          <label
-                            className="block text-[10px] font-bold text-slate-700 mb-0.5"
-                            title={isAr ? 'رقم اللوط الجديد (تلقائي أو مخصص)' : 'New Lot # (Auto or Custom)'}
-                          >
-                            {isAr ? 'رقم اللوط *' : 'Lot # *'}
-                          </label>
+                          <div className="flex items-center justify-between mb-0.5">
+                            <label
+                              className="block text-[10px] font-bold text-slate-700"
+                              title={isAr ? 'رقم اللوط الجديد (تلقائي أو مخصص)' : 'New Lot # (Auto or Custom)'}
+                            >
+                              {isAr ? 'رقم اللوط *' : 'Lot # *'}
+                            </label>
+                            {newLotNumber?.trim() && <CopyableCode code={newLotNumber} />}
+                          </div>
                           <input
                             type="text"
                             required
@@ -3418,9 +3458,10 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                               >
                                 {isAr ? 'المورد المرتبط' : 'Linked Supplier'}
                               </span>
-                              <span className="font-bold text-slate-900 text-xs">
-                                {activeSupplierName} {activeSupplierId ? `(${activeSupplierId})` : ''}
+                              <span className="font-bold text-slate-900 text-xs block">
+                                {activeSupplierName}
                               </span>
+                              {activeSupplierId && <CopyableCode code={activeSupplierId} />}
                             </div>
                           </div>
                           {activeSupplierId && (

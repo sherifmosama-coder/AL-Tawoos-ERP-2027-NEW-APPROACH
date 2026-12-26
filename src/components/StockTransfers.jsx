@@ -55,6 +55,7 @@ import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
 import RowActionMenu from './RowActionMenu';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import { useNotification } from '../context/NotificationContext';
 import { 
   buildLiveStockMatrix, 
@@ -1396,7 +1397,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
         <table className="w-full text-start border-collapse text-xs">
           <thead>
             <tr className="bg-slate-100/80 text-slate-700 font-bold border-b border-slate-200">
-              <th className="p-3 text-start" title={isAr ? 'رقم الإذن والتاريخ' : 'TRN # & Date'}>{isAr ? 'الإذن والتاريخ' : 'TRN & Date'}</th>
+              <th className="p-3 text-start" title={isAr ? 'تاريخ التحويل ورقم الإذن' : 'Date & TRN #'}>{isAr ? 'التاريخ والإذن' : 'Date & TRN'}</th>
               <th className="p-3 text-start" title={isAr ? 'مسار التحويل (من ← إلى)' : 'Route (From → To)'}>{isAr ? 'المسار' : 'Route'}</th>
               <th className="p-3 text-start" title={isAr ? 'البنود المحولة' : 'Transferred Items'}>{isAr ? 'البنود' : 'Items'}</th>
               <th className="p-3 text-start" title={isAr ? 'المسؤول والمحرر' : 'Issued By & Handler'}>{isAr ? 'المحرر' : 'Handler'}</th>
@@ -1453,17 +1454,24 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                     className="hover:bg-slate-50/70 transition"
                   >
                     <td className="p-3 align-top">
-                      <span className="font-mono font-extrabold text-indigo-700 block text-xs">{trn.id}</span>
-                      <span className="text-[11px] text-slate-500 font-medium">{trn.transferDate}</span>
+                      <div className="font-bold text-slate-900 text-xs tabular-nums">
+                        {trn.transferDate || trn.date}
+                      </div>
+                      <div className="mt-0.5">
+                        <CopyableCode code={trn.id} />
+                      </div>
                       {trn.isCustomDate && (
                         <span className="text-[10px] font-bold bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded block mt-0.5 w-max">
                           {isAr ? 'تاريخ مخصص' : 'Custom Date'}
                         </span>
                       )}
                       {trn.productionOrderRef && (
-                        <span className="text-[10px] text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded font-mono block mt-1 w-max">
-                          {isAr ? 'تشغيل:' : 'Order:'} {trn.productionOrderRef}
-                        </span>
+                        <div className="mt-1">
+                          <CopyableCode
+                            code={trn.productionOrderRef}
+                            prefix={isAr ? 'تشغيل:' : 'Order:'}
+                          />
+                        </div>
                       )}
                     </td>
 
@@ -1503,10 +1511,8 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                             </div>
                             {l.lotNumber && (
                               <div className="flex items-center gap-1 mt-0.5">
-                                <Tag className="h-3 w-3 text-indigo-600 shrink-0" />
-                                <span className="font-mono font-bold text-[10px] text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200">
-                                  Lot: {l.lotNumber}
-                                </span>
+                                <Tag className="h-3 w-3 text-indigo-500 shrink-0" />
+                                <CopyableCode code={l.lotNumber} prefix="Lot:" />
                               </div>
                             )}
                           </div>
@@ -2048,9 +2054,10 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                                 >
                                   {isAr ? 'بيانات اللوط' : 'Lot Details'}
                                 </span>
-                                <span className="font-mono font-extrabold text-indigo-700 bg-white px-1.5 py-0.5 rounded border border-indigo-200">
-                                  {line.lotNumber}
-                                </span>
+                                <CopyableCode
+                                  code={line.lotNumber}
+                                  className="bg-white px-1.5 py-0.5 rounded border border-indigo-200 text-indigo-700 hover:text-indigo-900"
+                                />
                               </div>
                               <span
                                 className="font-mono font-bold text-slate-700"
@@ -2076,7 +2083,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                               {line.supplierBatchNo && (
                                 <div>
                                   <span className="text-slate-400 block" title={isAr ? 'تشغيلة المورد' : 'Supplier Batch'}>{isAr ? 'التشغيلة' : 'Batch'}</span>
-                                  <span className="font-mono font-semibold text-slate-800">{line.supplierBatchNo}</span>
+                                  <CopyableCode code={line.supplierBatchNo} className="text-slate-700 hover:text-slate-900" />
                                 </div>
                               )}
                               {line.expiryDate && (
@@ -2176,7 +2183,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                     ? (isAr ? 'اعتماد الإدارة' : 'Admin Approve')
                     : (isAr ? 'اعتماد التحويل' : 'Verify Transfer')}
                 </h3>
-                <span className="text-xs text-slate-500 font-mono">{verifyModalTransfer.id}</span>
+                <CopyableCode code={verifyModalTransfer.id} />
               </div>
             </div>
 
@@ -2214,14 +2221,22 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
             <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-1.5">
               {(verifyModalTransfer.lines || []).map((l, idx) => (
                 <div key={idx} className="border-b border-slate-200/60 last:border-0 pb-1">
-                  <div className="flex justify-between font-medium text-slate-800">
-                    <span className="font-bold">{l.nameAr} ({l.code || l.variantCode})</span>
-                    <span className="font-mono font-bold text-slate-900">{Number(l.qtySmallUnits).toLocaleString()} {l.smallUnit}</span>
+                  <div className="flex justify-between items-start gap-2 font-medium text-slate-800">
+                    <div className="min-w-0">
+                      <span className="font-bold block">{l.nameAr}</span>
+                      {(l.code || l.variantCode) && (
+                        <CopyableCode code={l.code || l.variantCode} />
+                      )}
+                    </div>
+                    <span className="font-mono font-bold text-slate-900 shrink-0">{Number(l.qtySmallUnits).toLocaleString()} {l.smallUnit}</span>
                   </div>
                   {l.lotNumber && (
-                    <div className="flex items-center gap-1 text-[10px] font-mono font-bold text-indigo-700 mt-0.5">
-                      <Tag className="h-3 w-3 text-indigo-600" />
-                      <span>Lot: {l.lotNumber} {l.unitPrice ? `• ${l.unitPrice} ${l.currency || 'EGP'}` : ''}</span>
+                    <div className="flex items-center gap-1.5 text-[10px] mt-0.5">
+                      <Tag className="h-3 w-3 text-indigo-500 shrink-0" />
+                      <CopyableCode code={l.lotNumber} prefix="Lot:" />
+                      {l.unitPrice ? (
+                        <span className="font-mono text-slate-500">• {l.unitPrice} {l.currency || 'EGP'}</span>
+                      ) : null}
                     </div>
                   )}
                 </div>
@@ -2265,7 +2280,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 >
                   {isAr ? 'رفض التحويل' : 'Reject Transfer'}
                 </h3>
-                <span className="text-xs text-slate-500 font-mono">{rejectModalTransfer.id}</span>
+                <CopyableCode code={rejectModalTransfer.id} />
               </div>
             </div>
 
@@ -2315,11 +2330,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2 flex-wrap">
                   <span>{isAr ? 'تفاصيل التحويل' : 'Transfer Details'}</span>
-                  <span className="font-mono text-indigo-700 font-extrabold">{viewingTransfer.id}</span>
+                  <CopyableCode code={viewingTransfer.id} className="text-[11px]" />
                 </h3>
-                <span className="text-xs text-slate-500">{viewingTransfer.transferDate}</span>
+                <span className="text-xs text-slate-500 tabular-nums">{viewingTransfer.transferDate}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <RowCommentButton
@@ -2352,7 +2367,11 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
               </div>
               <div>
                 <span className="text-slate-400 block" title={isAr ? 'أمر التشغيل / الإنتاج' : 'Production Order'}>{isAr ? 'أمر التشغيل' : 'Work Order'}</span>
-                <span className="font-mono font-bold text-slate-900">{viewingTransfer.productionOrderRef || '-'}</span>
+                {viewingTransfer.productionOrderRef ? (
+                  <CopyableCode code={viewingTransfer.productionOrderRef} />
+                ) : (
+                  <span className="font-mono text-slate-400">-</span>
+                )}
               </div>
             </div>
 
@@ -2372,7 +2391,9 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                       <td className="p-2 font-mono text-slate-400">{idx + 1}</td>
                       <td className="p-2">
                         <span className="font-bold text-slate-900 block">{l.nameAr}</span>
-                        <span className="text-[10px] text-slate-500 font-mono">{l.code}</span>
+                        {(l.code || l.variantCode) && (
+                          <CopyableCode code={l.code || l.variantCode} />
+                        )}
                       </td>
                       <td className="p-2 text-center font-mono font-bold text-slate-900">
                         {Number(l.qtySmallUnits).toLocaleString()} {l.smallUnit}
@@ -2382,7 +2403,13 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                           </span>
                         )}
                       </td>
-                      <td className="p-2 font-mono font-bold text-indigo-700">{l.lotNumber || l.batchNumber || '-'}</td>
+                      <td className="p-2">
+                        {(l.lotNumber || l.batchNumber) ? (
+                          <CopyableCode code={l.lotNumber || l.batchNumber} />
+                        ) : (
+                          <span className="font-mono text-slate-400">-</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -2407,12 +2434,12 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100">
               <h3
-                className="text-sm font-extrabold text-slate-900 flex items-center gap-2"
+                className="text-sm font-extrabold text-slate-900 flex items-center gap-2 flex-wrap"
                 title={isAr ? 'سجل التدقيق والحركات' : 'Audit Trail & History'}
               >
                 <History className="h-4 w-4 text-indigo-600" />
                 <span>{isAr ? 'سجل التدقيق' : 'Audit Trail'}</span>
-                <span className="font-mono text-indigo-700 font-extrabold">{auditData.id}</span>
+                <CopyableCode code={auditData.id} className="text-[11px]" />
               </h3>
               <button onClick={() => setAuditData(null)} className="text-slate-400 hover:text-slate-700">
                 <X className="h-4 w-4" />
@@ -2607,12 +2634,15 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   >
                     {isAr ? 'إجراء محظور' : 'Action Blocked'}
                   </h3>
-                  <span
-                    className="text-[11px] text-rose-600 font-bold"
-                    title={isAr ? 'قاعدة الأسبقية الصارمة (Strict Dependency Blocker - LIFO)' : 'Strict LIFO Cascade Policy Active'}
-                  >
-                    {isAr ? 'تسلسل LIFO الإلزامي' : 'Strict LIFO Policy'}
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className="text-[11px] text-rose-600 font-bold"
+                      title={isAr ? 'قاعدة الأسبقية الصارمة (Strict Dependency Blocker - LIFO)' : 'Strict LIFO Cascade Policy Active'}
+                    >
+                      {isAr ? 'تسلسل LIFO الإلزامي' : 'Strict LIFO Policy'}
+                    </span>
+                    <CopyableCode code={adminDependencyModal.transfer.id} />
+                  </div>
                 </div>
               </div>
               <button
@@ -2644,7 +2674,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded text-[10px] font-bold">
                     {isAr ? 'تحويل' : 'Transfer'}
                   </span>
-                  <span className="font-bold text-slate-900">{adminDependencyModal.transfer.id}</span>
+                  <CopyableCode code={adminDependencyModal.transfer.id} />
                   <span className="text-slate-500 font-sans">
                     ({getWarehouseName(adminDependencyModal.transfer.sourceWarehouse)} ➔ {getWarehouseName(adminDependencyModal.transfer.targetWarehouse)})
                   </span>
@@ -2666,8 +2696,13 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   <div key={bIdx} className="flex items-center gap-2 ps-6 rtl:pe-6 text-rose-500">
                     <CornerDownRight className="h-3.5 w-3.5" />
                     <div className="flex-1 p-2.5 bg-rose-50 rounded-xl border border-rose-200 text-rose-950 font-sans text-xs shadow-2xs">
-                      <div className="font-bold flex items-center justify-between">
-                        <span>{isAr ? b.titleAr : b.titleEn}</span>
+                      <div className="font-bold flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                          <span>{isAr ? b.titleAr : b.titleEn}</span>
+                          {(b.refId || b.orderNumber) && (
+                            <CopyableCode code={b.refId || b.orderNumber} />
+                          )}
+                        </div>
                         {b.consumedQty > 0 && (
                           <span className="font-mono text-[10px] bg-rose-200/80 px-1.5 py-0.5 rounded border border-rose-300 font-bold text-rose-900">
                             {b.consumedQty.toLocaleString()} {b.unit}
@@ -2743,12 +2778,15 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   >
                     {isAr ? 'تأكيد عكس التحويل' : 'Confirm Reversal'}
                   </h3>
-                  <span
-                    className="text-[11px] text-purple-700 font-bold"
-                    title={isAr ? 'إعادة الخامات لمخزن الصرف وخصمها من المستلم' : 'Rollback Stock to Source Warehouse'}
-                  >
-                    {isAr ? 'استرجاع للمصدر' : 'Rollback to Source'}
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className="text-[11px] text-purple-700 font-bold"
+                      title={isAr ? 'إعادة الخامات لمخزن الصرف وخصمها من المستلم' : 'Rollback Stock to Source Warehouse'}
+                    >
+                      {isAr ? 'استرجاع للمصدر' : 'Rollback to Source'}
+                    </span>
+                    <CopyableCode code={adminReversalModal.transfer.id} />
+                  </div>
                 </div>
               </div>
               <button
@@ -2764,8 +2802,8 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
             {/* Transfer Summary */}
             <div className="p-3 bg-purple-50/50 border border-purple-100 rounded-2xl text-xs space-y-1.5">
               <div className="flex justify-between items-center">
-                <span className="font-mono font-extrabold text-purple-900 text-sm">{adminReversalModal.transfer.id}</span>
-                <span className="text-slate-500 font-medium">{adminReversalModal.transfer.transferDate}</span>
+                <span className="text-slate-900 font-bold tabular-nums">{adminReversalModal.transfer.transferDate}</span>
+                <CopyableCode code={adminReversalModal.transfer.id} className="text-[11px]" />
               </div>
               <div className="flex items-center gap-2 text-slate-700 font-bold">
                 <span className="text-slate-500">{isAr ? 'من:' : 'From:'} {getWarehouseName(adminReversalModal.transfer.sourceWarehouse)}</span>
@@ -2787,12 +2825,19 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
               </div>
               <div className="max-h-36 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 text-xs">
                 {adminReversalModal.linesToRollback.map((l, lIdx) => (
-                  <div key={lIdx} className="p-2 bg-slate-50/50 flex items-center justify-between">
-                    <div>
-                      <span className="font-bold text-slate-900">{l.nameAr}</span>
-                      <span className="text-[10px] text-slate-500 font-mono ms-1.5">[{l.lotNumber}]</span>
+                  <div key={lIdx} className="p-2 bg-slate-50/50 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-bold text-slate-900 block">{l.nameAr}</span>
+                      <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                        {(l.variantCode || l.itemId) && (
+                          <CopyableCode code={l.variantCode || l.itemId} />
+                        )}
+                        {l.lotNumber && l.lotNumber !== '—' && (
+                          <CopyableCode code={l.lotNumber} prefix="Lot:" />
+                        )}
+                      </div>
                     </div>
-                    <div className="font-mono font-bold text-emerald-700">
+                    <div className="font-mono font-bold text-emerald-700 shrink-0">
                       +{l.qtySmallUnits.toLocaleString()} {l.smallUnit}
                     </div>
                   </div>

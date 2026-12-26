@@ -12,6 +12,7 @@ import {
 import { db } from '../../firebase';
 import { Download, Upload, Save, Search, PackageCheck } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import MultiplierCountInput from '../shared/MultiplierCountInput';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
@@ -315,7 +316,7 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
   if (loading) {
     return (
       <div className="py-10 flex items-center justify-center">
-        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري تحميل المنتجات التامة...' : 'Loading finished goods...'} />
+        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
       </div>
     );
   }
@@ -330,7 +331,8 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder={isAr ? 'بحث بالمنتج أو خيار التعبئة...' : 'Search product or packing option...'}
+            placeholder={isAr ? 'بحث...' : 'Search...'}
+            title={isAr ? 'بحث بالمنتج أو خيار التعبئة' : 'Search by product or packing option'}
             className="h-8 ps-8 pe-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:border-brand-600 outline-none w-56"
           />
         </div>
@@ -339,6 +341,7 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
           <button
             type="button"
             onClick={handleExportTemplate}
+            title={isAr ? 'تحميل قالب Excel للمنتج التام' : 'Download finished goods Excel template'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
@@ -351,6 +354,7 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
+                title={isAr ? 'استيراد أرصدة المنتج التام من Excel' : 'Import finished goods balances from Excel'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -361,6 +365,7 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
                 type="button"
                 disabled={saving}
                 onClick={handleSaveDraft}
+                title={isAr ? 'حفظ مسودة أرصدة المنتج التام' : 'Save finished goods opening draft'}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
               >
                 {saving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="w-3.5 h-3.5" />}
@@ -375,21 +380,49 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
       </div>
 
       {filteredOpts.length === 0 ? (
-        <div className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl">
+        <div
+          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
+          title={isAr ? 'لا توجد منتجات تامة مطابقة لمعايير البحث' : 'No finished goods match the current search'}
+        >
           <PackageCheck className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr ? 'لا توجد منتجات تامة مطابقة.' : 'No matching finished goods found.'}
+          {isAr ? 'لا توجد منتجات.' : 'No products.'}
         </div>
       ) : (
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-[11px] border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="py-2 px-3 text-start font-black min-w-[220px]">{isAr ? 'المنتج / خيار التعبئة' : 'Product / Packing Option'}</th>
+                <th
+                  className="py-2 px-3 text-start font-black min-w-[220px]"
+                  title={isAr ? 'اسم المنتج وخيار التعبئة وكود الصنف والتشغيلة' : 'Product name, packing option, SKU code, and batch'}
+                >
+                  {isAr ? 'المنتج' : 'Product'}
+                </th>
                 <th className="py-2 px-2 text-start font-black min-w-[120px]">{isAr ? 'المستودع' : 'Warehouse'}</th>
-                <th className="py-2 px-2 text-start font-black min-w-[105px]">{isAr ? 'التشغيلة' : 'Batch'}</th>
-                <th className="py-2 px-2 text-center font-black min-w-[155px]">{isAr ? 'الكمية (بالوحدة الكبرى)' : 'Qty (Large Unit)'}</th>
-                <th className="py-2 px-2 text-center font-black min-w-[100px]">{isAr ? 'تكلفة الوحدة الكبرى' : 'Cost / Large'}</th>
-                <th className="py-2 px-3 text-end font-black min-w-[115px]">{isAr ? 'القيمة (ج.م)' : 'Value (EGP)'}</th>
+                <th
+                  className="py-2 px-2 text-start font-black min-w-[105px]"
+                  title={isAr ? 'رقم التشغيلة أو اللوط' : 'Batch or lot number'}
+                >
+                  {isAr ? 'التشغيلة' : 'Batch'}
+                </th>
+                <th
+                  className="py-2 px-2 text-center font-black min-w-[155px]"
+                  title={isAr ? 'الكمية بالوحدة الكبرى (كرتونة/باليت)' : 'Quantity in large unit (carton/pallet)'}
+                >
+                  {isAr ? 'الكمية' : 'Qty'}
+                </th>
+                <th
+                  className="py-2 px-2 text-center font-black min-w-[100px]"
+                  title={isAr ? 'تكلفة الوحدة الكبرى' : 'Cost per large unit'}
+                >
+                  {isAr ? 'التكلفة' : 'Unit Cost'}
+                </th>
+                <th
+                  className="py-2 px-3 text-end font-black min-w-[115px]"
+                  title={isAr ? 'إجمالي القيمة بالجنيه المصري' : 'Total value in EGP'}
+                >
+                  {isAr ? 'القيمة' : 'Value'}
+                </th>
                 <th className="py-2 px-2 text-start font-black min-w-[130px]">{isAr ? 'ملاحظات' : 'Notes'}</th>
                 <th className="py-2 px-2 text-center w-12" />
               </tr>
@@ -423,12 +456,15 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
                       <div className="font-black text-slate-900 truncate max-w-[230px]">
                         {isAr ? opt.nameAr : opt.nameEn}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-400">
-                        <span>{opt.optionCode}</span>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <CopyableCode code={opt.optionCode} />
                         {packLabel && (
-                          <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-sans font-bold">
+                          <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-sans font-bold text-[10px]">
                             {packLabel}
                           </span>
+                        )}
+                        {String(d.batchNo || '').trim() && (
+                          <CopyableCode code={String(d.batchNo).trim()} prefix="LOT" />
                         )}
                       </div>
                     </td>
@@ -494,7 +530,7 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
                           groupLabelEn="Pallets / Groups"
                           unitLabelAr={opt.largeUnitName}
                           unitLabelEn={opt.largeUnitName}
-                          looseLabelAr="فرط إضافي"
+                          looseLabelAr="فرط"
                           looseLabelEn="Loose"
                           resultUnitLabelAr={opt.largeUnitName}
                           resultUnitLabelEn={opt.largeUnitName}
@@ -502,11 +538,14 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
                         />
                       </div>
                       {formula ? (
-                        <div className="text-[10px] font-mono text-brand-700 mt-0.5 truncate max-w-[165px]">
+                        <div className="text-[10px] font-mono text-brand-700 mt-0.5 truncate max-w-[165px]" title={formula}>
                           {formula}
                         </div>
                       ) : qtyLarge > 0 && opt.packagingRatio > 1 ? (
-                        <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                        <div
+                          className="text-[10px] font-mono text-slate-400 mt-0.5"
+                          title={isAr ? 'المكافئ بالوحدة الصغرى' : 'Equivalent in small unit'}
+                        >
                           = {roundQty(qtyLarge * opt.packagingRatio).toLocaleString()} {opt.smallUnit}
                         </div>
                       ) : null}
@@ -559,10 +598,14 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
             </tbody>
             <tfoot className="bg-slate-900 text-white text-xs font-black">
               <tr>
-                <td colSpan={5} className="py-2.5 px-3 text-start">
+                <td
+                  colSpan={5}
+                  className="py-2.5 px-3 text-start"
+                  title={isAr ? 'خيارات التعبئة المرصودة وإجمالي الوحدات الكبرى' : 'Counted packing options and total large units'}
+                >
                   {isAr
-                    ? `الخيارات المرصودة: ${summary.completedItems}/${summary.totalItems} • إجمالي الوحدات الكبرى: ${summary.totalLargeQty.toLocaleString()}`
-                    : `Counted Options: ${summary.completedItems}/${summary.totalItems} • Total Large Units: ${summary.totalLargeQty.toLocaleString()}`}
+                    ? `المرصود: ${summary.completedItems}/${summary.totalItems} • الوحدات الكبرى: ${summary.totalLargeQty.toLocaleString()}`
+                    : `Counted: ${summary.completedItems}/${summary.totalItems} • Large Units: ${summary.totalLargeQty.toLocaleString()}`}
                 </td>
                 <td className="py-2.5 px-3 text-end font-mono tabular-nums">
                   {summary.totalDebitEgp.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP

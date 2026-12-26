@@ -53,6 +53,7 @@ import {
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import { useNotification } from '../context/NotificationContext';
 
 // Lightweight Client-Side Image Compression Helper (<80KB Web-Ready Payloads)
@@ -854,7 +855,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
         <PeacockLoader
           fullScreen
           size="xl"
-          text={isAr ? 'جاري حفظ وتحديث سجل المنتج التام وتوليد أذون الرصيد الافتتاحي...' : 'Saving Product & Posting Opening Balance...'}
+          text={isAr ? 'جاري الحفظ...' : 'Saving...'}
         />
       )}
 
@@ -881,6 +882,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                     setBrandFilter('all');
                     setBonusFilter('all');
                   }}
+                  title={isAr ? 'إعادة ضبط الفلاتر' : 'Reset filters'}
                   className="px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
                 >
                   {isAr ? 'ضبط' : 'Reset'}
@@ -906,7 +908,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   title={isAr ? 'إدارة تصنيفات وخطوط إنتاج المنتجات التامة وترتيبها' : 'Manage Product Categories & Ordering'}
                 >
                   <FolderCog className="h-4 w-4 text-slate-600" />
-                  <span>{isAr ? 'إدارة التصنيفات' : 'Categories'}</span>
+                  <span>{isAr ? 'التصنيفات' : 'Categories'}</span>
                 </button>
               )}
 
@@ -914,15 +916,19 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                 <button
                   type="button"
                   onClick={handleOpenCreate}
+                  title={isAr ? 'تعريف منتج تام جديد' : 'Add new finished product'}
                   className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>{isAr ? 'تعريف منتج تام جديد' : 'Add New Product'}</span>
+                  <span>{isAr ? 'إضافة منتج' : 'Add Product'}</span>
                 </button>
               ) : (
-                <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+                <div
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium"
+                  title={isAr ? 'وضع القراءة فقط - لا تملك صلاحية الإضافة' : 'Read-only mode - no create permission'}
+                >
                   <Lock className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+                  <span>{isAr ? 'للقراءة فقط' : 'Read-Only'}</span>
                 </div>
               )}
             </div>
@@ -933,7 +939,8 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                   <input
                     type="text"
-                    placeholder={isAr ? 'بحث بالكود، الاسم، الباركود، العميل...' : 'Search code, name, barcode, client...'}
+                    placeholder={isAr ? 'بحث بالمنتج أو الباركود...' : 'Search product or barcode...'}
+                    title={isAr ? 'بحث بالكود، الاسم، الباركود، أو العميل' : 'Search by code, name, barcode, or client'}
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
@@ -944,9 +951,10 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   <select
                     value={lineFilter}
                     onChange={(e) => setLineFilter(e.target.value)}
+                    title={isAr ? 'تصفية حسب خط الإنتاج والتصنيف' : 'Filter by production line'}
                     className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 cursor-pointer"
                   >
-                    <option value="all">{isAr ? `🏭 كافة خطوط الإنتاج (${categories.length})` : `All Production Lines (${categories.length})`}</option>
+                    <option value="all">{isAr ? `كل الخطوط (${categories.length})` : `All Lines (${categories.length})`}</option>
                     {categories.map((cat) => (
                       <option key={cat.id} value={cat.key || cat.id}>
                         {isAr ? cat.nameAr : (cat.nameEn || cat.nameAr)}
@@ -959,11 +967,12 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   <select
                     value={typeFilter}
                     onChange={(e) => setTypeFilter(e.target.value)}
+                    title={isAr ? 'تصفية حسب نوع المنتج' : 'Filter by product type'}
                     className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
                   >
-                    <option value="all">{isAr ? '📦 جميع الأنواع' : 'All Types'}</option>
-                    <option value="main">{isAr ? 'منتج رئيسي دائم' : 'Main Standard'}</option>
-                    <option value="promotional_bundle">{isAr ? 'عروض ترويجية / مؤقت' : 'Promotional Bundle'}</option>
+                    <option value="all">{isAr ? 'كل الأنواع' : 'All Types'}</option>
+                    <option value="main">{isAr ? 'رئيسي' : 'Standard'}</option>
+                    <option value="promotional_bundle">{isAr ? 'عرض ترويجي' : 'Promo Bundle'}</option>
                   </select>
                 </div>
 
@@ -971,11 +980,12 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   <select
                     value={brandFilter}
                     onChange={(e) => setBrandFilter(e.target.value)}
+                    title={isAr ? 'تصفية حسب ملكية العلامة التجارية' : 'Filter by brand ownership'}
                     className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
                   >
-                    <option value="all">{isAr ? '🏷️ ملكية العلامة' : 'Brand Ownership'}</option>
-                    <option value="own_brand">{isAr ? 'علامة الشركة (الطاووس)' : 'Own Brand'}</option>
-                    <option value="private_label">{isAr ? 'تشغيل للغير (Private Label)' : 'Private Label'}</option>
+                    <option value="all">{isAr ? 'كل العلامات' : 'All Brands'}</option>
+                    <option value="own_brand">{isAr ? 'الطاووس' : 'Own Brand'}</option>
+                    <option value="private_label">{isAr ? 'تشغيل للغير' : 'Private Label'}</option>
                   </select>
                 </div>
 
@@ -983,10 +993,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   <select
                     value={bonusFilter}
                     onChange={(e) => setBonusFilter(e.target.value)}
+                    title={isAr ? 'تصفية حسب أهلية عروض البونص' : 'Filter by bonus eligibility'}
                     className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
                   >
-                    <option value="all">{isAr ? '🎁 موقف البونص' : 'Bonus Eligibility'}</option>
-                    <option value="bonus_eligible">{isAr ? 'متاح لعروض البونص' : 'Bonus Eligible'}</option>
+                    <option value="all">{isAr ? 'البونص' : 'Bonus'}</option>
+                    <option value="bonus_eligible">{isAr ? 'يقبل بونص' : 'Eligible'}</option>
                     <option value="no_bonus">{isAr ? 'بدون بونص' : 'No Bonus'}</option>
                   </select>
                 </div>
@@ -1000,24 +1011,41 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white min-h-[360px]">
         {loading ? (
           <div className="p-16 text-center">
-            <PeacockLoader size="lg" text={isAr ? 'جاري تحميل المنتجات التامة وتبويبها...' : 'Loading Finished Products...'} />
+            <PeacockLoader size="lg" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
           </div>
         ) : filteredProducts.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 text-xs">
-            {isAr ? 'لا توجد منتجات تامة مطابقة للفلاتر المحددة.' : 'No finished products match the selected criteria.'}
+          <div
+            className="p-12 text-center text-slate-400 text-xs"
+            title={isAr ? 'لا توجد منتجات تامة مطابقة للفلاتر المحددة' : 'No finished products match the selected criteria'}
+          >
+            {isAr ? 'لا توجد منتجات' : 'No products'}
           </div>
         ) : (
           <table className="w-full text-start border-collapse text-xs">
             <thead>
               <tr className="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-200">
                 <th className="p-3 text-center w-10"></th>
-                <th className="p-3 text-start">{isAr ? 'كود المنتج واسم الصنف' : 'Product Code & Name'}</th>
-                <th className="p-3 text-start">{isAr ? 'التصنيف الصناعي وخط الإنتاج' : 'Line & Ownership'}</th>
-                <th className="p-3 text-start">{isAr ? 'وحدات التعبئة والشدة' : 'Packaging & Ratio'}</th>
-                <th className="p-3 text-center">{isAr ? 'مدة الصلاحية' : 'Shelf Life'}</th>
-                <th className="p-3 text-start">{isAr ? 'خيارات وتصميمات العبوة' : 'Packaging Options'}</th>
-                <th className="p-3 text-center">{isAr ? 'الرصيد الفعلي' : 'Live Stock'}</th>
-                <th className="p-3 text-center">{isAr ? 'البونص' : 'Bonus'}</th>
+                <th className="p-3 text-start" title={isAr ? 'اسم الصنف وكود المنتج' : 'Product name and SKU code'}>
+                  {isAr ? 'المنتج' : 'Product'}
+                </th>
+                <th className="p-3 text-start" title={isAr ? 'خط الإنتاج ونوع الصنف وملكية العلامة' : 'Production line, type, and brand ownership'}>
+                  {isAr ? 'الخط والعلامة' : 'Line & Brand'}
+                </th>
+                <th className="p-3 text-start" title={isAr ? 'وحدات التعبئة ومعدل الشدة' : 'Packaging units and pack ratio'}>
+                  {isAr ? 'الوحدات' : 'Units'}
+                </th>
+                <th className="p-3 text-center" title={isAr ? 'مدة الصلاحية القياسية بالأشهر' : 'Standard shelf life in months'}>
+                  {isAr ? 'الصلاحية' : 'Shelf Life'}
+                </th>
+                <th className="p-3 text-start" title={isAr ? 'خيارات وتصميمات العبوة والباركود' : 'Packaging options and barcodes'}>
+                  {isAr ? 'التعبئة' : 'Options'}
+                </th>
+                <th className="p-3 text-center" title={isAr ? 'الرصيد المخزني الفعلي الحالي' : 'Current live physical stock'}>
+                  {isAr ? 'الرصيد' : 'Stock'}
+                </th>
+                <th className="p-3 text-center" title={isAr ? 'أهلية الصنف لعروض البونص' : 'Bonus eligibility'}>
+                  {isAr ? 'البونص' : 'Bonus'}
+                </th>
                 <th className="p-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
                 {(canEdit || canDelete) && <th className="p-3 text-center">{isAr ? 'إجراء' : 'Actions'}</th>}
               </tr>
@@ -1042,8 +1070,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                               <Layers className="h-3.5 w-3.5 text-blue-600" />
                               <span>{isAr ? cat.nameAr : (cat.nameEn || cat.nameAr)}</span>
                             </span>
-                            <span className="text-[11px] font-mono text-slate-500 font-semibold">
-                              ({catProducts.length} {isAr ? 'أصناف مسجلة' : 'Products'})
+                            <span
+                              className="text-[11px] font-mono text-slate-500 font-semibold"
+                              title={isAr ? 'عدد الأصناف المسجلة في هذا التصنيف' : 'Number of products in this category'}
+                            >
+                              ({catProducts.length})
                             </span>
                           </div>
                         </div>
@@ -1072,7 +1103,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                               )}
                             </td>
 
-                            {/* Code, Thumbnail & Names */}
+                            {/* First-Column Hierarchy: Thumbnail, Bold Name on Top, CopyableCode Below */}
                             <td className="p-3 align-top">
                               <div className="flex items-center gap-2.5">
                                 {product.imageFile ? (
@@ -1095,17 +1126,21 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                                   </div>
                                 )}
 
-                                <div>
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="font-mono text-xs font-extrabold text-blue-800 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
-                                      {product.code}
-                                    </span>
+                                <div className="min-w-0">
+                                  <span
+                                    className="font-bold text-slate-900 block leading-snug"
+                                    title={[isAr ? product.nameEn : product.nameAr, product.shortName].filter(Boolean).join(' • ') || undefined}
+                                  >
+                                    {isAr ? product.nameAr : (product.nameEn || product.nameAr)}
+                                  </span>
+                                  <div className="flex items-center gap-1.5 mt-0.5">
+                                    <CopyableCode code={product.code} />
                                     {product.shortName && (
-                                      <span className="text-[10px] text-slate-400 font-medium">({product.shortName})</span>
+                                      <span className="text-[10px] text-slate-400 font-medium truncate">
+                                        {product.shortName}
+                                      </span>
                                     )}
                                   </div>
-                                  <span className="font-bold text-slate-900 block mt-1">{product.nameAr}</span>
-                                  {product.nameEn && <span className="text-[10px] text-slate-400 block">{product.nameEn}</span>}
                                 </div>
                               </div>
                             </td>
@@ -1115,22 +1150,31 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                               <div>{getLineBadge(product.productionLine)}</div>
                               <div className="flex flex-wrap items-center gap-1 text-[10px]">
                                 {product.productType === 'promotional_bundle' ? (
-                                  <span className="px-1.5 py-0.2 bg-purple-50 text-purple-800 border border-purple-200 rounded font-bold">
-                                    {isAr ? 'عروض ترويجية' : 'Promo Bundle'}
+                                  <span
+                                    className="px-1.5 py-0.2 bg-purple-50 text-purple-800 border border-purple-200 rounded font-bold"
+                                    title={isAr ? 'عروض ترويجية / مؤقت' : 'Promotional bundle'}
+                                  >
+                                    {isAr ? 'ترويجي' : 'Promo'}
                                   </span>
                                 ) : (
                                   <span className="px-1.5 py-0.2 bg-slate-100 text-slate-600 rounded font-medium">
-                                    {isAr ? 'منتج رئيسي' : 'Standard'}
+                                    {isAr ? 'رئيسي' : 'Standard'}
                                   </span>
                                 )}
 
                                 {product.brandOwnership === 'private_label' ? (
-                                  <span className="px-1.5 py-0.2 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded font-bold" title={product.clientName}>
-                                    {isAr ? `تشغيل للغير: ${product.clientName || 'عميل'}` : `Private Label: ${product.clientName}`}
+                                  <span
+                                    className="px-1.5 py-0.2 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded font-bold"
+                                    title={isAr ? `تشغيل للغير: ${product.clientName || 'عميل'}` : `Private Label: ${product.clientName || 'Client'}`}
+                                  >
+                                    {isAr ? 'تشغيل للغير' : 'Private Label'}
                                   </span>
                                 ) : (
-                                  <span className="px-1.5 py-0.2 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded font-semibold">
-                                    {isAr ? 'علامة الطاووس' : 'Own Brand'}
+                                  <span
+                                    className="px-1.5 py-0.2 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded font-semibold"
+                                    title={isAr ? 'علامة الشركة (الطاووس)' : 'Own brand (Al-Tawoos)'}
+                                  >
+                                    {isAr ? 'الطاووس' : 'Own Brand'}
                                   </span>
                                 )}
                               </div>
@@ -1158,17 +1202,18 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                                 <button
                                   type="button"
                                   onClick={() => toggleProductExpand(product.code)}
+                                  title={isAr ? 'انقر لعرض خيارات التعبئة والباركود' : 'Click to view packaging options and barcodes'}
                                   className="inline-flex items-center gap-1 px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-bold transition cursor-pointer"
                                 >
                                   <Barcode className="h-3 w-3 text-indigo-600" />
                                   <span>
                                     {hasMultiplePackingOptions(product)
-                                      ? `${product.packagingOptions.length} ${isAr ? 'خيارات وتصميمات' : 'Options'}`
-                                      : (isAr ? 'خيار واحد (بدون تمييز)' : 'Single Option')}
+                                      ? `${product.packagingOptions.length} ${isAr ? 'خيارات' : 'Options'}`
+                                      : (isAr ? 'خيار واحد' : 'Single')}
                                   </span>
                                 </button>
                               ) : (
-                                <span className="text-slate-400 italic text-[11px]">{isAr ? 'خيار واحد افتراضي' : 'Single Option'}</span>
+                                <span className="text-slate-400 italic text-[11px]">{isAr ? 'خيار واحد' : 'Single'}</span>
                               )}
                             </td>
 
@@ -1185,13 +1230,19 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             {/* Bonus Eligibility Flag */}
                             <td className="p-3 align-top text-center">
                               {product.isBonusEligible ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300"
+                                  title={isAr ? 'يقبل عروض البونص والكميات المجانية' : 'Eligible for bonus and free quantities'}
+                                >
                                   <Gift className="h-3 w-3 text-emerald-600" />
-                                  <span>{isAr ? 'يقبل بونص' : 'Bonus OK'}</span>
+                                  <span>{isAr ? 'مؤهل' : 'Eligible'}</span>
                                 </span>
                               ) : (
-                                <span className="text-[10px] text-slate-400 italic">
-                                  {isAr ? 'بدون بونص' : 'No Bonus'}
+                                <span
+                                  className="text-[10px] text-slate-400 italic"
+                                  title={isAr ? 'غير مؤهل لعروض البونص' : 'Not eligible for bonus'}
+                                >
+                                  {isAr ? 'بدون' : 'None'}
                                 </span>
                               )}
                             </td>
@@ -1220,7 +1271,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                                     items={[
                                       {
                                         key: 'edit',
-                                        label: isAr ? 'تعديل المنتج' : 'Edit Product',
+                                        label: isAr ? 'تعديل' : 'Edit',
                                         icon: Edit3,
                                         tone: 'info',
                                         hidden: !canEdit,
@@ -1228,7 +1279,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                                       },
                                       {
                                         key: 'delete',
-                                        label: isAr ? 'حذف المنتج' : 'Delete Product',
+                                        label: isAr ? 'حذف' : 'Delete',
                                         icon: Trash2,
                                         tone: 'danger',
                                         dividerBefore: true,
@@ -1248,11 +1299,14 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                               <td colSpan={10} className="p-3 ps-12 pe-6">
                                 <div className="bg-white border border-blue-200 rounded-xl p-3 shadow-2xs space-y-2">
                                   <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                                    <span className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                                    <span
+                                      className="text-xs font-bold text-blue-950 flex items-center gap-1.5"
+                                      title={isAr ? `خيارات وتصميمات العبوة والباركود لـ (${product.nameAr})` : `Packaging options & barcodes for (${product.nameEn || product.nameAr})`}
+                                    >
                                       <Barcode className="h-4 w-4 text-blue-600" />
-                                      <span>{isAr ? `خيارات وتصميمات العبوة والباركود لـ (${product.nameAr}):` : `Packaging Options & Barcodes for (${product.nameEn || product.nameAr}):`}</span>
+                                      <span>{isAr ? 'خيارات التعبئة' : 'Packaging Options'}</span>
                                     </span>
-                                    <span className="text-[10px] font-mono text-slate-400">Master SKU: {product.code}</span>
+                                    <CopyableCode code={product.code} prefix="SKU:" />
                                   </div>
 
                                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
@@ -1279,10 +1333,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                                           <Package className="h-5 w-5" />
                                         </div>
                                       )}
-                                            <div>
-                                              <span className="font-mono font-bold text-slate-900 bg-white border border-slate-300 px-2 py-0.5 rounded text-xs">
-                                                {opt.optionCode}
-                                              </span>
+                                            <div className="min-w-0">
                                               {(() => {
                                                 const cleanOptLabel = resolveDisplayPackingOptionLabel({
                                                   product,
@@ -1292,9 +1343,17 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                                                   rawNameEn: opt.nameEn,
                                                   isAr,
                                                 });
-                                                return cleanOptLabel ? (
-                                                  <div className="font-semibold text-slate-800 text-[11px] mt-0.5">{cleanOptLabel}</div>
-                                                ) : null;
+                                                return (
+                                                  <>
+                                                    {cleanOptLabel && (
+                                                      <div className="font-bold text-slate-900 text-xs leading-snug">{cleanOptLabel}</div>
+                                                    )}
+                                                    <CopyableCode
+                                                      code={opt.optionCode}
+                                                      className={cleanOptLabel ? 'mt-0.5' : ''}
+                                                    />
+                                                  </>
+                                                );
                                               })()}
                                             </div>
                                           </div>
@@ -1313,16 +1372,43 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
                                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-slate-200 text-[11px]">
                                           <div>
-                                            <span className="text-slate-400 block text-[10px]">{isAr ? 'باركود العبوة الصغرى:' : 'Unit Barcode:'}</span>
-                                            <span className="font-mono font-bold text-indigo-700">{opt.barcodeUnit || '—'}</span>
+                                            <span
+                                              className="text-slate-400 block text-[10px]"
+                                              title={isAr ? 'باركود العبوة الصغرى (EAN-13)' : 'Small unit barcode (EAN-13)'}
+                                            >
+                                              {isAr ? 'باركود الوحدة' : 'Unit Barcode'}
+                                            </span>
+                                            {opt.barcodeUnit ? (
+                                              <CopyableCode code={opt.barcodeUnit} className="text-[11px] font-bold text-indigo-700" />
+                                            ) : (
+                                              <span className="font-mono text-slate-400">—</span>
+                                            )}
                                           </div>
                                           <div>
-                                            <span className="text-slate-400 block text-[10px]">{isAr ? 'باركود الكرتونة الكبرى:' : 'Case Barcode:'}</span>
-                                            <span className="font-mono font-bold text-slate-800">{opt.barcodeCase || '—'}</span>
+                                            <span
+                                              className="text-slate-400 block text-[10px]"
+                                              title={isAr ? 'باركود الكرتونة الكبرى (ITF-14)' : 'Case barcode (ITF-14)'}
+                                            >
+                                              {isAr ? 'باركود الكرتونة' : 'Case Barcode'}
+                                            </span>
+                                            {opt.barcodeCase ? (
+                                              <CopyableCode code={opt.barcodeCase} className="text-[11px] font-bold text-slate-800" />
+                                            ) : (
+                                              <span className="font-mono text-slate-400">—</span>
+                                            )}
                                           </div>
                                           <div>
-                                            <span className="text-slate-400 block text-[10px]">{isAr ? 'كود الفاتورة الإلكترونية (ETA):' : 'ETA Code:'}</span>
-                                            <span className="font-mono font-bold text-emerald-700">{opt.etaBarcode || '—'}</span>
+                                            <span
+                                              className="text-slate-400 block text-[10px]"
+                                              title={isAr ? 'كود الفاتورة الإلكترونية (ETA)' : 'Electronic Tax Authority code'}
+                                            >
+                                              {isAr ? 'كود ETA' : 'ETA Code'}
+                                            </span>
+                                            {opt.etaBarcode ? (
+                                              <CopyableCode code={opt.etaBarcode} className="text-[11px] font-bold text-emerald-700" />
+                                            ) : (
+                                              <span className="font-mono text-slate-400">—</span>
+                                            )}
                                           </div>
                                         </div>
                                       </div>
@@ -1380,22 +1466,25 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
               <table className="w-full text-start border-collapse">
                 <thead>
                   <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
-                    <th className="p-2.5 text-center w-16">{isAr ? 'الترتيب' : 'Order'}</th>
-                    <th className="p-2.5 text-start">{isAr ? 'اسم التصنيف (عربي)' : 'Name (Ar)'}</th>
-                    <th className="p-2.5 text-start">{isAr ? 'اسم التصنيف (إنجليزي)' : 'Name (En)'}</th>
-                    <th className="p-2.5 text-start font-mono">{isAr ? 'المعرف' : 'Key'}</th>
+                    <th className="p-2.5 text-start">{isAr ? 'التصنيف' : 'Category'}</th>
+                    <th className="p-2.5 text-start">{isAr ? 'إنجليزي' : 'Arabic'}</th>
+                    <th className="p-2.5 text-center w-16">{isAr ? 'الترتيب' : 'Sort'}</th>
                     <th className="p-2.5 text-center w-20">{isAr ? 'إجراء' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {categories.map((cat) => (
                     <tr key={cat.id} className="hover:bg-slate-50/70 transition">
+                      <td className="p-2.5">
+                        <div className="flex flex-col gap-0.5 min-w-0">
+                          <span className="font-bold text-slate-900">{isAr ? cat.nameAr : (cat.nameEn || cat.nameAr)}</span>
+                          <CopyableCode code={cat.key || cat.id} />
+                        </div>
+                      </td>
+                      <td className="p-2.5 text-slate-500">{isAr ? (cat.nameEn || '—') : (cat.nameAr || '—')}</td>
                       <td className="p-2.5 text-center font-mono font-extrabold text-blue-700 bg-blue-50/40">
                         #{cat.sortOrder || 1}
                       </td>
-                      <td className="p-2.5 font-bold text-slate-900">{cat.nameAr}</td>
-                      <td className="p-2.5 text-slate-500">{cat.nameEn || '—'}</td>
-                      <td className="p-2.5 font-mono text-[11px] text-slate-600">{cat.key || cat.id}</td>
                       <td className="p-2.5 text-center">
                         <div className="flex items-center justify-center gap-1">
                           <button
@@ -1425,26 +1514,33 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
             {/* Category Add/Edit Form */}
             <form onSubmit={handleSaveCategory} className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3 text-xs">
               <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                <span className="font-bold text-slate-800">
-                  {editingCatId 
-                    ? (isAr ? `تعديل التصنيف (${catFormData.nameAr || editingCatId})` : `Edit Category (${editingCatId})`) 
-                    : (isAr ? 'إضافة تصنيف جديد' : 'Add New Category')}
+                <span
+                  className="font-bold text-slate-800"
+                  title={editingCatId ? (isAr ? `تعديل التصنيف (${catFormData.nameAr || editingCatId})` : `Edit Category (${editingCatId})`) : (isAr ? 'إضافة تصنيف منتج تام جديد' : 'Add New Category')}
+                >
+                  {editingCatId
+                    ? (isAr ? 'تعديل تصنيف' : 'Edit Category')
+                    : (isAr ? 'إضافة تصنيف' : 'Add Category')}
                 </span>
                 {editingCatId && (
                   <button
                     type="button"
                     onClick={handleStartAddCategory}
+                    title={isAr ? 'إنشاء تصنيف جديد بدلاً من التعديل' : 'Create new category instead'}
                     className="text-xs text-blue-600 font-bold hover:underline cursor-pointer"
                   >
-                    {isAr ? '+ إنشاء تصنيف جديد بدلاً من ذلك' : '+ Create new instead'}
+                    {isAr ? '+ تصنيف جديد' : '+ New category'}
                   </button>
                 )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                 <div className="sm:col-span-3">
-                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                    {isAr ? 'الترتيب الرقمي (Sort) *' : 'Sort Order *'}
+                  <label
+                    className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                    title={isAr ? 'الترتيب الرقمي للعرض (Sort)' : 'Numeric display sort order'}
+                  >
+                    {isAr ? 'الترتيب *' : 'Sort *'}
                   </label>
                   <input
                     type="number"
@@ -1458,8 +1554,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                 </div>
 
                 <div className="sm:col-span-4">
-                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                    {isAr ? 'معرف الكود (Key / ID) *' : 'Category Key *'}
+                  <label
+                    className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                    title={isAr ? 'معرف الكود البرمجي (Key / ID)' : 'Unique category key / ID'}
+                  >
+                    {isAr ? 'الكود *' : 'Key *'}
                   </label>
                   <input
                     type="text"
@@ -1474,14 +1573,14 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
                 <div className="sm:col-span-5">
                   <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                    {isAr ? 'اسم التصنيف بالعربية *' : 'Arabic Name *'}
+                    {isAr ? 'الاسم (عربي) *' : 'Name (Ar) *'}
                   </label>
                   <input
                     type="text"
                     required
                     value={catFormData.nameAr}
                     onChange={(e) => setCatFormData({ ...catFormData, nameAr: e.target.value })}
-                    placeholder={isAr ? 'مثال: خل تفاح طبيعي' : 'e.g. Apple Vinegar'}
+                    placeholder={isAr ? 'مثال: خل تفاح' : 'e.g. Apple Vinegar'}
                     className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900"
                   />
                 </div>
@@ -1489,7 +1588,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
               <div>
                 <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                  {isAr ? 'اسم التصنيف بالإنجليزية (اختياري)' : 'English Name (Optional)'}
+                  {isAr ? 'الاسم (إنجليزي)' : 'Name (En)'}
                 </label>
                 <input
                   type="text"
@@ -1507,7 +1606,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isSavingCategory ? <PeacockLoader size="xxs" inline variant="white" /> : null}
-                  <span>{editingCatId ? (isAr ? 'حفظ تعديل التصنيف' : 'Update Category') : (isAr ? 'إضافة وحفظ التصنيف' : 'Save Category')}</span>
+                  <span>{editingCatId ? (isAr ? 'حفظ التعديل' : 'Update') : (isAr ? 'حفظ التصنيف' : 'Save')}</span>
                 </button>
               </div>
             </form>
@@ -1542,13 +1641,15 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold text-blue-800 bg-blue-50 border border-blue-200 px-3 py-1 rounded-md">
-                  {formData.code}
-                </span>
+                <CopyableCode
+                  code={formData.code}
+                  className="font-mono text-xs font-bold text-blue-800 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md hover:text-blue-900"
+                />
 
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
+                  title={isAr ? 'إغلاق' : 'Close'}
                   className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
                   <X className="h-5 w-5" />
@@ -1559,16 +1660,22 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
             <form onSubmit={handleSaveProduct} className="space-y-4 text-xs">
               {/* SECTION 1: 3-WAY CATEGORIZATION */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-                <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                <h4
+                  className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                  title={isAr ? 'التصنيف الثلاثي للصنف (خط الإنتاج، الطبيعة، العلامة)' : '3-way product classification'}
+                >
                   <Layers className="h-4 w-4 text-blue-600" />
-                  <span>{isAr ? '١- التصنيف الثلاثي للصنف (3-Way Categorization):' : '1. Product Classification:'}</span>
+                  <span>{isAr ? '١- التصنيف' : '1. Classification'}</span>
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {/* Dynamic Category Selector */}
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'خط الإنتاج والتصنيف الصناعي *' : 'Production Line *'}
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'خط الإنتاج والتصنيف الصناعي' : 'Production line and industrial category'}
+                    >
+                      {isAr ? 'خط الإنتاج *' : 'Line *'}
                     </label>
                     <select
                       value={formData.productionLine}
@@ -1585,31 +1692,37 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
                   {/* 2. Product Type */}
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'طبيعة المنتج *' : 'Product Type *'}
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'طبيعة المنتج (رئيسي أو عرض ترويجي)' : 'Product type (standard or promotional)'}
+                    >
+                      {isAr ? 'النوع *' : 'Type *'}
                     </label>
                     <select
                       value={formData.productType}
                       onChange={(e) => setFormData({ ...formData, productType: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-xl bg-white font-bold text-slate-800 focus:ring-2 focus:ring-blue-500"
                     >
-                      <option value="main">{isAr ? 'منتج رئيسي دائم (Main / Standard)' : 'Main Standard'}</option>
-                      <option value="promotional_bundle">{isAr ? 'منتج مؤقت / عروض ترويجية (Promo Bundle)' : 'Promotional Bundle'}</option>
+                      <option value="main">{isAr ? 'رئيسي' : 'Standard'}</option>
+                      <option value="promotional_bundle">{isAr ? 'عرض ترويجي' : 'Promo Bundle'}</option>
                     </select>
                   </div>
 
                   {/* 3. Brand Ownership */}
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'ملكية العلامة التجارية *' : 'Brand Ownership *'}
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'ملكية العلامة التجارية' : 'Brand ownership'}
+                    >
+                      {isAr ? 'العلامة *' : 'Brand *'}
                     </label>
                     <select
                       value={formData.brandOwnership}
                       onChange={(e) => setFormData({ ...formData, brandOwnership: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-xl bg-white font-bold text-slate-800 focus:ring-2 focus:ring-blue-500"
                     >
-                      <option value="own_brand">{isAr ? 'علامة الشركة (الطاووس)' : 'Own Brand (Al-Tawoos)'}</option>
-                      <option value="private_label">{isAr ? 'تشغيل للغير / علامة خاصة (Private Label)' : 'Private Label'}</option>
+                      <option value="own_brand">{isAr ? 'الطاووس' : 'Own Brand'}</option>
+                      <option value="private_label">{isAr ? 'تشغيل للغير' : 'Private Label'}</option>
                     </select>
                   </div>
                 </div>
@@ -1617,20 +1730,24 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                 {formData.brandOwnership === 'private_label' && (
                   <div className="pt-2 border-t border-slate-200 space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <label className="block font-bold text-indigo-950">
-                        {isAr
-                          ? 'العملاء المعتمدون لتوريد هذا الصنف (بحد أقصى عميلين رئيسيين) *'
-                          : 'Assigned Main Clients for Private Label (Max 2 Clients) *'}
+                      <label
+                        className="block font-bold text-indigo-950"
+                        title={isAr ? 'العملاء المعتمدون لتوريد هذا الصنف (بحد أقصى عميلين رئيسيين)' : 'Assigned main clients for private label (max 2)'}
+                      >
+                        {isAr ? 'عملاء العلامة الخاصة *' : 'Private Label Clients *'}
                       </label>
-                      <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
-                        {isAr ? 'عملاء رئيسيون فقط (وليس فروع)' : 'Main Clients Only'}
+                      <span
+                        className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200"
+                        title={isAr ? 'عملاء رئيسيون فقط (وليس فروع)' : 'Main clients only, not branches'}
+                      >
+                        {isAr ? 'رئيسيون فقط' : 'Main Only'}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'العميل الرئيسي الأول (إلزامي) *' : 'Primary Client (Required) *'}
+                          {isAr ? 'العميل الأول *' : 'Primary Client *'}
                         </label>
                         <SearchableSelect
                           options={privateLabelClientOptions}
@@ -1649,7 +1766,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                               clientName: names.join(' ، ')
                             });
                           }}
-                          placeholder={isAr ? 'اختر العميل الأول...' : 'Select Primary Client...'}
+                          placeholder={isAr ? 'اختر العميل الأول...' : 'Select client...'}
                           searchPlaceholder={isAr ? 'ابحث باسم العميل...' : 'Search client...'}
                           isAr={isAr}
                         />
@@ -1657,7 +1774,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
                       <div>
                         <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'العميل الرئيسي الثاني (اختياري)' : 'Secondary Client (Optional)'}
+                          {isAr ? 'العميل الثاني' : 'Secondary Client'}
                         </label>
                         <SearchableSelect
                           options={privateLabelClientOptions.filter(
@@ -1678,7 +1795,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                               clientName: names.join(' ، ')
                             });
                           }}
-                          placeholder={isAr ? 'اختر العميل الثاني (إن وجد)...' : 'Select Secondary Client (Optional)...'}
+                          placeholder={isAr ? 'اختر العميل الثاني...' : 'Select optional client...'}
                           searchPlaceholder={isAr ? 'ابحث باسم العميل...' : 'Search client...'}
                           isAr={isAr}
                         />
@@ -1690,18 +1807,21 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
               {/* SECTION 2: PRODUCT IDENTITY, SHELF LIFE & PACKAGING UNITS */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-                <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                <h4
+                  className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                  title={isAr ? 'بيانات التسمية والصلاحية ووحدات القياس' : 'Nomenclature, shelf life, and packaging units'}
+                >
                   <Package className="h-4 w-4 text-blue-600" />
-                  <span>{isAr ? '٢- بيانات التسمية، الصلاحية، ووحدات القياس:' : '2. Nomenclature, Shelf Life & Packaging:'}</span>
+                  <span>{isAr ? '٢- الهوية والوحدات' : '2. Identity & Units'}</span>
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'اسم المنتج التام (عربي) *' : 'Arabic Name *'}</label>
+                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم (عربي) *' : 'Name (Ar) *'}</label>
                     <input
                       type="text"
                       required
-                      placeholder={isAr ? 'مثال: خل أبيض 1 لتر اقتصادي' : 'e.g. White Vinegar 1L'}
+                      placeholder={isAr ? 'مثال: خل أبيض 1 لتر' : 'e.g. White Vinegar 1L'}
                       value={formData.nameAr}
                       onChange={(e) => setFormData({ ...formData, nameAr: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-xl bg-white font-semibold text-slate-900"
@@ -1709,10 +1829,10 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'اسم المنتج (إنجليزي)' : 'English Name'}</label>
+                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم (إنجليزي)' : 'Name (En)'}</label>
                     <input
                       type="text"
-                      placeholder="e.g. White Vinegar 1L - Eco"
+                      placeholder="e.g. White Vinegar 1L"
                       value={formData.nameEn}
                       onChange={(e) => setFormData({ ...formData, nameEn: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-xl bg-white font-medium"
@@ -1720,7 +1840,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم المختصر (Short Name)' : 'Short Convention'}</label>
+                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم المختصر' : 'Short Name'}</label>
                     <input
                       type="text"
                       placeholder={isAr ? 'مثال: خل 1ل O' : 'e.g. Vinegar 1L O'}
@@ -1733,9 +1853,12 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-200">
                   <div>
-                    <label className="block font-bold text-indigo-950 mb-1 flex items-center gap-1">
+                    <label
+                      className="block font-bold text-indigo-950 mb-1 flex items-center gap-1"
+                      title={isAr ? 'مدة الصلاحية القياسية بالأشهر' : 'Standard shelf life in months'}
+                    >
                       <Clock className="h-3 w-3 text-indigo-600" />
-                      <span>{isAr ? 'مدة الصلاحية القياسية *' : 'Standard Shelf Life *'}</span>
+                      <span>{isAr ? 'الصلاحية *' : 'Shelf Life *'}</span>
                     </label>
                     <select
                       value={formData.shelfLifeMonths}
@@ -1754,18 +1877,23 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                     >
                       {Array.from({ length: 36 }, (_, i) => i + 1).map((m) => (
                         <option key={m} value={m}>
-                          {m} {isAr ? (m === 1 ? 'شهر واحد' : m === 2 ? 'شهران' : m <= 10 ? 'أشهر' : 'شهراً') : 'Month(s)'}
+                          {m} {isAr ? (m === 1 ? 'شهر' : m <= 10 ? 'أشهر' : 'شهر') : 'mo'}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الوحدة الصغرى (المعاملات والتعبئة) *' : 'Small Unit *'}</label>
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'الوحدة الصغرى للمعاملات والتعبئة' : 'Base small unit for transactions and packing'}
+                    >
+                      {isAr ? 'الوحدة الصغرى *' : 'Small Unit *'}
+                    </label>
                     <input
                       type="text"
                       required
-                      placeholder={isAr ? 'زجاجة / عبوة / برطمان' : 'Bottle / Jar'}
+                      placeholder={isAr ? 'زجاجة / عبوة' : 'Bottle / Jar'}
                       value={formData.smallUnit}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -1780,7 +1908,12 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الوحدة الكبرى (الشحن والتوزيع) *' : 'Large Unit *'}</label>
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'الوحدة الكبرى للشحن والتوزيع' : 'Large unit for shipping and distribution'}
+                    >
+                      {isAr ? 'الوحدة الكبرى *' : 'Large Unit *'}
+                    </label>
                     <input
                       type="text"
                       required
@@ -1792,7 +1925,12 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   </div>
 
                   <div>
-                    <label className="block font-extrabold text-blue-950 mb-1">{isAr ? 'معدل الشدة الافتراضي *' : 'Pack Ratio *'}</label>
+                    <label
+                      className="block font-extrabold text-blue-950 mb-1"
+                      title={isAr ? 'معدل الشدة الافتراضي (عدد الصغرى داخل الكبرى)' : 'Default pack ratio (small units per large unit)'}
+                    >
+                      {isAr ? 'الشدة *' : 'Pack Ratio *'}
+                    </label>
                     <input
                       type="number"
                       placeholder="0"
@@ -1861,11 +1999,14 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                       </div>
                     )}
                     <div>
-                      <span className="font-bold text-slate-800 block text-xs">
-                        {isAr ? 'الصورة الرئيسية للمنتج التام (اختياري):' : 'Master Product Image (Optional):'}
+                      <span
+                        className="font-bold text-slate-800 block text-xs"
+                        title={isAr ? 'الصورة الرئيسية للمنتج التام (اختياري)' : 'Master product image (optional)'}
+                      >
+                        {isAr ? 'صورة المنتج' : 'Product Image'}
                       </span>
                       <span className="text-[10px] text-slate-400">
-                        {formData.imageFile ? (isAr ? 'تم إرفاق الصورة' : 'Image Attached') : (isAr ? 'JPG / PNG' : 'JPG / PNG')}
+                        {formData.imageFile ? (isAr ? 'مرفقة' : 'Attached') : 'JPG / PNG'}
                       </span>
                     </div>
                   </div>
@@ -1877,12 +2018,12 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                         onClick={() => setFormData({ ...formData, imageFile: '' })}
                         className="px-3 py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-semibold transition cursor-pointer"
                       >
-                        {isAr ? 'إزالة الصورة' : 'Remove'}
+                        {isAr ? 'إزالة' : 'Remove'}
                       </button>
                     ) : (
                       <label className="px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs">
                         <UploadCloud className="h-3.5 w-3.5" />
-                        <span>{isAr ? 'رفع صورة المنتج' : 'Upload Image'}</span>
+                        <span>{isAr ? 'رفع صورة' : 'Upload'}</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -1907,14 +2048,20 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
               {/* SECTION 3: TAXATION & BONUS PARAMETERS */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <h4
+                    className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                    title={isAr ? 'الضريبة وموقف البونص وحالة الصنف' : 'Tax, bonus eligibility, and active status'}
+                  >
                     <Receipt className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? '٣- الضريبة وموقف البونص وحالة الصنف:' : '3. Tax, Bonus & Active Status:'}</span>
+                    <span>{isAr ? '٣- الضريبة والحالة' : '3. Tax & Status'}</span>
                   </h4>
 
-                  <label className="flex items-center gap-2 text-xs font-bold text-emerald-950 bg-emerald-50 px-3 py-1 rounded-xl border border-emerald-200 cursor-pointer">
+                  <label
+                    className="flex items-center gap-2 text-xs font-bold text-emerald-950 bg-emerald-50 px-3 py-1 rounded-xl border border-emerald-200 cursor-pointer"
+                    title={isAr ? 'يقبل بونص وكميات مجانية' : 'Eligible for bonus and free quantities'}
+                  >
                     <Gift className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? 'يقبل بونص وكميات مجانية' : 'Bonus Eligible'}</span>
+                    <span>{isAr ? 'يقبل بونص' : 'Bonus Eligible'}</span>
                     <input
                       type="checkbox"
                       checked={formData.isBonusEligible}
@@ -1926,19 +2073,29 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'فئة ضريبة القيمة المضافة *' : 'VAT Rate *'}</label>
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'فئة ضريبة القيمة المضافة' : 'VAT rate'}
+                    >
+                      {isAr ? 'الضريبة *' : 'VAT *'}
+                    </label>
                     <select
                       value={formData.vatRate}
                       onChange={(e) => setFormData({ ...formData, vatRate: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-xl bg-white font-bold"
                     >
-                      <option value="14%">14% (خاضع للضريبة)</option>
-                      <option value="0%">0% (معفى من الضريبة)</option>
+                      <option value="14%">{isAr ? '14% خاضع' : '14% Taxable'}</option>
+                      <option value="0%">{isAr ? '0% معفى' : '0% Exempt'}</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'حد الأمان وإعادة التصنيع (عبوات)' : 'Safety Stock Level'}</label>
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'حد الأمان وإعادة التصنيع بالعبوات' : 'Safety stock / reorder level in units'}
+                    >
+                      {isAr ? 'حد الأمان' : 'Safety Stock'}
+                    </label>
                     <input
                       type="number"
                       min="0"
@@ -1950,18 +2107,24 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'حالة تفعيل الصنف *' : 'Product Status *'}</label>
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'حالة تفعيل الصنف (التعطيل يشترط رصيد صفر)' : 'Product status (deactivation requires stock = 0)'}
+                    >
+                      {isAr ? 'الحالة *' : 'Status *'}
+                    </label>
                     <select
                       value={formData.status}
                       onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                      title={isAr ? 'التعطيل يشترط رصيد مخزني صفري' : 'Deactivation requires zero stock balance'}
                       className={`w-full p-2 border rounded-xl font-bold ${
                         formData.status === 'active'
                           ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
                           : 'bg-slate-100 border-slate-300 text-slate-700'
                       }`}
                     >
-                      <option value="active">{isAr ? '🟢 نشط ومتاح للإنتاج والمبيعات' : 'Active'}</option>
-                      <option value="inactive">{isAr ? '🔴 معطل وموقوف (يشترط رصيد صفر)' : 'Inactive (Requires Stock = 0)'}</option>
+                      <option value="active">{isAr ? 'نشط' : 'Active'}</option>
+                      <option value="inactive">{isAr ? 'معطل' : 'Inactive'}</option>
                     </select>
                   </div>
                 </div>
@@ -1980,17 +2143,18 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                       }
                     >
                       <Barcode className="h-4 w-4 text-indigo-600" />
-                      <span>{isAr ? '٤- خيارات التعبئة والباركود والأرصدة:' : '4. Packaging, Barcodes & Opening:'}</span>
+                      <span>{isAr ? '٤- التعبئة والباركود' : '4. Packaging & Barcodes'}</span>
                     </h4>
                   </div>
 
                   <button
                     type="button"
                     onClick={handleAddPackagingOption}
+                    title={isAr ? 'إضافة تصميم أو خيار تعبئة جديد' : 'Add new packaging option or artwork'}
                     className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-300 rounded-xl font-bold transition flex items-center gap-1 cursor-pointer"
                   >
                     <PlusCircle className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'إضافة تصميم / خيار تعبئة' : 'Add Option'}</span>
+                    <span>{isAr ? 'إضافة خيار' : 'Add Option'}</span>
                   </button>
                 </div>
 
@@ -2002,12 +2166,16 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                       <div key={optIdx} className="p-4 bg-white rounded-2xl border border-slate-200 space-y-3 shadow-2xs">
                         <div className="flex justify-between items-center border-b border-slate-100 pb-1.5">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-lg">
-                              {formData.code || 'FG'}-{opt.suffix || String.fromCharCode(65 + optIdx)}
-                            </span>
+                            <CopyableCode
+                              code={`${formData.code || 'FG'}-${opt.suffix || String.fromCharCode(65 + optIdx)}`}
+                              className="font-mono text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-lg hover:text-indigo-900"
+                            />
                             {isOptionA && (
-                              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                {isAr ? 'العبوة الأساسية (Option A)' : 'Primary Option (A)'}
+                              <span
+                                className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200"
+                                title={isAr ? 'العبوة الأساسية (Option A)' : 'Primary packaging option (A)'}
+                              >
+                                {isAr ? 'أساسي (A)' : 'Primary (A)'}
                               </span>
                             )}
                           </div>
@@ -2027,18 +2195,23 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                         {/* Top row: Name, Unit Barcode, Case Barcode */}
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                           <div className="sm:col-span-4">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                              {isAr
-                                ? `اسم التصميم / الخيار${formData.packagingOptions.length > 1 ? ': *' : ' (يُتجاهل للخيار الواحد):'}`
-                                : `Artwork Name${formData.packagingOptions.length > 1 ? ': *' : ' (Ignored if single option):'}`}
+                            <label
+                              className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                              title={
+                                isAr
+                                  ? 'اسم التصميم / الخيار (يُتجاهل للخيار الواحد)'
+                                  : 'Artwork / option name (ignored for single option)'
+                              }
+                            >
+                              {isAr ? `اسم الخيار${formData.packagingOptions.length > 1 ? ' *' : ''}` : `Option Name${formData.packagingOptions.length > 1 ? ' *' : ''}`}
                             </label>
                             <input
                               type="text"
                               required={formData.packagingOptions.length > 1}
                               placeholder={
                                 formData.packagingOptions.length > 1
-                                  ? (isAr ? 'مثال: تصميم استيكر 2026' : 'e.g. New Label 2026')
-                                  : (isAr ? 'غير مطلوب مع خيار واحد' : 'Optional for single option')
+                                  ? (isAr ? 'مثال: تصميم 2026' : 'e.g. Label 2026')
+                                  : (isAr ? 'اختياري' : 'Optional')
                               }
                               value={opt.nameAr}
                               onChange={(e) => handlePackagingOptionChange(optIdx, 'nameAr', e.target.value)}
@@ -2047,10 +2220,17 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                           </div>
 
                           <div className="sm:col-span-4">
-                            <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                            <label
+                              className="block text-[10px] font-bold text-slate-700 mb-0.5"
+                              title={
+                                isOptionA
+                                  ? (isAr ? 'باركود العبوة الصغرى EAN-13 (إلزامي)' : 'Small unit barcode EAN-13 (mandatory)')
+                                  : (isAr ? 'باركود العبوة الصغرى (متوارث من الخيار الأساسي)' : 'Small unit barcode (inherited)')
+                              }
+                            >
                               {isOptionA
-                                ? (isAr ? 'باركود العبوة الصغرى EAN-13 (إلزامي) *:' : 'Small Unit Barcode (Mandatory) *:')
-                                : (isAr ? 'باركود العبوة الصغرى (متوارث):' : 'Small Unit Barcode (Inherited):')}
+                                ? (isAr ? 'باركود الوحدة *' : 'Unit Barcode *')
+                                : (isAr ? 'باركود الوحدة' : 'Unit Barcode')}
                             </label>
                             <input
                               type="text"
@@ -2067,7 +2247,12 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                           </div>
 
                           <div className="sm:col-span-4">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'باركود الكرتونة الكبرى ITF-14:' : 'Case Barcode (ITF-14):'}</label>
+                            <label
+                              className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                              title={isAr ? 'باركود الكرتونة الكبرى ITF-14' : 'Case barcode (ITF-14)'}
+                            >
+                              {isAr ? 'باركود الكرتونة' : 'Case Barcode'}
+                            </label>
                             <input
                               type="text"
                               placeholder="16224001234564"
@@ -2081,8 +2266,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                         {/* Middle row: ETA Code, Weight (KG), Packaging Ratio */}
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end pt-1 border-t border-slate-100">
                           <div className="sm:col-span-5">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                              {isAr ? 'كود الفاتورة الإلكترونية (ETA Barcode Override):' : 'ETA Barcode Override:'}
+                            <label
+                              className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                              title={isAr ? 'كود الفاتورة الإلكترونية (ETA Barcode Override)' : 'ETA barcode override'}
+                            >
+                              {isAr ? 'كود ETA' : 'ETA Code'}
                             </label>
                             <input
                               type="text"
@@ -2094,8 +2282,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                           </div>
 
                           <div className="sm:col-span-4">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                              {isAr ? 'وزن الوحدة الكبرى الإجمالي (كجم / كرتونة):' : 'Large Unit Gross Weight (KG):'}
+                            <label
+                              className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                              title={isAr ? 'وزن الوحدة الكبرى الإجمالي (كجم / كرتونة)' : 'Large unit gross weight (KG)'}
+                            >
+                              {isAr ? 'وزن الكرتونة (كجم)' : 'Case Weight (kg)'}
                             </label>
                             <input
                               type="number"
@@ -2109,7 +2300,12 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                           </div>
 
                           <div className="sm:col-span-3">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'الشدة المخصصة:' : 'Option Pack Ratio:'}</label>
+                            <label
+                              className="block text-[10px] font-bold text-slate-600 mb-0.5"
+                              title={isAr ? 'معدل الشدة المخصص لهذا الخيار' : 'Custom pack ratio for this option'}
+                            >
+                              {isAr ? 'الشدة' : 'Pack Ratio'}
+                            </label>
                             <input
                               type="number"
                               placeholder="0"
@@ -2124,19 +2320,28 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                         {/* OPENING STOCK (OB) CAPTURE CARD PER OPTION */}
                         <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-2 text-xs">
                           <div className="flex items-center justify-between border-b border-emerald-200/60 pb-1">
-                            <span className="font-extrabold text-emerald-950 flex items-center gap-1.5">
+                            <span
+                              className="font-extrabold text-emerald-950 flex items-center gap-1.5"
+                              title={isAr ? 'تسجيل رصيد افتتاحي أولي (اختياري)' : 'Initial opening stock (optional)'}
+                            >
                               <Boxes className="h-3.5 w-3.5 text-emerald-700" />
-                              <span>{isAr ? 'تسجيل رصيد افتتاحي أولي (Opening Stock - اختياري):' : 'Initial Opening Stock (Optional):'}</span>
+                              <span>{isAr ? 'رصيد افتتاحي' : 'Opening Stock'}</span>
                             </span>
-                            <span className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.2 rounded border border-emerald-200 font-mono">
-                              OB FG Auto-Ingest
+                            <span
+                              className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.2 rounded border border-emerald-200 font-mono"
+                              title={isAr ? 'يُرحّل تلقائياً كرصيد افتتاحي (OB FG Auto-Ingest)' : 'OB FG Auto-Ingest'}
+                            >
+                              {isAr ? 'ترحيل تلقائي' : 'Auto-Ingest'}
                             </span>
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                                {isAr ? 'مستودع الاستلام:' : 'Target Warehouse:'}
+                              <label
+                                className="block text-[10px] font-bold text-slate-700 mb-0.5"
+                                title={isAr ? 'مستودع الاستلام للرصيد الافتتاحي' : 'Target warehouse for opening stock'}
+                              >
+                                {isAr ? 'المستودع' : 'Warehouse'}
                               </label>
                               <select
                                 value={opt.openingWarehouse || ''}
@@ -2152,8 +2357,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             </div>
 
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                                {isAr ? `الكمية بالوحدة الصغرى (${formData.smallUnit}):` : `Qty (${formData.smallUnit}):`}
+                              <label
+                                className="block text-[10px] font-bold text-slate-700 mb-0.5"
+                                title={isAr ? `الكمية بالوحدة الصغرى (${formData.smallUnit})` : `Quantity in small unit (${formData.smallUnit})`}
+                              >
+                                {isAr ? `كمية (${formData.smallUnit})` : `Qty (${formData.smallUnit})`}
                               </label>
                               <input
                                 type="number"
@@ -2175,8 +2383,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             </div>
 
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                                {isAr ? `الكمية بالوحدة الكبرى (${formData.largeUnitName}):` : `Large Qty:`}
+                              <label
+                                className="block text-[10px] font-bold text-slate-700 mb-0.5"
+                                title={isAr ? `الكمية بالوحدة الكبرى (${formData.largeUnitName})` : `Quantity in large unit (${formData.largeUnitName})`}
+                              >
+                                {isAr ? `كمية (${formData.largeUnitName})` : `Qty (${formData.largeUnitName})`}
                               </label>
                               <input
                                 type="number"
@@ -2202,8 +2413,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                           {/* Batch, Opening Cost & Auto-Populated Expiry Date */}
                           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1 border-t border-emerald-100">
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                {isAr ? `تكلفة ${formData.largeUnitName} الافتتاحية (ج.م):` : `Opening Cost / ${formData.largeUnitName || 'Case'} (EGP):`}
+                              <label
+                                className="block text-[10px] font-bold text-slate-500 mb-0.5"
+                                title={isAr ? `تكلفة ${formData.largeUnitName} الافتتاحية (ج.م)` : `Opening cost per ${formData.largeUnitName || 'Case'} (EGP)`}
+                              >
+                                {isAr ? 'التكلفة (ج.م)' : 'Cost (EGP)'}
                               </label>
                               <input
                                 type="number"
@@ -2225,8 +2439,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             </div>
 
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                {isAr ? 'رقم التشغيلة / اللوط (اختياري):' : 'Batch / Lot # (Optional):'}
+                              <label
+                                className="block text-[10px] font-bold text-slate-500 mb-0.5"
+                                title={isAr ? 'رقم التشغيلة أو اللوط (اختياري)' : 'Batch or lot number (optional)'}
+                              >
+                                {isAr ? 'رقم اللوط' : 'Batch #'}
                               </label>
                               <input
                                 type="text"
@@ -2238,8 +2455,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             </div>
 
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                {isAr ? 'تاريخ الإنتاج:' : 'Production Date:'}
+                              <label
+                                className="block text-[10px] font-bold text-slate-500 mb-0.5"
+                                title={isAr ? 'تاريخ الإنتاج' : 'Production date'}
+                              >
+                                {isAr ? 'الإنتاج' : 'Prod Date'}
                               </label>
                               <input
                                 type="date"
@@ -2250,8 +2470,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             </div>
 
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5 flex items-center justify-between">
-                                <span>{isAr ? 'تاريخ الصلاحية (تلقائي):' : 'Expiry Date (Auto):'}</span>
+                              <label
+                                className="block text-[10px] font-bold text-slate-500 mb-0.5 flex items-center justify-between"
+                                title={isAr ? 'تاريخ الصلاحية (يُحسب تلقائياً من مدة الصلاحية)' : 'Expiry date (auto-calculated)'}
+                              >
+                                <span>{isAr ? 'الصلاحية' : 'Expiry'}</span>
                                 {opt.openingExpDate && (
                                   <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1 rounded">
                                     +{formData.shelfLifeMonths}m
@@ -2290,8 +2513,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                                 <ImageIcon className="h-4 w-4" />
                               </div>
                             )}
-                            <span className="text-[11px] font-semibold text-slate-700">
-                              {isAr ? 'صورة التصميم / الاستيكر لهذا الخيار (اختياري):' : 'Variant Image / Artwork (Optional):'}
+                            <span
+                              className="text-[11px] font-semibold text-slate-700"
+                              title={isAr ? 'صورة التصميم أو الاستيكر لهذا الخيار (اختياري)' : 'Variant image or artwork (optional)'}
+                            >
+                              {isAr ? 'صورة الخيار' : 'Variant Image'}
                             </span>
                           </div>
 
@@ -2346,7 +2572,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>{editingProductCode ? (isAr ? 'حفظ التعديلات' : 'Update Product') : (isAr ? 'حفظ وتكويد المنتج' : 'Save Product')}</span>
+                  <span>{editingProductCode ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'حفظ المنتج' : 'Save Product')}</span>
                 </button>
               </div>
             </form>

@@ -1104,7 +1104,7 @@ export default function NotificationControlCenter({ currentUser }) {
                     const hasDevice = Boolean(u.onesignalSubscriptionId);
                     return (
                       <option key={u.id} value={u.id}>
-                        {isAr ? (u.nameAr || u.name || u.id) : (u.name || u.id)} ({u.role || 'user'}) — {hasDevice ? `📱 ${u.deviceType || 'Device'} (Ready ✓)` : '⚪ No Device Registered'}
+                        {isAr ? (u.nameAr || u.name || u.id) : (u.name || u.id)} ({u.role || 'user'}) — {hasDevice ? `${u.deviceType || 'Device'} (Ready)` : 'No Device Registered'}
                       </option>
                     );
                   })}

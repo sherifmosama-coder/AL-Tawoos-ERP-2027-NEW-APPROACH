@@ -12,6 +12,7 @@ import {
 import { db } from '../../firebase';
 import { Plus, Trash2, Download, Upload, Save, Receipt } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
 import {
@@ -283,18 +284,20 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
               <button
                 type="button"
                 onClick={() => addRow('in')}
+                title={isAr ? 'إضافة شيك قبض من عميل (GL 1020302)' : 'Add client receivable PDC (GL 1020302)'}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-black transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{isAr ? 'شيك عميل (قبض 1020302)' : 'Client PDC (1020302)'}</span>
+                <span>{isAr ? 'شيك عميل' : 'Client PDC'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => addRow('out')}
+                title={isAr ? 'إضافة شيك دفع لمورد (GL 2020103)' : 'Add supplier payable PDC (GL 2020103)'}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-black transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{isAr ? 'شيك مورد (دفع 2020103)' : 'Supplier PDC (2020103)'}</span>
+                <span>{isAr ? 'شيك مورد' : 'Supplier PDC'}</span>
               </button>
             </>
           )}
@@ -304,6 +307,7 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
           <button
             type="button"
             onClick={handleExportTemplate}
+            title={isAr ? 'تحميل قالب Excel للشيكات' : 'Download cheques Excel template'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
@@ -316,6 +320,7 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
+                title={isAr ? 'استيراد الشيكات الآجلة من Excel' : 'Import post-dated cheques from Excel'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -326,6 +331,7 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
                 type="button"
                 disabled={saving}
                 onClick={handleSaveDraft}
+                title={isAr ? 'حفظ مسودة الشيكات الآجلة' : 'Save opening cheques draft'}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
               >
                 {saving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="w-3.5 h-3.5" />}
@@ -338,23 +344,38 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
 
       {/* Cheques Table */}
       {rows.length === 0 ? (
-        <div className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl">
+        <div
+          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
+          title={
+            isAr
+              ? 'لا توجد شيكات آجلة مسجلة — أضف شيك عميل أو مورد أو استورد من قالب Excel.'
+              : 'No pre-ERP post-dated cheques yet — add one above or import Excel.'
+          }
+        >
           <Receipt className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr
-            ? 'لا توجد شيكات آجلة مسجلة — أضف شيك عميل أو مورد أو استورد من قالب Excel.'
-            : 'No pre-ERP post-dated cheques yet — add one above or import Excel.'}
+          {isAr ? 'لا توجد شيكات' : 'No Cheques'}
         </div>
       ) : (
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-[11px] border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="py-2 px-2 text-center font-black w-24">{isAr ? 'النوع' : 'Type'}</th>
+                <th className="py-2 px-2 text-center font-black w-28">{isAr ? 'النوع' : 'Type'}</th>
                 <th className="py-2 px-2 text-start font-black min-w-[115px]">{isAr ? 'رقم الشيك' : 'Cheque #'}</th>
-                <th className="py-2 px-2 text-start font-black min-w-[155px]">{isAr ? 'البنك' : 'Bank Account'}</th>
-                <th className="py-2 px-2 text-start font-black min-w-[165px]">{isAr ? 'الطرف (عميل/مورد)' : 'Party'}</th>
+                <th className="py-2 px-2 text-start font-black min-w-[155px]">{isAr ? 'البنك' : 'Bank'}</th>
+                <th
+                  className="py-2 px-2 text-start font-black min-w-[165px]"
+                  title={isAr ? 'عميل أو مورد' : 'Client or supplier'}
+                >
+                  {isAr ? 'الطرف' : 'Party'}
+                </th>
                 <th className="py-2 px-2 text-center font-black min-w-[125px]">{isAr ? 'تاريخ الإصدار' : 'Issue Date'}</th>
-                <th className="py-2 px-2 text-center font-black min-w-[125px]">{isAr ? 'تاريخ الاستحقاق' : 'Maturity Date'}</th>
+                <th
+                  className="py-2 px-2 text-center font-black min-w-[125px]"
+                  title={isAr ? 'تاريخ استحقاق الشيك' : 'Cheque maturity date'}
+                >
+                  {isAr ? 'الاستحقاق' : 'Maturity'}
+                </th>
                 <th className="py-2 px-2 text-end font-black min-w-[115px]">{isAr ? 'المبلغ (ج.م)' : 'Amount (EGP)'}</th>
                 <th className="py-2 px-2 text-start font-black min-w-[130px]">{isAr ? 'ملاحظات' : 'Notes'}</th>
                 <th className="py-2 px-2 text-center w-20" />
@@ -368,15 +389,23 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
                 return (
                   <tr key={r.id || idx} className="hover:bg-slate-50/60">
                     <td className="py-1.5 px-2 text-center">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-black whitespace-nowrap ${
-                          isOut
-                            ? 'bg-rose-50 border-rose-200 text-rose-800'
-                            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        }`}
-                      >
-                        {isOut ? (isAr ? 'دفع 2020103' : 'Payable') : isAr ? 'قبض 1020302' : 'Receivable'}
-                      </span>
+                      <div className="flex flex-col items-center gap-0.5">
+                        <span
+                          title={
+                            isOut
+                              ? (isAr ? 'أوراق دفع — شيك مورد (GL 2020103)' : 'Notes Payable — Supplier PDC (GL 2020103)')
+                              : (isAr ? 'أوراق قبض — شيك عميل (GL 1020302)' : 'Notes Receivable — Client PDC (GL 1020302)')
+                          }
+                          className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-black whitespace-nowrap ${
+                            isOut
+                              ? 'bg-rose-50 border-rose-200 text-rose-800'
+                              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          }`}
+                        >
+                          {isOut ? (isAr ? 'دفع' : 'Payable') : isAr ? 'قبض' : 'Receivable'}
+                        </span>
+                        {r.chequeSerial ? <CopyableCode code={r.chequeSerial} /> : null}
+                      </div>
                     </td>
                     <td className="py-1.5 px-2">
                       <input
@@ -487,10 +516,18 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
             </tbody>
             <tfoot className="bg-slate-900 text-white text-xs font-black">
               <tr>
-                <td colSpan={6} className="py-2.5 px-3 text-start">
+                <td
+                  colSpan={6}
+                  className="py-2.5 px-3 text-start"
+                  title={
+                    isAr
+                      ? 'شيكات العملاء (DR 1020302) | شيكات الموردين (CR 2020103)'
+                      : 'Client PDCs (DR 1020302) | Supplier PDCs (CR 2020103)'
+                  }
+                >
                   {isAr
-                    ? `شيكات العملاء (DR 1020302): ${summary.clientTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} | شيكات الموردين (CR 2020103): ${summary.supplierTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
-                    : `Client PDCs (DR 1020302): ${summary.clientTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} | Supplier PDCs (CR 2020103): ${summary.supplierTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+                    ? `قبض: ${summary.clientTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} | دفع: ${summary.supplierTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
+                    : `In: ${summary.clientTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} | Out: ${summary.supplierTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
                 </td>
                 <td className="py-2.5 px-3 text-end font-mono tabular-nums">
                   Δ {summary.netSuspenseDeltaEgp.toLocaleString(undefined, { minimumFractionDigits: 2 })}

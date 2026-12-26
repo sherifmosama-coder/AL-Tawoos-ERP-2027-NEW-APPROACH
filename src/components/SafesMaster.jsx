@@ -30,6 +30,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import FilterToggleButton from './FilterToggleButton.jsx';
+import CopyableCode from './CopyableCode.jsx';
 
 const SAFE_COLORS = [
   { id: 'blue', nameAr: 'أزرق كلاسيكي', nameEn: 'Royal Blue', bgClass: 'bg-brand-600', borderClass: 'border-blue-500' },
@@ -270,11 +271,11 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
       {/* KPI Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'إجمالي عدد الخزائن' : 'Total Vaults'}</span>
+          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'إجمالي الخزائن' : 'Total Vaults'}</span>
           <div className="text-2xl font-black text-slate-900 font-mono mt-1">{safesList.length}</div>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'إجمالي النقدية بالخزائن' : 'Total Cash Balance'}</span>
+          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'إجمالي النقدية' : 'Total Cash'}</span>
           <div className="text-2xl font-black text-emerald-600 font-mono mt-1">
             {totalBalanceEGP.toLocaleString()} <span className="text-xs font-sans text-slate-500">{isAr ? 'ج.م' : 'EGP'}</span>
           </div>
@@ -307,7 +308,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                   ? 'المستخدمون المفوضون باعتماد وصرف السندات المعلقة عبر كافة خزائن الشركة (المستوى الثاني في هرمية الصرف)'
                   : 'Users authorized to approve pending payment vouchers across all company safes (Tier 2 Authority)'}
               >
-                {isAr ? 'المعتمدون العموميون للصرف' : 'General Payment Authorizers'}
+                {isAr ? 'المعتمدون العموميون' : 'General Authorizers'}
               </h3>
             </div>
           </div>
@@ -320,26 +321,26 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
               className="flex items-center gap-1.5 px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-black text-xs shadow-xs transition cursor-pointer disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
-              <span>{isSavingAuthorizers ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ المعتمدين العموميين' : 'Save Authorizers')}</span>
+              <span>{isSavingAuthorizers ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ المعتمدين' : 'Save Authorizers')}</span>
             </button>
           )}
         </div>
 
         {/* 3-Tier Hierarchy Explanatory Banner */}
         <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center gap-3 text-xs">
-          <div className="flex items-center gap-1.5 text-slate-700 font-bold">
+          <div className="flex items-center gap-1.5 text-slate-700 font-bold" title={isAr ? 'المستوى الأول: معتمد الخزينة المحدد' : 'Tier 1: Safe-Specific Authorizer'}>
             <span className="w-5 h-5 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center text-[10px] font-black">1</span>
-            <span>{isAr ? 'معتمد الخزينة المحدد' : 'Safe-Specific Authorizer'}</span>
+            <span>{isAr ? 'معتمد الخزينة' : 'Safe Authorizer'}</span>
           </div>
           <span className="text-slate-400">←</span>
-          <div className="flex items-center gap-1.5 text-amber-900 font-bold bg-amber-100/70 px-2 py-0.5 rounded-lg">
+          <div className="flex items-center gap-1.5 text-amber-900 font-bold bg-amber-100/70 px-2 py-0.5 rounded-lg" title={isAr ? 'المستوى الثاني: المعتمدون العموميون عبر كافة الخزائن' : 'Tier 2: General Authorizers across all safes'}>
             <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[10px] font-black">2</span>
-            <span>{isAr ? 'المعتمدون العموميون (أدناه)' : 'General Authorizers (Below)'}</span>
+            <span>{isAr ? 'المعتمدون العموميون' : 'General Authorizers'}</span>
           </div>
           <span className="text-slate-400">←</span>
-          <div className="flex items-center gap-1.5 text-emerald-900 font-bold bg-emerald-100/70 px-2 py-0.5 rounded-lg">
+          <div className="flex items-center gap-1.5 text-emerald-900 font-bold bg-emerald-100/70 px-2 py-0.5 rounded-lg" title={isAr ? 'المستوى الثالث: المسؤول العام للنظام' : 'Tier 3: System General Admin'}>
             <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-black">3</span>
-            <span>{isAr ? 'المسؤول العام للنظام' : 'General Admin'}</span>
+            <span>{isAr ? 'المسؤول العام' : 'General Admin'}</span>
           </div>
         </div>
 
@@ -402,7 +403,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
           />
 
           <span className="text-xs font-bold text-slate-500">
-            {filteredSafes.length} {isAr ? 'خزينة مسجلة' : 'vaults found'}
+            {filteredSafes.length} {isAr ? 'خزينة' : 'vaults'}
           </span>
 
           {isGeneralAdmin && (
@@ -412,7 +413,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
               className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
             >
               <Plus className="h-4 w-4" />
-              <span>{isAr ? 'إنشاء خزينة جديدة +' : 'Create Vault +'}</span>
+              <span>{isAr ? 'خزينة جديدة' : 'New Vault'}</span>
             </button>
           )}
         </div>
@@ -425,7 +426,8 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث بكود أو اسم الخزينة...' : 'Search by code or vault name...'}
+                placeholder={isAr ? 'بحث بالكود أو الاسم...' : 'Search code or name...'}
+                title={isAr ? 'بحث بكود أو اسم الخزينة' : 'Search by code or vault name'}
                 className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
               />
             </div>
@@ -449,11 +451,11 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                       <span className={`w-4 h-4 rounded-full ${safeColorObj.bgClass} ring-2 ring-white shadow-xs shrink-0`} />
-                      <div>
+                      <div className="min-w-0">
                         <h4 className="font-extrabold text-sm text-slate-900 leading-tight">
-                          {isAr ? safe.nameAr : (safe.nameEn || safe.nameAr)}
+                          {isAr ? (safe.nameAr || safe.nameEn) : (safe.nameEn || safe.nameAr)}
                         </h4>
-                        <span className="font-mono text-xs text-slate-400">{safe.id}</span>
+                        <CopyableCode code={safe.code || safe.id} className="mt-0.5" />
                       </div>
                     </div>
 
@@ -470,7 +472,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
 
                   {/* Balance Display */}
                   <div className="p-3 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-500">{isAr ? 'الرصيد الدفتري الحالي:' : 'Current Book Balance:'}</span>
+                    <span className="text-xs font-bold text-slate-500">{isAr ? 'الرصيد الدفتري' : 'Book Balance'}</span>
                     <span className="text-base font-black font-mono text-slate-900">
                       {safeBalance.toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
                     </span>
@@ -481,7 +483,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                     <div className="flex items-center justify-between py-1 border-b border-slate-100">
                       <span className="text-slate-500 flex items-center gap-1.5">
                         <Users className="h-3.5 w-3.5 text-slate-400" />
-                        <span>{isAr ? 'أمين الخزينة:' : 'Custodian:'}</span>
+                        <span>{isAr ? 'أمين الخزينة' : 'Custodian'}</span>
                       </span>
                       <span className="font-bold text-slate-800">
                         {custodianUser ? (custodianUser.nameAr || custodianUser.name) : (isAr ? 'غير محدد' : 'Unassigned')}
@@ -489,9 +491,9 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                     </div>
 
                     <div className="flex items-center justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-500 flex items-center gap-1.5">
+                      <span className="text-slate-500 flex items-center gap-1.5" title={isAr ? 'المعتمد المالي للصرف' : 'Payment Authorizer'}>
                         <ShieldCheck className="h-3.5 w-3.5 text-amber-500" />
-                        <span>{isAr ? 'المعتمد المالي للصرف:' : 'Payment Authorizer:'}</span>
+                        <span>{isAr ? 'معتمد الصرف' : 'Authorizer'}</span>
                       </span>
                       <span className="font-bold text-amber-900 bg-amber-50 px-1.5 py-0.5 rounded">
                         {authorizerUser ? (authorizerUser.nameAr || authorizerUser.name) : (isAr ? 'المعتمدون العموميون' : 'General Authorizers')}
@@ -499,7 +501,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                     </div>
 
                     <div className="flex items-center justify-between py-1">
-                      <span className="text-slate-500">{isAr ? 'حد الأمان الأقصى:' : 'Safety Limit:'}</span>
+                      <span className="text-slate-500" title={isAr ? 'حد الأمان الأقصى للرصيد' : 'Maximum Safety Balance Limit'}>{isAr ? 'حد الأمان' : 'Safety Limit'}</span>
                       <span className="font-mono font-bold text-slate-700">
                         {Number(safe.maxSafetyLimit || 100000).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
                       </span>
@@ -513,10 +515,11 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                     <button
                       type="button"
                       onClick={() => handleOpenEditSafe(safe)}
+                      title={isAr ? 'تعديل إعدادات الخزينة' : 'Edit vault settings'}
                       className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
                     >
                       <Edit2 className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'تعديل الإعدادات' : 'Edit Settings'}</span>
+                      <span>{isAr ? 'تعديل' : 'Edit'}</span>
                     </button>
                   </div>
                 )}
@@ -537,9 +540,9 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                 </div>
                 <div>
                   <h3 className="font-extrabold text-slate-900 text-sm">
-                    {safeModal.isEdit ? (isAr ? 'تعديل إعدادات الخزينة' : 'Edit Vault Settings') : (isAr ? 'إنشاء خزينة نقدية جديدة' : 'Create New Cash Vault')}
+                    {safeModal.isEdit ? (isAr ? 'تعديل الخزينة' : 'Edit Vault') : (isAr ? 'خزينة جديدة' : 'New Vault')}
                   </h3>
-                  <span className="font-mono text-xs text-slate-400 font-bold">{safeModal.id}</span>
+                  <CopyableCode code={safeModal.id} className="font-bold" />
                 </div>
               </div>
               <button
@@ -555,7 +558,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
               <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'اسم الخزينة (عربي):' : 'Vault Name (Arabic):'} *
+                  {isAr ? 'الاسم (عربي)' : 'Name (AR)'} *
                 </label>
                 <input
                   type="text"
@@ -569,7 +572,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'اسم الخزينة (إنجليزي):' : 'Vault Name (English):'}
+                  {isAr ? 'الاسم (إنجليزي)' : 'Name (EN)'}
                 </label>
                 <input
                   type="text"
@@ -582,8 +585,8 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
 
               {/* Color Theme Selector */}
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
-                  {isAr ? 'اللون المميز للخزينة:' : 'Vault Theme Color:'}
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {isAr ? 'لون الخزينة' : 'Vault Color'}
                 </label>
                 <div className="flex items-center gap-2">
                   {SAFE_COLORS.map((col) => (
@@ -603,7 +606,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'أمين الخزينة المسؤول:' : 'Vault Custodian:'}
+                    {isAr ? 'أمين الخزينة' : 'Custodian'}
                   </label>
                   <select
                     value={safeModal.responsibleUserId}
@@ -620,15 +623,16 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'المعتمد المالي للصرف:' : 'Payment Authorizer:'}
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1" title={isAr ? 'المعتمد المالي للصرف' : 'Payment Authorizer'}>
+                    {isAr ? 'معتمد الصرف' : 'Authorizer'}
                   </label>
                   <select
                     value={safeModal.authorizerUserId}
                     onChange={(e) => setSafeModal((prev) => ({ ...prev, authorizerUserId: e.target.value }))}
+                    title={isAr ? 'اتركه على المعتمدين العموميين للتفويض العام' : 'Leave as General Authorizers for tier-2 authorization'}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value="">{isAr ? 'غير محدد (يعتمد بالمعتمدين العموميين)' : 'Unassigned (General Authorizers)'}</option>
+                    <option value="">{isAr ? 'المعتمدون العموميون' : 'General Authorizers'}</option>
                     {usersList.map((u) => (
                       <option key={u.id} value={u.id}>
                         {isAr ? (u.nameAr || u.name) : (u.name || u.nameAr)}
@@ -639,8 +643,8 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'حد الأمان الأقصى للرصيد (ج.م):' : 'Max Safety Limit (EGP):'}
+                <label className="block text-[11px] font-bold text-slate-700 mb-1" title={isAr ? 'حد الأمان الأقصى للرصيد بالجنيه المصري' : 'Max Safety Limit for balance in EGP'}>
+                  {isAr ? 'حد الأمان (ج.م)' : 'Safety Limit (EGP)'}
                 </label>
                 <input
                   type="number"
@@ -662,8 +666,8 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                       onChange={(e) => setSafeModal((prev) => ({ ...prev, isActive: e.target.checked }))}
                       className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                     />
-                    <span className="text-xs font-bold text-slate-700">
-                      {isAr ? 'الخزينة نشطة ومتاحة للتعاملات' : 'Vault is active'}
+                    <span className="text-xs font-bold text-slate-700" title={isAr ? 'الخزينة نشطة ومتاحة للتعاملات' : 'Vault is active and available for transactions'}>
+                      {isAr ? 'نشطة' : 'Active'}
                     </span>
                   </label>
                 </div>
@@ -684,7 +688,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                 className="flex items-center gap-1.5 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
-                <span>{isSubmittingSafe ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ الخزينة' : 'Save Vault')}</span>
+                <span>{isSubmittingSafe ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ' : 'Save')}</span>
               </button>
             </div>
           </form>

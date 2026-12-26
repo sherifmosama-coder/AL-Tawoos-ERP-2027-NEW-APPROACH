@@ -11,6 +11,7 @@ import FilterToggleButton from './FilterToggleButton';
 import VariantComboBox from './VariantComboBox';
 import SearchableSelect from './SearchableSelect';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import CopyableCode from './CopyableCode';
 import {
   Plus,
   Search,
@@ -487,7 +488,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
           <thead>
             <tr className="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-200">
               <th className="p-3 text-center w-10"></th>
-              <th className="p-3 text-start">{isAr ? 'رقم الإذن' : 'Voucher #'}</th>
+              <th className="p-3 text-start">{isAr ? 'التاريخ والإذن' : 'Date & Voucher'}</th>
               <th className="p-3 text-start" title={isAr ? 'المسؤول عن التسجيل' : 'Issued By'}>{isAr ? 'بواسطة' : 'Issued By'}</th>
               <th className="p-3 text-center" title={isAr ? 'عدد البنود المنصرفة' : 'Items Count'}>{isAr ? 'عدد البنود' : 'Items'}</th>
               <th className="p-3 text-start" title={isAr ? 'بيان الصرف والملاحظات' : 'Summary Notes'}>{isAr ? 'البيان' : 'Notes'}</th>
@@ -518,6 +519,16 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                 const isExpanded = Boolean(expandedIssues[issue.id]);
                 const isCancelled = issue.status === 'cancelled';
                 const firstLine = issue.lines?.[0] || {};
+                const issueDateDisplay =
+                  issue.date ||
+                  firstLine.issueDate ||
+                  (typeof issue.createdAt === 'string'
+                    ? issue.createdAt.slice(0, 10)
+                    : issue.createdAt?.toDate
+                      ? issue.createdAt.toDate().toISOString().slice(0, 10)
+                      : issue.createdAt?.seconds
+                        ? new Date(issue.createdAt.seconds * 1000).toISOString().slice(0, 10)
+                        : '—');
 
                 return (
                   <React.Fragment key={issue.id}>
@@ -532,10 +543,13 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                         </button>
                       </td>
 
-                      <td className="p-3 align-top font-mono">
-                        <span className="text-xs font-bold text-blue-900 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded block w-max">
-                          {issue.id}
-                        </span>
+                      <td className="p-3 align-top">
+                        <div className="flex flex-col items-start gap-0.5">
+                          <span className="font-bold text-slate-900 text-xs tabular-nums">
+                            {issueDateDisplay}
+                          </span>
+                          <CopyableCode code={issue.id} />
+                        </div>
                       </td>
 
                       <td className="p-3 align-top">
@@ -593,11 +607,12 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                           <div className="bg-white border border-blue-200 rounded-2xl p-4 shadow-2xs space-y-3">
                             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                               <span
-                                className="text-xs font-bold text-blue-950 flex items-center gap-1.5"
+                                className="text-xs font-bold text-blue-950 flex items-center gap-1.5 flex-wrap"
                                 title={isAr ? `تفاصيل البنود المنصرفة بالإذن (${issue.id})` : `Issued Items Breakdown (${issue.id})`}
                               >
                                 <Wrench className="h-4 w-4 text-blue-600" />
-                                <span>{isAr ? `البنود المنصرفة (${issue.id})` : `Issued Items (${issue.id})`}</span>
+                                <span>{isAr ? 'البنود المنصرفة' : 'Issued Items'}</span>
+                                <CopyableCode code={issue.id} className="text-blue-700/80 hover:text-blue-950" />
                               </span>
                             </div>
 
@@ -617,13 +632,14 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                                     <tr key={lIdx} className="hover:bg-slate-50/70">
                                       <td className="p-2.5 font-mono text-slate-600">{line.issueDate || '—'}</td>
                                       <td className="p-2.5 font-medium text-slate-900">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                          <span>{line.materialNameAr}</span>
-                                          {(() => {
-                                            const itemObj = itemsList.find((i) => i.code === line.itemId);
-                                            const vObj = (itemObj?.variations || []).find((v) => v.variantCode === line.variantCode || v.suffix === line.variantCode);
-                                            return (
-                                              <>
+                                        {(() => {
+                                          const itemObj = itemsList.find((i) => i.code === line.itemId);
+                                          const vObj = (itemObj?.variations || []).find((v) => v.variantCode === line.variantCode || v.suffix === line.variantCode);
+                                          const hasDistinctVariant = Boolean(line.itemId && line.variantCode && line.variantCode !== line.itemId);
+                                          return (
+                                            <div className="flex flex-col items-start gap-0.5">
+                                              <div className="flex items-center gap-1.5 flex-wrap">
+                                                <span>{line.materialNameAr}</span>
                                                 {(vObj || line.identifierBadgeText) && (
                                                   <VariantIdentifierChip
                                                     variant={vObj}
@@ -632,11 +648,20 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                                                     size="xs"
                                                   />
                                                 )}
-                                                <span className="font-mono text-[10px] text-slate-400">[{line.variantCode || line.itemId}]</span>
-                                              </>
-                                            );
-                                          })()}
-                                        </div>
+                                              </div>
+                                              <div className="flex items-center gap-2 flex-wrap">
+                                                {hasDistinctVariant ? (
+                                                  <>
+                                                    <CopyableCode code={line.itemId} />
+                                                    <CopyableCode code={line.variantCode} />
+                                                  </>
+                                                ) : (
+                                                  <CopyableCode code={line.variantCode || line.itemId} />
+                                                )}
+                                              </div>
+                                            </div>
+                                          );
+                                        })()}
                                       </td>
                                       <td className="p-2.5 font-bold text-slate-700">{line.targetWarehouse}</td>
                                       <td className="p-2.5 text-end font-mono font-extrabold text-blue-900">
@@ -717,6 +742,9 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                           <span className="font-bold text-slate-900 text-xs">
                             {itemObj?.nameAr || (isAr ? `بند (${idx + 1})` : `Line #${idx + 1}`)}
                           </span>
+                          {line.itemId && (
+                            <CopyableCode code={line.variantCode || line.itemId} />
+                          )}
                         </div>
 
                         {formLines.length > 1 && (

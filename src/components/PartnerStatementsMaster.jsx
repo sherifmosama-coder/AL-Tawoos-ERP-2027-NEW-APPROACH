@@ -43,6 +43,7 @@ import SearchableSelect from './SearchableSelect.jsx';
 import PartnerStatementPrintSlip from './PartnerStatementPrintSlip.jsx';
 import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal.jsx';
 import FolderTabs from './FolderTabs.jsx';
+import CopyableCode from './CopyableCode';
 import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton.jsx';
 import ClientAdvanceSettlementModal from './invoicing/ClientAdvanceSettlementModal.jsx';
 import {
@@ -800,17 +801,23 @@ export default function PartnerStatementsMaster({ currentUser }) {
           {/* Selected Party Header & Selector */}
           <div className="space-y-4 pb-4 border-b border-slate-100">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-extrabold text-slate-600">
-                {partyType === 'supplier' ? (isAr ? 'كشوف حسابات الموردين' : 'Suppliers Sub-Ledger') : (isAr ? 'كشوف حسابات العملاء' : 'Clients Sub-Ledger')}
+              <div
+                className="text-xs font-extrabold text-slate-600"
+                title={partyType === 'supplier' ? (isAr ? 'كشوف حسابات الموردين التفصيلية' : 'Detailed supplier sub-ledger statements') : (isAr ? 'كشوف حسابات العملاء التفصيلية' : 'Detailed client sub-ledger statements')}
+              >
+                {partyType === 'supplier' ? (isAr ? 'كشوف الموردين' : 'Supplier Statements') : (isAr ? 'كشوف العملاء' : 'Client Statements')}
               </div>
             </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
           <div className="md:col-span-2">
-            <label className="block text-xs font-black text-slate-700 mb-1.5">
-              {partyType === 'supplier'
-                ? (isAr ? 'اختر المورد لإنشاء كشف الحساب:' : 'Select Supplier for Statement:')
-                : (isAr ? 'اختر العميل لإنشاء كشف الحساب:' : 'Select Client for Statement:')}
+            <label
+              className="block text-xs font-black text-slate-700 mb-1.5"
+              title={partyType === 'supplier'
+                ? (isAr ? 'اختر المورد لإنشاء كشف الحساب' : 'Select supplier to generate statement')
+                : (isAr ? 'اختر العميل لإنشاء كشف الحساب' : 'Select client to generate statement')}
+            >
+              {partyType === 'supplier' ? (isAr ? 'المورد' : 'Supplier') : (isAr ? 'العميل' : 'Client')}
             </label>
             <SearchableSelect
               options={partySelectOptions}
@@ -818,8 +825,8 @@ export default function PartnerStatementsMaster({ currentUser }) {
               onChange={(val) => setSelectedPartyId(val)}
               placeholder={
                 partyType === 'supplier'
-                  ? (isAr ? '-- ابحث بالاسم أو الكود أو الرقم الضريبي --' : '-- Search by name, code or tax ID --')
-                  : (isAr ? '-- ابحث بالاسم أو الكود --' : '-- Search client name or code --')
+                  ? (isAr ? 'بحث بالاسم أو الكود أو ب.ض' : 'Search name, code, or tax ID')
+                  : (isAr ? 'بحث بالاسم أو الكود' : 'Search name or code')
               }
               isAr={isAr}
               className="w-full"
@@ -827,9 +834,12 @@ export default function PartnerStatementsMaster({ currentUser }) {
           </div>
 
           {/* Quick Stats or Status */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between">
+          <div
+            className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between"
+            title={isAr ? 'إجمالي الحركات المسجلة للطرف' : 'Total recorded transactions for this partner'}
+          >
             <span className="text-xs text-slate-500 font-medium">
-              {isAr ? 'إجمالي الحركات المسجلة:' : 'Total Recorded Txs:'}
+              {isAr ? 'الحركات' : 'Transactions'}
             </span>
             <span className="font-mono font-black text-slate-900 text-sm">
               {selectedPartyId ? rawPartnerTransactions.length : 0}
@@ -841,15 +851,18 @@ export default function PartnerStatementsMaster({ currentUser }) {
         {selectedParty && (
           <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-xl p-4 text-white shadow-md flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white/20 text-white font-mono">
-                  {selectedParty.code || selectedParty.id}
-                </span>
-                <h3 className="text-base font-black">
+              <div className="flex flex-col items-start gap-0.5">
+                <h3 className="text-base font-black leading-tight">
                   {partyType === 'supplier'
                     ? (selectedParty.name || selectedParty.tradeName || selectedParty.id)
                     : resolveMainClientDisplayName(selectedParty, isAr)}
                 </h3>
+                <CopyableCode
+                  code={selectedParty.code || selectedParty.id}
+                  className="text-slate-300 hover:text-white"
+                  iconClassName="text-slate-300"
+                  title={isAr ? 'نسخ كود الطرف' : 'Copy partner code'}
+                />
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-300 font-medium">
                 {(selectedParty.taxNumber || selectedParty.vatNumber || selectedParty.taxCardNumber) && (
@@ -867,11 +880,16 @@ export default function PartnerStatementsMaster({ currentUser }) {
             </div>
 
             {/* Current Position Summary Pill */}
-            <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/20 text-end">
+            <div
+              className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/20 text-end"
+              title={partyType === 'supplier'
+                ? (isAr ? 'الرصيد المستحق الحالي للمورد' : 'Current net payable balance to supplier')
+                : (isAr ? 'الرصيد المستحق الحالي على العميل' : 'Current net receivable balance from client')}
+            >
               <span className="text-[10px] text-slate-300 block font-medium">
                 {partyType === 'supplier'
-                  ? (isAr ? 'الرصيد المستحق الحالي للمورد' : 'Current Net Payable')
-                  : (isAr ? 'الرصيد المستحق الحالي على العميل' : 'Current Net Receivable')}
+                  ? (isAr ? 'صافي المستحق' : 'Net Payable')
+                  : (isAr ? 'صافي المستحق' : 'Net Receivable')}
               </span>
               <div className="text-lg font-black font-mono text-amber-300">
                 {closingBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'}
@@ -892,21 +910,27 @@ export default function PartnerStatementsMaster({ currentUser }) {
             {
               id: 'combined',
               icon: Layers,
-              label: isAr ? 'كشف مدمج (صافي الموقف)' : 'Combined (Net Position)',
+              label: isAr ? 'كشف مدمج' : 'Combined',
+              title: isAr ? 'كشف مدمج يعرض صافي الموقف (ذمم + دفعات مقدمة)' : 'Combined statement showing net position (control + advances)',
             },
             {
               id: 'control',
               label:
                 partyType === 'supplier'
-                  ? (isAr ? 'ذمم الموردين (2020101)' : 'AP Control (2020101)')
-                  : (isAr ? 'عملاء مبيعات (1020301)' : 'AR Control (1020301)'),
+                  ? (isAr ? 'ذمم الموردين' : 'AP Control')
+                  : (isAr ? 'ذمم العملاء' : 'AR Control'),
+              title:
+                partyType === 'supplier'
+                  ? (isAr ? 'حساب مراقبة ذمم الموردين (2020101)' : 'Accounts Payable control account (2020101)')
+                  : (isAr ? 'حساب مراقبة عملاء مبيعات (1020301)' : 'Accounts Receivable control account (1020301)'),
             },
             {
               id: 'advances',
-              label:
+              label: isAr ? 'دفعات مقدمة' : 'Advances',
+              title:
                 partyType === 'supplier'
-                  ? (isAr ? 'دفعات مقدمة (1020407)' : 'Advances (1020407)')
-                  : (isAr ? 'دفعات عملاء مقدمة (2020205)' : 'Advances (2020205)'),
+                  ? (isAr ? 'دفعات مقدمة للموردين (1020407)' : 'Supplier advances account (1020407)')
+                  : (isAr ? 'دفعات عملاء مقدمة (2020205)' : 'Customer advances account (2020205)'),
             },
           ]}
         />
@@ -923,10 +947,12 @@ export default function PartnerStatementsMaster({ currentUser }) {
           return (
             <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs space-y-4 relative z-10">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="text-xs text-slate-500 font-medium">
-                  {isAr ? 'عرض' : 'Showing'}{' '}
+                <div
+                  className="text-xs text-slate-500 font-medium"
+                  title={isAr ? 'عدد الحركات المعروضة خلال الفترة المحددة' : 'Transactions shown in the selected period'}
+                >
                   <strong className="font-mono text-slate-900">{periodTransactions.length}</strong>{' '}
-                  {isAr ? 'حركة خلال الفترة المحددة' : 'transactions in current period'}
+                  {isAr ? 'حركة' : 'records'}
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap ms-auto">
@@ -940,6 +966,7 @@ export default function PartnerStatementsMaster({ currentUser }) {
                         setSearchQuery('');
                         setShowReversed(false);
                       }}
+                      title={isAr ? 'إعادة ضبط جميع الفلاتر' : 'Reset all filters'}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
                     >
                       <RotateCcw className="h-3 w-3" />
@@ -958,20 +985,22 @@ export default function PartnerStatementsMaster({ currentUser }) {
                     type="button"
                     disabled={!selectedParty || periodTransactions.length === 0}
                     onClick={handleExportCSV}
+                    title={isAr ? 'تصدير كشف الحساب إلى ملف CSV متوافق مع إكسل' : 'Export statement to Excel-compatible CSV'}
                     className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer border border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? 'تصدير إكسل (CSV)' : 'Export CSV'}</span>
+                    <span>{isAr ? 'تصدير CSV' : 'Export CSV'}</span>
                   </button>
 
                   <button
                     type="button"
                     disabled={!selectedParty}
                     onClick={() => setIsPrintModalOpen(true)}
+                    title={isAr ? 'طباعة كشف الحساب الرسمي بمقاس A4' : 'Print formal A4 partner statement'}
                     className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-md hover:shadow-indigo-600/30 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Printer className="h-4 w-4" />
-                    <span>{isAr ? 'طباعة كشف الحساب A4' : 'Print Statement (A4)'}</span>
+                    <span>{isAr ? 'طباعة A4' : 'Print A4'}</span>
                   </button>
                 </div>
               </div>
@@ -982,19 +1011,20 @@ export default function PartnerStatementsMaster({ currentUser }) {
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
                       <span className="text-slate-400 font-bold shrink-0 text-[11px]">{isAr ? 'الفترة:' : 'Period:'}</span>
                       {[
-                        { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
-                        { id: 'this_week', labelAr: 'هذا الأسبوع', labelEn: 'This Week' },
-                        { id: 'this_month', labelAr: 'هذا الشهر', labelEn: 'This Month' },
-                        { id: 'last_month', labelAr: 'الشهر الماضي', labelEn: 'Last Month' },
-                        { id: 'this_quarter', labelAr: 'الربع الحالي', labelEn: 'This Quarter' },
-                        { id: 'this_year', labelAr: 'السنة المالية', labelEn: 'Fiscal Year' },
-                        { id: 'all', labelAr: 'كامل المدة', labelEn: 'All Time' },
-                        { id: 'custom', labelAr: 'مخصص', labelEn: 'Custom' }
+                        { id: 'today', labelAr: 'اليوم', labelEn: 'Today', titleAr: 'حركات اليوم فقط', titleEn: 'Today only' },
+                        { id: 'this_week', labelAr: 'الأسبوع', labelEn: 'Week', titleAr: 'هذا الأسبوع', titleEn: 'This week' },
+                        { id: 'this_month', labelAr: 'الشهر', labelEn: 'Month', titleAr: 'هذا الشهر', titleEn: 'This month' },
+                        { id: 'last_month', labelAr: 'الشهر الماضي', labelEn: 'Last Month', titleAr: 'الشهر السابق بالكامل', titleEn: 'Full previous month' },
+                        { id: 'this_quarter', labelAr: 'الربع', labelEn: 'Quarter', titleAr: 'الربع الحالي', titleEn: 'Current quarter' },
+                        { id: 'this_year', labelAr: 'السنة', labelEn: 'Year', titleAr: 'السنة المالية الحالية', titleEn: 'Current fiscal year' },
+                        { id: 'all', labelAr: 'الكل', labelEn: 'All', titleAr: 'كامل المدة المسجلة', titleEn: 'All recorded time' },
+                        { id: 'custom', labelAr: 'مخصص', labelEn: 'Custom', titleAr: 'نطاق تاريخ مخصص', titleEn: 'Custom date range' }
                       ].map((preset) => (
                         <button
                           key={preset.id}
                           type="button"
                           onClick={() => handlePeriodPresetChange(preset.id)}
+                          title={isAr ? preset.titleAr : preset.titleEn}
                           className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer shrink-0 border ${
                             periodPreset === preset.id
                               ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
@@ -1009,19 +1039,20 @@ export default function PartnerStatementsMaster({ currentUser }) {
                     <button
                       type="button"
                       onClick={() => setShowReversed(!showReversed)}
+                      title={isAr ? 'إظهار العمليات المعكوسة والملغاة ضمن الكشف' : 'Include reversed and cancelled transactions'}
                       className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
                         showReversed
                           ? 'bg-rose-50 border-rose-300 text-rose-800 ring-2 ring-rose-400/30'
                           : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'
                       }`}
                     >
-                      <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                      <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center ${
                         showReversed ? 'bg-rose-600 text-white' : 'bg-slate-300 text-slate-600'
                       }`}>
-                        {showReversed ? '✓' : ''}
+                        {showReversed ? <Check className="h-2.5 w-2.5" /> : null}
                       </div>
                       <span>
-                        {isAr ? 'إظهار العمليات المعكوسة والملغاة' : 'Show Reversed / Cancelled Txs'}
+                        {isAr ? 'إظهار المعكوسة' : 'Show Reversed'}
                       </span>
                       {reversedCount > 0 && (
                         <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold ${
@@ -1036,8 +1067,8 @@ export default function PartnerStatementsMaster({ currentUser }) {
                   {/* Filter Inputs Grid: Dates, Doc Types, Tax, Search */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'من تاريخ:' : 'From Date:'}
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1" title={isAr ? 'من تاريخ' : 'From date'}>
+                        {isAr ? 'من' : 'From'}
                       </label>
                       <input
                         type="date"
@@ -1051,8 +1082,8 @@ export default function PartnerStatementsMaster({ currentUser }) {
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'إلى تاريخ:' : 'To Date:'}
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1" title={isAr ? 'إلى تاريخ' : 'To date'}>
+                        {isAr ? 'إلى' : 'To'}
                       </label>
                       <input
                         type="date"
@@ -1066,52 +1097,52 @@ export default function PartnerStatementsMaster({ currentUser }) {
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'نوع المستند:' : 'Doc Type:'}
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1" title={isAr ? 'تصفية حسب نوع المستند الداخلي' : 'Filter by internal document type'}>
+                        {isAr ? 'نوع المستند' : 'Doc Type'}
                       </label>
                       <select
                         value={docTypeFilter}
                         onChange={(e) => setDocTypeFilter(e.target.value)}
                         className="w-full p-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-bold text-xs"
                       >
-                        <option value="all">{isAr ? 'جميع المستندات (الكل)' : 'All Documents'}</option>
+                        <option value="all">{isAr ? 'الكل' : 'All'}</option>
                         {partyType === 'supplier' && (
-                          <option value="grn">{isAr ? 'أذون استلام وفواتير بضاعة (GRN)' : 'Goods Receipts (GRN)'}</option>
+                          <option value="grn">{isAr ? 'أذون استلام' : 'GRN'}</option>
                         )}
-                        <option value="disbursement">{isAr ? 'سندات صرف وسداد نقدي' : 'Cash Disbursements'}</option>
-                        <option value="collection">{isAr ? 'سندات تحصيل وقبض' : 'Cash Receipts / Collections'}</option>
-                        <option value="journal">{isAr ? 'قيود يومية وتسويات' : 'Journal Entries'}</option>
+                        <option value="disbursement">{isAr ? 'سندات صرف' : 'Disbursements'}</option>
+                        <option value="collection">{isAr ? 'سندات قبض' : 'Collections'}</option>
+                        <option value="journal">{isAr ? 'قيود يومية' : 'Journal'}</option>
                       </select>
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'التصنيف الضريبي للمستند:' : 'Tax Classification:'}
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1" title={isAr ? 'التصنيف الضريبي للمستند' : 'Document tax classification'}>
+                        {isAr ? 'التصنيف الضريبي' : 'Tax Type'}
                       </label>
                       <select
                         value={taxFilter}
                         onChange={(e) => setTaxFilter(e.target.value)}
                         className="w-full p-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-bold text-xs"
                       >
-                        <option value="all">{isAr ? 'الكل (جميع الحركات والمستندات)' : 'All (All Transactions)'}</option>
-                        <option value="tax_all">{isAr ? 'كافة المستندات الضريبية (فواتير وإشعارات)' : 'All Taxable (Invoices, CN, DN)'}</option>
-                        <option value="invoices">{isAr ? 'فواتير فقط' : 'Invoices Only'}</option>
-                        <option value="credit_notes">{isAr ? 'إشعارات دائنة / خصم فقط (Credit Notes)' : 'Credit Notes Only (CN)'}</option>
-                        <option value="debit_notes">{isAr ? 'إشعارات مدينة / إضافة فقط (Debit Notes)' : 'Debit Notes Only (DN)'}</option>
-                        <option value="non_tax">{isAr ? 'أذون وإيصالات فقط' : 'Receipts & D/Ns Only'}</option>
+                        <option value="all">{isAr ? 'الكل' : 'All'}</option>
+                        <option value="tax_all">{isAr ? 'مستندات ضريبية' : 'All Taxable'}</option>
+                        <option value="invoices">{isAr ? 'فواتير' : 'Invoices'}</option>
+                        <option value="credit_notes">{isAr ? 'إشعارات دائنة' : 'Credit Notes'}</option>
+                        <option value="debit_notes">{isAr ? 'إشعارات مدينة' : 'Debit Notes'}</option>
+                        <option value="non_tax">{isAr ? 'إيصالات فقط' : 'Receipts Only'}</option>
                       </select>
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        {isAr ? 'بحث في البيان أو الرقم:' : 'Search Text / No:'}
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1" title={isAr ? 'بحث في البيان أو رقم المستند أو المرجع الضريبي' : 'Search description, doc number, or tax reference'}>
+                        {isAr ? 'بحث' : 'Search'}
                       </label>
                       <div className="relative">
                         <input
                           type="text"
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder={isAr ? 'رقم المستند، البيان...' : 'Doc no, notes...'}
+                          placeholder={isAr ? 'رقم أو بيان...' : 'No. or notes...'}
                           className="w-full p-2 ps-7 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 text-xs"
                         />
                         <Search className="h-3.5 w-3.5 text-slate-400 absolute start-2 top-2.5" />
@@ -1129,24 +1160,30 @@ export default function PartnerStatementsMaster({ currentUser }) {
       {selectedParty && (
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           {/* Card 1: Opening Balance */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs space-y-1">
+          <div
+            className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs space-y-1"
+            title={isAr ? 'الرصيد التراكمي قبل تاريخ بداية الفترة المحددة' : 'Balance prior to the selected period start date'}
+          >
             <span className="text-[11px] font-bold text-slate-500 block">
-              {isAr ? 'الرصيد الافتتاحي (قبل الفترة)' : 'Opening Balance'}
+              {isAr ? 'الرصيد الافتتاحي' : 'Opening Balance'}
             </span>
             <div className="text-base sm:text-lg font-black font-mono text-slate-900">
               {openingBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}
               <span className="text-xs text-slate-400 ms-1 font-sans">{isAr ? 'ج.م' : 'EGP'}</span>
             </div>
             <span className="text-[10px] text-slate-400 font-mono block">
-              {fromDate ? `حتى ${fromDate}` : 'بداية التعامل'}
+              {fromDate ? (isAr ? `حتى ${fromDate}` : `Before ${fromDate}`) : (isAr ? 'بداية التعامل' : 'Inception')}
             </span>
           </div>
 
           {/* Card 2: Period Debits */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs space-y-1">
+          <div
+            className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs space-y-1"
+            title={isAr ? 'إجمالي الحركات المدينة خلال الفترة المحددة' : 'Total debit movements during the selected period'}
+          >
             <span className="text-[11px] font-bold text-rose-600 flex items-center gap-1">
               <ArrowUpRight className="h-3.5 w-3.5" />
-              <span>{isAr ? 'إجمالي المدين (حركة الفترة)' : 'Period Debits'}</span>
+              <span>{isAr ? 'إجمالي المدين' : 'Period Debits'}</span>
             </span>
             <div className="text-base sm:text-lg font-black font-mono text-rose-700">
               {totalDebit.toLocaleString(undefined, { minimumFractionDigits: 2 })}
@@ -1158,10 +1195,13 @@ export default function PartnerStatementsMaster({ currentUser }) {
           </div>
 
           {/* Card 3: Period Credits */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs space-y-1">
+          <div
+            className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs space-y-1"
+            title={isAr ? 'إجمالي الحركات الدائنة خلال الفترة المحددة' : 'Total credit movements during the selected period'}
+          >
             <span className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
               <ArrowDownLeft className="h-3.5 w-3.5" />
-              <span>{isAr ? 'إجمالي الدائن (حركة الفترة)' : 'Period Credits'}</span>
+              <span>{isAr ? 'إجمالي الدائن' : 'Period Credits'}</span>
             </span>
             <div className="text-base sm:text-lg font-black font-mono text-emerald-700">
               {totalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}
@@ -1173,10 +1213,13 @@ export default function PartnerStatementsMaster({ currentUser }) {
           </div>
 
           {/* Card 4: Net Movement */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs space-y-1">
+          <div
+            className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs space-y-1"
+            title={isAr ? 'صافي التغير في الرصيد خلال الفترة المحددة' : 'Net balance change during the selected period'}
+          >
             <span className="text-[11px] font-bold text-indigo-600 flex items-center gap-1">
               <Scale className="h-3.5 w-3.5" />
-              <span>{isAr ? 'صافي حركة الفترة' : 'Net Period Movement'}</span>
+              <span>{isAr ? 'صافي الحركة' : 'Net Movement'}</span>
             </span>
             <div className="text-base sm:text-lg font-black font-mono text-indigo-900">
               {partyType === 'supplier'
@@ -1185,14 +1228,17 @@ export default function PartnerStatementsMaster({ currentUser }) {
               <span className="text-xs text-indigo-400 ms-1 font-sans">{isAr ? 'ج.م' : 'EGP'}</span>
             </div>
             <span className="text-[10px] text-slate-400 font-sans block">
-              {isAr ? 'التغير في الرصيد' : 'Delta in balance'}
+              {isAr ? 'التغير في الرصيد' : 'Balance delta'}
             </span>
           </div>
 
           {/* Card 5: Closing Balance */}
-          <div className="bg-gradient-to-br from-indigo-900 to-slate-900 text-white rounded-2xl p-4 shadow-md space-y-1 col-span-2 lg:col-span-1">
+          <div
+            className="bg-gradient-to-br from-indigo-900 to-slate-900 text-white rounded-2xl p-4 shadow-md space-y-1 col-span-2 lg:col-span-1"
+            title={isAr ? 'الرصيد الختامي المستحق في نهاية الفترة' : 'Closing balance due at end of period'}
+          >
             <span className="text-[11px] font-extrabold text-indigo-200 block">
-              {isAr ? 'الرصيد الختامي المستحق' : 'Closing Balance'}
+              {isAr ? 'الرصيد الختامي' : 'Closing Balance'}
             </span>
             <div className="text-base sm:text-xl font-black font-mono text-amber-300">
               {closingBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}
@@ -1207,19 +1253,20 @@ export default function PartnerStatementsMaster({ currentUser }) {
 
       {/* Taxable Documents Audit & Fiscal Summary Ribbon */}
       {selectedParty && taxStats.totalTaxDocsCount > 0 && (
-        <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-2xl p-3.5 border border-indigo-900/50 shadow-md flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-2xl p-3.5 border border-indigo-900/50 shadow-md flex flex-wrap items-center justify-between gap-3"
+          title={isAr ? 'ملخص الفواتير والإشعارات الضريبية خلال الفترة المحددة' : 'Summary of tax invoices, credit notes, and debit notes during the period'}
+        >
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
               <FileText className="h-4 w-4" />
             </div>
             <div>
               <span className="text-xs font-black text-white block">
-                {isAr ? 'ملخص الفواتير والإشعارات خلال الفترة' : 'Invoices & Notes Period Summary'}
+                {isAr ? 'الملخص الضريبي' : 'Tax Summary'}
               </span>
               <span className="text-[10px] text-indigo-200/80 font-medium">
-                {isAr
-                  ? `إجمالي الفواتير والإشعارات: ${taxStats.totalTaxDocsCount} فاتورة ومستند مطابق`
-                  : `Total Invoices & Notes: ${taxStats.totalTaxDocsCount} matched records`}
+                {taxStats.totalTaxDocsCount} {isAr ? 'مستند مطابق' : 'matched docs'}
               </span>
             </div>
           </div>
@@ -1228,7 +1275,7 @@ export default function PartnerStatementsMaster({ currentUser }) {
             {/* Invoices Badge */}
             <div className="bg-slate-800/80 border border-indigo-500/30 rounded-xl px-3 py-1.5 flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-indigo-400"></span>
-              <span className="text-slate-300 text-[11px]">{isAr ? 'فواتير ضريبية:' : 'Invoices:'}</span>
+              <span className="text-slate-300 text-[11px]">{isAr ? 'فواتير:' : 'Invoices:'}</span>
               <span className="font-mono font-bold text-white text-xs">{taxStats.invoicesCount}</span>
               <span className="text-indigo-300 font-mono text-[11px] font-bold">
                 ({taxStats.invoicesTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'})
@@ -1236,9 +1283,9 @@ export default function PartnerStatementsMaster({ currentUser }) {
             </div>
 
             {/* Credit Notes Badge */}
-            <div className="bg-slate-800/80 border border-emerald-500/30 rounded-xl px-3 py-1.5 flex items-center gap-2">
+            <div className="bg-slate-800/80 border border-emerald-500/30 rounded-xl px-3 py-1.5 flex items-center gap-2" title={isAr ? 'إشعارات دائنة (خصم)' : 'Credit notes (deduction)'}>
               <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-              <span className="text-slate-300 text-[11px]">{isAr ? 'إشعارات دائنة (خصم):' : 'Credit Notes:'}</span>
+              <span className="text-slate-300 text-[11px]">{isAr ? 'إشعارات دائنة:' : 'Credit Notes:'}</span>
               <span className="font-mono font-bold text-emerald-300 text-xs">{taxStats.creditNotesCount}</span>
               <span className="text-emerald-400 font-mono text-[11px] font-bold">
                 ({taxStats.creditNotesTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'})
@@ -1246,9 +1293,9 @@ export default function PartnerStatementsMaster({ currentUser }) {
             </div>
 
             {/* Debit Notes Badge */}
-            <div className="bg-slate-800/80 border border-amber-500/30 rounded-xl px-3 py-1.5 flex items-center gap-2">
+            <div className="bg-slate-800/80 border border-amber-500/30 rounded-xl px-3 py-1.5 flex items-center gap-2" title={isAr ? 'إشعارات مدينة (إضافة)' : 'Debit notes (addition)'}>
               <span className="w-2 h-2 rounded-full bg-amber-400"></span>
-              <span className="text-slate-300 text-[11px]">{isAr ? 'إشعارات مدينة (إضافة):' : 'Debit Notes:'}</span>
+              <span className="text-slate-300 text-[11px]">{isAr ? 'إشعارات مدينة:' : 'Debit Notes:'}</span>
               <span className="font-mono font-bold text-amber-300 text-xs">{taxStats.debitNotesCount}</span>
               <span className="text-amber-400 font-mono text-[11px] font-bold">
                 ({taxStats.debitNotesTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'})
@@ -1269,15 +1316,18 @@ export default function PartnerStatementsMaster({ currentUser }) {
                 <Wallet className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="text-xs font-black text-amber-950">
-                  {isAr
+                <h4
+                  className="text-xs font-black text-amber-950"
+                  title={isAr
                     ? 'دفعات مقدمة ومدفوعات غير مربوطة بمستندات استلام (1020407 / بنوك وخزائن)'
-                    : 'Open In-Advance & Unlinked Payments (Account 1020407 / Banks & Safes)'}
+                    : 'Open in-advance and unlinked payments (Account 1020407 / Banks & Safes)'}
+                >
+                  {isAr ? 'دفعات غير مربوطة' : 'Unlinked Payments'}
                 </h4>
                 <p className="text-[11px] text-amber-800 font-bold">
                   {isAr
-                    ? `جاهز للربط بالاستلامات: ${supplierPoolForSelected.totalReadyToAllocate.toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م (بنوك: ${supplierPoolForSelected.clearedBankUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })} • خزائن: ${supplierPoolForSelected.postedCashUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })})`
-                    : `Ready to Link to GRNs: ${supplierPoolForSelected.totalReadyToAllocate.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP (Banks: ${supplierPoolForSelected.clearedBankUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })} • Cash: ${supplierPoolForSelected.postedCashUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })})`}
+                    ? `جاهز للربط: ${supplierPoolForSelected.totalReadyToAllocate.toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م (بنوك: ${supplierPoolForSelected.clearedBankUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })} • خزائن: ${supplierPoolForSelected.postedCashUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })})`
+                    : `Ready: ${supplierPoolForSelected.totalReadyToAllocate.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP (Banks: ${supplierPoolForSelected.clearedBankUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })} • Cash: ${supplierPoolForSelected.postedCashUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })})`}
                 </p>
               </div>
             </div>
@@ -1299,10 +1349,11 @@ export default function PartnerStatementsMaster({ currentUser }) {
                     );
                   }, 350);
                 }}
+                title={isAr ? 'ربط بمستندات الاستلام في متابعة المستحقات' : 'Link to GRNs in #dues_tracking'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] shadow-xs cursor-pointer"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>{isAr ? 'ربط بمستندات الاستلام في متابعة المستحقات' : 'Link to GRNs in #dues_tracking'}</span>
+                <span>{isAr ? 'ربط بالمستحقات' : 'Link in Dues'}</span>
               </button>
             )}
           </div>
@@ -1316,12 +1367,12 @@ export default function PartnerStatementsMaster({ currentUser }) {
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-mono font-bold text-slate-900">{src.date}</span>
                       <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${src.sourceType === 'bank_tx' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
                         {src.sourceType === 'bank_tx' ? (isAr ? 'بنك' : 'Bank') : (isAr ? 'خزينة' : 'Cash')}
                       </span>
-                      <span className="font-mono font-bold text-slate-900">{src.ref || src.sourceId}</span>
-                      <span className="text-[10px] font-mono text-slate-400">{src.date}</span>
                     </div>
+                    <CopyableCode code={src.ref || src.sourceId} className="mt-0.5" />
                     <div className="text-[11px] text-slate-500 truncate mt-0.5">{src.accountLabel}</div>
                   </div>
                   <div className="text-end shrink-0">
@@ -1354,13 +1405,16 @@ export default function PartnerStatementsMaster({ currentUser }) {
                 <Wallet className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="text-xs font-black text-amber-950">
-                  {isAr ? 'دفعات العملاء المقدمة وتحصيلات غير مربوطة (2020205 / بنوك وخزائن)' : 'Open Customer Advances & Unlinked Receipts (2020205 / Banks & Safes)'}
+                <h4
+                  className="text-xs font-black text-amber-950"
+                  title={isAr ? 'دفعات العملاء المقدمة وتحصيلات غير مربوطة (2020205 / بنوك وخزائن)' : 'Open customer advances and unlinked receipts (2020205 / Banks & Safes)'}
+                >
+                  {isAr ? 'دفعات العملاء' : 'Customer Advances'}
                 </h4>
                 <p className="text-[11px] text-amber-800 font-bold">
                   {isAr
-                    ? `رصيد الدفعات المقدمة: ${clientOpenAdvances.reduce((s, a) => s + Number(a.remainingAmount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م${clientPoolForSelected && (clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc > 0.01) ? ` • تحصيلات جاهزة للربط: ${(clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc).toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م` : ''}`
-                    : `Advance Balance: ${clientOpenAdvances.reduce((s, a) => s + Number(a.remainingAmount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP${clientPoolForSelected && (clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc > 0.01) ? ` • Ready Unlinked Receipts: ${(clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc).toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP` : ''}`}
+                    ? `رصيد المقدم: ${clientOpenAdvances.reduce((s, a) => s + Number(a.remainingAmount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م${clientPoolForSelected && (clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc > 0.01) ? ` • غير مربوط: ${(clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc).toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م` : ''}`
+                    : `Advances: ${clientOpenAdvances.reduce((s, a) => s + Number(a.remainingAmount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP${clientPoolForSelected && (clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc > 0.01) ? ` • Unlinked: ${(clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc).toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP` : ''}`}
                 </p>
               </div>
             </div>
@@ -1380,10 +1434,11 @@ export default function PartnerStatementsMaster({ currentUser }) {
                   );
                 }, 350);
               }}
+              title={isAr ? 'تسوية في متابعة المستحقات' : 'Reconcile in #dues_tracking'}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-black text-[11px] shadow-2xs cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              <span>{isAr ? 'تسوية في متابعة المستحقات' : 'Reconcile in #dues_tracking'}</span>
+              <span>{isAr ? 'تسوية المستحقات' : 'Reconcile Dues'}</span>
             </button>
           </div>
 
@@ -1395,9 +1450,9 @@ export default function PartnerStatementsMaster({ currentUser }) {
                   className="bg-white border border-amber-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
                 >
                   <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono font-black text-slate-900">{adv.id}</span>
-                      <span className="text-[10px] font-mono text-slate-400">{adv.date}</span>
+                    <div className="flex flex-col items-start gap-0.5">
+                      <span className="font-mono font-bold text-slate-900">{adv.date}</span>
+                      <CopyableCode code={adv.id} />
                     </div>
                     <div className="text-[11px] text-slate-600 font-bold mt-0.5">
                       {isAr ? 'المتاح:' : 'Available:'}{' '}
@@ -1414,9 +1469,10 @@ export default function PartnerStatementsMaster({ currentUser }) {
                   <button
                     type="button"
                     onClick={() => setSettlingAdvance(adv)}
+                    title={isAr ? 'تسوية هذه الدفعة المقدمة على فواتير مفتوحة' : 'Settle this advance against open invoices'}
                     className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] shadow-xs cursor-pointer"
                   >
-                    {isAr ? 'تسوية على فواتير' : 'Settle Against Invoices'}
+                    {isAr ? 'تسوية فواتير' : 'Settle Invoices'}
                   </button>
                 </div>
               ))}
@@ -1425,8 +1481,11 @@ export default function PartnerStatementsMaster({ currentUser }) {
 
           {isGeneralAdmin && clientRecentSettlements.length > 0 && (
             <div className="pt-2 border-t border-amber-200/70 space-y-1.5">
-              <div className="text-[10px] font-black text-amber-900 uppercase tracking-wide">
-                {isAr ? 'التسويات المنفذة (إمكانية العكس للإدارة العامة):' : 'Applied Settlements (General Admin Reversal):'}
+              <div
+                className="text-[10px] font-black text-amber-900 uppercase tracking-wide"
+                title={isAr ? 'التسويات المنفذة — إمكانية العكس متاحة للإدارة العامة فقط' : 'Applied settlements — reversal available to General Admin only'}
+              >
+                {isAr ? 'تسويات منفذة' : 'Applied Settlements'}
               </div>
               <div className="flex flex-wrap gap-2">
                 {clientRecentSettlements.slice(0, 6).map((s) => (
@@ -1463,16 +1522,16 @@ export default function PartnerStatementsMaster({ currentUser }) {
                 <Clock className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="text-xs font-black text-slate-900">
-                  {isAr
-                    ? `حركات قيد الاعتماد / التحصيل البنكي (${pendingItems.length})`
-                    : `Awaiting Approval / Bank Clearing (${pendingItems.length})`}
-                </h4>
-                <p className="text-[11px] text-slate-500 font-medium">
-                  {isAr
+                <h4
+                  className="text-xs font-black text-slate-900"
+                  title={isAr
                     ? 'هذه المستندات بانتظار الاعتماد الإداري أو التحصيل/الصرف البنكي الفعلي ولا تدخل ضمن الرصيد الختامي المرحّل أعلاه.'
                     : 'These vouchers/cheques are awaiting approval or actual bank clearing and are excluded from the posted closing balance.'}
-                </p>
+                >
+                  {isAr
+                    ? `قيد الاعتماد (${pendingItems.length})`
+                    : `Pending Items (${pendingItems.length})`}
+                </h4>
               </div>
             </div>
             <div className="font-mono text-xs font-black text-amber-800 bg-amber-100/80 border border-amber-300 rounded-lg px-2.5 py-1">
@@ -1486,10 +1545,16 @@ export default function PartnerStatementsMaster({ currentUser }) {
               const isForecast = p.status === 'expected' || Boolean(p.isForecast);
               const statusLabel =
                 p.status === 'pending_approval'
-                  ? (isAr ? 'قيد الاعتماد' : 'Pending Approval')
+                  ? (isAr ? 'قيد الاعتماد' : 'Pending')
                   : isForecast
-                  ? (isAr ? 'متوقع (غير ملزم)' : 'Expected (Non-Binding Forecast)')
-                  : (isAr ? 'معلق — قيد التسوية' : 'Not Yet (Under Clearing)');
+                  ? (isAr ? 'متوقع' : 'Forecast')
+                  : (isAr ? 'قيد التحصيل' : 'Clearing');
+              const statusTitle =
+                p.status === 'pending_approval'
+                  ? (isAr ? 'بانتظار الاعتماد الإداري' : 'Awaiting approval')
+                  : isForecast
+                  ? (isAr ? 'متوقع (غير ملزم)' : 'Expected (non-binding forecast)')
+                  : (isAr ? 'معلق — قيد التسوية البنكية' : 'Not yet cleared (under bank clearing)');
               const badgeClasses = isForecast
                 ? 'bg-sky-50 text-sky-800 border-sky-200'
                 : 'bg-amber-50 text-amber-800 border-amber-200';
@@ -1509,13 +1574,17 @@ export default function PartnerStatementsMaster({ currentUser }) {
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${badgeClasses}`}>
+                      <span className="font-mono font-bold text-slate-900">{p.date}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${badgeClasses}`}
+                        title={statusTitle}
+                      >
                         {statusLabel}
                       </span>
-                      <span className="font-mono font-bold text-slate-900">{p.ref || p.id}</span>
                     </div>
+                    <CopyableCode code={p.ref || p.id} className="mt-0.5" />
                     <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                      {p.date} • {channelLabel}{p.accountLabel ? ` (${p.accountLabel})` : ''}
+                      {channelLabel}{p.accountLabel ? ` (${p.accountLabel})` : ''}
                     </div>
                   </div>
                   <div className="text-end shrink-0 flex items-center gap-2">
@@ -1572,14 +1641,14 @@ export default function PartnerStatementsMaster({ currentUser }) {
               <thead>
                 <tr className="bg-slate-900 text-white font-bold text-[11px]">
                   <th className="py-3 px-2.5 text-center w-10">#</th>
-                  <th className="py-3 px-2.5 text-start w-24">{isAr ? 'التاريخ' : 'Date'}</th>
-                  <th className="py-3 px-2.5 text-start min-w-[200px]">{isAr ? 'المستند / الفاتورة' : 'Document / Invoice'}</th>
-                  <th className="py-3 px-2.5 text-start w-28">{isAr ? 'نوع الحركة الداخلي' : 'Internal Type'}</th>
-                  <th className="py-3 px-2.5 text-start w-28">{isAr ? 'رقم الإذن / المرجع' : 'Internal Ref'}</th>
-                  <th className="py-3 px-2.5 text-start min-w-[200px]">{isAr ? 'البيان والشرح' : 'Description'}</th>
-                  <th className="py-3 px-2.5 text-end w-24">{isAr ? 'مدين (ج.م)' : 'Debit'}</th>
-                  <th className="py-3 px-2.5 text-end w-24">{isAr ? 'دائن (ج.م)' : 'Credit'}</th>
-                  <th className="py-3 px-2.5 text-end w-28">{isAr ? 'الرصيد التراكمي' : 'Running Bal'}</th>
+                  <th className="py-3 px-2.5 text-start w-28">{isAr ? 'التاريخ' : 'Date'}</th>
+                  <th className="py-3 px-2.5 text-start min-w-[200px]" title={isAr ? 'نوع ورقم المستند أو الفاتورة الضريبية' : 'Document or tax invoice type and number'}>{isAr ? 'المستند' : 'Document'}</th>
+                  <th className="py-3 px-2.5 text-start w-28" title={isAr ? 'نوع الحركة الداخلي' : 'Internal document type'}>{isAr ? 'النوع' : 'Type'}</th>
+                  <th className="py-3 px-2.5 text-start w-28" title={isAr ? 'رقم الإذن الداخلي والمرجع' : 'Internal doc number and reference'}>{isAr ? 'المرجع' : 'Reference'}</th>
+                  <th className="py-3 px-2.5 text-start min-w-[200px]">{isAr ? 'البيان' : 'Description'}</th>
+                  <th className="py-3 px-2.5 text-end w-24" title={isAr ? 'مدين (ج.م)' : 'Debit (EGP)'}>{isAr ? 'مدين' : 'Debit'}</th>
+                  <th className="py-3 px-2.5 text-end w-24" title={isAr ? 'دائن (ج.م)' : 'Credit (EGP)'}>{isAr ? 'دائن' : 'Credit'}</th>
+                  <th className="py-3 px-2.5 text-end w-28" title={isAr ? 'الرصيد التراكمي' : 'Running balance'}>{isAr ? 'الرصيد' : 'Balance'}</th>
                   <th className="py-3 px-2.5 text-center w-24">{isAr ? 'الحالة' : 'Status'}</th>
                 </tr>
               </thead>
@@ -1588,8 +1657,12 @@ export default function PartnerStatementsMaster({ currentUser }) {
                 <tr className="bg-indigo-50/70 font-extrabold text-slate-900">
                   <td className="py-2.5 px-2.5 text-center font-mono">0</td>
                   <td className="py-2.5 px-2.5 font-mono">{fromDate || '—'}</td>
-                  <td className="py-2.5 px-2.5 text-indigo-950 font-bold" colSpan={4}>
-                    {isAr ? 'الرصيد الافتتاحي السابق للفترة' : 'Opening Balance Prior to Selected Period'}
+                  <td
+                    className="py-2.5 px-2.5 text-indigo-950 font-bold"
+                    colSpan={4}
+                    title={isAr ? 'الرصيد الافتتاحي السابق للفترة المحددة' : 'Opening balance prior to selected period'}
+                  >
+                    {isAr ? 'الرصيد الافتتاحي' : 'Opening Balance'}
                   </td>
                   <td className="py-2.5 px-2.5 text-end font-mono">—</td>
                   <td className="py-2.5 px-2.5 text-end font-mono">—</td>
@@ -1606,13 +1679,22 @@ export default function PartnerStatementsMaster({ currentUser }) {
                 {/* Period Transactions */}
                 {periodTransactions.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="py-12 text-center text-slate-400">
-                      {isAr ? 'لا توجد حركات مسجلة تطابق الفلاتر المحددة' : 'No transactions matching the active filters'}
+                    <td
+                      colSpan={10}
+                      className="py-12 text-center text-slate-400"
+                      title={isAr ? 'لا توجد حركات مسجلة تطابق الفلاتر المحددة' : 'No transactions matching the active filters'}
+                    >
+                      {isAr ? 'لا توجد حركات' : 'No records'}
                     </td>
                   </tr>
                 ) : (
                   periodTransactions.map((tx, idx) => {
                     const isRev = tx.isReversed;
+                    const primaryCode =
+                      tx.taxDocNumber ||
+                      tx.paymentVoucherNo ||
+                      tx.supplierDeliveryNote ||
+                      (tx.docNo && tx.docNo !== '—' ? tx.docNo : '');
                     return (
                       <tr
                         key={tx.id || idx}
@@ -1625,27 +1707,43 @@ export default function PartnerStatementsMaster({ currentUser }) {
                         }`}
                       >
                         <td className="py-2.5 px-2.5 text-center font-mono text-slate-400">{idx + 1}</td>
-                        <td className="py-2.5 px-2.5 font-mono text-slate-700 whitespace-nowrap">{tx.date}</td>
+                        <td className="py-2.5 px-2.5 whitespace-nowrap">
+                          <div className="flex flex-col items-start gap-0.5">
+                            <span className="font-mono font-bold text-xs text-slate-900">{tx.date}</span>
+                            {primaryCode && (
+                              <CopyableCode code={primaryCode} prefix="#" />
+                            )}
+                          </div>
+                        </td>
                         <td className="py-2.5 px-2.5 whitespace-nowrap">
                           {tx.taxDocNumber ? (
                             <div className="space-y-0.5">
                               <div className="flex items-center gap-1.5">
-                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border ${
-                                  tx.taxDocType === 'credit_note'
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                    : tx.taxDocType === 'debit_note'
-                                    ? 'bg-amber-50 text-amber-800 border-amber-300'
-                                    : 'bg-indigo-50 text-indigo-800 border-indigo-300'
-                                }`}>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                    tx.taxDocType === 'credit_note'
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                      : tx.taxDocType === 'debit_note'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                      : 'bg-indigo-50 text-indigo-800 border-indigo-300'
+                                  }`}
+                                  title={
+                                    tx.taxDocType === 'credit_note'
+                                      ? (isAr ? 'إشعار دائن (خصم)' : 'Credit Note (deduction)')
+                                      : tx.taxDocType === 'debit_note'
+                                      ? (isAr ? 'إشعار مدين (إضافة)' : 'Debit Note (addition)')
+                                      : (isAr ? 'فاتورة ضريبية' : 'Tax Invoice')
+                                  }
+                                >
                                   {tx.taxDocType === 'credit_note' ? (
                                     <>
                                       <ArrowDownLeft className="h-3 w-3 text-emerald-600" />
-                                      <span>{isAr ? 'إشعار دائن (خصم)' : 'Credit Note'}</span>
+                                      <span>{isAr ? 'إشعار دائن' : 'Credit Note'}</span>
                                     </>
                                   ) : tx.taxDocType === 'debit_note' ? (
                                     <>
                                       <ArrowUpRight className="h-3 w-3 text-amber-600" />
-                                      <span>{isAr ? 'إشعار مدين (إضافة)' : 'Debit Note'}</span>
+                                      <span>{isAr ? 'إشعار مدين' : 'Debit Note'}</span>
                                     </>
                                   ) : (
                                     <>
@@ -1656,8 +1754,11 @@ export default function PartnerStatementsMaster({ currentUser }) {
                                 </span>
 
                                 {tx.etaPortalRegistered && (
-                                  <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold" title={isAr ? 'موثقة ومسجلة بمنظومة الفاتورة الإلكترونية ETA' : 'Verified on ETA'}>
-                                    ✓ ETA
+                                  <span
+                                    className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold"
+                                    title={isAr ? 'موثقة ومسجلة بمنظومة الفاتورة الإلكترونية ETA' : 'Verified on ETA'}
+                                  >
+                                    ETA
                                   </span>
                                 )}
                               </div>
@@ -1698,9 +1799,11 @@ export default function PartnerStatementsMaster({ currentUser }) {
                                         <ExternalLink className="w-3 h-3 opacity-70" />
                                       </button>
                                     ) : (
-                                      <div className="font-mono font-black text-xs text-slate-900 tracking-tight">
-                                        #{tx.taxDocNumber}
-                                      </div>
+                                      <CopyableCode
+                                        code={tx.taxDocNumber}
+                                        prefix="#"
+                                        className="text-xs font-bold text-slate-900 hover:text-slate-700"
+                                      />
                                     )}
                                     {matchedInv && (
                                       <EtaPdfBadgeButton
@@ -1714,8 +1817,8 @@ export default function PartnerStatementsMaster({ currentUser }) {
                                 );
                               })()}
                               {tx.taxDocDate && tx.taxDocDate !== tx.date && (
-                                <div className="text-[10px] text-slate-400 font-mono">
-                                  {isAr ? 'تاريخ المستند:' : 'Doc Date:'} {tx.taxDocDate}
+                                <div className="text-[10px] text-slate-400 font-mono" title={isAr ? 'تاريخ المستند الضريبي' : 'Tax document date'}>
+                                  {isAr ? 'المستند:' : 'Doc:'} {tx.taxDocDate}
                                 </div>
                               )}
                             </div>
@@ -1725,25 +1828,39 @@ export default function PartnerStatementsMaster({ currentUser }) {
                                 {tx.paymentVoucherType || tx.typeLabel}
                               </span>
                               {tx.paymentVoucherNo && (
-                                <div className="font-mono font-bold text-[11px] text-slate-800 tracking-tight">
-                                  #{tx.paymentVoucherNo}
+                                <div>
+                                  <CopyableCode
+                                    code={tx.paymentVoucherNo}
+                                    prefix="#"
+                                    className="text-[11px] font-bold text-slate-800"
+                                  />
                                 </div>
                               )}
                             </div>
                           ) : tx.sourceDocType === 'grn' && tx.isTaxOfficial ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300 text-[10px] font-bold">
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300 text-[10px] font-bold"
+                              title={tx.isReturn ? (isAr ? 'بانتظار إشعار الدائن' : 'Credit note pending') : (isAr ? 'بانتظار رقم الفاتورة' : 'Invoice number pending')}
+                            >
                               {tx.isReturn
-                                ? (isAr ? 'بانتظار إشعار الدائن' : 'Credit Note Pending')
-                                : (isAr ? 'بانتظار رقم الفاتورة' : 'Invoice Pending')}
+                                ? (isAr ? 'بانتظار إشعار' : 'CN Pending')
+                                : (isAr ? 'بانتظار فاتورة' : 'Inv Pending')}
                             </span>
                           ) : tx.sourceDocType === 'grn' ? (
                             <div className="space-y-0.5">
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">
-                                {isAr ? 'إذن استلام / إيصال' : 'Receipt / D/N'}
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold"
+                                title={isAr ? 'إذن استلام / إيصال' : 'Receipt / Delivery note'}
+                              >
+                                {isAr ? 'إذن استلام' : 'Receipt'}
                               </span>
                               {tx.supplierDeliveryNote && (
-                                <div className="font-mono font-bold text-[11px] text-slate-700 tracking-tight">
-                                  #{tx.supplierDeliveryNote}
+                                <div>
+                                  <CopyableCode
+                                    code={tx.supplierDeliveryNote}
+                                    prefix="#"
+                                    className="text-[11px] font-bold text-slate-700"
+                                  />
                                 </div>
                               )}
                             </div>
@@ -1753,8 +1870,8 @@ export default function PartnerStatementsMaster({ currentUser }) {
                                 {tx.typeLabel}
                               </span>
                               {tx.docNo && (
-                                <div className="font-mono text-[10px] text-slate-500">
-                                  #{tx.docNo}
+                                <div>
+                                  <CopyableCode code={tx.docNo} prefix="#" />
                                 </div>
                               )}
                             </div>
@@ -1773,11 +1890,17 @@ export default function PartnerStatementsMaster({ currentUser }) {
                             {tx.typeLabel}
                           </span>
                         </td>
-                        <td className="py-2.5 px-2.5 font-mono text-slate-500 whitespace-nowrap">
-                          <div className="font-medium text-slate-500 text-[10px]">{tx.docNo}</div>
-                          {tx.reference && tx.reference !== '—' && tx.reference !== tx.docNo && (
-                            <div className="text-[9.5px] text-slate-400">{tx.reference}</div>
-                          )}
+                        <td className="py-2.5 px-2.5 whitespace-nowrap">
+                          <div className="flex flex-col items-start gap-0.5">
+                            {tx.docNo && tx.docNo !== '—' ? (
+                              <CopyableCode code={tx.docNo} className="text-slate-600" />
+                            ) : (
+                              <span className="font-mono text-[10px] text-slate-400">{tx.docNo || '—'}</span>
+                            )}
+                            {tx.reference && tx.reference !== '—' && tx.reference !== tx.docNo && (
+                              <CopyableCode code={tx.reference} className="text-[9.5px] text-slate-400" />
+                            )}
+                          </div>
                         </td>
                         <td className={`py-2.5 px-2.5 text-slate-800 break-words ${isRev ? 'line-through text-slate-400' : ''}`}>
                           <div className="leading-relaxed whitespace-pre-wrap">{tx.description}</div>
@@ -1817,10 +1940,13 @@ export default function PartnerStatementsMaster({ currentUser }) {
                                   );
                                 })}
                                 {advAmt > 0 && (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                  <span
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold"
+                                    title={isAr ? 'دفعة عملاء مقدمة (حساب 2020205)' : 'Customer advance (Account 2020205)'}
+                                  >
                                     {isAr
-                                      ? `دفعة مقدمة (2020205): ${advAmt.toLocaleString()} ج.م`
-                                      : `Advance (2020205): ${advAmt.toLocaleString()} EGP`}
+                                      ? `دفعة مقدمة: ${advAmt.toLocaleString()} ج.م`
+                                      : `Advance: ${advAmt.toLocaleString()} EGP`}
                                   </span>
                                 )}
                               </div>
@@ -1844,9 +1970,12 @@ export default function PartnerStatementsMaster({ currentUser }) {
                         </td>
                         <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
                           {isRev ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200" title={tx.reversalReason || ''}>
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200"
+                              title={tx.reversalReason || (isAr ? 'معكوس / ملغي' : 'Reversed / Cancelled')}
+                            >
                               <X className="h-3 w-3" />
-                              <span>{isAr ? 'معكوس / ملغي' : 'Reversed'}</span>
+                              <span>{isAr ? 'معكوس' : 'Reversed'}</span>
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
@@ -1862,8 +1991,12 @@ export default function PartnerStatementsMaster({ currentUser }) {
 
                 {/* Closing Summary Row */}
                 <tr className="bg-slate-900 text-white font-extrabold text-xs">
-                  <td colSpan={6} className="py-3 px-2.5 text-start">
-                    <span>{isAr ? 'إجمالي حركة الفترة والرصيد الختامي:' : 'Total Period Movement & Closing Balance:'}</span>
+                  <td
+                    colSpan={6}
+                    className="py-3 px-2.5 text-start"
+                    title={isAr ? 'إجمالي حركة الفترة والرصيد الختامي' : 'Total period movement and closing balance'}
+                  >
+                    <span>{isAr ? 'الإجمالي والختامي' : 'Totals & Closing'}</span>
                   </td>
                   <td className="py-3 px-2.5 text-end font-mono">
                     {totalDebit.toLocaleString(undefined, { minimumFractionDigits: 2 })}

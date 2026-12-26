@@ -22,6 +22,7 @@ import FilterToggleButton from '../FilterToggleButton';
 import SearchableSelect from '../SearchableSelect';
 import ScopedPermissionMatrixModal from '../ScopedPermissionMatrixModal';
 import SmartOrgChartModal from './SmartOrgChartModal';
+import CopyableCode from '../CopyableCode';
 import { getRecordDepartmentIds, DEPARTMENT_COLOR_MAP } from '../../utils/personnelDirectory';
 import { getEmployeeManagerIds } from '../../utils/hrHelpers';
 
@@ -180,14 +181,14 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
       <div>
         <FolderTabs
           size="md"
-          ariaLabel={isAr ? 'الهيكل الإداري والمستخدمون' : 'Org Hierarchy & App Users'}
+          ariaLabel={isAr ? 'الهيكل والمستخدمون' : 'Org & Users'}
           activeId={subTab}
           onChange={setSubTab}
           tabs={[
             {
               id: 'org_chart',
               icon: GitBranch,
-              label: isAr ? 'الهيكل الإداري' : 'Managerial Hierarchy',
+              label: isAr ? 'الهيكل الإداري' : 'Org Hierarchy',
             },
             {
               id: 'app_users',
@@ -206,19 +207,27 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث بالاسم أو المسمى الوظيفي...' : 'Search name or title...'}
+                placeholder={isAr ? 'بحث...' : 'Search...'}
+                title={isAr ? 'بحث بالاسم أو المسمى الوظيفي أو الكود' : 'Search by name, title, or code'}
                 className="w-60 ps-8 pe-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               {canManageHierarchy && subTab === 'org_chart' && copiedManagers && (
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold">
+                <div
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold"
+                  title={
+                    isAr
+                      ? `منسوخ (${copiedManagers.managerIds.length}) من ${copiedManagers.sourceName}`
+                      : `Copied (${copiedManagers.managerIds.length}) from ${copiedManagers.sourceName}`
+                  }
+                >
                   <Copy className="w-3 h-3 text-indigo-600" />
                   <span>
                     {isAr
-                      ? `منسوخ (${copiedManagers.managerIds.length}) من ${copiedManagers.sourceName}`
-                      : `Copied (${copiedManagers.managerIds.length}) from ${copiedManagers.sourceName}`}
+                      ? `منسوخ (${copiedManagers.managerIds.length})`
+                      : `Copied (${copiedManagers.managerIds.length})`}
                   </span>
                   <button
                     type="button"
@@ -241,10 +250,11 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                 <button
                   type="button"
                   onClick={() => setIsChartOpen(true)}
+                  title={isAr ? 'عرض الهيكل الإداري المرئي' : 'Open visual org chart'}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold cursor-pointer"
                 >
                   <Network className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'الهيكل المرئي' : 'Visual Org Chart'}</span>
+                  <span>{isAr ? 'الهيكل المرئي' : 'Org Chart'}</span>
                 </button>
               )}
             </div>
@@ -255,9 +265,10 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
               <select
                 value={deptFilter}
                 onChange={(e) => setDeptFilter(e.target.value)}
+                title={isAr ? 'تصفية حسب القسم' : 'Filter by department'}
                 className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-bold cursor-pointer"
               >
-                <option value="all">{isAr ? 'جميع الأقسام' : 'All Departments'}</option>
+                <option value="all">{isAr ? 'كل الأقسام' : 'All Departments'}</option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>
                     {isAr ? d.nameAr : d.nameEn || d.nameAr}
@@ -274,10 +285,10 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-extrabold">
                   <tr>
                     <th className="py-2.5 px-4 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? 'القسم والمسمى' : 'Department & Title'}</th>
+                    <th className="py-2.5 px-3 text-start" title={isAr ? 'القسم والمسمى الوظيفي' : 'Department and job title'}>{isAr ? 'القسم / المسمى' : 'Dept / Title'}</th>
                     <th className="py-2.5 px-3 text-center">{isAr ? 'المرؤوسون' : 'Reports'}</th>
-                    <th className="py-2.5 px-4 text-start min-w-[300px]">
-                      {isAr ? 'المديرون المباشرون' : 'Direct Manager(s)'}
+                    <th className="py-2.5 px-4 text-start min-w-[300px]" title={isAr ? 'المديرون المباشرون للموظف' : 'Employee direct manager(s)'}>
+                      {isAr ? 'المدير المباشر' : 'Direct Managers'}
                     </th>
                   </tr>
                 </thead>
@@ -302,8 +313,8 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                           <div className="font-black text-slate-900">
                             {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
                           </div>
-                          <div className="font-mono text-[10px] text-slate-400">
-                            {emp.employeeCode || emp.id}
+                          <div className="mt-0.5" dir="ltr">
+                            <CopyableCode code={emp.employeeCode || emp.id} />
                           </div>
                         </td>
 
@@ -340,8 +351,11 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                         <td className="py-2.5 px-4">
                           <div className="flex flex-wrap items-center gap-1.5">
                             {assignedIds.length === 0 ? (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold">
-                                {isAr ? 'مستوى قيادي / بدون مدير' : 'Top Level'}
+                              <span
+                                className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold"
+                                title={isAr ? 'مستوى قيادي بدون مدير مباشر' : 'Top-level role with no direct manager'}
+                              >
+                                {isAr ? 'مستوى قيادي' : 'Top Level'}
                               </span>
                             ) : (
                               assignedIds.map((mid) => {
@@ -377,7 +391,7 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                                   value=""
                                   onChange={(val) => handleAddManager(emp, val)}
                                   options={availableOptions}
-                                  placeholder={isAr ? '+ إضافة مدير...' : '+ Add manager...'}
+                                  placeholder={isAr ? 'إضافة مدير' : 'Add manager'}
                                   isAr={isAr}
                                   allowWrap={true}
                                 />
@@ -417,8 +431,12 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                   })}
                   {filteredEmployees.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="py-10 text-center text-slate-400 font-bold text-xs">
-                        {isAr ? 'لا يوجد موظفون مطابقون.' : 'No matching employees.'}
+                      <td
+                        colSpan={4}
+                        className="py-10 text-center text-slate-400 font-bold text-xs"
+                        title={isAr ? 'لا يوجد موظفون مطابقون لمعايير البحث' : 'No matching employees found'}
+                      >
+                        {isAr ? 'لا توجد نتائج' : 'No Results'}
                       </td>
                     </tr>
                   )}
@@ -434,7 +452,7 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-extrabold">
                   <tr>
                     <th className="py-2.5 px-4 text-start">{isAr ? 'المستخدم' : 'User'}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? 'البريد الإلكتروني' : 'Login Email'}</th>
+                    <th className="py-2.5 px-3 text-start" title={isAr ? 'البريد الإلكتروني لتسجيل الدخول' : 'Login email address'}>{isAr ? 'البريد' : 'Email'}</th>
                     <th className="py-2.5 px-3 text-start">{isAr ? 'الأقسام' : 'Departments'}</th>
                     <th className="py-2.5 px-3 text-center">{isAr ? 'الدور' : 'Role'}</th>
                   </tr>
@@ -451,15 +469,23 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                           <div className="font-black text-slate-900">
                             {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
                           </div>
-                          <div className="font-mono text-[10px] text-slate-400">{emp.employeeCode || emp.id}</div>
+                          <div className="mt-0.5" dir="ltr">
+                            <CopyableCode code={emp.employeeCode || emp.id} />
+                          </div>
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700">
-                          <div className="inline-flex items-center gap-1">
-                            <Mail className="w-3 h-3 text-slate-400" />
-                            <span>{emp.email || '—'}</span>
+                        <td className="py-2.5 px-3">
+                          <div className="inline-flex items-center gap-1" dir="ltr">
+                            <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                            {emp.email ? (
+                              <CopyableCode code={emp.email} className="text-[11px] text-slate-700" />
+                            ) : (
+                              <span className="font-mono text-[11px] text-slate-400">—</span>
+                            )}
                           </div>
                           {emp.secondaryEmail && (
-                            <div className="text-[10px] text-slate-400">{emp.secondaryEmail}</div>
+                            <div className="mt-0.5" dir="ltr">
+                              <CopyableCode code={emp.secondaryEmail} />
+                            </div>
                           )}
                         </td>
                         <td className="py-2.5 px-3">
@@ -493,8 +519,12 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                   })}
                   {systemUsersList.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="py-8 text-center text-slate-400 font-bold">
-                        {isAr ? 'لا يوجد مستخدمو نظام مسجلون.' : 'No app users found.'}
+                      <td
+                        colSpan={4}
+                        className="py-8 text-center text-slate-400 font-bold"
+                        title={isAr ? 'لا يوجد مستخدمو نظام مسجلون' : 'No app users found'}
+                      >
+                        {isAr ? 'لا يوجد مستخدمون' : 'No Users'}
                       </td>
                     </tr>
                   )}

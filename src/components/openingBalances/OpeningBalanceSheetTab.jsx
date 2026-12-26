@@ -25,6 +25,7 @@ import {
   Scale,
 } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
 import {
@@ -50,6 +51,26 @@ import {
 } from '../../utils/openingBalancesExcel';
 
 const SERIAL_RECORD_ID = 'OB-BS-SERIAL-COUNTERS';
+
+const GROUP_SHORT_LABELS = {
+  ppe: { ar: 'الأصول الثابتة', en: 'Fixed Assets' },
+  accum_depr: { ar: 'مجمع الإهلاك', en: 'Accum. Depr.' },
+  other_assets: { ar: 'أرصدة مدينة', en: 'Other Assets' },
+  tax_liabilities: { ar: 'التزامات ضريبية', en: 'Tax Liabilities' },
+  accruals: { ar: 'مصروفات مستحقة', en: 'Accruals' },
+  equity: { ar: 'حقوق الملكية', en: 'Equity' },
+  custom: { ar: 'حسابات إضافية', en: 'Custom Accounts' },
+};
+
+const SERIAL_SHORT_LABELS = {
+  tax_invoice: { ar: 'الفاتورة الضريبية', en: 'Tax Invoice' },
+  delivery_note: { ar: 'إذن التسليم', en: 'Delivery Note' },
+  sales_order: { ar: 'أمر البيع', en: 'Sales Order' },
+  purchase_order: { ar: 'أمر الشراء', en: 'Purchase Order' },
+  goods_receipt: { ar: 'إذن الاستلام', en: 'Goods Receipt' },
+  cash_voucher: { ar: 'سند الخزينة', en: 'Cash Voucher' },
+  bank_tx: { ar: 'الحركة البنكية', en: 'Bank Transaction' },
+};
 
 /**
  * Opening Balances — Phase 5 Closing, Balance Sheet, Equity, Serial Counters & Sign-Off (`ob_balance_sheet`).
@@ -466,18 +487,29 @@ export default function OpeningBalanceSheetTab({
               <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             )}
             <div className="space-y-0.5">
-              <div className="text-xs font-black text-slate-900">
+              <div
+                className="text-xs font-black text-slate-900"
+                title={
+                  reconciliation.isZeroBalanced
+                    ? isAr
+                      ? `ميزان المراجعة الافتتاحي متوازن 100% — حساب ${OPENING_SUSPENSE_CODE} يساوي 0.00`
+                      : `Opening Trial Balance Reconciled — Suspense ${OPENING_SUSPENSE_CODE} = 0.00 EGP`
+                    : isAr
+                    ? `فرق غير متوازن في حساب ${OPENING_SUSPENSE_CODE}: ${Math.abs(delta).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP (${delta > 0 ? 'مطلوب رصيد دائن إضافي' : 'مطلوب رصيد مدين إضافي'})`
+                    : `Unbalanced Suspense ${OPENING_SUSPENSE_CODE}: ${Math.abs(delta).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP (${delta > 0 ? 'Credit needed' : 'Debit needed'})`
+                }
+              >
                 {reconciliation.isZeroBalanced
                   ? isAr
-                    ? `ميزان المراجعة الافتتاحي متوازن 100% — حساب ${OPENING_SUSPENSE_CODE} يساوي 0.00`
-                    : `Opening Trial Balance Reconciled — Suspense ${OPENING_SUSPENSE_CODE} = 0.00 EGP`
+                    ? 'ميزان متوازن'
+                    : 'Balanced'
                   : isAr
-                  ? `فرق غير متوازن في حساب ${OPENING_SUSPENSE_CODE}: ${Math.abs(delta).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP (${delta > 0 ? 'مطلوب رصيد دائن إضافي' : 'مطلوب رصيد مدين إضافي'})`
-                  : `Unbalanced Suspense ${OPENING_SUSPENSE_CODE}: ${Math.abs(delta).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP (${delta > 0 ? 'Credit needed' : 'Debit needed'})`}
+                  ? `فرق ${OPENING_SUSPENSE_CODE}: ${Math.abs(delta).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                  : `Variance ${OPENING_SUSPENSE_CODE}: ${Math.abs(delta).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-semibold text-slate-600">
-                <span>
-                  {isAr ? 'التبويبات المرحلة:' : 'Posted Tabs:'}{' '}
+                <span title={isAr ? 'التبويبات المرحلة' : 'Posted Tabs'}>
+                  {isAr ? 'المرحّلة:' : 'Posted:'}{' '}
                   <strong className="font-mono text-slate-900 tabular-nums">
                     {reconciliation.postedTabsCount}/{reconciliation.totalTabsCount}
                   </strong>
@@ -502,10 +534,11 @@ export default function OpeningBalanceSheetTab({
             <button
               type="button"
               onClick={handlePrintSignOff}
+              title={isAr ? 'طباعة محضر الاعتماد' : 'Print Sign-Off Report'}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-bold transition cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>{isAr ? 'طباعة محضر الاعتماد' : 'Print Sign-Off Report'}</span>
+              <span>{isAr ? 'محضر الاعتماد' : 'Sign-Off Report'}</span>
             </button>
 
             {isAdmin && onCutoverLockAction && (
@@ -514,20 +547,22 @@ export default function OpeningBalanceSheetTab({
                   type="button"
                   disabled={lockBusy}
                   onClick={() => onCutoverLockAction('reopen_cutover')}
+                  title={isAr ? 'إعادة فتح فترة القطع' : 'Reopen Cutover Hub'}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
                 >
                   <Unlock className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'إعادة فتح فترة القطع' : 'Reopen Cutover Hub'}</span>
+                  <span>{isAr ? 'إعادة فتح' : 'Reopen Cutover'}</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   disabled={lockBusy}
                   onClick={() => onCutoverLockAction('lock_cutover', reconciliation)}
+                  title={isAr ? 'إقفال نهائي وإلغاء التفويض' : 'Complete Cutover & Lock'}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
                 >
                   <Lock className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'إقفال نهائي وإلغاء التفويض' : 'Complete Cutover & Lock'}</span>
+                  <span>{isAr ? 'إقفال نهائي' : 'Lock Cutover'}</span>
                 </button>
               )
             )}
@@ -573,13 +608,16 @@ export default function OpeningBalanceSheetTab({
               key={g.id}
               type="button"
               onClick={() => setActiveGroup(g.id)}
+              title={isAr ? g.labelAr : g.labelEn}
               className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
                 activeGroup === g.id
                   ? 'bg-brand-600 text-white border-brand-600'
                   : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
               }`}
             >
-              {isAr ? g.labelAr.split('(')[0].trim() : g.labelEn.split('(')[0].trim()}
+              {GROUP_SHORT_LABELS[g.id]
+                ? (isAr ? GROUP_SHORT_LABELS[g.id].ar : GROUP_SHORT_LABELS[g.id].en)
+                : (isAr ? g.labelAr.split('(')[0].trim() : g.labelEn.split('(')[0].trim())}
             </button>
           ))}
         </div>
@@ -590,9 +628,10 @@ export default function OpeningBalanceSheetTab({
               <select
                 value={customAccCode}
                 onChange={(e) => setCustomAccCode(e.target.value)}
+                title={isAr ? 'إضافة حساب ميزانية إضافي' : 'Add custom balance sheet account'}
                 className="max-w-[180px] px-2 py-1.5 rounded-lg border border-slate-300 text-[11px] bg-white"
               >
-                <option value="">{isAr ? '+ حساب ميزانية إضافي...' : '+ Custom BS Account...'}</option>
+                <option value="">{isAr ? '+ حساب إضافي' : '+ Custom Account'}</option>
                 {availableCustomAccounts.map((a) => (
                   <option key={a.code} value={a.code}>
                     {a.code} — {isAr ? a.nameAr || a.nameEn : a.nameEn || a.nameAr}
@@ -614,6 +653,7 @@ export default function OpeningBalanceSheetTab({
           <button
             type="button"
             onClick={handleExport}
+            title={isAr ? 'تحميل قالب Excel للميزانية' : 'Download Balance Sheet Excel template'}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
@@ -626,6 +666,7 @@ export default function OpeningBalanceSheetTab({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
+                title={isAr ? 'استيراد حسابات الميزانية من Excel' : 'Import Balance Sheet accounts from Excel'}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -636,10 +677,11 @@ export default function OpeningBalanceSheetTab({
                 type="button"
                 disabled={saving || !dirty}
                 onClick={handleSaveDraft}
+                title={isAr ? 'حفظ مسودة الميزانية والتسلسلات' : 'Save Balance Sheet & serials draft'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>{saving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ المسودة' : 'Save Draft')}</span>
+                <span>{saving ? (isAr ? 'حفظ...' : 'Saving...') : (isAr ? 'حفظ المسودة' : 'Save Draft')}</span>
               </button>
             </>
           )}
@@ -655,9 +697,16 @@ export default function OpeningBalanceSheetTab({
           return (
             <div key={grp.id} className="border border-slate-200 rounded-xl overflow-hidden bg-white">
               <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 font-black text-slate-800">
+                <span
+                  className="inline-flex items-center gap-1.5 font-black text-slate-800"
+                  title={isAr ? grp.labelAr : grp.labelEn}
+                >
                   <Scale className="w-3.5 h-3.5 text-brand-600" />
-                  <span>{isAr ? grp.labelAr : grp.labelEn}</span>
+                  <span>
+                    {GROUP_SHORT_LABELS[grp.id]
+                      ? (isAr ? GROUP_SHORT_LABELS[grp.id].ar : GROUP_SHORT_LABELS[grp.id].en)
+                      : (isAr ? grp.labelAr : grp.labelEn)}
+                  </span>
                 </span>
                 <span className="font-mono text-[11px] font-bold text-slate-600 tabular-nums">
                   DR {gt.debit.toLocaleString(undefined, { minimumFractionDigits: 2 })} | CR{' '}
@@ -668,10 +717,9 @@ export default function OpeningBalanceSheetTab({
                 <table className="w-full text-xs">
                   <thead className="bg-slate-50/60 border-b border-slate-100 text-[11px] text-slate-500">
                     <tr>
-                      <th className="py-1.5 px-3 text-start w-28">{isAr ? 'الكود' : 'Code'}</th>
-                      <th className="py-1.5 px-3 text-start">{isAr ? 'الحساب' : 'Account'}</th>
-                      <th className="py-1.5 px-3 text-end w-36">{isAr ? 'مدين (DR)' : 'Debit (DR)'}</th>
-                      <th className="py-1.5 px-3 text-end w-36">{isAr ? 'دائن (CR)' : 'Credit (CR)'}</th>
+                      <th className="py-1.5 px-3 text-start min-w-[220px]">{isAr ? 'الحساب' : 'Account'}</th>
+                      <th className="py-1.5 px-3 text-end w-36" title="DR">{isAr ? 'مدين' : 'Debit'}</th>
+                      <th className="py-1.5 px-3 text-end w-36" title="CR">{isAr ? 'دائن' : 'Credit'}</th>
                       <th className="py-1.5 px-3 text-start">{isAr ? 'ملاحظات' : 'Notes'}</th>
                       <th className="py-1.5 px-2 text-center w-12"></th>
                     </tr>
@@ -679,9 +727,11 @@ export default function OpeningBalanceSheetTab({
                   <tbody className="divide-y divide-slate-100">
                     {grpRows.map((r) => (
                       <tr key={r.accountCode} className="hover:bg-slate-50/70">
-                        <td className="py-1.5 px-3 font-mono font-bold text-slate-600">{r.accountCode}</td>
-                        <td className="py-1.5 px-3 font-semibold text-slate-800">
-                          {isAr ? r.nameAr : r.nameEn}
+                        <td className="py-1.5 px-3">
+                          <div className="font-bold text-slate-900">
+                            {isAr ? r.nameAr : r.nameEn}
+                          </div>
+                          <CopyableCode code={r.accountCode} className="mt-0.5" />
                         </td>
                         <td className="py-1.5 px-3 text-end">
                           <input
@@ -740,12 +790,18 @@ export default function OpeningBalanceSheetTab({
       {/* 4. Cutover Starting Document Serials */}
       <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
         <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
-          <span className="inline-flex items-center gap-1.5 font-black text-slate-800">
+          <span
+            className="inline-flex items-center gap-1.5 font-black text-slate-800"
+            title={isAr ? 'بداية ترقيم المستندات عند القطع (Cutover Serials)' : 'Cutover Starting Document Serial Counters'}
+          >
             <Hash className="w-3.5 h-3.5 text-brand-600" />
-            <span>{isAr ? 'بداية ترقيم المستندات عند القطع (Cutover Serials)' : 'Cutover Starting Document Serial Counters'}</span>
+            <span>{isAr ? 'بداية الترقيم' : 'Starting Serials'}</span>
           </span>
-          <span className="text-[11px] font-semibold text-slate-500">
-            {isAr ? 'تتم المزامنة تلقائياً عند الاعتماد والترحيل' : 'Synced automatically on Approve & Post'}
+          <span
+            className="text-[11px] font-semibold text-slate-500"
+            title={isAr ? 'تتم المزامنة تلقائياً عند الاعتماد والترحيل' : 'Synced automatically on Approve & Post'}
+          >
+            {isAr ? 'مزامنة تلقائية' : 'Auto-synced'}
           </span>
         </div>
 
@@ -755,7 +811,14 @@ export default function OpeningBalanceSheetTab({
               key={def.key}
               className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50/40"
             >
-              <span className="font-bold text-slate-700">{isAr ? def.labelAr : def.labelEn}</span>
+              <span
+                className="font-bold text-slate-700"
+                title={isAr ? def.labelAr : def.labelEn}
+              >
+                {SERIAL_SHORT_LABELS[def.key]
+                  ? (isAr ? SERIAL_SHORT_LABELS[def.key].ar : SERIAL_SHORT_LABELS[def.key].en)
+                  : (isAr ? def.labelAr : def.labelEn)}
+              </span>
               <div className="flex items-center gap-1.5">
                 {def.hasPrefix && def.prefixKey && (
                   <input

@@ -12,6 +12,7 @@ import {
 import { db } from '../../firebase';
 import { Plus, Trash2, Download, Upload, Save, Search, Wallet } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
 import {
@@ -286,7 +287,7 @@ export default function OpeningStaffCustodiesTab({ openingConfig, currentUser, i
   if (loading) {
     return (
       <div className="py-10 flex items-center justify-center">
-        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري تحميل العهد والسلف...' : 'Loading staff custodies...'} />
+        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
       </div>
     );
   }
@@ -296,20 +297,29 @@ export default function OpeningStaffCustodiesTab({ openingConfig, currentUser, i
       {/* KPI Summary Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 py-2.5 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-          <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
+          <span
+            className="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-help"
+            title={isAr ? 'إجمالي عدد العهد والسلف المسجلة' : 'Total number of custody and loan entries'}
+          >
             <Wallet className="w-4 h-4 text-brand-600" />
-            <span>{isAr ? 'إجمالي السجلات:' : 'Entries:'}</span>
+            <span>{isAr ? 'السجلات:' : 'Entries:'}</span>
             <span className="font-mono font-black text-slate-900 tabular-nums">{summary.totalItems}</span>
           </span>
           <span className="text-slate-300">|</span>
-          <span className="font-semibold text-slate-600">
+          <span
+            className="font-semibold text-slate-600 cursor-help"
+            title={isAr ? `إجمالي العهد المفتوحة للموظفين — GL ${STAFF_CUSTODIES_CODE}` : `Total open employee custodies — GL ${STAFF_CUSTODIES_CODE}`}
+          >
             GL {STAFF_CUSTODIES_CODE} ({isAr ? 'عهد' : 'Custodies'}){' '}
             <span className="font-mono font-black text-brand-700 tabular-nums">
               {summary.totalCustodies.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </span>
           <span className="text-slate-300">|</span>
-          <span className="font-semibold text-slate-600">
+          <span
+            className="font-semibold text-slate-600 cursor-help"
+            title={isAr ? `إجمالي السلف الشخصية للموظفين — GL ${STAFF_LOANS_CODE}` : `Total personal staff loans — GL ${STAFF_LOANS_CODE}`}
+          >
             GL {STAFF_LOANS_CODE} ({isAr ? 'سلف' : 'Loans'}){' '}
             <span className="font-mono font-black text-violet-700 tabular-nums">
               {summary.totalLoans.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -327,7 +337,12 @@ export default function OpeningStaffCustodiesTab({ openingConfig, currentUser, i
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث بالموظف أو المرجع...' : 'Search employee or ref...'}
+              placeholder={isAr ? 'بحث بالموظف/المرجع...' : 'Search employee/ref...'}
+              title={
+                isAr
+                  ? 'بحث باسم الموظف أو الكود أو رقم المرجع أو الملاحظات'
+                  : 'Search by employee name, code, reference, or notes'
+              }
               className="ps-8 pe-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600"
             />
           </div>
@@ -358,18 +373,20 @@ export default function OpeningStaffCustodiesTab({ openingConfig, currentUser, i
               <button
                 type="button"
                 onClick={() => addRow('staff_custody')}
+                title={isAr ? `إضافة عهدة موظف مفتوحة — GL ${STAFF_CUSTODIES_CODE}` : `Add an open employee custody — GL ${STAFF_CUSTODIES_CODE}`}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-brand-300 bg-brand-50 hover:bg-brand-100 text-brand-800 text-[11px] font-bold transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{isAr ? 'عهدة مفتوحة' : 'Custody'}</span>
+                <span>{isAr ? 'عهدة' : 'Custody'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => addRow('staff_loan')}
+                title={isAr ? `إضافة سلفة شخصية لموظف — GL ${STAFF_LOANS_CODE}` : `Add a personal staff loan — GL ${STAFF_LOANS_CODE}`}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 text-[11px] font-bold transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{isAr ? 'سلفة شخصية' : 'Loan'}</span>
+                <span>{isAr ? 'سلفة' : 'Loan'}</span>
               </button>
             </>
           )}
@@ -377,10 +394,11 @@ export default function OpeningStaffCustodiesTab({ openingConfig, currentUser, i
           <button
             type="button"
             onClick={handleExport}
+            title={isAr ? 'تصدير قالب Excel لبيانات العهد والسلف الافتتاحية' : 'Export Excel template for opening staff custodies & loans'}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>{isAr ? 'قالب Excel' : 'Excel Template'}</span>
+            <span>{isAr ? 'قالب Excel' : 'Template'}</span>
           </button>
 
           {!isLocked && (
@@ -389,6 +407,7 @@ export default function OpeningStaffCustodiesTab({ openingConfig, currentUser, i
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
+                title={isAr ? 'استيراد بيانات العهد والسلف من ملف Excel (.xlsx)' : 'Import opening staff custodies & loans from Excel (.xlsx)'}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -399,6 +418,7 @@ export default function OpeningStaffCustodiesTab({ openingConfig, currentUser, i
                 type="button"
                 disabled={saving || !dirty}
                 onClick={handleSaveDraft}
+                title={isAr ? 'حفظ جميع التعديلات كمسودة' : 'Save all changes as draft'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
@@ -414,56 +434,116 @@ export default function OpeningStaffCustodiesTab({ openingConfig, currentUser, i
         <table className="w-full text-xs">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px]">
             <tr>
-              <th className="py-2 px-2.5 text-start">{isAr ? 'النوع' : 'Type'}</th>
-              <th className="py-2 px-2.5 text-start min-w-[200px]">{isAr ? 'الموظف / العامل' : 'Employee'}</th>
-              <th className="py-2 px-2.5 text-start">{isAr ? 'تاريخ الصرف' : 'Issue Date'}</th>
-              <th className="py-2 px-2.5 text-start">{isAr ? 'المرجع' : 'Reference'}</th>
-              <th className="py-2 px-2.5 text-end">{isAr ? 'المبلغ (EGP)' : 'Amount (EGP)'}</th>
+              <th
+                className="py-2 px-2.5 text-start min-w-[200px]"
+                title={isAr ? 'اسم الموظف وكوده ورقم مرجع العهدة أو السلفة' : 'Employee name, code, and custody/loan reference'}
+              >
+                {isAr ? 'الموظف' : 'Employee'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-start"
+                title={isAr ? `عهدة (${STAFF_CUSTODIES_CODE}) أو سلفة (${STAFF_LOANS_CODE})` : `Custody (${STAFF_CUSTODIES_CODE}) or Loan (${STAFF_LOANS_CODE})`}
+              >
+                {isAr ? 'النوع' : 'Type'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-start"
+                title={isAr ? 'تاريخ صرف العهدة أو السلفة' : 'Date custody or loan was issued'}
+              >
+                {isAr ? 'تاريخ الصرف' : 'Issue Date'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-start"
+                title={isAr ? 'رقم مرجع سند العهدة أو السلفة' : 'Custody or loan voucher reference number'}
+              >
+                {isAr ? 'المرجع' : 'Reference'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-end"
+                title={isAr ? 'المبلغ بالجنيه المصري (EGP)' : 'Amount in Egyptian Pounds (EGP)'}
+              >
+                {isAr ? 'المبلغ' : 'Amount'}
+              </th>
               <th className="py-2 px-2.5 text-start min-w-[160px]">{isAr ? 'ملاحظات' : 'Notes'}</th>
-              <th className="py-2 px-2 text-center w-16">{isAr ? 'إجراء' : 'Act'}</th>
+              <th className="py-2 px-2 text-center w-16">{isAr ? 'إجراء' : 'Actions'}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredRows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
-                  {isAr
-                    ? 'لا توجد عهد أو سلف مفتوحة مسجلة بعد.'
-                    : 'No open employee custodies or loans added yet.'}
+                <td
+                  colSpan={7}
+                  className="py-8 text-center text-slate-400 text-xs"
+                  title={
+                    isAr
+                      ? 'أضف عهدة أو سلفة مفتوحة أو استورد من Excel'
+                      : 'Add an open employee custody, loan, or import from Excel'
+                  }
+                >
+                  {isAr ? 'لا توجد سجلات' : 'No entries yet'}
                 </td>
               </tr>
             ) : (
               filteredRows.map(({ row, idx }) => {
                 const isLoan = row.recordKind === 'staff_loan';
+                const selectedWorker = workers.find((x) => x.id === row.workerId);
+                const workerDisplayName =
+                  row.workerName ||
+                  selectedWorker?.nameAr ||
+                  selectedWorker?.name ||
+                  selectedWorker?.nameEn ||
+                  '';
+                const workerCode = selectedWorker?.code || row.workerCode || row.workerId || '';
+                const refCode = row.referenceNo || '';
                 return (
                   <tr key={row.id || idx} className="hover:bg-slate-50/70">
+                    <td className="py-2 px-2.5 min-w-[200px]">
+                      {isLocked ? (
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {workerDisplayName || '—'}
+                        </div>
+                      ) : (
+                        <select
+                          value={row.workerId || ''}
+                          onChange={(e) => updateRow(idx, { workerId: e.target.value })}
+                          className={`w-full px-2 py-1 rounded border border-slate-300 text-xs bg-white ${
+                            row.workerId ? 'font-bold text-slate-900' : 'text-slate-400'
+                          }`}
+                        >
+                          <option value="">{isAr ? 'اختر الموظف' : 'Select Employee'}</option>
+                          {workers.map((w) => (
+                            <option key={w.id} value={w.id}>
+                              {w.code ? `${w.code} - ` : ''}{w.nameAr || w.name || w.nameEn || w.id}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {(workerCode || refCode) && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
+                          {workerCode && (
+                            <CopyableCode code={workerCode} prefix={isAr ? 'كود:' : 'ID:'} />
+                          )}
+                          {refCode && (
+                            <CopyableCode code={refCode} prefix={isAr ? 'مرجع:' : 'Ref:'} />
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-2 px-2.5 whitespace-nowrap">
                       <span
+                        title={
+                          isLoan
+                            ? isAr ? `سلفة شخصية — GL ${STAFF_LOANS_CODE}` : `Personal loan — GL ${STAFF_LOANS_CODE}`
+                            : isAr ? `عهدة مفتوحة — GL ${STAFF_CUSTODIES_CODE}` : `Open custody — GL ${STAFF_CUSTODIES_CODE}`
+                        }
                         className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           isLoan
                             ? 'bg-violet-50 text-violet-800 border-violet-200'
                             : 'bg-brand-50 text-brand-800 border-brand-200'
                         }`}
                       >
-                        {isLoan
-                          ? isAr ? `سلفة (${STAFF_LOANS_CODE})` : `Loan (${STAFF_LOANS_CODE})`
-                          : isAr ? `عهدة (${STAFF_CUSTODIES_CODE})` : `Custody (${STAFF_CUSTODIES_CODE})`}
+                        {isLoan ? (isAr ? 'سلفة' : 'Loan') : (isAr ? 'عهدة' : 'Custody')}
                       </span>
-                    </td>
-                    <td className="py-2 px-2.5">
-                      <select
-                        disabled={isLocked}
-                        value={row.workerId || ''}
-                        onChange={(e) => updateRow(idx, { workerId: e.target.value })}
-                        className="w-full px-2 py-1 rounded border border-slate-300 text-xs bg-white disabled:bg-slate-50"
-                      >
-                        <option value="">{isAr ? '— اختر الموظف —' : '— Select Employee —'}</option>
-                        {workers.map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {w.code ? `${w.code} - ` : ''}{w.nameAr || w.name || w.nameEn || w.id}
-                          </option>
-                        ))}
-                      </select>
                     </td>
                     <td className="py-2 px-2.5">
                       <input

@@ -56,13 +56,31 @@ export default function MultiLoginEmailsEditor({
   return (
     <div className="space-y-2 text-xs">
       <div className="flex items-center justify-between gap-2">
-        <label className="font-bold text-slate-700 inline-flex items-center gap-1.5">
+        <label
+          className="font-bold text-slate-700 inline-flex items-center gap-1.5"
+          title={
+            isAr
+              ? 'إيميلات Gmail أو الشركة المسموح بها لتسجيل الدخول'
+              : 'Gmail or company emails allowed for sign-in'
+          }
+        >
           <Mail className="w-3.5 h-3.5 text-brand-600" />
-          <span>
-            {isAr
-              ? `إيميلات تسجيل الدخول (Gmail / الشركة) — ${cleanList.length}/${maxEmails}`
-              : `Login Emails (Gmail / Company) — ${cleanList.length}/${maxEmails}`}
+          <span>{isAr ? 'إيميلات الدخول' : 'Login Emails'}</span>
+          <span className="font-mono text-[10px] font-semibold text-slate-400" dir="ltr">
+            {cleanList.length}/{maxEmails}
           </span>
+          {cleanList.length > 0 && (
+            <span
+              className="inline-flex items-center text-emerald-600"
+              title={
+                isAr
+                  ? 'يمكن للموظف تسجيل الدخول بأي من الإيميلات المضافة.'
+                  : 'The employee can sign in using any of the listed emails.'
+              }
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            </span>
+          )}
         </label>
       </div>
 
@@ -95,10 +113,15 @@ export default function MultiLoginEmailsEditor({
       {errMsg && <p className="text-[11px] font-bold text-rose-600">{errMsg}</p>}
 
       {cleanList.length === 0 ? (
-        <p className="text-[11px] text-slate-400 font-medium">
-          {isAr
-            ? 'لا توجد إيميلات مضافة بعد. يمكنك إضافة أكثر من حساب Gmail للدخول.'
-            : 'No login emails added yet. You can link multiple Gmail or company emails.'}
+        <p
+          className="text-[11px] text-slate-400 font-medium"
+          title={
+            isAr
+              ? 'يمكنك إضافة أكثر من حساب Gmail أو بريد شركة للدخول.'
+              : 'You can link multiple Gmail or company emails.'
+          }
+        >
+          {isAr ? 'لا توجد إيميلات' : 'No emails added'}
         </p>
       ) : (
         <div className="flex flex-wrap gap-1.5">
@@ -130,7 +153,7 @@ export default function MultiLoginEmailsEditor({
                     type="button"
                     onClick={() => handleRemove(addr)}
                     className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                    title={isAr ? 'إزالة البريد' : 'Remove email'}
+                    title={isAr ? 'إزالة' : 'Remove'}
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -139,17 +162,6 @@ export default function MultiLoginEmailsEditor({
             );
           })}
         </div>
-      )}
-
-      {cleanList.length > 0 && (
-        <p className="text-[10px] text-slate-500 font-medium inline-flex items-center gap-1">
-          <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
-          <span>
-            {isAr
-              ? 'يمكن للموظف تسجيل الدخول بأي من الإيميلات المذكورة أعلاه.'
-              : 'The employee can sign in using any of the listed emails above.'}
-          </span>
-        </p>
       )}
     </div>
   );

@@ -18,6 +18,7 @@ import {
   Ban,
 } from 'lucide-react';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import PeacockLoader from './PeacockLoader';
 import { useNotification } from '../context/NotificationContext';
 import { isUsableWarehouse, getQuarantineWarehouses } from '../utils/warehouseClassifier';
@@ -670,7 +671,7 @@ export default function StockThresholdsTab({
                               {isDirty && <span className="w-1.5 h-1.5 rounded-full bg-brand-600" title={isAr ? 'تعديل غير محفوظ' : 'Unsaved'} />}
                             </div>
                             <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                              <span className="font-mono text-[10px] font-semibold text-slate-400">{key}</span>
+                              <CopyableCode code={item.code || key} />
                               {hasMultiVars && (
                                 <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-500 text-[10px] font-bold">
                                   {vars.length} {isAr ? 'تنوع' : 'vars'}
@@ -800,7 +801,9 @@ export default function StockThresholdsTab({
                             <tr key={v.resolvedCode} className="bg-slate-50/50 hover:bg-slate-100/50 transition">
                               <td className="py-1.5 ps-9 pe-3 border-s-2 border-brand-200">
                                 <div className="text-xs font-extrabold text-slate-800 break-words">{vPrimaryName}</div>
-                                <div className="font-mono text-[10px] font-semibold text-slate-400 mt-0.5">{v.resolvedCode}</div>
+                                <div className="mt-0.5">
+                                  <CopyableCode code={v.resolvedCode} />
+                                </div>
                               </td>
 
                               <td className="py-1.5 px-2 whitespace-nowrap">
@@ -885,7 +888,9 @@ export default function StockThresholdsTab({
                                 <div className="text-xs font-extrabold text-slate-800 break-words">
                                   {isAr ? w.nameAr : w.nameEn || w.nameAr}
                                 </div>
-                                <div className="font-mono text-[10px] font-semibold text-indigo-400 mt-0.5">{w.code}</div>
+                                <div className="mt-0.5">
+                                  <CopyableCode code={w.code} className="text-indigo-400 hover:text-indigo-700" />
+                                </div>
                               </td>
 
                               <td className="py-1.5 px-2 whitespace-nowrap">

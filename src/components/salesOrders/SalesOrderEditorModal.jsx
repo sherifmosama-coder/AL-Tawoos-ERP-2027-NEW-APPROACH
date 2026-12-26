@@ -101,6 +101,7 @@ import {
   CopyButton,
 } from './salesOrderConstants';
 import TruckNameBadge from '../TruckNameBadge';
+import CopyableCode from '../CopyableCode';
 import { useNotification } from '../../context/NotificationContext';
 
 /**
@@ -2006,25 +2007,39 @@ export function SalesOrderEditorModal({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className={`font-mono text-xs px-2 py-0.5 rounded font-bold ${
-                  isAdminModal ? 'bg-purple-500/20 text-purple-300' : 'bg-emerald-500/20 text-emerald-300'
-                }`}>
-                  #{formData.serial}
-                </span>
+                <CopyableCode
+                  code={formData.serial}
+                  prefix="#"
+                  className={`text-xs px-2 py-0.5 rounded font-bold ${
+                    isAdminModal ? 'bg-purple-500/20 text-purple-300 hover:text-purple-200' : 'bg-emerald-500/20 text-emerald-300 hover:text-emerald-200'
+                  }`}
+                  iconClassName={isAdminModal ? 'text-purple-300' : 'text-emerald-300'}
+                />
                 <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-slate-300 font-bold">
                   {isAdminModal
-                    ? (isAr ? 'إجراء إداري / مالي' : 'Administrative / Financial')
-                    : editingOrder ? (isAr ? 'تعديل أمر بيع' : 'Edit Sales Order') : (isAr ? 'أمر بيع جديد' : 'New Sales Order')}
+                    ? (isAr ? 'إجراء إداري' : 'Admin Action')
+                    : editingOrder ? (isAr ? 'تعديل أمر' : 'Edit Order') : (isAr ? 'أمر جديد' : 'New Order')}
                 </span>
               </div>
-              <h3 className="text-base font-black mt-0.5">
+              <h3
+                className="text-base font-black mt-0.5"
+                title={
+                  isAdminModal
+                    ? (formData.orderType === 'admin'
+                        ? (isAr ? 'تسجيل قرار وتوجيه إداري' : 'Administrative Directive & Action')
+                        : formData.orderType === 'collection'
+                        ? (isAr ? 'تسجيل إذن تحصيل مالي وسداد' : 'Financial Collection & Payment Receipt')
+                        : (isAr ? 'فاتورة حسابية بدون تسليم فعلي' : 'Invoice Only (No Warehouse Dispatch)'))
+                    : (isAr ? 'بيانات أمر البيع والتوريد وحساب الأسعار' : 'Sales Order Header & Product Pricing')
+                }
+              >
                 {isAdminModal
                   ? (formData.orderType === 'admin'
-                      ? (isAr ? 'تسجيل قرار وتوجيه إداري' : 'Administrative Directive & Action')
+                      ? (isAr ? 'توجيه إداري' : 'Admin Directive')
                       : formData.orderType === 'collection'
-                      ? (isAr ? 'تسجيل إذن تحصيل مالي وسداد' : 'Financial Collection & Payment Receipt')
-                      : (isAr ? 'فاتورة حسابية بدون تسليم فعلي' : 'Invoice Only (No Warehouse Dispatch)'))
-                  : (isAr ? 'بيانات أمر البيع والتوريد وحساب الأسعار' : 'Sales Order Header & Product Pricing')}
+                      ? (isAr ? 'إذن تحصيل' : 'Collection Receipt')
+                      : (isAr ? 'فاتورة حسابية' : 'Invoice Only'))
+                  : (isAr ? 'أمر البيع' : 'Sales Order')}
               </h3>
             </div>
           </div>
@@ -2054,12 +2069,19 @@ export function SalesOrderEditorModal({
         {/* Private Label Tax Warning Alert Banner */}
         {showPrivateLabelTaxAlert && !isAdminModal && (
           <div className="px-6 py-3 bg-amber-500/10 border-b border-amber-500/20 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0 animate-in fade-in duration-200">
-            <div className="flex items-center gap-2 text-amber-900 font-bold">
+            <div
+              className="flex items-center gap-2 text-amber-900 font-bold"
+              title={
+                isAr
+                  ? 'أصناف العلامة الخاصة تصدر عادةً بفاتورة. يمكنك التبديل الآن إلى فاتورة أو المتابعة كإذن تسليم (عينات / هدايا).'
+                  : 'Private Label products typically require an Invoice. Switch to Invoice or proceed as delivery note (sample/gift).'
+              }
+            >
               <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
               <span>
                 {isAr
-                  ? '⚠️ أصناف العلامة الخاصة تصدر عادةً بفاتورة. يمكنك التبديل الآن إلى فاتورة أو المتابعة كإذن تسليم (عينات / هدايا).'
-                  : '⚠️ Private Label products typically require an Invoice. Switch to Invoice or proceed as delivery note (sample/gift).'}
+                  ? 'أصناف علامة خاصة — يُفضل فاتورة'
+                  : 'Private Label — Invoice Recommended'}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -2069,16 +2091,18 @@ export function SalesOrderEditorModal({
                   handleVatModeChange('exclusive');
                   setAcknowledgedPlWarning(true);
                 }}
+                title={isAr ? 'تحويل الطلب إلى فاتورة ضريبية (+14%)' : 'Switch order to taxable invoice (+14%)'}
                 className="px-3 py-1 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow-xs"
               >
-                {isAr ? 'تحويل إلى ضريبي (+14%)' : 'Switch to Taxable'}
+                {isAr ? 'تحويل لضريبي' : 'Switch Taxable'}
               </button>
               <button
                 type="button"
                 onClick={() => setAcknowledgedPlWarning(true)}
+                title={isAr ? 'متابعة كإذن تسليم (عينات / هدايا)' : 'Proceed as delivery note (sample/gift)'}
                 className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold transition cursor-pointer"
               >
-                {isAr ? 'متابعة كـ إذن تسليم / عينات' : 'Proceed as Sample/Gift'}
+                {isAr ? 'متابعة كإذن' : 'Keep Delivery Note'}
               </button>
             </div>
           </div>
@@ -2096,21 +2120,33 @@ export function SalesOrderEditorModal({
           {/* Post-Dispatch Return Settlement Link Banner */}
           {!editingOrder && prefillTripContext && (
             <div className="p-3.5 bg-teal-50 border-2 border-teal-300 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs text-teal-950">
-              <div className="flex items-center gap-2 font-black">
-                <Truck className="w-4 h-4 text-teal-700 shrink-0" />
-                <span>
-                  {formData.settledFromTripExtras && formData.orderType === 'supply'
+              <div
+                className="flex items-center gap-2 font-black"
+                title={
+                  formData.settledFromTripExtras && formData.orderType === 'supply'
                     ? (isAr
                         ? `أمر توريد تسوية مرتبط تلقائياً بتحميل #${prefillTripContext.loadingOrderNumber} (${prefillTripContext.loadingDate}) — سيُخصم من زيادات التحميل دون خصم إضافي من المخزن`
                         : `Pre-linked Supply Order from Trip #${prefillTripContext.loadingOrderNumber} Extras (${prefillTripContext.loadingDate})`)
                     : (isAr
                         ? `أمر تسوية مرتبط تلقائياً بتحميل #${prefillTripContext.loadingOrderNumber} (${prefillTripContext.loadingDate}) لإغلاق فروقات المرتجعات`
-                        : `Pre-linked Order for Trip #${prefillTripContext.loadingOrderNumber} (${prefillTripContext.loadingDate}) Return Settlement`)}
+                        : `Pre-linked Order for Trip #${prefillTripContext.loadingOrderNumber} (${prefillTripContext.loadingDate}) Return Settlement`)
+                }
+              >
+                <Truck className="w-4 h-4 text-teal-700 shrink-0" />
+                <span>
+                  {formData.settledFromTripExtras && formData.orderType === 'supply'
+                    ? (isAr ? 'تسوية زيادات تحميل' : 'Extras Settlement')
+                    : (isAr ? 'تسوية مرتجعات تحميل' : 'Return Settlement')}
                 </span>
+                <CopyableCode
+                  code={String(prefillTripContext.loadingOrderNumber)}
+                  prefix="#"
+                  className="bg-white border border-teal-300 px-1.5 py-0.5 rounded text-teal-900 font-bold"
+                />
               </div>
               {formData.settledFromTripExtras && formData.orderType === 'supply' && (
                 <span className="px-2 py-0.5 rounded-md bg-white border border-teal-300 text-[10px] font-black text-teal-800">
-                  {isAr ? 'مُصرف ضمن زيادات الشاحنة ✓' : 'From Truck Extras ✓'}
+                  {isAr ? 'من زيادات الشاحنة' : 'From Truck Extras'}
                 </span>
               )}
             </div>
@@ -2131,7 +2167,7 @@ export function SalesOrderEditorModal({
                 }
               >
                 <p className="font-extrabold">
-                  {isAr ? 'أمر أب مقسم (مرجعي فقط — مقفل ضد التعديل)' : 'Split Parent Reference (Locked)'}
+                  {isAr ? 'أمر مقسم ومقفل' : 'Split Parent Locked'}
                 </p>
               </div>
             </div>
@@ -2167,8 +2203,8 @@ export function SalesOrderEditorModal({
                 >
                   <p className="font-extrabold text-xs text-slate-900">
                     {adjustmentMode
-                      ? (isAr ? 'وضع مزامنة المستلم فعلياً (مرتجع جزئي)' : 'Actual Received Qty Sync (Partial Return)')
-                      : (isAr ? 'مقفل بعد خروج الشحنة (الأصناف والكميات والضريبة)' : 'Post-Dispatch Lock (Items, Qty & Tax)')}
+                      ? (isAr ? 'تسوية المرتجع الجزئي' : 'Partial Return Sync')
+                      : (isAr ? 'مقفل بعد الشحن' : 'Post-Dispatch Lock')}
                   </p>
                 </div>
               </div>
@@ -2197,14 +2233,20 @@ export function SalesOrderEditorModal({
                           })
                         }));
                       }}
+                      title={isAr ? 'استعادة الكمية المنصرفة' : 'Reset to dispatched quantities'}
                       className="px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-xl text-[11px] font-bold transition cursor-pointer"
                     >
-                      {isAr ? 'استعادة الكمية المنصرفة' : 'Reset to Dispatched'}
+                      {isAr ? 'استعادة المنصرف' : 'Reset Qty'}
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => setAdjustmentMode((v) => !v)}
+                    title={
+                      adjustmentMode
+                        ? (isAr ? 'إلغاء وضع التسوية' : 'Exit adjustment mode')
+                        : (isAr ? 'تفعيل تعديل الكميات المستلمة (رفض جزئي)' : 'Record partial rejection and sync received quantities')
+                    }
                     className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold transition cursor-pointer shadow-xs ${
                       adjustmentMode
                         ? 'bg-slate-800 hover:bg-slate-900 text-white'
@@ -2214,8 +2256,8 @@ export function SalesOrderEditorModal({
                     <PackageMinus className="w-3.5 h-3.5" />
                     <span>
                       {adjustmentMode
-                        ? (isAr ? 'إلغاء وضع التسوية' : 'Exit Adjustment Mode')
-                        : (isAr ? 'تفعيل تعديل الكميات المستلمة (رفض جزئي)' : 'Record Partial Rejection / Sync Qty')}
+                        ? (isAr ? 'إلغاء التسوية' : 'Exit Adjustment')
+                        : (isAr ? 'تسجيل رفض جزئي' : 'Partial Rejection')}
                     </span>
                   </button>
                 </div>
@@ -2225,7 +2267,14 @@ export function SalesOrderEditorModal({
 
           {/* Section 1: Order Dates, Type, Client, Branch & Operational Profile */}
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-            <h4 className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5 border-b border-slate-200 pb-2">
+            <h4
+              className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5 border-b border-slate-200 pb-2"
+              title={
+                isAdminModal
+                  ? (isAr ? 'بيانات التواريخ ونوع الإجراء والمركز الإداري' : 'Dates, Directive Type & Administrative HQ')
+                  : (isAr ? 'بيانات التواريخ ونوع الطلب والعميل والفرع' : 'Order Dates, Type, Client & Branch')
+              }
+            >
               {isAdminModal ? (
                 <Landmark className="w-4 h-4 text-purple-600" />
               ) : (
@@ -2233,8 +2282,8 @@ export function SalesOrderEditorModal({
               )}
               <span>
                 {isAdminModal
-                  ? (isAr ? '١. بيانات التواريخ ونوع الإجراء والمركز الإداري' : '1. Dates, Directive Type & Administrative HQ')
-                  : (isAr ? '١. بيانات التواريخ ونوع الطلب والعميل والفرع' : '1. Order Dates, Type, Client & Branch')}
+                  ? (isAr ? 'التواريخ والمركز الإداري' : 'Dates & HQ')
+                  : (isAr ? 'البيانات الأساسية' : 'Order Header')}
               </span>
             </h4>
 
@@ -2242,8 +2291,11 @@ export function SalesOrderEditorModal({
             <div className={`grid grid-cols-1 ${isAdminModal ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-3`}>
               {/* Invoice Date */}
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAdminModal ? (isAr ? 'تاريخ المستند / الإجراء *' : 'Action / Invoice Date *') : (isAr ? 'تاريخ الفاتورة / التسليم *' : 'Invoice / Delivery Date *')}
+                <label
+                  className="block text-[11px] font-bold text-slate-700 mb-1"
+                  title={isAdminModal ? (isAr ? 'تاريخ المستند / الإجراء' : 'Action / Invoice Date') : (isAr ? 'تاريخ الفاتورة / التسليم' : 'Invoice / Delivery Date')}
+                >
+                  {isAdminModal ? (isAr ? 'تاريخ الإجراء *' : 'Action Date *') : (isAr ? 'تاريخ الفاتورة *' : 'Invoice Date *')}
                 </label>
                 <input
                   type="date"
@@ -2269,7 +2321,7 @@ export function SalesOrderEditorModal({
                       {hasActiveAssignment && (
                         <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded" title={isAr ? 'مُقيد بالشاحنة المخصصة' : 'Locked to truck'}>
                           <Lock className="w-2.5 h-2.5" />
-                          <span>{isAr ? 'مثبت بالشاحنة' : 'Locked'}</span>
+                          <span>{isAr ? 'مثبت' : 'Locked'}</span>
                         </span>
                       )}
                     </label>
@@ -2287,7 +2339,7 @@ export function SalesOrderEditorModal({
                         title={isAr ? 'مطابقة ومزامنة تاريخ التحميل مع تاريخ الفاتورة' : 'Sync with Invoice Date'}
                       >
                         <RefreshCw className="w-2.5 h-2.5" />
-                        <span>{isAr ? 'مطابقة الفاتورة' : 'Sync'}</span>
+                        <span>{isAr ? 'مطابقة' : 'Sync'}</span>
                       </button>
                     )}
                   </div>
@@ -2312,10 +2364,15 @@ export function SalesOrderEditorModal({
                     const matchedVehModal = vehicles.find((v) => v.id === formData.assignedVehicleId);
                     const modalVehName = resolveVehicleDisplayName(matchedVehModal, formData.assignedVehicleName);
                     return (
-                      <span className="text-[10px] text-amber-700 font-medium block mt-1 leading-tight">
-                        {isAr
-                          ? `الطلب مُسكن بشاحنة (${modalVehName || '—'}) وتحميل #${formData.loadingOrderNumber || ''} — تعديل موعد التسكين يُجرى حصرياً من تبويب خطة التحميل`
-                          : `Order assigned to ${modalVehName || '—'} (Trip #${formData.loadingOrderNumber || ''}) — Rescheduling must be done in Loading Plan`}
+                      <span
+                        className="text-[10px] text-amber-700 font-medium block mt-1 leading-tight"
+                        title={
+                          isAr
+                            ? `الطلب مُسكن بشاحنة (${modalVehName || '—'}) وتحميل #${formData.loadingOrderNumber || ''} — تعديل موعد التسكين يُجرى حصرياً من تبويب خطة التحميل`
+                            : `Order assigned to ${modalVehName || '—'} (Trip #${formData.loadingOrderNumber || ''}) — Rescheduling must be done in Loading Plan`
+                        }
+                      >
+                        {isAr ? `مثبت بتحميل #${formData.loadingOrderNumber || ''}` : `Locked to Trip #${formData.loadingOrderNumber || ''}`}
                       </span>
                     );
                   })()}
@@ -2324,8 +2381,11 @@ export function SalesOrderEditorModal({
 
               {/* Order Type beside them on the same row */}
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAdminModal ? (isAr ? 'نوع الإجراء الإداري / المالي *' : 'Directive / Action Type *') : (isAr ? 'نوع الطلب *' : 'Order Type *')}
+                <label
+                  className="block text-[11px] font-bold text-slate-700 mb-1"
+                  title={isAdminModal ? (isAr ? 'نوع الإجراء الإداري / المالي' : 'Directive / Action Type') : undefined}
+                >
+                  {isAdminModal ? (isAr ? 'نوع الإجراء *' : 'Action Type *') : (isAr ? 'نوع الطلب *' : 'Order Type *')}
                 </label>
                 <select
                   value={formData.orderType}
@@ -2369,9 +2429,12 @@ export function SalesOrderEditorModal({
                         nameClassName="text-xs font-black text-slate-900"
                         copyClassName="bg-white border border-slate-200 p-1 rounded-md"
                       />
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 border border-indigo-200 font-mono">
-                        {isAr ? `تحميل #${formData.loadingOrderNumber}` : `Trip #${formData.loadingOrderNumber}`}
-                      </span>
+                      <CopyableCode
+                        code={String(formData.loadingOrderNumber)}
+                        prefix={isAr ? 'تحميل #' : 'Trip #'}
+                        className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 border border-indigo-200 hover:text-indigo-900"
+                        iconClassName="text-indigo-700"
+                      />
                     </div>
                     <div className="text-[11px] text-slate-600 font-medium flex items-center gap-2 mt-0.5 flex-wrap">
                       {formData.assignedDriverName && (
@@ -2380,12 +2443,15 @@ export function SalesOrderEditorModal({
                       {formData.assignedDeliveryRepName && (
                         <span>{isAr ? 'المندوب:' : 'Rep:'} <strong className="text-slate-800">{formData.assignedDeliveryRepName}</strong></span>
                       )}
-                      <span>{isAr ? 'تاريخ التحميل:' : 'Loading Date:'} <strong className="text-slate-800 font-mono">{formData.loadingDate}</strong></span>
+                      <span>{isAr ? 'التحميل:' : 'Loading:'} <strong className="text-slate-800 font-mono">{formData.loadingDate}</strong></span>
                     </div>
                   </div>
                 </div>
-                <span className="text-[10px] font-bold text-amber-800 bg-amber-100/90 px-2.5 py-1 rounded-lg border border-amber-200 shrink-0">
-                  {isAr ? 'بيانات معتمدة للقراءة فقط' : 'Read-Only Assignment'}
+                <span
+                  className="text-[10px] font-bold text-amber-800 bg-amber-100/90 px-2.5 py-1 rounded-lg border border-amber-200 shrink-0"
+                  title={isAr ? 'بيانات معتمدة للقراءة فقط' : 'Approved read-only assignment'}
+                >
+                  {isAr ? 'للقراءة فقط' : 'Read-Only'}
                 </span>
               </div>
               );
@@ -2395,9 +2461,12 @@ export function SalesOrderEditorModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-200/60">
               {/* Client SearchableSelect */}
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                <label
+                  className="block text-[11px] font-bold text-slate-700 mb-1"
+                  title={formData.orderType === 'admin' ? (isAr ? 'اختياري للإجراءات العامة' : 'Optional for general actions') : undefined}
+                >
                   {formData.orderType === 'admin'
-                    ? (isAr ? 'العميل (اختياري للإجراءات العامة)' : 'Client (Optional)')
+                    ? (isAr ? 'العميل' : 'Client')
                     : (isAr ? 'العميل *' : 'Client *')}
                 </label>
                 <div className={isStructureLocked ? 'pointer-events-none opacity-65' : ''}>
@@ -2410,10 +2479,10 @@ export function SalesOrderEditorModal({
                     }}
                     placeholder={
                       formData.orderType === 'admin'
-                        ? (isAr ? '— اختياري (بدون تخصيص عميل) —' : '— Optional (General) —')
-                        : (isAr ? 'اختر العميل...' : 'Select Client...')
+                        ? (isAr ? 'اختياري' : 'Optional')
+                        : (isAr ? 'اختر العميل' : 'Select Client')
                     }
-                    searchPlaceholder={isAr ? 'ابحث باسم العميل عربي / إنجليزي...' : 'Search client...'}
+                    searchPlaceholder={isAr ? 'بحث عن عميل' : 'Search client'}
                     isAr={isAr}
                   />
                 </div>
@@ -2422,17 +2491,20 @@ export function SalesOrderEditorModal({
               {/* Branch Selection or Locked HQ Info */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAdminModal ? (isAr ? 'المركز الإداري المسجل عليه' : 'Administrative Center') : (isAr ? 'فرع التسليم والمستودع *' : 'Delivery Branch *')}
+                  {isAdminModal ? (isAr ? 'المركز الإداري' : 'Admin HQ') : (isAr ? 'فرع التسليم *' : 'Delivery Branch *')}
                 </label>
                 {isAdminModal ? (
-                  <div className="p-2 bg-purple-50/70 border border-purple-200 rounded-xl flex items-center gap-2">
+                  <div
+                    className="p-2 bg-purple-50/70 border border-purple-200 rounded-xl flex items-center gap-2"
+                    title={isAr ? 'إجراء إداري / مالي لا يتطلب مستودع تسليم' : 'Office administrative action (No delivery warehouse)'}
+                  >
                     <Landmark className="w-4 h-4 text-purple-600 shrink-0" />
                     <div className="min-w-0">
                       <span className="font-bold text-purple-900 text-xs block truncate">
-                        {isAr ? 'المقر الإداري الرئيسي (المركز العام)' : 'Main Administrative HQ'}
+                        {isAr ? 'المقر الرئيسي' : 'Main HQ'}
                       </span>
                       <span className="text-[10px] text-purple-600 font-medium block truncate">
-                        {isAr ? 'إجراء إداري / مالي لا يتطلب مستودع تسليم' : 'Office administrative action (No delivery warehouse)'}
+                        {isAr ? 'بدون مستودع' : 'No warehouse'}
                       </span>
                     </div>
                   </div>
@@ -2448,18 +2520,21 @@ export function SalesOrderEditorModal({
                       disabled={!formData.clientId || isStructureLocked}
                       placeholder={
                         !formData.clientId
-                          ? (isAr ? '— اختر العميل أولاً —' : '— Select client first —')
-                          : (isAr ? 'اختر فرع التسليم والمستودع...' : 'Select delivery branch...')
+                          ? (isAr ? 'اختر العميل أولاً' : 'Select client first')
+                          : (isAr ? 'اختر الفرع' : 'Select Branch')
                       }
-                      emptyText={isAr ? '— لا توجد فروع تسليم نشطة مسجلة للعميل —' : '— No active delivery branches found —'}
+                      emptyText={isAr ? 'لا توجد فروع نشطة' : 'No active branches'}
                       isAr={isAr}
                     />
                     {(() => {
                       const chosenBranch = clientBranches.find((b) => (b.id || 'br_main') === formData.branchId);
                       if (chosenBranch && !isBranchActive(chosenBranch)) {
                         return (
-                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black">
-                            <span>{isAr ? 'فرع غير نشط (محتفظ به للطلب السابق)' : 'Inactive Branch (Preserved from existing order)'}</span>
+                          <span
+                            className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black"
+                            title={isAr ? 'فرع غير نشط (محتفظ به للطلب السابق)' : 'Inactive Branch (Preserved from existing order)'}
+                          >
+                            <span>{isAr ? 'فرع غير نشط' : 'Inactive Branch'}</span>
                           </span>
                         );
                       }
@@ -2471,13 +2546,17 @@ export function SalesOrderEditorModal({
             </div>
 
             {/* Row 3: Then the operational profile (Sales & Admin Modals) */}
-            {clientOperationalProfile && (
+            {clientOperationalProfile && (() => {
+              const activeBranchObj = formData.branchId
+                ? (clientBranches.find((b) => (b.id || 'br_main') === formData.branchId) || null)
+                : (clientBranches.length === 1 ? clientBranches[0] : null);
+              return (
               <div className="mt-3 p-3.5 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-slate-50 to-indigo-50/30 border border-slate-200/90 rounded-xl space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
                     <span className="font-extrabold text-slate-800 text-xs">
-                      {isAr ? 'الملف التشغيلي للفرع والعميل:' : 'Operational Profile:'}
+                      {isAr ? 'الملف التشغيلي:' : 'Operational Profile:'}
                     </span>
                     <button
                       type="button"
@@ -2488,6 +2567,20 @@ export function SalesOrderEditorModal({
                       <span>{formData.clientName} — {clientOperationalProfile.branchName}</span>
                       <Eye className="w-3 h-3 text-indigo-600 shrink-0" />
                     </button>
+                    {selectedClient?.code && (
+                      <CopyableCode
+                        code={selectedClient.code}
+                        className="bg-white border border-slate-200 px-1.5 py-0.5 rounded-md text-slate-600"
+                        title={isAr ? 'نسخ كود العميل' : 'Copy client code'}
+                      />
+                    )}
+                    {activeBranchObj?.code && (
+                      <CopyableCode
+                        code={activeBranchObj.code}
+                        className="bg-white border border-indigo-200 px-1.5 py-0.5 rounded-md text-indigo-700"
+                        title={isAr ? 'نسخ كود الفرع' : 'Copy branch code'}
+                      />
+                    )}
                   </div>
                   <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 font-medium">
                     <span>
@@ -2497,19 +2590,21 @@ export function SalesOrderEditorModal({
                     <button
                       type="button"
                       onClick={() => setClientProfileModalTab('profile')}
+                      title={isAr ? 'ملف العميل والفرع' : 'Client & branch profile'}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-extrabold text-[11px] shadow-2xs transition cursor-pointer"
                     >
                       <Building2 className="w-3 h-3 shrink-0" />
-                      <span>{isAr ? 'ملف العميل والفرع' : 'Client Profile'}</span>
+                      <span>{isAr ? 'ملف العميل' : 'Client Profile'}</span>
                     </button>
                     {!isStructureLocked && (!isAdminModal || formData.orderType.startsWith('invoice_only')) && (
                       <button
                         type="button"
                         onClick={() => setClientProfileModalTab('orders')}
+                        title={isAr ? 'عرض الطلبات السابقة وتكرار طلب' : 'View past orders and duplicate'}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold text-[11px] shadow-2xs transition cursor-pointer"
                       >
                         <History className="w-3 h-3 shrink-0" />
-                        <span>{isAr ? 'الطلبات السابقة / تكرار' : 'Past Orders & Duplicate'}</span>
+                        <span>{isAr ? 'الطلبات السابقة' : 'Past Orders'}</span>
                       </button>
                     )}
                   </div>
@@ -2531,30 +2626,30 @@ export function SalesOrderEditorModal({
                   </div>
 
                   {/* 2. Phones */}
-                  <div className="bg-white p-2.5 rounded-lg border border-slate-200/70 space-y-1">
+                  <div
+                    className="bg-white p-2.5 rounded-lg border border-slate-200/70 space-y-1"
+                    title={isAr ? 'أرقام الهواتف للتنسيق مع سائق التحميل' : 'Phone numbers for driver coordination'}
+                  >
                     <div className="text-slate-500 font-bold flex items-center gap-1 text-[10px]">
                       <Phone className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                      <span>{isAr ? 'أرقام الهواتف' : 'Phone Numbers'}</span>
+                      <span>{isAr ? 'الهاتف' : 'Phone'}</span>
                     </div>
                     <div className="font-bold text-slate-800 truncate font-mono text-[11px]" title={clientOperationalProfile.phonesDisplay}>
                       {clientOperationalProfile.phonesDisplay}
                     </div>
-                    <div className="text-slate-400 text-[10px]">
-                      {isAr ? 'للتنسيق مع سائق التحميل' : 'For driver coordination'}
-                    </div>
                   </div>
 
                   {/* 3. Working Hours */}
-                  <div className="bg-white p-2.5 rounded-lg border border-slate-200/70 space-y-1">
+                  <div
+                    className="bg-white p-2.5 rounded-lg border border-slate-200/70 space-y-1"
+                    title={isAr ? 'مواعيد العمل التشغيلية وساعات استلام البضائع' : 'Operating schedule and receiving window'}
+                  >
                     <div className="text-slate-500 font-bold flex items-center gap-1 text-[10px]">
                       <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span>{isAr ? 'مواعيد العمل التشغيلية' : 'Operating Schedule'}</span>
+                      <span>{isAr ? 'ساعات العمل' : 'Working Hours'}</span>
                     </div>
                     <div className="font-bold text-slate-800 font-mono text-xs">
                       {clientOperationalProfile.scheduleDisplay}
-                    </div>
-                    <div className="text-slate-400 text-[10px]">
-                      {isAr ? 'ساعات استلام البضائع' : 'Receiving window'}
                     </div>
                   </div>
 
@@ -2562,7 +2657,7 @@ export function SalesOrderEditorModal({
                   <div className="bg-white p-2.5 rounded-lg border border-slate-200/70 space-y-1">
                     <div className="text-slate-500 font-bold flex items-center gap-1 text-[10px]">
                       <Calendar className="w-3.5 h-3.5 text-purple-500 shrink-0" />
-                      <span>{isAr ? 'العطلات الأسبوعية' : 'Weekly Holidays'}</span>
+                      <span>{isAr ? 'العطلات' : 'Holidays'}</span>
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {clientOperationalProfile.holidays.length === 0 ? (
@@ -2584,7 +2679,7 @@ export function SalesOrderEditorModal({
                     <StickyNote className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <div className="flex-1 min-w-0">
                       <span className="text-[10px] text-amber-800 font-bold block font-sans">
-                        {isAr ? 'ملاحظات وتوجيهات خاصة بالعميل:' : 'Customer Notes & Instructions:'}
+                        {isAr ? 'ملاحظات العميل:' : 'Client Notes:'}
                       </span>
                       <p className="text-xs text-amber-950 font-medium whitespace-pre-wrap break-words leading-relaxed">
                         {clientOperationalProfile.clientNotes}
@@ -2595,23 +2690,31 @@ export function SalesOrderEditorModal({
 
                 {/* Holiday Conflict Warning */}
                 {(clientOperationalProfile.invoiceHolidayConflict || clientOperationalProfile.loadingHolidayConflict) && (
-                  <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-lg text-amber-900 flex items-center gap-2 text-[11px] font-bold">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>
-                      {isAr
-                        ? `⚠️ تنبيه تشغيلي: تاريخ ${
+                  <div
+                    className="p-2.5 bg-amber-50 border border-amber-300 rounded-lg text-amber-900 flex items-center gap-2 text-[11px] font-bold"
+                    title={
+                      isAr
+                        ? `تنبيه تشغيلي: تاريخ ${
                             clientOperationalProfile.invoiceHolidayConflict
                               ? `التسليم (${formData.invoiceDate}) يوافق يوم عطلة للعميل (${clientOperationalProfile.invoiceHolidayConflict})`
                               : `التحميل (${formData.loadingDate}) يوافق يوم عطلة للعميل (${clientOperationalProfile.loadingHolidayConflict})`
                           }. يرجى مراجعة التنسيق مع العميل قبل التأكيد.`
-                        : `⚠️ Operational Alert: Selected date falls on client holiday (${
+                        : `Operational Alert: Selected date falls on client holiday (${
                             clientOperationalProfile.invoiceHolidayConflict || clientOperationalProfile.loadingHolidayConflict
-                          }). Please coordinate before confirmation.`}
+                          }). Please coordinate before confirmation.`
+                    }
+                  >
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      {isAr
+                        ? `تعارض عطلة: ${clientOperationalProfile.invoiceHolidayConflict || clientOperationalProfile.loadingHolidayConflict}`
+                        : `Holiday Conflict: ${clientOperationalProfile.invoiceHolidayConflict || clientOperationalProfile.loadingHolidayConflict}`}
                     </span>
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {/* Client Booking Window & Delivery Appointment Assignment */}
             {!isAdminModal &&
@@ -2627,7 +2730,7 @@ export function SalesOrderEditorModal({
                     <div className="flex items-center gap-2">
                       <CalendarCheck className="w-4 h-4 text-blue-600 shrink-0" />
                       <span className="text-xs font-extrabold text-slate-900">
-                        {isAr ? 'حجز الدور وموعد التسليم الخاص بالعميل' : 'Client Booking Window & Delivery Appointment'}
+                        {isAr ? 'الحجز وموعد التسليم' : 'Booking & Delivery'}
                       </span>
                     </div>
                     {clientWorkflowFlags.bookingPortalUrl && (
@@ -2651,23 +2754,26 @@ export function SalesOrderEditorModal({
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-extrabold text-slate-800 flex items-center gap-1.5">
                             <Globe className="w-3.5 h-3.5 text-sky-600" />
-                            <span>{isAr ? 'حجز الدور أونلاين' : 'Online Turn Booking'}</span>
+                            <span>{isAr ? 'الحجز أونلاين' : 'Online Booking'}</span>
                           </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                            formData.onlineBookingStatus === 'booked' && String(formData.onlineBookingRef || '').trim()
-                              ? 'bg-sky-50 text-sky-800 border-sky-300'
-                              : 'bg-amber-50 text-amber-800 border-amber-300 border-dashed'
-                          }`}>
-                            {formData.onlineBookingStatus === 'booked' && String(formData.onlineBookingRef || '').trim()
-                              ? (isAr ? `حجز # ${formData.onlineBookingRef}` : `Booking # ${formData.onlineBookingRef}`)
-                              : (isAr ? 'لم يتم الحجز' : 'not yet')}
-                          </span>
+                          {formData.onlineBookingStatus === 'booked' && String(formData.onlineBookingRef || '').trim() ? (
+                            <CopyableCode
+                              code={String(formData.onlineBookingRef).trim()}
+                              prefix={isAr ? 'حجز #' : 'Booking #'}
+                              className="px-2 py-0.5 rounded-full text-[10px] font-black border bg-sky-50 text-sky-800 border-sky-300 hover:text-sky-900"
+                              iconClassName="text-sky-700"
+                            />
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black border bg-amber-50 text-amber-800 border-amber-300 border-dashed">
+                              {isAr ? 'لم يُحجز' : 'Not Booked'}
+                            </span>
+                          )}
                         </div>
 
                         <div className="grid grid-cols-2 gap-2">
                           <div>
                             <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                              {isAr ? 'حالة الحجز:' : 'Booking Status:'}
+                              {isAr ? 'حالة الحجز' : 'Status'}
                             </label>
                             <select
                               value={formData.onlineBookingStatus || 'not_yet'}
@@ -2681,14 +2787,14 @@ export function SalesOrderEditorModal({
                               }}
                               className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 focus:outline-none"
                             >
-                              <option value="not_yet">{isAr ? 'لم يتم الحجز' : 'Not Yet'}</option>
+                              <option value="not_yet">{isAr ? 'لم يُحجز' : 'Not Booked'}</option>
                               <option value="booked">{isAr ? 'تم الحجز' : 'Booked'}</option>
                             </select>
                           </div>
 
                           <div>
                             <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                              {isAr ? 'رقم الحجز / الدور:' : 'Booking / Turn #:'}
+                              {isAr ? 'رقم الحجز' : 'Booking #'}
                             </label>
                             <input
                               type="text"
@@ -2702,7 +2808,7 @@ export function SalesOrderEditorModal({
                                   onlineBookingStatus: val.trim() ? 'booked' : 'not_yet',
                                 }));
                               }}
-                              placeholder={isAr ? 'مثال: 4829' : 'e.g. 4829'}
+                              placeholder="4829"
                               className="w-full py-1.5 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500"
                             />
                           </div>
@@ -2715,20 +2821,20 @@ export function SalesOrderEditorModal({
                       Boolean(formData.requestedDeliveryDate) ||
                       Boolean(formData.confirmedDeliveryDate)) && (
                       <div className="p-3 bg-white rounded-xl border border-indigo-200/80 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
+                        <div
+                          className="flex items-center justify-between gap-2"
+                          title={isAr ? 'التاريخ المعتمد يحدّث تاريخ الفاتورة تلقائياً' : 'Confirmed date auto-updates Invoice Date'}
+                        >
                           <span className="text-[11px] font-extrabold text-slate-800 flex items-center gap-1.5">
                             <CalendarCheck className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>{isAr ? 'موعد التسليم المطلوب والمعتمد' : 'Requested & Confirmed Delivery Slot'}</span>
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-semibold">
-                            {isAr ? 'التأكيد يحدّث تاريخ الفاتورة تلقائياً' : 'Confirmed auto-sets Invoice Date'}
+                            <span>{isAr ? 'موعد التسليم' : 'Delivery Slot'}</span>
                           </span>
                         </div>
 
                         <div className="grid grid-cols-2 gap-2">
                           <div>
                             <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                              {isAr ? 'التاريخ المطلوب:' : 'Requested Date:'}
+                              {isAr ? 'التاريخ المطلوب' : 'Req. Date'}
                             </label>
                             <input
                               type="date"
@@ -2739,7 +2845,7 @@ export function SalesOrderEditorModal({
                           </div>
                           <div>
                             <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                              {isAr ? 'الوقت المطلوب:' : 'Requested Time:'}
+                              {isAr ? 'الوقت المطلوب' : 'Req. Time'}
                             </label>
                             <input
                               type="time"
@@ -2750,8 +2856,11 @@ export function SalesOrderEditorModal({
                           </div>
 
                           <div>
-                            <label className="block text-[10px] font-bold text-emerald-700 mb-1">
-                              {isAr ? 'التاريخ المعتمد (التوريد):' : 'Confirmed Delivery Date:'}
+                            <label
+                              className="block text-[10px] font-bold text-emerald-700 mb-1"
+                              title={isAr ? 'التاريخ المعتمد — يحدّث تاريخ الفاتورة تلقائياً' : 'Confirmed delivery date — auto-updates Invoice Date'}
+                            >
+                              {isAr ? 'التاريخ المعتمد' : 'Confirmed Date'}
                             </label>
                             <input
                               type="date"
@@ -2792,7 +2901,7 @@ export function SalesOrderEditorModal({
                           </div>
                           <div>
                             <label className="block text-[10px] font-bold text-emerald-700 mb-1">
-                              {isAr ? 'التوقيت المعتمد:' : 'Confirmed Time:'}
+                              {isAr ? 'الوقت المعتمد' : 'Confirmed Time'}
                             </label>
                             <input
                               type="time"
@@ -2806,7 +2915,7 @@ export function SalesOrderEditorModal({
                         {formData.confirmedDeliveryDate && !hasActiveAssignment && (
                           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                             <span className="text-[10px] font-bold text-slate-500">
-                              {isAr ? 'مزامنة تاريخ التحميل:' : 'Loading Date:'}
+                              {isAr ? 'التحميل:' : 'Loading:'}
                             </span>
                             <button
                               type="button"
@@ -2817,9 +2926,10 @@ export function SalesOrderEditorModal({
                                   isDatesLinked: true,
                                 }))
                               }
+                              title={isAr ? 'نفس يوم التسليم المعتمد' : 'Same as confirmed delivery date'}
                               className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
                             >
-                              {isAr ? 'نفس يوم التسليم المعتمد' : 'Same as Confirmed'}
+                              {isAr ? 'نفس اليوم' : 'Same Day'}
                             </button>
                             <button
                               type="button"
@@ -2830,9 +2940,10 @@ export function SalesOrderEditorModal({
                                   isDatesLinked: false,
                                 }))
                               }
+                              title={isAr ? 'التحميل قبلها بيوم (-1)' : 'Loading one day prior (-1d)'}
                               className="px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold cursor-pointer"
                             >
-                              {isAr ? 'التحميل قبلها بيوم (-1)' : 'Prior Day (-1d)'}
+                              {isAr ? 'قبلها بيوم' : 'Prior Day'}
                             </button>
                           </div>
                         )}
@@ -2852,30 +2963,33 @@ export function SalesOrderEditorModal({
                     ? 'bg-cyan-50/90 border-cyan-300 text-cyan-950'
                     : 'bg-white border-slate-200 text-slate-700'
                 }`}>
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div
+                    className="flex items-center gap-2 min-w-0"
+                    title={
+                      isRetailEffective
+                        ? (isAr
+                            ? 'تُحمّل الكميات المبدئية وتُلزم الشاحنة بتأكيد المباع الفعلي والمرتجع غير المباع عند العودة.'
+                            : 'Truck loads standard stock and requires confirming actual sold qty vs unsold returns upon return.')
+                        : (isAr
+                            ? 'أمر بيع مباشر قياسي (لا يتطلب تسوية رحلة تجزئة عند الوصول).'
+                            : 'Standard pre-sold order (no van-sales route settlement gate on delivery).')
+                    }
+                  >
                     <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                       isRetailEffective ? 'bg-cyan-600 text-white' : 'bg-slate-100 text-slate-500'
                     }`}>
                       <Store className="w-4 h-4" />
                     </div>
-                    <div className="min-w-0">
-                      <div className="font-extrabold flex items-center gap-1.5 flex-wrap">
-                        <span>{isAr ? 'تسوية رحلة مبيعات التجزئة بعد العودة' : 'Retail Van-Sales Route Settlement'}</span>
-                        {isSegRetail && (
-                          <span className="px-1.5 py-0.2 rounded bg-cyan-200/70 text-cyan-900 text-[10px] font-black">
-                            {isAr ? 'مكتشف تلقائياً من قطاع التجزئة' : 'Auto-detected from Retail segment'}
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[10px] text-slate-500 block">
-                        {isRetailEffective
-                          ? (isAr
-                              ? 'تُحمّل الكميات المبدئية وتُلزم الشاحنة بتأكيد المباع الفعلي والمرتجع غير المباع عند العودة.'
-                              : 'Truck loads standard stock and requires confirming actual sold qty vs unsold returns upon return.')
-                          : (isAr
-                              ? 'أمر بيع مباشر قياسي (لا يتطلب تسوية رحلة تجزئة عند الوصول).'
-                              : 'Standard pre-sold order (no van-sales route settlement gate on delivery).')}
-                      </span>
+                    <div className="font-extrabold flex items-center gap-1.5 flex-wrap min-w-0">
+                      <span>{isAr ? 'مسار التجزئة' : 'Retail Route'}</span>
+                      {isSegRetail && (
+                        <span
+                          className="px-1.5 py-0.2 rounded bg-cyan-200/70 text-cyan-900 text-[10px] font-black"
+                          title={isAr ? 'مكتشف تلقائياً من قطاع التجزئة' : 'Auto-detected from Retail segment'}
+                        >
+                          {isAr ? 'تلقائي' : 'Auto'}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <button
@@ -2887,6 +3001,11 @@ export function SalesOrderEditorModal({
                         isRetailRouteOverride: !isRetailEffective
                       }))
                     }
+                    title={
+                      isRetailEffective
+                        ? (isAr ? 'مفعّل — إيقاف لهذا الطلب' : 'Enabled — disable for this order')
+                        : (isAr ? 'معطّل — تفعيل كتجزئة' : 'Disabled — mark as retail route')
+                    }
                     className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold border transition cursor-pointer disabled:opacity-50 ${
                       isRetailEffective
                         ? 'bg-cyan-700 hover:bg-cyan-800 text-white border-cyan-800'
@@ -2894,8 +3013,8 @@ export function SalesOrderEditorModal({
                     }`}
                   >
                     {isRetailEffective
-                      ? (isAr ? 'مفعّل — إيقاف لهذا الطلب' : 'Enabled — Disable Override')
-                      : (isAr ? 'معطّل — تفعيل كتجزئة' : 'Disabled — Mark as Retail Route')}
+                      ? (isAr ? 'إيقاف التجزئة' : 'Disable Retail')
+                      : (isAr ? 'تفعيل التجزئة' : 'Enable Retail')}
                   </button>
                 </div>
               );
@@ -2906,27 +3025,38 @@ export function SalesOrderEditorModal({
           {(!isAdminModal || formData.orderType.startsWith('invoice_only')) && (
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5">
               <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                <h4 className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
+                <h4
+                  className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5"
+                  title={isAr ? 'المعاملة الضريبية (Tax / VAT Mode)' : 'Tax / VAT Treatment'}
+                >
                   <Receipt className="w-4 h-4 text-emerald-600" />
-                  <span>{isAr ? '٢. المعاملة الضريبية (Tax / VAT Mode)' : '2. Tax / VAT Treatment'}</span>
+                  <span>{isAr ? 'المعاملة الضريبية' : 'Tax Treatment'}</span>
                 </h4>
                 {formData.vatMode === 'none' ? (
                   <span className="text-[10px] text-slate-700 font-bold bg-slate-200/80 px-2.5 py-0.5 rounded-lg border border-slate-300">
                     {isAr ? 'إذن تسليم' : 'Delivery Note'}
                   </span>
                 ) : (
-                  <span className="text-[10px] text-emerald-800 font-bold bg-emerald-100/90 px-2.5 py-0.5 rounded-lg border border-emerald-300">
-                    {isAr ? 'فاتورة (14% VAT)' : 'Invoice (14% VAT)'}
+                  <span
+                    className="text-[10px] text-emerald-800 font-bold bg-emerald-100/90 px-2.5 py-0.5 rounded-lg border border-emerald-300"
+                    title={isAr ? 'فاتورة ضريبية 14%' : 'Tax Invoice (14% VAT)'}
+                  >
+                    {isAr ? 'فاتورة ضريبية' : 'Tax Invoice'}
                   </span>
                 )}
               </div>
 
               {hasLockedDeliveryNote && (
-                <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs font-bold flex items-center justify-between gap-2">
-                  <span>
-                    {isAr
+                <div
+                  className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs font-bold flex items-center justify-between gap-2"
+                  title={
+                    isAr
                       ? 'تم إصدار إذن تسليم لهذا الطلب: التحويل إلى فاتورة ضريبية يتم حصراً من شاشة الفواتير وإذون التسليم.'
-                      : 'Delivery Note already issued: Transforming this order to Taxable must be done from Sales Invoicing.'}
+                      : 'Delivery Note already issued: Transforming this order to Taxable must be done from Sales Invoicing.'
+                  }
+                >
+                  <span>
+                    {isAr ? 'تم إصدار إذن تسليم' : 'Delivery Note Issued'}
                   </span>
                 </div>
               )}
@@ -2961,6 +3091,7 @@ export function SalesOrderEditorModal({
                       type="button"
                       disabled={isVatOptionLocked}
                       onClick={() => handleVatModeChange(v.id)}
+                      title={isAr ? v.labelAr : v.labelEn}
                       className={`p-2.5 rounded-xl border text-start transition flex flex-col justify-between gap-1 ${
                         isSelected ? activeClasses : inactiveClasses
                       } ${isVatOptionLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'}`}
@@ -2971,9 +3102,6 @@ export function SalesOrderEditorModal({
                         </span>
                         {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                       </div>
-                      <span className={`text-[10px] font-medium leading-tight ${isSelected ? 'text-white/80' : 'text-slate-400'}`}>
-                        {isAr ? v.labelAr : v.labelEn}
-                      </span>
                     </button>
                   );
                 })}
@@ -2986,19 +3114,22 @@ export function SalesOrderEditorModal({
             <div className="p-4 bg-purple-50/60 border border-purple-200 rounded-2xl space-y-3">
               <h4 className="font-extrabold text-purple-950 text-xs flex items-center gap-1.5 border-b border-purple-200/80 pb-2">
                 <Landmark className="w-4 h-4 text-purple-600" />
-                <span>{isAr ? '٢. بيان القرار والتوجيه الإداري' : '2. Administrative Directive Statement'}</span>
+                <span>{isAr ? 'التوجيه الإداري' : 'Admin Directive'}</span>
               </h4>
 
               <div>
-                <label className="block text-[11px] font-bold text-purple-900 mb-1">
-                  {isAr ? 'بيان وتفاصيل القرار / الإجراء الإداري *' : 'Administrative Directive / Statement *'}
+                <label
+                  className="block text-[11px] font-bold text-purple-900 mb-1"
+                  title={isAr ? 'بيان وتفاصيل القرار / الإجراء الإداري' : 'Administrative Directive / Statement'}
+                >
+                  {isAr ? 'نص القرار *' : 'Directive *'}
                 </label>
                 <textarea
                   rows={8}
                   required
                   value={formData.adminNotes}
                   onChange={(e) => setFormData({ ...formData, adminNotes: e.target.value })}
-                  placeholder={isAr ? 'اكتب هنا نص القرار والتوجيه الإداري بالتفصيل، الأسباب التنظيمية، أو أية سياقات مالية وإدارية...' : 'Enter the complete administrative decision, directives, context, or organizational rationale...'}
+                  placeholder={isAr ? 'اكتب تفاصيل القرار...' : 'Enter directive details...'}
                   className="w-full p-3 bg-white border border-purple-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-400"
                 />
               </div>
@@ -3010,13 +3141,16 @@ export function SalesOrderEditorModal({
             <div className="p-4 bg-teal-50/60 border border-teal-200 rounded-2xl space-y-3">
               <h4 className="font-extrabold text-teal-950 text-xs flex items-center gap-1.5 border-b border-teal-200/80 pb-2">
                 <Receipt className="w-4 h-4 text-teal-600" />
-                <span>{isAr ? '٢. بيانات التحصيل المالي والسداد' : '2. Collection Payment Details'}</span>
+                <span>{isAr ? 'بيانات التحصيل' : 'Collection Details'}</span>
               </h4>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-teal-900 mb-1">
-                    {isAr ? 'مبلغ التحصيل (ج.م) *' : 'Collection Amount (EGP) *'}
+                  <label
+                    className="block text-[11px] font-bold text-teal-900 mb-1"
+                    title={isAr ? 'مبلغ التحصيل (ج.م)' : 'Collection Amount (EGP)'}
+                  >
+                    {isAr ? 'المبلغ *' : 'Amount *'}
                   </label>
                   <input
                     type="number"
@@ -3039,35 +3173,41 @@ export function SalesOrderEditorModal({
                     onChange={(e) => setFormData({ ...formData, paymentMethod: e.target.value })}
                     className="w-full py-2 px-2.5 bg-white border border-teal-300 rounded-xl font-bold text-slate-800 focus:outline-none cursor-pointer"
                   >
-                    <option value="cash">{isAr ? 'نقدي (كاش)' : 'Cash'}</option>
+                    <option value="cash">{isAr ? 'نقدي' : 'Cash'}</option>
                     <option value="cheque">{isAr ? 'شيك بنكي' : 'Cheque'}</option>
                     <option value="bank_transfer">{isAr ? 'تحويل بنكي' : 'Bank Transfer'}</option>
-                    <option value="direct_deposit">{isAr ? 'إيداع بنكي مباشر' : 'Direct Deposit'}</option>
+                    <option value="direct_deposit">{isAr ? 'إيداع مباشر' : 'Direct Deposit'}</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-teal-900 mb-1">
-                    {isAr ? 'رقم الشيك / الإيصال / الحوالة' : 'Receipt / Cheque #'}
+                  <label
+                    className="block text-[11px] font-bold text-teal-900 mb-1"
+                    title={isAr ? 'رقم الشيك / الإيصال / الحوالة' : 'Receipt / Cheque / Transfer #'}
+                  >
+                    {isAr ? 'رقم الإيصال' : 'Receipt #'}
                   </label>
                   <input
                     type="text"
                     value={formData.receiptNumber}
                     onChange={(e) => setFormData({ ...formData, receiptNumber: e.target.value })}
-                    placeholder={isAr ? 'رقم الإيصال أو الشيك...' : 'Cheque/Receipt ref...'}
+                    placeholder={isAr ? 'رقم المرجع' : 'Reference #'}
                     className="w-full py-2 px-3 bg-white border border-teal-300 rounded-xl font-mono font-semibold text-slate-800 focus:outline-none"
                   />
                 </div>
 
                 <div className="sm:col-span-3">
-                  <label className="block text-[11px] font-bold text-teal-900 mb-1">
-                    {isAr ? 'ملاحظات التحصيل وبيانات البنك' : 'Collection Notes & Bank Details'}
+                  <label
+                    className="block text-[11px] font-bold text-teal-900 mb-1"
+                    title={isAr ? 'ملاحظات التحصيل وبيانات البنك' : 'Collection Notes & Bank Details'}
+                  >
+                    {isAr ? 'ملاحظات التحصيل' : 'Collection Notes'}
                   </label>
                   <textarea
                     rows={3}
                     value={formData.adminNotes}
                     onChange={(e) => setFormData({ ...formData, adminNotes: e.target.value })}
-                    placeholder={isAr ? 'بيانات البنك، رقم الحساب، أو أية تفاصيل خاصة بالسداد...' : 'Bank name, account details, or specific collection notes...'}
+                    placeholder={isAr ? 'بيانات البنك والسداد...' : 'Bank & payment details...'}
                     className="w-full p-2.5 bg-white border border-teal-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none"
                   />
                 </div>
@@ -3079,30 +3219,36 @@ export function SalesOrderEditorModal({
           {(!isAdminModal || formData.orderType.startsWith('invoice_only')) && (
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-                <h4 className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
+                <h4
+                  className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5"
+                  title={isAr ? 'بنود الأصناف وحساب الأسعار التلقائي (8-Tier Pricing)' : 'Product Line Items & Auto Pricing (8-Tier)'}
+                >
                   <Boxes className="w-4 h-4 text-emerald-600" />
-                  <span>{isAr ? '٣. بنود الأصناف وحساب الأسعار التلقائي (8-Tier Pricing)' : '3. Product Line Items & Pricing'}</span>
+                  <span>{isAr ? 'بنود الأصناف' : 'Order Lines'}</span>
                 </h4>
 
                 {/* Document Classification indicator */}
                 <div className="flex items-center gap-2">
                   {formData.vatMode !== 'none' ? (
                     hasPrivateLabelLines && hasOwnBrandLines ? (
-                      <span className="text-[11px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-lg border border-purple-200">
-                        {isAr ? 'مستند: فاتورتين (طاووس + علامة خاصة)' : 'Dual Invoices: Tawoos + PL'}
+                      <span
+                        className="text-[11px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-lg border border-purple-200"
+                        title={isAr ? 'فاتورتين: طاووس + علامة خاصة' : 'Dual Invoices: Tawoos + Private Label'}
+                      >
+                        {isAr ? 'فاتورتان' : 'Dual Invoices'}
                       </span>
                     ) : hasPrivateLabelLines ? (
                       <span className="text-[11px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-lg border border-purple-200">
-                        {isAr ? 'مستند: فاتورة ضريبية علامة خاصة' : 'PL Tax Invoice'}
+                        {isAr ? 'فاتورة علامة خاصة' : 'PL Invoice'}
                       </span>
                     ) : (
                       <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-                        {isAr ? 'مستند: فاتورة ضريبية طاووس' : 'Tawoos Tax Invoice'}
+                        {isAr ? 'فاتورة طاووس' : 'Tawoos Invoice'}
                       </span>
                     )
                   ) : (
                     <span className="text-[11px] font-bold text-slate-600 bg-slate-200/60 px-2 py-0.5 rounded-lg border border-slate-300">
-                      {isAr ? 'مستند: إذن تسليم' : 'Delivery Note'}
+                      {isAr ? 'إذن تسليم' : 'Delivery Note'}
                     </span>
                   )}
                 </div>
@@ -3118,7 +3264,7 @@ export function SalesOrderEditorModal({
                       onChange={(e) => setSelectedCategory(e.target.value)}
                       className="py-2 px-2.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-700 text-xs focus:outline-none cursor-pointer"
                     >
-                      <option value="all">{isAr ? 'كافة تصنيفات الأصناف' : 'All Product Categories'}</option>
+                      <option value="all">{isAr ? 'كل التصنيفات' : 'All Categories'}</option>
                       {productCategories.map((cat) => (
                         <option key={cat.id} value={cat.key || cat.id}>
                           {isAr ? cat.nameAr : (cat.nameEn || cat.nameAr)}
@@ -3132,8 +3278,8 @@ export function SalesOrderEditorModal({
                         options={availableProductOptions}
                         value={selectedProductId}
                         onChange={handleAddProduct}
-                        placeholder={isAr ? '— اختر الصنف للإضافة —' : '— Select Product to Add —'}
-                        searchPlaceholder={isAr ? 'ابحث باسم أو كود الصنف...' : 'Search product...'}
+                        placeholder={isAr ? 'اختر صنفاً' : 'Select Product'}
+                        searchPlaceholder={isAr ? 'بحث عن صنف' : 'Search product'}
                         isAr={isAr}
                       />
                     </div>
@@ -3156,7 +3302,7 @@ export function SalesOrderEditorModal({
                           }
                         >
                           <Copy className="w-3.5 h-3.5" />
-                          <span>{isAr ? 'تكرار طلب سابق' : 'Duplicate Past Order'}</span>
+                          <span>{isAr ? 'تكرار طلب' : 'Duplicate Order'}</span>
                           {clientPastDuplicableOrders.length > 0 && (
                             <span className={`px-1.5 py-0.2 rounded text-[10px] font-black font-mono ${
                               isDuplicatePickerOpen ? 'bg-white/20 text-white' : 'bg-indigo-200/70 text-indigo-900'
@@ -3168,14 +3314,16 @@ export function SalesOrderEditorModal({
 
                         {isDuplicatePickerOpen && (
                           <div className="absolute end-0 top-full mt-1.5 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl z-30 overflow-hidden animate-in fade-in zoom-in-95 duration-100">
-                            <div className="px-3.5 py-2.5 bg-slate-900 text-white flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="text-xs font-black truncate">
-                                  {isAr ? 'اختر طلباً لتكرار بنوده والضريبة' : 'Select Past Order to Duplicate'}
-                                </div>
-                                <div className="text-[10px] text-slate-300">
-                                  {isAr ? 'ينسخ الأصناف والتعبئة والكميات والبونص والضريبة بالأسعار الحالية' : 'Copies SKUs, packing, qty, bonus & VAT with live pricing'}
-                                </div>
+                            <div
+                              className="px-3.5 py-2.5 bg-slate-900 text-white flex items-center justify-between gap-2"
+                              title={
+                                isAr
+                                  ? 'ينسخ الأصناف والتعبئة والكميات والبونص والضريبة بالأسعار الحالية'
+                                  : 'Copies SKUs, packing, qty, bonus & VAT with live pricing'
+                              }
+                            >
+                              <div className="text-xs font-black truncate">
+                                {isAr ? 'تكرار طلب سابق' : 'Duplicate Order'}
                               </div>
                               <button
                                 type="button"
@@ -3188,7 +3336,7 @@ export function SalesOrderEditorModal({
 
                             {clientPastDuplicableOrders.length === 0 ? (
                               <div className="p-5 text-center text-xs text-slate-500 font-semibold">
-                                {isAr ? 'لا توجد طلبات سابقة متاحة للتكرار لهذا العميل.' : 'No past orders available to duplicate for this client.'}
+                                {isAr ? 'لا توجد طلبات' : 'No past orders'}
                               </div>
                             ) : (
                               <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
@@ -3203,15 +3351,26 @@ export function SalesOrderEditorModal({
                                     pastOrd.branchId &&
                                     String(pastOrd.branchId) === String(formData.branchId);
                                   return (
-                                    <button
+                                    <div
                                       key={pastOrd.id}
-                                      type="button"
+                                      role="button"
+                                      tabIndex={0}
                                       onClick={() => handleRequestDuplicatePastOrder(pastOrd)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                          e.preventDefault();
+                                          handleRequestDuplicatePastOrder(pastOrd);
+                                        }
+                                      }}
                                       className="w-full px-3.5 py-2.5 text-start hover:bg-indigo-50/70 transition flex items-start justify-between gap-2 cursor-pointer"
                                     >
                                       <div className="min-w-0 space-y-0.5">
                                         <div className="flex items-center gap-1.5 flex-wrap">
-                                          <span className="font-mono text-xs font-black text-slate-900">#{pSerial}</span>
+                                          <CopyableCode
+                                            code={String(pSerial)}
+                                            prefix="#"
+                                            className="text-xs font-black text-slate-900"
+                                          />
                                           <span className="text-[10px] font-mono text-slate-500">{pastOrd.invoiceDate || '—'}</span>
                                           {pastOrd.branchName && (
                                             <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${
@@ -3239,7 +3398,7 @@ export function SalesOrderEditorModal({
                                         </span>
                                         {renderVatAbbrChip(pastOrd.vatMode, pastOrd.orderType, isAr)}
                                       </div>
-                                    </button>
+                                    </div>
                                   );
                                 })}
                               </div>
@@ -3252,10 +3411,11 @@ export function SalesOrderEditorModal({
                                   setIsDuplicatePickerOpen(false);
                                   setClientProfileModalTab('orders');
                                 }}
+                                title={isAr ? 'فتح السجل الكامل في ملف العميل' : 'View full history in client profile'}
                                 className="text-[11px] font-extrabold text-indigo-700 hover:text-indigo-900 inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <History className="w-3.5 h-3.5" />
-                                <span>{isAr ? 'فتح السجل الكامل في ملف العميل' : 'View Full History in Client Profile'}</span>
+                                <span>{isAr ? 'السجل الكامل' : 'Full History'}</span>
                               </button>
                             </div>
                           </div>
@@ -3276,7 +3436,7 @@ export function SalesOrderEditorModal({
                         }
                       >
                         <ClipboardList className="w-3.5 h-3.5 text-cyan-700" />
-                        <span>{isAr ? 'قائمة التجزئة القياسية' : 'Std Retail List'}</span>
+                        <span>{isAr ? 'القائمة القياسية' : 'Std List'}</span>
                         {stdRetailList.length > 0 && (
                           <span className="px-1.5 py-0.2 rounded bg-cyan-200/70 text-cyan-900 text-[10px] font-black">
                             {stdRetailList.length}
@@ -3289,13 +3449,16 @@ export function SalesOrderEditorModal({
                   {/* Inline Confirmation Prompt when Replacing Existing Lines */}
                   {confirmReplaceStdList && (
                     <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 text-amber-900 font-bold">
-                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span>
-                          {isAr
+                      <div
+                        className="flex items-center gap-2 text-amber-900 font-bold"
+                        title={
+                          isAr
                             ? `يحتوي الطلب حالياً على ${formData.lines.length} بنود. هل تريد استبدالها ببنود القائمة القياسية (${stdRetailList.length} صنف)؟`
-                            : `Order already has ${formData.lines.length} line(s). Replace them with Standard Retail List (${stdRetailList.length} items)?`}
-                        </span>
+                            : `Order already has ${formData.lines.length} line(s). Replace them with Standard Retail List (${stdRetailList.length} items)?`
+                        }
+                      >
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>{isAr ? 'استبدال البنود؟' : 'Replace lines?'}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -3303,7 +3466,7 @@ export function SalesOrderEditorModal({
                           onClick={applyStandardRetailList}
                           className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] transition cursor-pointer"
                         >
-                          {isAr ? 'تأكيد الاستبدال' : 'Replace Lines'}
+                          {isAr ? 'استبدال' : 'Replace'}
                         </button>
                         <button
                           type="button"
@@ -3337,7 +3500,7 @@ export function SalesOrderEditorModal({
                             }}
                             className="underline font-extrabold text-cyan-800 hover:text-cyan-950 cursor-pointer"
                           >
-                            {isAr ? 'إعداد القائمة الآن' : 'Configure List Now'}
+                            {isAr ? 'إعداد القائمة' : 'Setup List'}
                           </button>
                         )}
                       </div>
@@ -3354,12 +3517,19 @@ export function SalesOrderEditorModal({
                   {/* Inline Confirmation Prompt when Replacing Existing Lines with Past Order */}
                   {confirmDuplicateOrder && (
                     <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 text-amber-900 font-bold">
+                      <div
+                        className="flex items-center gap-2 text-amber-900 font-bold"
+                        title={
+                          isAr
+                            ? `يحتوي الطلب حالياً على ${formData.lines.length} بنود. هل تريد استبدالها وضبط الضريبة من الطلب #${resolveOrderSerial(confirmDuplicateOrder, allOrders)}؟`
+                            : `Order already has ${formData.lines.length} line(s). Replace items & VAT from Order #${resolveOrderSerial(confirmDuplicateOrder, allOrders)}?`
+                        }
+                      >
                         <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                         <span>
                           {isAr
-                            ? `يحتوي الطلب حالياً على ${formData.lines.length} بنود. هل تريد استبدالها وضبط الضريبة من الطلب #${resolveOrderSerial(confirmDuplicateOrder, allOrders)}؟`
-                            : `Order already has ${formData.lines.length} line(s). Replace items & VAT from Order #${resolveOrderSerial(confirmDuplicateOrder, allOrders)}?`}
+                            ? `استبدال من #${resolveOrderSerial(confirmDuplicateOrder, allOrders)}؟`
+                            : `Replace from #${resolveOrderSerial(confirmDuplicateOrder, allOrders)}?`}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -3368,7 +3538,7 @@ export function SalesOrderEditorModal({
                           onClick={() => applyDuplicatePastOrder(confirmDuplicateOrder)}
                           className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] transition cursor-pointer"
                         >
-                          {isAr ? 'تأكيد التكرار والاستبدال' : 'Replace Items & VAT'}
+                          {isAr ? 'استبدال' : 'Replace'}
                         </button>
                         <button
                           type="button"
@@ -3422,29 +3592,35 @@ export function SalesOrderEditorModal({
                     <div className="p-3 bg-white border border-amber-300 rounded-xl space-y-2.5 shadow-2xs">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                         <span className="font-extrabold text-amber-900">
-                          {isAr ? 'ملخص التسوية الفورية للمستلم فعلياً:' : 'Live Partial Rejection Reconciliation:'}
+                          {isAr ? 'تسوية فورية:' : 'Live Reconciliation:'}
                         </span>
                         <div className="flex flex-wrap items-center gap-2 font-mono">
-                          <span className="px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold">
-                            {isAr ? `مرتجع للمخزن: -${returnedCtnLive} كرتونة (${returnKg.toFixed(1)} كجم)` : `Warehouse Return: -${returnedCtnLive} ctn (${returnKg.toFixed(1)} kg)`}
+                          <span
+                            className="px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold"
+                            title={isAr ? `مرتجع للمخزن: -${returnedCtnLive} كرتونة (${returnKg.toFixed(1)} كجم)` : `Warehouse Return: -${returnedCtnLive} ctn (${returnKg.toFixed(1)} kg)`}
+                          >
+                            {isAr ? `مرتجع: -${returnedCtnLive} كرتونة` : `Return: -${returnedCtnLive} ctn`}
                           </span>
                           <span className="px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 font-bold">
-                            {isAr ? `إجمالي معدل: ${orderCalculations.grandTotal.toFixed(2)} ج.م` : `Adjusted Total: ${orderCalculations.grandTotal.toFixed(2)} EGP`}
+                            {isAr ? `المعدل: ${orderCalculations.grandTotal.toFixed(2)} ج.م` : `Adjusted: ${orderCalculations.grandTotal.toFixed(2)} EGP`}
                           </span>
                           <span className="px-2 py-0.5 rounded-lg bg-rose-600 text-white font-black">
-                            {isAr ? `خصم تسوية الفاتورة: -${creditEgp.toFixed(2)} ج.م` : `Credit: -${creditEgp.toFixed(2)} EGP`}
+                            {isAr ? `تسوية: -${creditEgp.toFixed(2)} ج.م` : `Credit: -${creditEgp.toFixed(2)} EGP`}
                           </span>
                         </div>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          {isAr ? 'سبب الرفض الجزئي من العميل (إلزامي عند وجود مرتجع) *' : 'Client Rejection Reason (Required when returning cartons) *'}
+                        <label
+                          className="block text-[11px] font-bold text-slate-700 mb-1"
+                          title={isAr ? 'إلزامي عند وجود مرتجع من العميل' : 'Required when returning cartons'}
+                        >
+                          {isAr ? 'سبب الرفض *' : 'Rejection Reason *'}
                         </label>
                         <input
                           type="text"
                           value={rejectionReason}
                           onChange={(e) => setRejectionReason(e.target.value)}
-                          placeholder={isAr ? 'مثال: رفض العميل ٢ كرتونة لتلف التغليف أو عدم مطابقة تاريخ الصلاحية...' : 'e.g. Client refused 2 damaged cartons upon delivery...'}
+                          placeholder={isAr ? 'سبب رفض الكميات...' : 'Reason for refused cartons...'}
                           className="w-full py-1.5 px-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
                         />
                       </div>
@@ -3455,8 +3631,11 @@ export function SalesOrderEditorModal({
 
               {/* Line Items Table */}
               {formData.lines.length === 0 ? (
-                <div className="p-8 text-center text-slate-400 border border-dashed border-slate-300 rounded-xl">
-                  {isAr ? 'لم تتم إضافة أي أصناف حتى الآن. اختر صنفاً من القائمة أعلاه.' : 'No products added yet. Select a product above.'}
+                <div
+                  className="p-8 text-center text-slate-400 border border-dashed border-slate-300 rounded-xl"
+                  title={isAr ? 'اختر صنفاً من القائمة أعلاه للإضافة' : 'Select a product from the list above'}
+                >
+                  {isAr ? 'لا توجد أصناف' : 'No items added'}
                 </div>
               ) : (
                 <div className="border border-slate-200 rounded-xl overflow-x-auto bg-white shadow-2xs">
@@ -3464,14 +3643,14 @@ export function SalesOrderEditorModal({
                     <thead>
                       <tr className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-[11px] whitespace-nowrap">
                         <th className="py-2.5 px-3 text-start">{isAr ? 'الصنف' : 'Product'}</th>
-                        <th className="py-2.5 px-2 text-center w-24">{isAr ? 'الكمية (كرتونة)' : 'Qty (Carton)'}</th>
+                        <th className="py-2.5 px-2 text-center w-24" title={isAr ? 'الكمية (كرتونة)' : 'Qty (Carton)'}>{isAr ? 'الكمية' : 'Qty'}</th>
                         <th className="py-2.5 px-2 text-center w-20">{isAr ? 'بونص' : 'Bonus'}</th>
-                        <th className="py-2.5 px-2 text-center w-28">{isAr ? 'السعر (مقفل)' : 'Unit Price'}</th>
-                        <th className="py-2.5 px-2 text-center w-24">{isAr ? 'خصم/كرتونة' : 'Disc/Ctn'}</th>
+                        <th className="py-2.5 px-2 text-center w-28" title={isAr ? 'السعر (مقفل)' : 'Unit Price (Locked)'}>{isAr ? 'السعر' : 'Price'}</th>
+                        <th className="py-2.5 px-2 text-center w-24" title={isAr ? 'خصم / كرتونة' : 'Discount per Carton'}>{isAr ? 'خصم' : 'Discount'}</th>
                         <th className="py-2.5 px-2 text-center w-24">{isAr ? 'الضريبة' : 'VAT'}</th>
                         <th className="py-2.5 px-2 text-center w-20">{isAr ? 'أ.ت.ص' : 'WHT'}</th>
-                        <th className="py-2.5 px-2 text-center w-24">{isAr ? 'الوزن (كجم)' : 'Weight (kg)'}</th>
-                        <th className="py-2.5 px-3 text-end w-28">{isAr ? 'الإجمالي (EGP)' : 'Total'}</th>
+                        <th className="py-2.5 px-2 text-center w-24" title={isAr ? 'الوزن (كجم)' : 'Weight (kg)'}>{isAr ? 'الوزن' : 'Weight'}</th>
+                        <th className="py-2.5 px-3 text-end w-28" title={isAr ? 'الإجمالي (ج.م)' : 'Total (EGP)'}>{isAr ? 'الإجمالي' : 'Total'}</th>
                         <th className="py-2.5 px-2 text-center w-10"></th>
                       </tr>
                     </thead>
@@ -3502,9 +3681,10 @@ export function SalesOrderEditorModal({
                                     />
                                   )}
                                   <span>{isAr ? line.productNameAr : (line.productNameEn || line.productNameAr)}</span>
-                                  <span className="font-mono text-[10px] text-slate-400 font-medium">
-                                    {line.productCode}
-                                  </span>
+                                  <CopyableCode
+                                    code={line.productCode}
+                                    title={isAr ? 'نسخ كود الصنف' : 'Copy SKU code'}
+                                  />
                                   {line.isPrivateLabel && (
                                     <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200">
                                       {isAr ? 'علامة خاصة' : 'PL'}
@@ -3528,37 +3708,52 @@ export function SalesOrderEditorModal({
                                   )}
                                 </div>
 
-                                {hasMultiPacking && (
-                                  <div>
-                                    {isStructureLocked ? (
-                                      <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-50 text-cyan-800 border border-cyan-200">
-                                        {selectedPackingSuffix === 'any'
-                                          ? (isAr ? 'التعبئة: أي تعبئة (Any)' : 'Packing: Any')
-                                          : (isAr ? `التعبئة: ${line.packagingOptionNameAr || selectedPackingSuffix}` : `Packing: ${line.packagingOptionNameEn || selectedPackingSuffix}`)}
-                                      </span>
-                                    ) : (
-                                      <select
-                                        value={selectedPackingSuffix}
-                                        onChange={(e) => handleLineChange(idx, 'packagingOptionSuffix', e.target.value)}
-                                        className="px-2 py-1 text-[11px] font-bold border border-cyan-300 rounded-lg bg-cyan-50/70 text-slate-800 focus:outline-none focus:border-cyan-600 cursor-pointer"
-                                      >
-                                        <option value="any">{isAr ? 'أي تعبئة (Any Packing)' : 'Any Packing'}</option>
-                                        {packingOpts.map((opt) => (
-                                          <option key={opt.suffix} value={opt.suffix}>
-                                            {resolveDisplayPackingOptionLabel({
-                                              product: catalogProd,
-                                              suffix: opt.suffix,
-                                              code: opt.optionCode,
-                                              rawNameAr: opt.nameAr,
-                                              rawNameEn: opt.nameEn,
-                                              isAr,
-                                            }) || (isAr ? `تعبئة ${opt.suffix}` : `Pack ${opt.suffix}`)} ({opt.optionCode || `${catalogProd.code}-${opt.suffix}`}) — 1×{opt.packagingRatio || catalogProd.packagingRatio}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    )}
-                                  </div>
-                                )}
+                                {hasMultiPacking && (() => {
+                                  const selectedOptObj = selectedPackingSuffix !== 'any'
+                                    ? packingOpts.find((o) => o.suffix === selectedPackingSuffix)
+                                    : null;
+                                  const variantCode = selectedPackingSuffix !== 'any'
+                                    ? (selectedOptObj?.optionCode || (catalogProd?.code ? `${catalogProd.code}-${selectedPackingSuffix}` : ''))
+                                    : '';
+                                  return (
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      {isStructureLocked ? (
+                                        <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-50 text-cyan-800 border border-cyan-200">
+                                          {selectedPackingSuffix === 'any'
+                                            ? (isAr ? 'أي تعبئة' : 'Any Packing')
+                                            : (isAr ? (line.packagingOptionNameAr || selectedPackingSuffix) : (line.packagingOptionNameEn || selectedPackingSuffix))}
+                                        </span>
+                                      ) : (
+                                        <select
+                                          value={selectedPackingSuffix}
+                                          onChange={(e) => handleLineChange(idx, 'packagingOptionSuffix', e.target.value)}
+                                          className="px-2 py-1 text-[11px] font-bold border border-cyan-300 rounded-lg bg-cyan-50/70 text-slate-800 focus:outline-none focus:border-cyan-600 cursor-pointer"
+                                        >
+                                          <option value="any">{isAr ? 'أي تعبئة' : 'Any Packing'}</option>
+                                          {packingOpts.map((opt) => (
+                                            <option key={opt.suffix} value={opt.suffix}>
+                                              {resolveDisplayPackingOptionLabel({
+                                                product: catalogProd,
+                                                suffix: opt.suffix,
+                                                code: opt.optionCode,
+                                                rawNameAr: opt.nameAr,
+                                                rawNameEn: opt.nameEn,
+                                                isAr,
+                                              }) || (isAr ? `تعبئة ${opt.suffix}` : `Pack ${opt.suffix}`)} ({opt.optionCode || `${catalogProd.code}-${opt.suffix}`}) — 1×{opt.packagingRatio || catalogProd.packagingRatio}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      )}
+                                      {variantCode && (
+                                        <CopyableCode
+                                          code={variantCode}
+                                          className="bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 rounded text-cyan-800"
+                                          title={isAr ? 'نسخ كود التعبئة' : 'Copy variant code'}
+                                        />
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                               </div>
                             </td>
 
@@ -3632,7 +3827,7 @@ export function SalesOrderEditorModal({
                                 </span>
                                 {formData.vatMode.startsWith('inclusive') && line.vatRate !== '0%' && (
                                   <span className="text-[10px] text-slate-400 font-normal">
-                                    {isAr ? 'قبل الضريبة:' : 'Base:'} {Number(line.effectiveBaseUnitPrice || 0).toFixed(2)}
+                                    {isAr ? 'أساسي:' : 'Base:'} {Number(line.effectiveBaseUnitPrice || 0).toFixed(2)}
                                   </span>
                                 )}
                               </div>
@@ -3714,9 +3909,12 @@ export function SalesOrderEditorModal({
 
               {/* Financial Totals Breakdown Strip (Theme Consistent Light Mode) */}
               <div className="p-4 bg-white border border-slate-200/90 shadow-xs rounded-2xl grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs font-mono">
-                <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 flex flex-col justify-between">
+                <div
+                  className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 flex flex-col justify-between"
+                  title={isAr ? 'إجمالي الكراتين (كمية + بونص)' : 'Total Cartons (Qty + Bonus)'}
+                >
                   <span className="text-slate-500 block text-[10px] font-sans font-semibold">
-                    {isAr ? 'إجمالي الكراتين:' : 'Total Cartons:'}
+                    {isAr ? 'الكراتين' : 'Cartons'}
                   </span>
                   <span className="text-sm font-black text-slate-900">
                     {orderCalculations.totalCartons}{' '}
@@ -3726,9 +3924,12 @@ export function SalesOrderEditorModal({
                   </span>
                 </div>
 
-                <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 flex flex-col justify-between">
+                <div
+                  className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 flex flex-col justify-between"
+                  title={isAr ? 'إجمالي الوزن' : 'Total Weight'}
+                >
                   <span className="text-slate-500 block text-[10px] font-sans font-semibold">
-                    {isAr ? 'إجمالي الوزن:' : 'Total Weight:'}
+                    {isAr ? 'الوزن' : 'Weight'}
                   </span>
                   <span className="text-sm font-black text-slate-900">
                     {orderCalculations.totalWeightKg.toFixed(1)}{' '}
@@ -3736,9 +3937,12 @@ export function SalesOrderEditorModal({
                   </span>
                 </div>
 
-                <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 flex flex-col justify-between">
+                <div
+                  className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 flex flex-col justify-between"
+                  title={isAr ? 'صافي قبل الضريبة' : 'Net Pre-Tax'}
+                >
                   <span className="text-slate-500 block text-[10px] font-sans font-semibold">
-                    {isAr ? 'صافي قبل الضريبة:' : 'Net Pre-Tax:'}
+                    {isAr ? 'الصافي' : 'Net'}
                   </span>
                   <span className="text-sm font-black text-slate-900">
                     {orderCalculations.netPreTaxSubtotal.toFixed(2)}{' '}
@@ -3746,9 +3950,12 @@ export function SalesOrderEditorModal({
                   </span>
                 </div>
 
-                <div className="p-2.5 bg-emerald-50/60 rounded-xl border border-emerald-100 flex flex-col justify-between">
+                <div
+                  className="p-2.5 bg-emerald-50/60 rounded-xl border border-emerald-100 flex flex-col justify-between"
+                  title={isAr ? 'ضريبة القيمة المضافة (+14%)' : 'Total VAT (+14%)'}
+                >
                   <span className="text-emerald-800 block text-[10px] font-sans font-semibold">
-                    {isAr ? 'ضريبة القيمة المضافة:' : 'Total VAT (+14%):'}
+                    {isAr ? 'الضريبة' : 'VAT'}
                   </span>
                   <span className="text-sm font-black text-emerald-700">
                     +{orderCalculations.totalVat.toFixed(2)}{' '}
@@ -3756,9 +3963,12 @@ export function SalesOrderEditorModal({
                   </span>
                 </div>
 
-                <div className="p-2.5 bg-amber-50/60 rounded-xl border border-amber-100 flex flex-col justify-between">
+                <div
+                  className="p-2.5 bg-amber-50/60 rounded-xl border border-amber-100 flex flex-col justify-between"
+                  title={isAr ? 'خصم من المنبع (-1%)' : 'Withholding Tax (-1%)'}
+                >
                   <span className="text-amber-800 block text-[10px] font-sans font-semibold">
-                    {isAr ? 'خصم من المنبع (1%):' : 'WHT (-1%):'}
+                    {isAr ? 'المنبع' : 'WHT'}
                   </span>
                   <span className="text-sm font-black text-amber-700">
                     {orderCalculations.whtAmount > 0 ? `-${orderCalculations.whtAmount.toFixed(2)}` : '0.00'}{' '}
@@ -3766,9 +3976,12 @@ export function SalesOrderEditorModal({
                   </span>
                 </div>
 
-                <div className="bg-emerald-600 text-white p-2.5 rounded-xl text-end shadow-xs flex flex-col justify-between">
+                <div
+                  className="bg-emerald-600 text-white p-2.5 rounded-xl text-end shadow-xs flex flex-col justify-between"
+                  title={isAr ? 'الإجمالي النهائي' : 'Grand Total'}
+                >
                   <span className="text-emerald-100 block text-[10px] font-sans font-bold">
-                    {isAr ? 'الإجمالي النهائي:' : 'Grand Total:'}
+                    {isAr ? 'الإجمالي' : 'Total'}
                   </span>
                   <span className="text-base font-black text-white">
                     {orderCalculations.grandTotal.toFixed(2)}{' '}
@@ -3785,15 +3998,15 @@ export function SalesOrderEditorModal({
               <FileCheck className="w-4 h-4 text-indigo-600" />
               <span>
                 {isAdminModal && !formData.orderType.startsWith('invoice_only')
-                  ? (isAr ? '٣. حالات الاعتماد وملاحظات التنفيذ' : '3. Approval Status & Notes')
-                  : (isAr ? '٤. حالات الطلب والملاحظات والمندوب' : '4. Statuses, Comments & Representative')}
+                  ? (isAr ? 'الاعتماد والملاحظات' : 'Status & Notes')
+                  : (isAr ? 'الحالة والملاحظات' : 'Status & Notes')}
               </span>
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'حالة التأكيد / الاعتماد' : 'Confirmation Status'}
+                  {isAr ? 'حالة التأكيد' : 'Confirmation'}
                 </label>
                 <select
                   value={formData.confirmationStatus}
@@ -3810,7 +4023,7 @@ export function SalesOrderEditorModal({
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'مندوب المبيعات / المسؤول' : 'Sales Rep / Officer'}
+                  {isAr ? 'مندوب المبيعات' : 'Sales Rep'}
                 </label>
                 <select
                   value={formData.salesRep}
@@ -3826,7 +4039,7 @@ export function SalesOrderEditorModal({
                   className="w-full py-2 px-2.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:outline-none cursor-pointer"
                 >
                   <option value="">
-                    {isAr ? '— اختر مندوب المبيعات —' : '— Select Sales Rep —'}
+                    {isAr ? 'اختر المندوب' : 'Select Rep'}
                   </option>
                   {salesRepOptions.map((opt) => (
                     <option key={opt.id || opt.value} value={opt.value}>
@@ -3838,29 +4051,35 @@ export function SalesOrderEditorModal({
 
               <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
+                  <label
+                    className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1"
+                    title={isAr ? 'تظهر على الفاتورة / إذن التسليم' : 'Printed on invoice / delivery note'}
+                  >
                     <MessageSquare className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                    <span>{isAr ? 'ملاحظات خارجية (تظهر على الفاتورة / الإذن)' : 'External Comments (On Invoice)'}</span>
+                    <span>{isAr ? 'ملاحظات خارجية' : 'External Notes'}</span>
                   </label>
                   <textarea
                     rows={2}
                     value={formData.externalComments}
                     onChange={(e) => setFormData({ ...formData, externalComments: e.target.value })}
-                    placeholder={isAr ? 'ملاحظات موجهة للعميل أو السائق...' : 'Notes printed on invoice/delivery note...'}
+                    placeholder={isAr ? 'تظهر على المستند...' : 'Shown on document...'}
                     className="w-full py-1.5 px-3 bg-white border border-slate-300 rounded-xl text-xs font-medium focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
+                  <label
+                    className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1"
+                    title={isAr ? 'خاصة بالإدارة فقط' : 'Private internal notes'}
+                  >
                     <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <span>{isAr ? 'ملاحظات داخلية (خاصة بالإدارة)' : 'Internal Comments (Private)'}</span>
+                    <span>{isAr ? 'ملاحظات داخلية' : 'Internal Notes'}</span>
                   </label>
                   <textarea
                     rows={2}
                     value={formData.internalComments}
                     onChange={(e) => setFormData({ ...formData, internalComments: e.target.value })}
-                    placeholder={isAr ? 'ملاحظات سرية للإدارة فقط...' : 'Private internal notes...'}
+                    placeholder={isAr ? 'خاصة بالإدارة...' : 'Internal only...'}
                     className="w-full py-1.5 px-3 bg-white border border-slate-300 rounded-xl text-xs font-medium focus:outline-none"
                   />
                 </div>
@@ -3875,35 +4094,37 @@ export function SalesOrderEditorModal({
               <span>
                 {isAdminModal && !formData.orderType.startsWith('invoice_only')
                   ? (formData.orderType === 'collection'
-                      ? (isAr ? '٤. مرفقات إيصالات السداد وصور الشيكات' : '4. Receipt & Cheque Attachments')
-                      : (isAr ? '٤. مرفقات المستندات والخطابات الرسمية' : '4. Official Document Attachments'))
-                  : (isAr ? '٥. أوامر شراء العميل والمرفقات (POs & Attachments)' : '5. Customer PO Numbers & Attachments')}
+                      ? (isAr ? 'مرفقات السداد' : 'Payment Attachments')
+                      : (isAr ? 'المرفقات الرسمية' : 'Official Attachments'))
+                  : (isAr ? 'أوامر الشراء والمرفقات' : 'POs & Attachments')}
               </span>
             </h4>
 
             {/* PO Numbers (Rendered dynamically by product brands in order lines) */}
             {(!isAdminModal || formData.orderType.startsWith('invoice_only')) && (
               !hasOwnBrandLines && !hasPrivateLabelLines ? (
-                <div className="px-3 py-2.5 rounded-xl border border-dashed border-slate-300 bg-white/70 text-[11px] font-semibold text-slate-500 text-center">
-                  {isAr
-                    ? 'أضف أصنافاً في القسم (٣) أعلاه ليظهر حقل رقم أمر الشراء (PO) الخاص ببراند الأصناف تلقائياً.'
-                    : 'Add products in Section 3 above to display brand-specific PO # field(s).'}
+                <div
+                  className="px-3 py-2.5 rounded-xl border border-dashed border-slate-300 bg-white/70 text-[11px] font-semibold text-slate-500 text-center"
+                  title={
+                    isAr
+                      ? 'أضف أصنافاً في قسم بنود الأصناف أعلاه ليظهر حقل رقم أمر الشراء الخاص ببراند الأصناف تلقائياً.'
+                      : 'Add products in Order Lines above to display brand-specific PO # field(s).'
+                  }
+                >
+                  {isAr ? 'أضف أصنافاً لإظهار حقل أمر الشراء' : 'Add items to show PO fields'}
                 </div>
               ) : (
                 <div className={`grid grid-cols-1 ${hasOwnBrandLines && hasPrivateLabelLines ? 'sm:grid-cols-2' : ''} gap-3`}>
                   {hasOwnBrandLines && (
                     <div>
                       <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 mb-1">
-                        <span>{isAr ? 'رقم أمر شراء طاووس (PO Tawoos)' : 'PO # Tawoos'}</span>
-                        <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">
-                          {isAr ? 'طاووس' : 'Own Brand'}
-                        </span>
+                        <span>{isAr ? 'أمر شراء طاووس' : 'PO Tawoos'}</span>
                       </label>
                       <input
                         type="text"
                         value={formData.poTawoos}
                         onChange={(e) => setFormData({ ...formData, poTawoos: e.target.value })}
-                        placeholder={isAr ? 'مثال: PO-TW-1082' : 'e.g. PO-TW-1082'}
+                        placeholder="PO-TW-1082"
                         className="w-full py-2 px-3 bg-white border border-slate-300 rounded-xl font-mono font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                       />
                     </div>
@@ -3912,16 +4133,13 @@ export function SalesOrderEditorModal({
                   {hasPrivateLabelLines && (
                     <div>
                       <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 mb-1">
-                        <span>{isAr ? 'رقم أمر شراء العلامة الخاصة (PO Private Label)' : 'PO # Private Label'}</span>
-                        <span className="px-1.5 py-0.2 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-extrabold">
-                          {isAr ? 'علامة خاصة' : 'Private Label'}
-                        </span>
+                        <span>{isAr ? 'PO علامة خاصة' : 'PO Private Label'}</span>
                       </label>
                       <input
                         type="text"
                         value={formData.poPrivateLabel}
                         onChange={(e) => setFormData({ ...formData, poPrivateLabel: e.target.value })}
-                        placeholder={isAr ? 'مثال: PO-PL-4409' : 'e.g. PO-PL-4409'}
+                        placeholder="PO-PL-4409"
                         className="w-full py-2 px-3 bg-white border border-purple-300 rounded-xl font-mono font-semibold text-purple-800 focus:outline-none focus:ring-2 focus:ring-purple-500/30"
                       />
                     </div>
@@ -3933,12 +4151,15 @@ export function SalesOrderEditorModal({
             {/* Attachments Uploader */}
             <div className="space-y-2 pt-1">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-600">
+                <span
+                  className="text-[11px] font-bold text-slate-600"
+                  title={isAr ? 'يدعم الصور وملفات PDF' : 'Supports images and PDF files'}
+                >
                   {isAdminModal && !formData.orderType.startsWith('invoice_only')
                     ? (formData.orderType === 'collection'
-                        ? (isAr ? 'مرفقات إيصالات وسندات السداد (صور / PDF):' : 'Receipt Attachments (Images / PDF):')
-                        : (isAr ? 'مرفقات المستندات والخطابات (صور / PDF):' : 'Official Document Attachments (Images / PDF):'))
-                    : (isAr ? 'مرفقات أوامر الشراء (صور / PDF):' : 'PO File Attachments (Images / PDF):')}
+                        ? (isAr ? 'مرفقات السداد' : 'Receipts')
+                        : (isAr ? 'الوثائق الرسمية' : 'Documents'))
+                    : (isAr ? 'ملفات PO' : 'PO Files')}
                 </span>
                 <input
                   type="file"
@@ -3957,9 +4178,9 @@ export function SalesOrderEditorModal({
                   <span>
                     {isAdminModal && !formData.orderType.startsWith('invoice_only')
                       ? (formData.orderType === 'collection'
-                          ? (isAr ? 'إرفاق إيصال / شيك' : 'Upload Receipt/Cheque')
-                          : (isAr ? 'إرفاق وثيقة إدارية' : 'Upload Document'))
-                      : (isAr ? 'إرفاق ملفات PO' : 'Upload PO Files')}
+                          ? (isAr ? 'إرفاق إيصال' : 'Upload Receipt')
+                          : (isAr ? 'إرفاق وثيقة' : 'Upload Document'))
+                      : (isAr ? 'إرفاق PO' : 'Upload PO')}
                   </span>
                 </button>
               </div>
@@ -4050,9 +4271,11 @@ export function SalesOrderEditorModal({
           {/* Modal Footer */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-xs text-slate-400">
-                Doc ID: {formData.id}
-              </span>
+              <CopyableCode
+                code={formData.id}
+                prefix={isAr ? 'المعرّف:' : 'Doc ID:'}
+                className="text-xs text-slate-400"
+              />
 
               {Boolean(editingOrder) && (
                 <div className="relative" ref={changesPopoverRef}>
@@ -4094,7 +4317,7 @@ export function SalesOrderEditorModal({
                       <div className="flex items-center justify-between border-b border-slate-700 pb-2 mb-2.5">
                         <div className="flex items-center gap-1.5 font-black text-slate-100">
                           <History className="w-3.5 h-3.5 text-indigo-400" />
-                          <span>{isAr ? 'ملخص التعديلات على الطلب' : 'Pending Order Changes'}</span>
+                          <span>{isAr ? 'ملخص التعديلات' : 'Pending Changes'}</span>
                         </div>
                         <button
                           type="button"
@@ -4136,7 +4359,7 @@ export function SalesOrderEditorModal({
                           {editDiffSummary.lineChanges.length > 0 && (
                             <div className="space-y-1.5">
                               <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                                {isAr ? 'تعديلات الأصناف والأسعار' : 'Product & Price Updates'}
+                                {isAr ? 'الأصناف والأسعار' : 'Line Updates'}
                               </div>
                               {editDiffSummary.lineChanges.map((lc, i) => (
                                 <div key={i} className="bg-slate-800/80 rounded-xl px-2.5 py-1.5 border border-slate-700/60">
@@ -4189,6 +4412,8 @@ export function SalesOrderEditorModal({
                 title={
                   Boolean(editingOrder) && editDiffSummary.totalCount === 0
                     ? (isAr ? 'لا توجد تغييرات للحفظ' : 'No changes to save')
+                    : adjustmentMode
+                    ? (isAr ? 'مزامنة الكميات المستلمة وتحديث الفاتورة' : 'Force sync actual received quantities and adjust invoice')
                     : undefined
                 }
                 className={`px-6 py-2 rounded-xl text-xs font-bold shadow-xs hover:shadow transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 text-white ${
@@ -4204,12 +4429,12 @@ export function SalesOrderEditorModal({
                 {isSaving ? <PeacockLoader size="xxs" inline variant="white" /> : <Check className="w-4 h-4" />}
                 <span>
                   {adjustmentMode
-                    ? (isAr ? 'مزامنة الكميات المستلمة وتحديث الفاتورة' : 'Force Sync Actual Received & Adjust Invoice')
+                    ? (isAr ? 'مزامنة وتحديث' : 'Sync & Adjust')
                     : formData.orderType === 'admin'
-                    ? (isAr ? 'اعتماد وحفظ الإجراء الإداري' : 'Save Directive')
+                    ? (isAr ? 'حفظ الإجراء' : 'Save Directive')
                     : formData.orderType === 'collection'
-                    ? (isAr ? 'تسجيل واعتماد إذن التحصيل' : 'Save Collection')
-                    : editingOrder ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'إنشاء وتأكيد الطلب' : 'Create Order')}
+                    ? (isAr ? 'اعتماد التحصيل' : 'Save Collection')
+                    : editingOrder ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'إنشاء الطلب' : 'Create Order')}
                 </span>
               </button>
             </div>

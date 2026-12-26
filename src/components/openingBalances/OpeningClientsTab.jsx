@@ -12,6 +12,7 @@ import {
 import { db } from '../../firebase';
 import { Plus, Trash2, Download, Upload, Save, Search, Users } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
 import {
@@ -350,7 +351,7 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
   if (loading) {
     return (
       <div className="py-10 flex items-center justify-center">
-        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري تحميل العملاء...' : 'Loading clients...'} />
+        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
       </div>
     );
   }
@@ -360,20 +361,29 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
       {/* KPI Summary Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 py-2.5 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-          <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
+          <span
+            className="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-help"
+            title={isAr ? 'عدد الفواتير المفتوحة المسجلة للعملاء' : 'Count of open pre-ERP client invoices'}
+          >
             <Users className="w-4 h-4 text-brand-600" />
-            <span>{isAr ? 'فواتير مفتوحة:' : 'Open Invoices:'}</span>
+            <span>{isAr ? 'فواتير مفتوحة:' : 'Invoices:'}</span>
             <span className="font-mono font-black text-slate-900 tabular-nums">{summary.invoiceCount}</span>
           </span>
           <span className="text-slate-300">|</span>
-          <span className="font-semibold text-slate-600">
+          <span
+            className="font-semibold text-slate-600 cursor-help"
+            title={isAr ? `إجمالي ذمم العملاء المدينة (GL ${CLIENTS_AR_CODE})` : `Total client receivables AR debit (GL ${CLIENTS_AR_CODE})`}
+          >
             GL {CLIENTS_AR_CODE} (DR){' '}
             <span className="font-mono font-black text-emerald-700 tabular-nums">
               {summary.totalReceivableAr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </span>
           <span className="text-slate-300">|</span>
-          <span className="font-semibold text-slate-600">
+          <span
+            className="font-semibold text-slate-600 cursor-help"
+            title={isAr ? `إجمالي دفعات العملاء المقدمة الدائنة (GL ${CLIENT_ADVANCES_CODE})` : `Total customer advances credit (GL ${CLIENT_ADVANCES_CODE})`}
+          >
             GL {CLIENT_ADVANCES_CODE} (CR){' '}
             <span className="font-mono font-black text-amber-700 tabular-nums">
               {summary.totalCustomerAdvances.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -381,8 +391,15 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
           </span>
         </div>
 
-        <span className="text-[11px] font-semibold text-slate-500">
-          {isAr ? 'تاريخ الاستحقاق الأصلي يُحفظ لتقارير أعمار الديون' : 'Original due dates preserved for #dues_tracking aging'}
+        <span
+          className="text-[11px] font-semibold text-slate-500 cursor-help"
+          title={
+            isAr
+              ? 'يُحفظ تاريخ الاستحقاق الأصلي لتقارير أعمار الديون ومتابعة المستحقات'
+              : 'Original due dates are preserved for #dues_tracking aging reports'
+          }
+        >
+          {isAr ? 'حفظ الأعمار' : 'Aging kept'}
         </span>
       </div>
 
@@ -395,7 +412,12 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث بالعميل أو رقم الفاتورة...' : 'Search client or serial...'}
+              placeholder={isAr ? 'بحث بالعميل/الرقم...' : 'Search client/serial...'}
+              title={
+                isAr
+                  ? 'بحث باسم العميل أو الكود أو رقم الفاتورة أو المرجع أو الملاحظات'
+                  : 'Search by client name, code, serial, reference, or notes'
+              }
               className="ps-8 pe-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600"
             />
           </div>
@@ -403,7 +425,7 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold">
             {[
               { id: 'all', labelAr: 'الكل', labelEn: 'All' },
-              { id: 'client_invoice', labelAr: 'فواتير مفتوحة', labelEn: 'Invoices' },
+              { id: 'client_invoice', labelAr: 'فواتير', labelEn: 'Invoices' },
               { id: 'client_advance', labelAr: 'دفعات مقدمة', labelEn: 'Advances' },
             ].map((opt) => (
               <button
@@ -426,14 +448,16 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
               <button
                 type="button"
                 onClick={() => addRow('client_invoice')}
+                title={isAr ? 'إضافة فاتورة عميل مفتوحة قبل بدء النظام' : 'Add an open pre-ERP client invoice'}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-brand-300 bg-brand-50 hover:bg-brand-100 text-brand-800 text-[11px] font-bold transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{isAr ? 'فاتورة مفتوحة' : 'Open Invoice'}</span>
+                <span>{isAr ? 'فاتورة' : 'Invoice'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => addRow('client_advance')}
+                title={isAr ? 'إضافة دفعة مقدمة من عميل' : 'Add a customer advance payment'}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -445,10 +469,11 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
           <button
             type="button"
             onClick={handleExport}
+            title={isAr ? 'تصدير قالب Excel لبيانات العملاء الافتتاحية' : 'Export Excel template for opening clients'}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>{isAr ? 'قالب Excel' : 'Excel Template'}</span>
+            <span>{isAr ? 'قالب Excel' : 'Template'}</span>
           </button>
 
           {!isLocked && (
@@ -457,6 +482,7 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
+                title={isAr ? 'استيراد بيانات العملاء من ملف Excel (.xlsx)' : 'Import opening clients from Excel (.xlsx)'}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -467,6 +493,7 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
                 type="button"
                 disabled={saving || !dirty}
                 onClick={handleSaveDraft}
+                title={isAr ? 'حفظ جميع التعديلات كمسودة' : 'Save all changes as draft'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
@@ -482,34 +509,125 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
         <table className="w-full text-xs">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px]">
             <tr>
+              <th
+                className="py-2 px-2.5 text-start min-w-[200px]"
+                title={isAr ? 'اسم العميل وكوده ورقم المستند أو المرجع' : 'Client name, partner code, and document/reference code'}
+              >
+                {isAr ? 'العميل' : 'Client'}
+              </th>
               <th className="py-2 px-2.5 text-start">{isAr ? 'النوع' : 'Type'}</th>
-              <th className="py-2 px-2.5 text-start min-w-[180px]">{isAr ? 'العميل' : 'Client'}</th>
-              <th className="py-2 px-2.5 text-start">{isAr ? 'المستند / الرقم' : 'Doc / Serial'}</th>
-              <th className="py-2 px-2.5 text-start">{isAr ? 'تاريخ الإصدار' : 'Issue Date'}</th>
-              <th className="py-2 px-2.5 text-start">{isAr ? 'تاريخ الاستحقاق' : 'Due Date'}</th>
-              <th className="py-2 px-2.5 text-end">{isAr ? 'إجمالي الفاتورة' : 'Orig. Total'}</th>
-              <th className="py-2 px-2.5 text-end">{isAr ? 'مسدد سابقاً' : 'Paid Before'}</th>
-              <th className="py-2 px-2.5 text-end">{isAr ? 'المتبقي / المبلغ' : 'Open / Amount'}</th>
+              <th
+                className="py-2 px-2.5 text-start"
+                title={isAr ? 'نوع المستند ورقم الفاتورة أو مرجع الدفعة المقدمة' : 'Document type and serial number or advance reference'}
+              >
+                {isAr ? 'المستند' : 'Doc / Ref'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-start"
+                title={isAr ? 'تاريخ إصدار الفاتورة أو استلام الدفعة المقدمة' : 'Invoice issue date or advance received date'}
+              >
+                {isAr ? 'الإصدار' : 'Issue Date'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-start"
+                title={isAr ? 'تاريخ الاستحقاق الأصلي لتقرير أعمار الديون' : 'Original due date preserved for aging reports'}
+              >
+                {isAr ? 'الاستحقاق' : 'Due Date'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-end"
+                title={isAr ? 'إجمالي الفاتورة الأصلي' : 'Original invoice total'}
+              >
+                {isAr ? 'الإجمالي' : 'Total'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-end"
+                title={isAr ? 'المبلغ المسدد قبل تاريخ القطع' : 'Amount paid before cutover date'}
+              >
+                {isAr ? 'المسدد' : 'Paid'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-end"
+                title={isAr ? 'المبلغ المتبقي المفتوح أو قيمة الدفعة المقدمة' : 'Remaining open amount or advance amount'}
+              >
+                {isAr ? 'المتبقي' : 'Open'}
+              </th>
               <th className="py-2 px-2.5 text-start min-w-[140px]">{isAr ? 'ملاحظات' : 'Notes'}</th>
-              <th className="py-2 px-2 text-center w-16">{isAr ? 'إجراء' : 'Act'}</th>
+              <th className="py-2 px-2 text-center w-16">{isAr ? 'إجراء' : 'Actions'}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredRows.length === 0 ? (
               <tr>
-                <td colSpan={10} className="py-8 text-center text-slate-400 text-xs">
-                  {isAr
-                    ? 'لا توجد فواتير مفتوحة أو دفعات مقدمة مسجلة بعد.'
-                    : 'No open client invoices or advances added yet.'}
+                <td
+                  colSpan={10}
+                  className="py-8 text-center text-slate-400 text-xs"
+                  title={
+                    isAr
+                      ? 'أضف فاتورة عميل مفتوحة أو دفعة مقدمة أو استورد من Excel'
+                      : 'Add an open client invoice, customer advance, or import from Excel'
+                  }
+                >
+                  {isAr ? 'لا توجد سجلات' : 'No entries yet'}
                 </td>
               </tr>
             ) : (
               filteredRows.map(({ row, idx }) => {
                 const isAdv = row.recordKind === 'client_advance';
+                const selectedClient = clients.find((c) => c.id === row.clientId);
+                const clientDisplayName =
+                  row.clientName ||
+                  selectedClient?.tradeNameAr ||
+                  selectedClient?.nameAr ||
+                  selectedClient?.name ||
+                  '';
+                const clientCode = selectedClient?.code || row.clientCode || row.clientId || '';
+                const docCode = isAdv ? row.referenceNo : row.serialNo;
+                const docPrefix = row.docType === 'DeliveryNote' ? 'DN' : row.docType === 'PL' ? 'PL' : 'INV';
                 return (
                   <tr key={row.id || idx} className="hover:bg-slate-50/70">
+                    <td className="py-2 px-2.5 min-w-[200px]">
+                      {isLocked ? (
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {clientDisplayName || '—'}
+                        </div>
+                      ) : (
+                        <select
+                          value={row.clientId || ''}
+                          onChange={(e) => updateRow(idx, { clientId: e.target.value })}
+                          className={`w-full px-2 py-1 rounded border border-slate-300 text-xs bg-white ${
+                            row.clientId ? 'font-bold text-slate-900' : 'text-slate-400'
+                          }`}
+                        >
+                          <option value="">{isAr ? 'اختر العميل' : 'Select Client'}</option>
+                          {clients.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.code ? `${c.code} - ` : ''}{c.tradeNameAr || c.nameAr || c.name || c.id}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {(clientCode || docCode) && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
+                          {clientCode && (
+                            <CopyableCode code={clientCode} prefix={isAr ? 'كود:' : 'ID:'} />
+                          )}
+                          {docCode && (
+                            <CopyableCode
+                              code={docCode}
+                              prefix={isAdv ? (isAr ? 'مرجع:' : 'Ref:') : `${docPrefix}:`}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-2 px-2.5 whitespace-nowrap">
                       <span
+                        title={
+                          isAdv
+                            ? isAr ? `دفعة عميل مقدمة — GL ${CLIENT_ADVANCES_CODE}` : `Customer advance — GL ${CLIENT_ADVANCES_CODE}`
+                            : isAr ? `فاتورة عميل مفتوحة — GL ${CLIENTS_AR_CODE}` : `Open client invoice — GL ${CLIENTS_AR_CODE}`
+                        }
                         className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           isAdv
                             ? 'bg-amber-50 text-amber-800 border-amber-200'
@@ -518,23 +636,8 @@ export default function OpeningClientsTab({ openingConfig, currentUser, isAr = t
                       >
                         {isAdv
                           ? isAr ? 'دفعة مقدمة' : 'Advance'
-                          : isAr ? 'فاتورة مفتوحة' : 'Invoice'}
+                          : isAr ? 'فاتورة' : 'Invoice'}
                       </span>
-                    </td>
-                    <td className="py-2 px-2.5">
-                      <select
-                        disabled={isLocked}
-                        value={row.clientId || ''}
-                        onChange={(e) => updateRow(idx, { clientId: e.target.value })}
-                        className="w-full px-2 py-1 rounded border border-slate-300 text-xs bg-white disabled:bg-slate-50"
-                      >
-                        <option value="">{isAr ? '— اختر العميل —' : '— Select Client —'}</option>
-                        {clients.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.code ? `${c.code} - ` : ''}{c.tradeNameAr || c.nameAr || c.name || c.id}
-                          </option>
-                        ))}
-                      </select>
                     </td>
                     <td className="py-2 px-2.5">
                       {isAdv ? (

@@ -19,8 +19,16 @@ import {
   toOpeningRouteTabId,
 } from '../../utils/openingBalancesSchema';
 
+const SHORT_STATUS_LABELS = {
+  draft: { ar: 'مسودة', en: 'Draft' },
+  in_progress: { ar: 'قيد الإدخال', en: 'In Progress' },
+  ready_for_review: { ar: 'للمراجعة', en: 'In Review' },
+  posted_locked: { ar: 'مُرحّل ومقفل', en: 'Posted' },
+  unlocked_for_edit: { ar: 'مفتوح', en: 'Unlocked' },
+};
+
 function formatTimestamp(ts, isAr) {
-  if (!ts) return isAr ? 'لم يُحفظ بعد' : 'Unsaved';
+  if (!ts) return isAr ? 'غير محفوظ' : 'Unsaved';
   try {
     const date = typeof ts?.toDate === 'function' ? ts.toDate() : new Date(ts);
     if (Number.isNaN(date.getTime())) return '—';
@@ -55,6 +63,7 @@ export default function OpeningSessionBar({
   const isAdmin = isOpeningAdmin(currentUser);
   const statusKey = session?.status || 'draft';
   const statusMeta = OPENING_SESSION_STATUSES[statusKey] || OPENING_SESSION_STATUSES.draft;
+  const shortStatus = SHORT_STATUS_LABELS[statusKey] || SHORT_STATUS_LABELS.draft;
   const isLocked = statusKey === 'posted_locked';
 
   const completed = Math.max(0, Number(session?.completedItems) || 0);
@@ -91,7 +100,7 @@ export default function OpeningSessionBar({
     } catch (err) {
       console.error('Failed to update opening balance session:', err);
       showAlert({
-        title: isAr ? 'تعذر تحديث حالة الجلسة' : 'Session Update Failed',
+        title: isAr ? 'فشل التحديث' : 'Update Failed',
         message: err?.message || 'Could not update session state.',
         variant: 'error',
       });
@@ -114,12 +123,20 @@ export default function OpeningSessionBar({
       {/* Start: Status + Progress + Last Activity */}
       <div className="flex flex-wrap items-center gap-3 min-w-0">
         <span
+          title={isAr ? statusMeta.labelAr : statusMeta.labelEn}
           className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-black whitespace-nowrap ${statusMeta.badgeCls}`}
         >
-          {isAr ? statusMeta.labelAr : statusMeta.labelEn}
+          {isAr ? shortStatus.ar : shortStatus.en}
         </span>
 
-        <div className="flex items-center gap-2">
+        <div
+          title={
+            isAr
+              ? `نسبة الإنجاز: ${pct}% (${completed} من ${total || 0})`
+              : `Completion: ${pct}% (${completed} of ${total || 0})`
+          }
+          className="flex items-center gap-2"
+        >
           <div className="w-20 h-1.5 rounded-full bg-slate-200 overflow-hidden shrink-0">
             <div
               className="h-full bg-brand-600 rounded-full transition-all duration-300"
@@ -131,11 +148,17 @@ export default function OpeningSessionBar({
           </span>
         </div>
 
-        <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 whitespace-nowrap">
+        <span
+          title={isAr ? 'آخر مستخدم نشط' : 'Last active user'}
+          className="hidden md:inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 whitespace-nowrap"
+        >
           <User className="w-3 h-3 text-slate-400" />
           {session?.lastActiveUserName || '—'}
         </span>
-        <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-slate-500 whitespace-nowrap">
+        <span
+          title={isAr ? 'آخر حفظ' : 'Last saved'}
+          className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-slate-500 whitespace-nowrap"
+        >
           <Clock className="w-3 h-3 text-slate-400" />
           {formatTimestamp(session?.lastSavedAt, isAr)}
         </span>
@@ -148,6 +171,11 @@ export default function OpeningSessionBar({
             type="button"
             disabled={busy}
             onClick={handleMarkReady}
+            title={
+              isAr
+                ? 'إرسال التبويب لمراجعة المدير العام'
+                : 'Mark tab ready for General Admin review'
+            }
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[11px] font-black text-sky-800 transition cursor-pointer disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
@@ -175,7 +203,7 @@ export default function OpeningSessionBar({
 
         <RowCommentButton
           docId={`OB-SESSION-${tab.id}`}
-          docNumber={`${isAr ? 'أرصدة افتتاحية' : 'Opening'} • ${isAr ? tab.shortLabelAr : tab.shortLabelEn}`}
+          docNumber={`${isAr ? 'افتتاحي' : 'Opening'} • ${isAr ? tab.shortLabelAr : tab.shortLabelEn}`}
           tab={routeTabId || 'opening_balances'}
           module="opening_balances"
         />
@@ -186,6 +214,11 @@ export default function OpeningSessionBar({
               type="button"
               disabled={!onUnlockForEdit}
               onClick={onUnlockForEdit}
+              title={
+                isAr
+                  ? 'إعادة فتح التبويب لتعديلات الإدارة العامة'
+                  : 'Unlock tab for General Admin edits'
+              }
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-300 bg-violet-50 hover:bg-violet-100 text-[11px] font-black text-violet-800 transition cursor-pointer disabled:opacity-50"
             >
               <Unlock className="w-3.5 h-3.5" />

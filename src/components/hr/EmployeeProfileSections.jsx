@@ -32,31 +32,43 @@ function DocStatusBadge({ docItem, isAr }) {
   const { status, daysRemaining } = evaluateDocumentExpiry(docItem);
   if (status === 'expired') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold whitespace-nowrap">
+      <span
+        title={isAr ? `منتهي منذ ${Math.abs(daysRemaining)} يوم` : `Expired ${Math.abs(daysRemaining)}d ago`}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold whitespace-nowrap"
+      >
         <AlertTriangle className="w-3 h-3" />
-        {isAr ? `منتهي (${Math.abs(daysRemaining)} يوم)` : `Expired (${Math.abs(daysRemaining)}d)`}
+        {isAr ? 'منتهي' : 'Expired'}
       </span>
     );
   }
   if (status === 'expiring_soon') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold whitespace-nowrap">
+      <span
+        title={isAr ? `ينتهي خلال ${daysRemaining} يوم` : `Expires in ${daysRemaining}d`}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold whitespace-nowrap"
+      >
         <Clock className="w-3 h-3" />
-        {isAr ? `ينتهي خلال ${daysRemaining} يوم` : `Expires in ${daysRemaining}d`}
+        {isAr ? 'قريب الانتهاء' : 'Expiring Soon'}
       </span>
     );
   }
   if (status === 'valid') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold whitespace-nowrap">
+      <span
+        title={isAr ? `ساري (${daysRemaining} يوم متبقية)` : `Valid (${daysRemaining}d remaining)`}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold whitespace-nowrap"
+      >
         <CheckCircle2 className="w-3 h-3" />
-        {isAr ? `ساري (${daysRemaining} يوم)` : `Valid (${daysRemaining}d)`}
+        {isAr ? 'ساري' : 'Valid'}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold whitespace-nowrap">
-      {isAr ? 'بدون تاريخ انتهاء' : 'No Expiry'}
+    <span
+      title={isAr ? 'بدون تاريخ انتهاء محدد' : 'No expiry date set'}
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold whitespace-nowrap"
+    >
+      {isAr ? 'دائم' : 'No Expiry'}
     </span>
   );
 }
@@ -241,29 +253,29 @@ export default function EmployeeProfileSections({
           {
             id: 'job',
             icon: Briefcase,
-            label: isAr ? 'الوظيفة والترقيات' : 'Job & Promotions',
+            label: isAr ? 'الوظيفة' : 'Job',
           },
           {
             id: 'personal',
             icon: User,
-            label: isAr ? 'شخصي وطوارئ' : 'Personal & Emergency',
+            label: isAr ? 'شخصي' : 'Personal',
           },
           {
             id: 'documents',
             icon: FileText,
             label: isAr
-              ? `المستندات والتجديد${expiredOrSoonCount > 0 ? ` (${expiredOrSoonCount})` : ''}`
+              ? `المستندات${expiredOrSoonCount > 0 ? ` (${expiredOrSoonCount})` : ''}`
               : `Documents${expiredOrSoonCount > 0 ? ` (${expiredOrSoonCount})` : ''}`,
           },
           {
             id: 'bank',
             icon: Landmark,
-            label: isAr ? 'الصرف والحساب البنكي' : 'Payment & Bank',
+            label: isAr ? 'البنك' : 'Bank',
           },
           {
             id: 'medical',
             icon: HeartPulse,
-            label: isAr ? 'التأمين الطبي' : 'Medical Insurance',
+            label: isAr ? 'التأمين' : 'Medical',
           },
         ]}
       />
@@ -281,14 +293,14 @@ export default function EmployeeProfileSections({
                   type="text"
                   value={hrProfile.jobTitle || ''}
                   onChange={(e) => updateField('jobTitle', e.target.value)}
-                  placeholder={isAr ? 'مثال: سائق توزيع / مشرف خط' : 'e.g. Delivery Driver / Line Supervisor'}
+                  placeholder={isAr ? 'مثال: مشرف خط' : 'e.g. Supervisor'}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium"
                 />
               </div>
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'تاريخ الالتحاق بالعمل' : 'Join Date'}
+                  {isAr ? 'تاريخ الالتحاق' : 'Join Date'}
                 </label>
                 <input
                   type="date"
@@ -330,14 +342,14 @@ export default function EmployeeProfileSections({
                 >
                   <option value="full_time">{isAr ? 'دوام كامل' : 'Full Time'}</option>
                   <option value="part_time">{isAr ? 'دوام جزئي' : 'Part Time'}</option>
-                  <option value="contract">{isAr ? 'عقد محدد المدة' : 'Fixed-Term Contract'}</option>
-                  <option value="daily">{isAr ? 'يومية / مؤقت' : 'Daily / Temporary'}</option>
+                  <option value="contract">{isAr ? 'عقد محدد' : 'Fixed-Term'}</option>
+                  <option value="daily">{isAr ? 'يومية' : 'Daily'}</option>
                 </select>
               </div>
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'نظام الوردية' : 'Shift Type'}
+                  {isAr ? 'الوردية' : 'Shift'}
                 </label>
                 <input
                   type="text"
@@ -349,8 +361,11 @@ export default function EmployeeProfileSections({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'تاريخ انتهاء الخدمة (اختياري)' : 'Termination Date (optional)'}
+                <label
+                  className="block font-bold text-slate-700 mb-1"
+                  title={isAr ? 'اختياري' : 'Optional'}
+                >
+                  {isAr ? 'نهاية الخدمة' : 'End Date'}
                 </label>
                 <input
                   type="date"
@@ -363,17 +378,22 @@ export default function EmployeeProfileSections({
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'حالة التوظيف' : 'Employment Status'}
+                  {isAr ? 'الحالة' : 'Status'}
                 </label>
                 <div className="flex items-center gap-2">
                   <select
                     value={hrProfile.statusOverride || 'auto'}
                     onChange={(e) => updateField('statusOverride', e.target.value)}
+                    title={
+                      isAr
+                        ? 'تلقائي حسب التواريخ أو تثبيت يدوي'
+                        : 'Auto by dates or manual override'
+                    }
                     className="flex-1 px-2.5 py-2 border border-slate-300 rounded-xl font-semibold bg-white cursor-pointer"
                   >
-                    <option value="auto">{isAr ? 'تلقائي (حسب التواريخ)' : 'Auto (by dates)'}</option>
-                    <option value="active">{isAr ? 'تثبيت: نشط' : 'Force: Active'}</option>
-                    <option value="inactive">{isAr ? 'تثبيت: موقوف' : 'Force: Inactive'}</option>
+                    <option value="auto">{isAr ? 'تلقائي' : 'Auto'}</option>
+                    <option value="active">{isAr ? 'نشط' : 'Active'}</option>
+                    <option value="inactive">{isAr ? 'موقوف' : 'Inactive'}</option>
                   </select>
                   <span
                     className={`px-2 py-1 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
@@ -390,7 +410,7 @@ export default function EmployeeProfileSections({
               {hrProfile.terminationDate && (
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'سبب انتهاء الخدمة' : 'Termination Reason'}
+                    {isAr ? 'سبب الإنهاء' : 'End Reason'}
                   </label>
                   <input
                     type="text"
@@ -410,14 +430,14 @@ export default function EmployeeProfileSections({
                 rows={3}
                 value={hrProfile.jobDescription || ''}
                 onChange={(e) => updateField('jobDescription', e.target.value)}
-                placeholder={isAr ? 'المهام والمسؤوليات الأساسية للوظيفة...' : 'Key duties and responsibilities...'}
+                placeholder={isAr ? 'المهام والمسؤوليات' : 'Key duties'}
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium resize-y"
               />
             </div>
 
             <div>
               <label className="block font-bold text-slate-700 mb-1">
-                {isAr ? 'ملاحظات إضافية' : 'HR Notes'}
+                {isAr ? 'ملاحظات' : 'Notes'}
               </label>
               <textarea
                 rows={2}
@@ -431,14 +451,14 @@ export default function EmployeeProfileSections({
             <div className="pt-3 border-t border-slate-100 space-y-2.5">
               <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
                 <Award className="w-4 h-4 text-brand-600" />
-                <span>{isAr ? 'سجل الترقيات وتغيير المسميات' : 'Promotions & Title History'}</span>
+                <span>{isAr ? 'سجل الترقيات' : 'Promotions History'}</span>
               </div>
 
               {canManageDocs && showPromotionEntry && (
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5 items-end">
                   <div className="sm:col-span-3">
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                      {isAr ? 'تاريخ الترقية' : 'Date'}
+                      {isAr ? 'التاريخ' : 'Date'}
                     </label>
                     <input
                       type="date"
@@ -462,7 +482,7 @@ export default function EmployeeProfileSections({
                   </div>
                   <div className="sm:col-span-3">
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                      {isAr ? 'إلى مسمى جديد' : 'To New Title'}
+                      {isAr ? 'المسمى الجديد' : 'New Title'}
                     </label>
                     <input
                       type="text"
@@ -515,6 +535,7 @@ export default function EmployeeProfileSections({
                         <button
                           type="button"
                           onClick={() => handleRemovePromotion(p.id)}
+                          title={isAr ? 'حذف الترقية' : 'Delete promotion'}
                           className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -533,7 +554,7 @@ export default function EmployeeProfileSections({
           <div className="space-y-4 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ الميلاد' : 'Date of Birth'}</label>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ الميلاد' : 'Birth Date'}</label>
                 <input
                   type="date"
                   dir="ltr"
@@ -549,7 +570,7 @@ export default function EmployeeProfileSections({
                   onChange={(e) => updateField('gender', e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer"
                 >
-                  <option value="">{isAr ? '— غير محدد —' : '— Select —'}</option>
+                  <option value="">{isAr ? 'اختر' : 'Select'}</option>
                   <option value="male">{isAr ? 'ذكر' : 'Male'}</option>
                   <option value="female">{isAr ? 'أنثى' : 'Female'}</option>
                 </select>
@@ -561,7 +582,7 @@ export default function EmployeeProfileSections({
                   onChange={(e) => updateField('maritalStatus', e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer"
                 >
-                  <option value="">{isAr ? '— غير محدد —' : '— Select —'}</option>
+                  <option value="">{isAr ? 'اختر' : 'Select'}</option>
                   <option value="single">{isAr ? 'أعزب' : 'Single'}</option>
                   <option value="married">{isAr ? 'متزوج' : 'Married'}</option>
                   <option value="divorced">{isAr ? 'مطلق' : 'Divorced'}</option>
@@ -579,7 +600,7 @@ export default function EmployeeProfileSections({
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المدينة / المنطقة' : 'City / Area'}</label>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المدينة' : 'City'}</label>
                 <input
                   type="text"
                   value={hrProfile.cityArea || ''}
@@ -588,7 +609,7 @@ export default function EmployeeProfileSections({
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المؤهل الدراسي' : 'Education / Qualification'}</label>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المؤهل' : 'Education'}</label>
                 <input
                   type="text"
                   value={hrProfile.education || ''}
@@ -597,7 +618,7 @@ export default function EmployeeProfileSections({
                 />
               </div>
               <div className="sm:col-span-2 lg:col-span-3">
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'العنوان التفصيلي' : 'Home Address'}</label>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'العنوان' : 'Address'}</label>
                 <input
                   type="text"
                   value={hrProfile.homeAddress || ''}
@@ -608,10 +629,10 @@ export default function EmployeeProfileSections({
             </div>
 
             <div className="pt-3 border-t border-slate-100 space-y-2">
-              <div className="font-extrabold text-slate-800">{isAr ? 'بيانات التواصل في حالات الطوارئ' : 'Emergency Contact'}</div>
+              <div className="font-extrabold text-slate-800">{isAr ? 'بيانات الطوارئ' : 'Emergency Contact'}</div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم' : 'Contact Name'}</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم' : 'Name'}</label>
                   <input
                     type="text"
                     value={hrProfile.emergencyContact?.name || ''}
@@ -662,10 +683,11 @@ export default function EmployeeProfileSections({
                 <button
                   type="button"
                   onClick={handleAddDocument}
+                  title={isAr ? 'إضافة مستند' : 'Add document'}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-bold cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'إضافة مستند' : 'Add Document'}</span>
+                  <span>{isAr ? 'إضافة' : 'Add'}</span>
                 </button>
               </div>
             )}
@@ -768,7 +790,12 @@ export default function EmployeeProfileSections({
                         />
                       </div>
                       <div>
-                        <label className="block font-bold text-slate-500 mb-0.5">{isAr ? 'تنبيه قبل (يوم)' : 'Alert Before (days)'}</label>
+                        <label
+                          className="block font-bold text-slate-500 mb-0.5"
+                          title={isAr ? 'عدد الأيام للتنبيه قبل الانتهاء' : 'Days before expiry to alert'}
+                        >
+                          {isAr ? 'التنبيه قبل' : 'Alert Days'}
+                        </label>
                         <div className="flex items-center gap-2">
                           <input
                             type="number"
@@ -815,7 +842,7 @@ export default function EmployeeProfileSections({
               <>
                 <div className="max-w-xs">
                   <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'طريقة صرف الراتب' : 'Salary Payment Method'}
+                    {isAr ? 'طريقة الصرف' : 'Payment Method'}
                   </label>
                   <select
                     disabled={!canEditBank}
@@ -854,7 +881,7 @@ export default function EmployeeProfileSections({
                       />
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'اسم صاحب الحساب' : 'Account Holder Name'}</label>
+                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'صاحب الحساب' : 'Account Holder'}</label>
                       <input
                         type="text"
                         disabled={!canEditBank}
@@ -875,7 +902,7 @@ export default function EmployeeProfileSections({
                       />
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'رقم الآيبان (IBAN)' : 'IBAN'}</label>
+                      <label className="block font-bold text-slate-700 mb-1">IBAN</label>
                       <input
                         type="text"
                         dir="ltr"
@@ -887,7 +914,7 @@ export default function EmployeeProfileSections({
                       />
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'رقم العميل بالبنك (Customer ID)' : 'Customer ID'}</label>
+                      <label className="block font-bold text-slate-700 mb-1">Customer ID</label>
                       <input
                         type="text"
                         dir="ltr"
@@ -919,17 +946,23 @@ export default function EmployeeProfileSections({
             ) : (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <label className="inline-flex items-center gap-2 font-extrabold text-slate-800 cursor-pointer">
+                  <label
+                    className="inline-flex items-center gap-2 font-extrabold text-slate-800 cursor-pointer"
+                    title={isAr ? 'مشترك في التأمين الطبي' : 'Enrolled in medical insurance'}
+                  >
                     <input
                       type="checkbox"
                       disabled={!canEditMedical}
                       checked={Boolean(hrProfile.medicalInsurance?.enrolled)}
                       onChange={(e) => updateMedical('enrolled', e.target.checked)}
                     />
-                    {isAr ? 'مشترك في التأمين الطبي' : 'Enrolled in Medical Insurance'}
+                    {isAr ? 'مشترك بالتأمين' : 'Enrolled'}
                   </label>
-                  <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold">
-                    {isAr ? 'قسم مبدئي — قيد التطوير' : 'Basic section — expandable later'}
+                  <span
+                    title={isAr ? 'قسم مبدئي — قيد التطوير والتوسع لاحقاً' : 'Basic section — expandable later'}
+                    className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold"
+                  >
+                    {isAr ? 'مبدئي' : 'Basic'}
                   </span>
                 </div>
 
@@ -982,7 +1015,7 @@ export default function EmployeeProfileSections({
                 )}
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'ملاحظات التأمين الطبي' : 'Medical Insurance Notes'}</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'ملاحظات التأمين' : 'Insurance Notes'}</label>
                   <textarea
                     rows={2}
                     disabled={!canEditMedical}

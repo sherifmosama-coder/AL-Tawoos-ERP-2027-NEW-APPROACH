@@ -28,6 +28,7 @@ import PeacockLoader from './PeacockLoader';
 import FgDailyStocktakePanel from './FgDailyStocktakePanel';
 import FilterToggleButton from './FilterToggleButton';
 import FolderTabs from './FolderTabs';
+import CopyableCode from './CopyableCode';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import { RowCommentButton } from './comments';
 import { buildFgStockMatrix } from '../utils/fgStockEngine';
@@ -40,8 +41,8 @@ const MOVEMENT_TYPE_META = {
     badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
   },
   FG_INWARD: {
-    labelAr: 'استلام إنتاج تام',
-    labelEn: 'FG Inward Pallet',
+    labelAr: 'استلام إنتاج',
+    labelEn: 'FG Inward',
     badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-300',
   },
   SALES_RETURN: {
@@ -50,8 +51,8 @@ const MOVEMENT_TYPE_META = {
     badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-300',
   },
   FAULTY_PULL: {
-    labelAr: 'سحب تالف مخزن',
-    labelEn: 'Faulty FG Pull',
+    labelAr: 'سحب تالف',
+    labelEn: 'Faulty Pull',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-300',
   },
   SALES_DISPATCH: {
@@ -60,23 +61,23 @@ const MOVEMENT_TYPE_META = {
     badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-300',
   },
   TRIP_EXTRAS_OUT: {
-    labelAr: 'زيادات رحلة منصرفة',
-    labelEn: 'Trip Extras Out',
+    labelAr: 'زيادات منصرفة',
+    labelEn: 'Extras Out',
     badgeClass: 'bg-teal-50 text-teal-800 border-teal-300',
   },
   TRIP_EXTRAS_RETURN: {
-    labelAr: 'مرتجع زيادات سليمة',
-    labelEn: 'Trip Extras Return',
+    labelAr: 'مرتجع زيادات',
+    labelEn: 'Extras Return',
     badgeClass: 'bg-sky-50 text-sky-800 border-sky-300',
   },
   TRIP_CLIENT_RETURN: {
-    labelAr: 'مرتجع عميل / تجزئة مستلم',
-    labelEn: 'WH Confirmed Client Return',
+    labelAr: 'مرتجع عميل',
+    labelEn: 'Client Return',
     badgeClass: 'bg-teal-50 text-teal-800 border-teal-300',
   },
   STOCKTAKE_ADJUST: {
-    labelAr: 'تسوية جرد يومي',
-    labelEn: 'Daily Stocktake Adjust',
+    labelAr: 'تسوية جرد',
+    labelEn: 'Stocktake Adjust',
     badgeClass: 'bg-purple-50 text-purple-800 border-purple-300',
   },
 };
@@ -92,7 +93,10 @@ function fmtNum(n, decimals = 2) {
 
 function TransactionEquationStrip({ item, largeUnitName, smallUnit, isAr, compact = false }) {
   return (
-    <div className={`flex flex-wrap items-center gap-1.5 ${compact ? 'text-[10px]' : 'text-[11px]'} bg-white p-2 rounded-xl border border-slate-200`}>
+    <div
+      className={`flex flex-wrap items-center gap-1.5 ${compact ? 'text-[10px]' : 'text-[11px]'} bg-white p-2 rounded-xl border border-slate-200`}
+      title={isAr ? 'معادلة حركة الرصيد خلال الفترة المحددة' : 'Balance movement flow for the selected period'}
+    >
       <span className="font-extrabold text-slate-600 me-1">{isAr ? 'حركة الرصيد:' : 'Flow:'}</span>
       <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono font-bold text-slate-800">
         {isAr ? 'افتتاحي:' : 'OB:'} {fmtNum(item.openingLarge)}
@@ -554,7 +558,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   if (loading) {
     return (
       <div className="py-16 flex justify-center">
-        <PeacockLoader message={isAr ? 'جاري احتساب أرصدة المنتج التام وحركاتها...' : 'Computing Finished Goods SSOT Stock...'} />
+        <PeacockLoader message={isAr ? 'جاري تحميل الأرصدة...' : 'Loading balances...'} />
       </div>
     );
   }
@@ -568,19 +572,21 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
         <div className="print:hidden">
           <FolderTabs
             size="md"
-            ariaLabel={isAr ? 'تبويبات أرصدة وجرد المنتج التام' : 'FG Stock Balances & Stocktake Subtabs'}
+            ariaLabel={isAr ? 'أرصدة وجرد المنتج التام' : 'FG Balances & Stocktake'}
             activeId={activeSubTab}
             onChange={setActiveSubTab}
             tabs={[
               {
                 id: 'balances',
                 icon: Boxes,
-                label: isAr ? 'أرصدة مخزون المنتج التام' : 'FG Stock Balances',
+                label: isAr ? 'أرصدة التام' : 'FG Balances',
+                title: isAr ? 'أرصدة مخزون المنتج التام' : 'Finished Goods Stock Balances',
               },
               {
                 id: 'stocktake',
                 icon: ClipboardCheck,
-                label: isAr ? 'الجرد اليومي للمنتج التام (أيام العمل)' : 'Daily Stocktake (Working Days)',
+                label: isAr ? 'الجرد اليومي' : 'Daily Stocktake',
+                title: isAr ? 'الجرد اليومي للمنتج التام (أيام العمل)' : 'Daily Stocktake (Working Days)',
                 badge:
                   pendingStocktakeDiscrepancies > 0 ? (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-rose-600 text-white">
@@ -614,7 +620,10 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
         <>
       {/* KPI Summary Strip (Strictly Cartons & Small Units — NO Weight / Tons) */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 print:hidden">
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+        <div
+          className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs"
+          title={isAr ? 'إجمالي الأصناف النشطة وتنبيهات المخزون' : 'Total active SKUs and stock alerts'}
+        >
           <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 mb-1">
             <span>{isAr ? 'المنتجات التامة' : 'Total SKUs'}</span>
             <Boxes className="h-4 w-4 text-slate-400" />
@@ -632,14 +641,21 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
               </span>
             )}
             {totals.lowStockCount === 0 && totals.outOrNegativeCount === 0 && (
-              <span className="text-emerald-600">{isAr ? 'كل الأصناف متزنة' : 'All healthy'}</span>
+              <span className="text-emerald-600">{isAr ? 'متزن' : 'Healthy'}</span>
             )}
           </div>
         </div>
 
-        <div className="bg-emerald-50/70 rounded-2xl border border-emerald-200 p-3.5 shadow-xs">
+        <div
+          className="bg-emerald-50/70 rounded-2xl border border-emerald-200 p-3.5 shadow-xs"
+          title={
+            hasPeriodFilter
+              ? (isAr ? 'الرصيد بنهاية الفترة المحددة' : 'Closing stock balance at end of selected period')
+              : (isAr ? 'الرصيد الفعلي بالمخزن (كرتونة / عبوة)' : 'Physical finished goods on-hand in warehouse (cartons / units)')
+          }
+        >
           <div className="flex items-center justify-between text-[11px] font-bold text-emerald-800 mb-1">
-            <span>{hasPeriodFilter ? (isAr ? 'الرصيد بنهاية الفترة' : 'Period Closing Stock') : (isAr ? 'الرصيد الفعلي بالمخزن' : 'Physical FG On-Hand')}</span>
+            <span>{hasPeriodFilter ? (isAr ? 'إقفال الفترة' : 'Period Closing') : (isAr ? 'الرصيد الفعلي' : 'On-Hand')}</span>
             <PackageCheck className="h-4 w-4 text-emerald-600" />
           </div>
           <div className="text-xl font-black text-emerald-950 font-mono">
@@ -647,13 +663,16 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
             <span className="text-xs font-bold text-emerald-700">{isAr ? 'كرتونة' : 'Ctn'}</span>
           </div>
           <div className="text-[11px] font-bold text-emerald-700 font-mono mt-0.5">
-            {fmtNum(totals.physicalOnHandSmall, 0)} {isAr ? 'عبوة/وحدة صغرى' : 'Units'}
+            {fmtNum(totals.physicalOnHandSmall, 0)} {isAr ? 'عبوة' : 'Units'}
           </div>
         </div>
 
-        <div className="bg-amber-50/70 rounded-2xl border border-amber-200 p-3.5 shadow-xs">
+        <div
+          className="bg-amber-50/70 rounded-2xl border border-amber-200 p-3.5 shadow-xs"
+          title={isAr ? 'كميات محجوزة لأوامر بيع قيد التجهيز' : 'Quantities committed to sales orders currently being prepared'}
+        >
           <div className="flex items-center justify-between text-[11px] font-bold text-amber-800 mb-1">
-            <span>{isAr ? 'جاري التجهيز (محجوز)' : 'Preparing / Committed'}</span>
+            <span>{isAr ? 'تحت التجهيز' : 'Preparing'}</span>
             <Clock className="h-4 w-4 text-amber-600" />
           </div>
           <div className="text-xl font-black text-amber-950 font-mono">
@@ -665,9 +684,12 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
           </div>
         </div>
 
-        <div className="bg-indigo-50/70 rounded-2xl border border-indigo-200 p-3.5 shadow-xs">
+        <div
+          className="bg-indigo-50/70 rounded-2xl border border-indigo-200 p-3.5 shadow-xs"
+          title={isAr ? 'الصافي المتاح للبيع بعد خصم المحجوز' : 'Net available for sale after deducting preparing commitments'}
+        >
           <div className="flex items-center justify-between text-[11px] font-bold text-indigo-800 mb-1">
-            <span>{isAr ? 'الصافي المتاح للبيع' : 'Net Available'}</span>
+            <span>{isAr ? 'الصافي المتاح' : 'Net Available'}</span>
             <CheckCircle2 className="h-4 w-4 text-indigo-600" />
           </div>
           <div className="text-xl font-black text-indigo-950 font-mono">
@@ -679,22 +701,28 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+        <div
+          className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs"
+          title={isAr ? 'كميات قيد التحويل للمخزن أو جاهزة على أرض الصالة' : 'Stock pending inward transfer or staged on the production floor'}
+        >
           <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1">
-            <span>{isAr ? 'تحت التحويل / الصالة' : 'Pipeline (In-Transit / Floor)'}</span>
+            <span>{isAr ? 'قيد التوريد' : 'Pipeline'}</span>
             <Factory className="h-4 w-4 text-sky-600" />
           </div>
           <div className="text-sm font-black text-sky-900 font-mono">
             +{fmtNum(totals.pendingTransferLarge)} <span className="text-[10px] font-bold text-sky-700">{isAr ? 'قيد الاستلام' : 'Pending'}</span>
           </div>
           <div className="text-xs font-bold text-slate-600 font-mono mt-1">
-            +{fmtNum(totals.stagedOnFloorLarge)} <span className="text-[10px] font-semibold">{isAr ? 'على أرض الصالة' : 'On Floor'}</span>
+            +{fmtNum(totals.stagedOnFloorLarge)} <span className="text-[10px] font-semibold">{isAr ? 'بالصالة' : 'On Floor'}</span>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+        <div
+          className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs"
+          title={isAr ? 'إجمالي قيمة المخزون التام بحسب متوسط تكلفة البالتات' : 'Total finished goods valuation based on average pallet cost'}
+        >
           <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1">
-            <span>{isAr ? 'قيمة المخزون التام' : 'FG Stock Valuation'}</span>
+            <span>{isAr ? 'قيمة المخزون' : 'Stock Value'}</span>
             {!canViewTotals && <Lock className="h-3.5 w-3.5 text-slate-400" />}
           </div>
           {canViewTotals ? (
@@ -704,7 +732,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                 <span className="text-[10px] font-bold text-slate-500">EGP</span>
               </div>
               <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
-                {isAr ? 'بحسب متوسط تكلفة البالتات' : 'Based on pallet cost avg'}
+                {isAr ? 'متوسط التكلفة' : 'Avg cost'}
               </div>
             </>
           ) : (
@@ -729,10 +757,13 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 {hasPeriodFilter && (
-                  <span className="text-[11px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-lg">
+                  <span
+                    className="text-[11px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-lg"
+                    title={isAr ? 'الفترة الزمنية المحددة لعرض الأرصدة والحركة' : 'Selected date range for balances and movements'}
+                  >
                     {isAr
-                      ? `فترة: ${periodStartDate || 'البداية'} ← ${periodEndDate || 'الآن'}`
-                      : `Period: ${periodStartDate || 'start'} → ${periodEndDate || 'now'}`}
+                      ? `${periodStartDate || 'البداية'} ← ${periodEndDate || 'الآن'}`
+                      : `${periodStartDate || 'start'} → ${periodEndDate || 'now'}`}
                   </span>
                 )}
                 {balancesFilterCount > 0 && (
@@ -783,7 +814,8 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                       type="text"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      placeholder={isAr ? 'ابحث باسم المنتج التام، كود الصنف، أو خيار التعبئة...' : 'Search by product name, SKU, or option...'}
+                      placeholder={isAr ? 'بحث منتج / كود...' : 'Search SKU / name...'}
+                      title={isAr ? 'ابحث باسم المنتج التام، كود الصنف، أو خيار التعبئة' : 'Search by product name, SKU code, or packaging option'}
                       className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-blue-500 outline-none"
                     />
                   </div>
@@ -791,9 +823,10 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                   <select
                     value={lineFilter}
                     onChange={(e) => setLineFilter(e.target.value)}
+                    title={isAr ? 'تصفية حسب خط الإنتاج' : 'Filter by production line'}
                     className="px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
                   >
-                    <option value="all">{isAr ? 'كل خطوط الإنتاج' : 'All Production Lines'}</option>
+                    <option value="all">{isAr ? 'كل الخطوط' : 'All Lines'}</option>
                     {categories.map((cat) => (
                       <option key={cat.key || cat.id} value={cat.key || cat.id}>
                         {isAr ? cat.nameAr : cat.nameEn || cat.nameAr}
@@ -804,43 +837,51 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                   <select
                     value={brandFilter}
                     onChange={(e) => setBrandFilter(e.target.value)}
+                    title={isAr ? 'تصفية حسب العلامة التجارية (خاصة بالطاووس أو تصنيع للغير)' : 'Filter by brand ownership (Al-Tawoos own brand or private label)'}
                     className="px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
                   >
-                    <option value="all">{isAr ? 'كل العلامات التجارية' : 'All Brands'}</option>
-                    <option value="own_brand">{isAr ? 'الطاووس (Own Brand)' : 'Al-Tawoos (Own Brand)'}</option>
-                    <option value="private_label">{isAr ? 'تصنيع للغير (Private Label)' : 'Private Label'}</option>
+                    <option value="all">{isAr ? 'كل العلامات' : 'All Brands'}</option>
+                    <option value="own_brand">{isAr ? 'الطاووس' : 'Al-Tawoos'}</option>
+                    <option value="private_label">{isAr ? 'تصنيع للغير' : 'Private Label'}</option>
                   </select>
 
                   <select
                     value={healthFilter}
                     onChange={(e) => setHealthFilter(e.target.value)}
+                    title={isAr ? 'تصفية حسب حالة توفر المخزون (متاح > 0، حد إعادة الطلب، صفري/سالب، محجوز، قيد التحويل)' : 'Filter by stock health status (>0, reorder level, zero/negative, preparing orders, pipeline stock)'}
                     className="px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
                   >
-                    <option value="all">{isAr ? 'كل حالات المخزون' : 'All Stock Health'}</option>
-                    <option value="in_stock">{isAr ? 'متاح فقط (> 0)' : 'In Stock Only (> 0)'}</option>
-                    <option value="low">{isAr ? 'وصل لحد إعادة الطلب' : 'Low Stock Alert'}</option>
-                    <option value="out_or_negative">{isAr ? 'رصيد صفري أو سالب' : 'Out / Negative Stock'}</option>
-                    <option value="has_preparing">{isAr ? 'عليه أوامر تجهيز (Prepare)' : 'Has Preparing Orders'}</option>
-                    <option value="has_pipeline">{isAr ? 'له رصيد قيد التحويل / الصالة' : 'Has Pipeline Stock'}</option>
+                    <option value="all">{isAr ? 'كل الحالات' : 'All Health'}</option>
+                    <option value="in_stock">{isAr ? 'متاح فقط' : 'In Stock'}</option>
+                    <option value="low">{isAr ? 'مخزون منخفض' : 'Low Stock'}</option>
+                    <option value="out_or_negative">{isAr ? 'نفذ / سالب' : 'Out / Negative'}</option>
+                    <option value="has_preparing">{isAr ? 'تحت التجهيز' : 'Has Preparing'}</option>
+                    <option value="has_pipeline">{isAr ? 'قيد التوريد' : 'Has Pipeline'}</option>
                   </select>
 
-                  <label className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer select-none">
+                  <label
+                    className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer select-none"
+                    title={isAr ? 'إظهار المنتجات المعطلة ذات الرصيد الصفري' : 'Show inactive products with zero stock balance'}
+                  >
                     <input
                       type="checkbox"
                       checked={showInactive}
                       onChange={(e) => setShowInactive(e.target.checked)}
                       className="rounded border-slate-300 text-blue-600"
                     />
-                    <span>{isAr ? 'إظهار المعطل الصفرية' : 'Show Zero Inactive'}</span>
+                    <span>{isAr ? 'إظهار المعطل' : 'Show Inactive'}</span>
                   </label>
                 </div>
 
                 {/* Period Selection Strip */}
                 <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-700">
+                    <span
+                      className="inline-flex items-center gap-1.5 font-extrabold text-slate-700"
+                      title={isAr ? 'فترة عرض الأرصدة وحركات المنتج التام' : 'Date range for displaying balances and movements'}
+                    >
                       <Calendar className="h-3.5 w-3.5 text-teal-700" />
-                      <span>{isAr ? 'فترة عرض الأرصدة والحركة:' : 'Balance Period:'}</span>
+                      <span>{isAr ? 'الفترة:' : 'Period:'}</span>
                     </span>
 
                     <div className="flex items-center gap-1.5">
@@ -865,11 +906,11 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
 
                     <div className="flex flex-wrap items-center gap-1 ms-1">
                       {[
-                        { id: 'all', labelAr: 'الكل (الحالي)', labelEn: 'All (Live)' },
-                        { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
-                        { id: 'last7', labelAr: 'آخر 7 أيام', labelEn: '7 Days' },
-                        { id: 'last30', labelAr: 'آخر 30 يوم', labelEn: '30 Days' },
-                        { id: 'this_month', labelAr: 'هذا الشهر', labelEn: 'This Month' },
+                        { id: 'all', labelAr: 'الكل', labelEn: 'All', titleAr: 'كل الفترات (الرصيد الحالي المباشر)', titleEn: 'All time (live balance)' },
+                        { id: 'today', labelAr: 'اليوم', labelEn: 'Today', titleAr: 'حركات اليوم فقط', titleEn: 'Today only' },
+                        { id: 'last7', labelAr: '7 أيام', labelEn: '7 Days', titleAr: 'آخر 7 أيام', titleEn: 'Last 7 days' },
+                        { id: 'last30', labelAr: '30 يوم', labelEn: '30 Days', titleAr: 'آخر 30 يوم', titleEn: 'Last 30 days' },
+                        { id: 'this_month', labelAr: 'هذا الشهر', labelEn: 'This Month', titleAr: 'من بداية الشهر الحالي', titleEn: 'Month to date' },
                       ].map((p) => {
                         const isActivePreset = p.id === 'all' && !hasPeriodFilter;
                         return (
@@ -877,6 +918,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                             key={p.id}
                             type="button"
                             onClick={() => applyPeriodPreset(p.id)}
+                            title={isAr ? p.titleAr : p.titleEn}
                             className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
                               isActivePreset
                                 ? 'bg-teal-700 text-white border-teal-700'
@@ -892,10 +934,11 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                         <button
                           type="button"
                           onClick={() => applyPeriodPreset('all')}
+                          title={isAr ? 'مسح فلتر الفترة' : 'Clear period filter'}
                           className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold transition cursor-pointer"
                         >
                           <RotateCcw className="h-3 w-3" />
-                          <span>{isAr ? 'مسح الفترة' : 'Clear'}</span>
+                          <span>{isAr ? 'مسح' : 'Clear'}</span>
                         </button>
                       )}
                     </div>
@@ -916,22 +959,34 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                 <th className="py-3 px-3 text-start w-10">#</th>
                 <th className="py-3 px-3 text-start">{isAr ? 'المنتج التام' : 'Finished Good'}</th>
                 <th className="py-3 px-3 text-center">{isAr ? 'الشدة' : 'Pack'}</th>
-                <th className="py-3 px-3 text-center bg-emerald-950/60">
-                  {hasPeriodFilter ? (isAr ? 'رصيد نهاية الفترة' : 'Period Closing') : (isAr ? 'الرصيد الفعلي بالمخزن' : 'Physical On-Hand')}
+                <th
+                  className="py-3 px-3 text-center bg-emerald-950/60"
+                  title={hasPeriodFilter ? (isAr ? 'الرصيد بنهاية الفترة المحددة' : 'Closing stock at end of period') : (isAr ? 'الرصيد الفعلي بالمخزن' : 'Physical on-hand warehouse stock')}
+                >
+                  {hasPeriodFilter ? (isAr ? 'إقفال الفترة' : 'Period Closing') : (isAr ? 'الرصيد الفعلي' : 'On-Hand')}
                 </th>
                 <th className="py-3 px-3 text-center bg-amber-950/50">{isAr ? 'تحت التجهيز' : 'Preparing'}</th>
                 <th className="py-3 px-3 text-center bg-indigo-950/60">{isAr ? 'الصافي المتاح' : 'Net Available'}</th>
-                <th className="py-3 px-3 text-center">{isAr ? 'تحويل / صالة' : 'Pipeline'}</th>
+                <th
+                  className="py-3 px-3 text-center"
+                  title={isAr ? 'تحويلات قيد الاستلام وبالتات على أرض الصالة' : 'Pending inward transfers and pallets staged on floor'}
+                >
+                  {isAr ? 'قيد التوريد' : 'Pipeline'}
+                </th>
                 <th className="py-3 px-3 text-center">{isAr ? 'الحالة' : 'Health'}</th>
-                <th className="py-3 px-3 text-end">{isAr ? 'التكلفة / القيمة' : 'Cost / Value'}</th>
-                <th className="py-3 px-3 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
+                <th className="py-3 px-3 text-end">{isAr ? 'القيمة / التكلفة' : 'Cost / Value'}</th>
+                <th className="py-3 px-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {filteredSkus.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400 font-bold">
-                    {isAr ? 'لا توجد منتجات مطابقة لفلاتر البحث الحالية.' : 'No finished goods match current filters.'}
+                  <td
+                    colSpan={10}
+                    className="py-12 text-center text-slate-400 font-bold"
+                    title={isAr ? 'لا توجد منتجات مطابقة لفلاتر البحث الحالية.' : 'No finished goods match current filters.'}
+                  >
+                    {isAr ? 'لا توجد نتائج' : 'No results'}
                   </td>
                 </tr>
               ) : (
@@ -983,9 +1038,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                 {displayName}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                                <span className="text-[10px] font-mono text-slate-400 font-medium">
-                                  {sku.code}
-                                </span>
+                                <CopyableCode code={sku.code} />
                                 {cat && (
                                   <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
                                     {isAr ? cat.nameAr : cat.nameEn || cat.nameAr}
@@ -1088,8 +1141,11 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                             </span>
                           )}
                           {sku.healthStatus === 'out' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-300 text-[10px] font-extrabold">
-                              {isAr ? 'نفذ الرصيد' : 'Out'}
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-300 text-[10px] font-extrabold"
+                              title={isAr ? 'نفذ الرصيد الفعلي بالمخزن' : 'Out of stock in warehouse'}
+                            >
+                              {isAr ? 'نفذ' : 'Out'}
                             </span>
                           )}
                           {sku.healthStatus === 'low' && (
@@ -1168,10 +1224,13 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
 
                               {/* Packaging Options Breakdown (Full Parity with Parent Transactions) */}
                               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                                <div className="px-3.5 py-2.5 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 text-xs font-extrabold text-slate-800">
+                                <div
+                                  className="px-3.5 py-2.5 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 text-xs font-extrabold text-slate-800"
+                                  title={isAr ? 'تفصيل حركات وأرصدة كل خيار تعبئة وباركود / باليتة' : 'Per-packaging option balances, transactions, and pallet lots'}
+                                >
                                   <div className="flex items-center gap-2">
                                     <Layers className="h-3.5 w-3.5 text-slate-600" />
-                                    <span>{isAr ? 'تفصيل حركات وأرصدة كل خيار تعبئة وباركود / باليتة' : 'Per-Packaging Option Balances, Transactions & Lots'}</span>
+                                    <span>{isAr ? 'خيارات التعبئة' : 'Packaging Options'}</span>
                                   </div>
                                   <span className="text-[11px] text-slate-500 font-bold">
                                     {sku.optionsBreakdown.length} {isAr ? 'خيارات' : 'Options'}
@@ -1211,15 +1270,16 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                             <div>
                                               <div className="flex items-center gap-1.5 flex-wrap">
                                                 <span className="font-extrabold text-slate-900 text-xs">{optName}</span>
-                                                <span className="text-[10px] font-mono text-slate-400 font-medium">
-                                                  {opt.optionCode}
-                                                </span>
+                                                <CopyableCode code={opt.optionCode} />
                                                 <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-[10px] font-mono font-bold text-slate-600">
                                                   1 × {opt.packagingRatio}
                                                 </span>
                                                 {opt.isAnyPool && (
-                                                  <span className="px-1.5 py-0.2 rounded bg-cyan-50 border border-cyan-200 text-[10px] font-bold text-cyan-800">
-                                                    {isAr ? 'تخصيص مرن (Any)' : 'Flexible Allocation'}
+                                                  <span
+                                                    className="px-1.5 py-0.2 rounded bg-cyan-50 border border-cyan-200 text-[10px] font-bold text-cyan-800"
+                                                    title={isAr ? 'رصيد مشترك متاح للتخصيص المرن (Any)' : 'Shared flexible allocation pool (Any)'}
+                                                  >
+                                                    {isAr ? 'تخصيص مرن' : 'Any Pool'}
                                                   </span>
                                                 )}
                                               </div>
@@ -1260,21 +1320,23 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                             <button
                                               type="button"
                                               onClick={() => toggleOptionMovements(optMoveKey)}
+                                              title={isAr ? 'عرض أو إخفاء حركات هذا الخيار' : 'Show or hide movements for this option'}
                                               className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold transition cursor-pointer"
                                             >
                                               {isOptMovementsOpen
-                                                ? (isAr ? 'إخفاء الحركات' : 'Hide Movements')
-                                                : (isAr ? `عرض الحركات (${optFilteredMovements.length})` : `Movements (${optFilteredMovements.length})`)}
+                                                ? (isAr ? 'إخفاء' : 'Hide')
+                                                : (isAr ? `الحركات (${optFilteredMovements.length})` : `Movements (${optFilteredMovements.length})`)}
                                             </button>
 
                                             {canViewKardex && (
                                               <button
                                                 type="button"
                                                 onClick={() => handleOpenKardex(sku.code, opt.suffix)}
+                                                title={isAr ? 'فتح كارت الصنف لهذا الخيار' : 'Open Kardex for this option'}
                                                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-extrabold transition cursor-pointer"
                                               >
                                                 <History className="h-3 w-3" />
-                                                <span>Kardex</span>
+                                                <span>{isAr ? 'الحركة' : 'Kardex'}</span>
                                               </button>
                                             )}
                                           </div>
@@ -1307,8 +1369,12 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                               <tbody className="divide-y divide-slate-200 bg-white">
                                                 {optFilteredMovements.length === 0 ? (
                                                   <tr>
-                                                    <td colSpan={7} className="py-4 text-center text-slate-400 font-bold">
-                                                      {isAr ? 'لا توجد حركات لهذه التعبئة ضمن الفترة المحددة.' : 'No movements for this option in selected period.'}
+                                                    <td
+                                                      colSpan={7}
+                                                      className="py-4 text-center text-slate-400 font-bold"
+                                                      title={isAr ? 'لا توجد حركات لهذه التعبئة ضمن الفترة المحددة.' : 'No movements for this option in selected period.'}
+                                                    >
+                                                      {isAr ? 'لا توجد حركات' : 'No movements'}
                                                     </td>
                                                   </tr>
                                                 ) : (
@@ -1320,13 +1386,15 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                                     };
                                                     return (
                                                       <tr key={m.id} className="hover:bg-slate-50">
-                                                        <td className="py-1.5 px-2.5 font-mono text-slate-600">{m.date || '—'}</td>
+                                                        <td className="py-1.5 px-2.5 font-mono font-bold text-slate-800 whitespace-nowrap">{m.date || '—'}</td>
                                                         <td className="py-1.5 px-2.5">
                                                           <span className={`px-1.5 py-0.5 rounded-full border text-[10px] font-bold ${meta.badgeClass}`}>
                                                             {isAr ? meta.labelAr : meta.labelEn}
                                                           </span>
                                                         </td>
-                                                        <td className="py-1.5 px-2.5 font-mono font-bold text-slate-800">{m.refNumber}</td>
+                                                        <td className="py-1.5 px-2.5">
+                                                          <CopyableCode code={m.refNumber} className="text-slate-700" />
+                                                        </td>
                                                         <td className="py-1.5 px-2.5 text-slate-700">{isAr ? m.noteAr : m.noteEn}</td>
                                                         <td className="py-1.5 px-2.5 text-center font-mono font-bold text-emerald-700">
                                                           {m.qtyInLarge > 0 ? `+${fmtNum(m.qtyInLarge)}` : '—'}
@@ -1364,27 +1432,40 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                                   }`}
                                                 >
                                                   <div className="min-w-0">
-                                                    <div className="font-mono font-extrabold text-slate-800 truncate flex items-center gap-1.5">
-                                                      <span>{pal.palletId}</span>
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                      <CopyableCode code={pal.palletId} className="text-slate-800" />
                                                       {pal.isReturnPallet && (
-                                                        <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                                        <span
+                                                          className="px-1 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold"
+                                                          title={isAr ? 'بالتة مرتجع' : 'Return Pallet'}
+                                                        >
                                                           {isAr ? 'مرتجع' : 'RET'}
                                                         </span>
                                                       )}
                                                       {pal.lotType === 'opening' && (
-                                                        <span className="px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                                          OB
+                                                        <span
+                                                          className="px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold"
+                                                          title={isAr ? 'رصيد افتتاحي' : 'Opening Balance'}
+                                                        >
+                                                          {isAr ? 'افتتاحي' : 'OB'}
                                                         </span>
                                                       )}
                                                       {pal.lotType === 'stocktake' && (
-                                                        <span className="px-1 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-bold">
+                                                        <span
+                                                          className="px-1 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-bold"
+                                                          title={isAr ? 'تسوية جرد يومي' : 'Daily Stocktake'}
+                                                        >
                                                           {isAr ? 'جرد' : 'ST'}
                                                         </span>
                                                       )}
                                                     </div>
-                                                    <div className="text-[10px] text-slate-500 truncate">
-                                                      {pal.orderNumber ? `${pal.orderNumber} • ` : ''}
-                                                      {pal.batchRangeDisplay ? `Batch: ${pal.batchRangeDisplay}` : pal.acceptedAt || '—'}
+                                                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 mt-0.5">
+                                                      {pal.orderNumber && <CopyableCode code={pal.orderNumber} />}
+                                                      {pal.batchRangeDisplay ? (
+                                                        <CopyableCode code={pal.batchRangeDisplay} prefix={isAr ? 'تشغيلة:' : 'Batch:'} />
+                                                      ) : (
+                                                        <span>{pal.acceptedAt || '—'}</span>
+                                                      )}
                                                     </div>
                                                     {Number(pal.costPerLarge || 0) > 0 && (
                                                       <div className="text-[10px] font-mono font-bold text-indigo-700">
@@ -1419,31 +1500,37 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                               {/* Preparing / Committed Sales Orders */}
                               {sku.preparingOrders.length > 0 && (
                                 <div className="bg-amber-50/50 rounded-xl border border-amber-200 overflow-hidden">
-                                  <div className="px-3 py-2 bg-amber-100/70 border-b border-amber-200 flex items-center gap-2 text-xs font-extrabold text-amber-950">
+                                  <div
+                                    className="px-3 py-2 bg-amber-100/70 border-b border-amber-200 flex items-center gap-2 text-xs font-extrabold text-amber-950"
+                                    title={isAr ? 'أوامر البيع قيد التجهيز والمرتبطة بهذا المنتج' : 'Preparing sales orders linked to this finished good'}
+                                  >
                                     <Truck className="h-3.5 w-3.5 text-amber-700" />
-                                    <span>{isAr ? `أوامر البيع قيد التجهيز والمرتبطة بهذا المنتج (${sku.preparingOrders.length})` : `Preparing Sales Orders (${sku.preparingOrders.length})`}</span>
+                                    <span>{isAr ? `أوامر قيد التجهيز (${sku.preparingOrders.length})` : `Preparing Orders (${sku.preparingOrders.length})`}</span>
                                   </div>
                                   <div className="overflow-x-auto">
                                     <table className="w-full text-[11px]">
                                       <thead>
                                         <tr className="bg-amber-50 text-amber-900 font-bold border-b border-amber-200">
-                                          <th className="py-1.5 px-3 text-start">{isAr ? 'رقم الأمر' : 'Order #'}</th>
-                                          <th className="py-1.5 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                                          <th className="py-1.5 px-3 text-start">{isAr ? 'التاريخ / الأمر' : 'Date / Order'}</th>
                                           <th className="py-1.5 px-3 text-start">{isAr ? 'العميل / الفرع' : 'Client / Branch'}</th>
                                           <th className="py-1.5 px-3 text-center">{isAr ? 'التعبئة' : 'Option'}</th>
-                                          <th className="py-1.5 px-3 text-end">{isAr ? 'الكمية المحجوزة' : 'Committed Qty'}</th>
+                                          <th className="py-1.5 px-3 text-end">{isAr ? 'المحجوز' : 'Committed'}</th>
                                         </tr>
                                       </thead>
                                       <tbody className="divide-y divide-amber-200/60 bg-white">
                                         {sku.preparingOrders.map((po, idx) => (
                                           <tr key={`${po.orderId}-${idx}`}>
-                                            <td className="py-1.5 px-3 font-mono font-extrabold text-slate-900">{po.orderNumber}</td>
-                                            <td className="py-1.5 px-3 font-mono text-slate-600">{po.orderDate || '—'}</td>
+                                            <td className="py-1.5 px-3">
+                                              <div className="font-mono font-extrabold text-slate-900">{po.orderDate || '—'}</div>
+                                              <CopyableCode code={po.orderNumber} />
+                                            </td>
                                             <td className="py-1.5 px-3 font-bold text-slate-800">
                                               {po.clientName || '—'}
                                               {po.branchName ? <span className="text-slate-500 font-normal"> ({po.branchName})</span> : null}
                                             </td>
-                                            <td className="py-1.5 px-3 text-center font-mono">{po.optionSuffix}</td>
+                                            <td className="py-1.5 px-3 text-center">
+                                              <CopyableCode code={po.optionSuffix} />
+                                            </td>
                                             <td className="py-1.5 px-3 text-end font-mono font-extrabold text-amber-800">
                                               {fmtNum(po.totalCartons)} {sku.largeUnitName} ({fmtNum(po.smallQty, 0)} {sku.smallUnit})
                                             </td>
@@ -1482,11 +1569,13 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
             <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-extrabold text-xs truncate">{imagePreview.title}</div>
-                <div className="text-[10px] font-mono text-slate-400">{imagePreview.code}</div>
+                <CopyableCode code={imagePreview.code} className="text-slate-300 hover:text-white" />
               </div>
               <button
                 type="button"
                 onClick={() => setImagePreview(null)}
+                title={isAr ? 'إغلاق' : 'Close'}
+                aria-label={isAr ? 'إغلاق' : 'Close'}
                 className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
               >
                 <X className="h-4 w-4" />
@@ -1517,16 +1606,27 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                 )}
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2 py-0.5 rounded-md bg-white/10 text-slate-200 text-[10px] font-extrabold print:bg-slate-100 print:text-slate-700">
+                      {isAr ? 'كارت الصنف' : 'Kardex'}
+                    </span>
                     <h3 className="text-base font-black">
-                      {isAr ? 'كارت حركة المنتج التام (FG Kardex)' : 'Finished Good Movement Kardex'} —{' '}
                       {isAr ? kardexTarget.nameAr : kardexTarget.nameEn || kardexTarget.nameAr}
                     </h3>
-                    <span className="text-[11px] font-mono text-slate-400">{kardexTarget.code}</span>
+                    <CopyableCode
+                      code={kardexTarget.code}
+                      className="text-slate-300 hover:text-white print:text-slate-600"
+                      iconClassName="print:hidden"
+                    />
                   </div>
-                  <p className="text-[11px] text-slate-300 mt-0.5 print:text-slate-600">
-                    {isAr
-                      ? `الوحدة الكبرى: ${kardexTarget.largeUnitName} (${kardexTarget.packagingRatio} ${kardexTarget.smallUnit}) | الرصيد الفعلي: ${fmtNum(kardexTarget.physicalOnHandLarge)} ${kardexTarget.largeUnitName}`
-                      : `Pack: 1 ${kardexTarget.largeUnitName} = ${kardexTarget.packagingRatio} ${kardexTarget.smallUnit} | On-Hand: ${fmtNum(kardexTarget.physicalOnHandLarge)} ${kardexTarget.largeUnitName}`}
+                  <p
+                    className="text-[11px] text-slate-300 mt-0.5 print:text-slate-600"
+                    title={
+                      isAr
+                        ? `الوحدة الكبرى: ${kardexTarget.largeUnitName} (${kardexTarget.packagingRatio} ${kardexTarget.smallUnit}) | الرصيد الفعلي: ${fmtNum(kardexTarget.physicalOnHandLarge)} ${kardexTarget.largeUnitName}`
+                        : `Pack: 1 ${kardexTarget.largeUnitName} = ${kardexTarget.packagingRatio} ${kardexTarget.smallUnit} | On-Hand: ${fmtNum(kardexTarget.physicalOnHandLarge)} ${kardexTarget.largeUnitName}`
+                    }
+                  >
+                    1 {kardexTarget.largeUnitName} = {kardexTarget.packagingRatio} {kardexTarget.smallUnit} · {fmtNum(kardexTarget.physicalOnHandLarge)} {kardexTarget.largeUnitName}
                   </p>
                 </div>
               </div>
@@ -1536,6 +1636,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                   <button
                     type="button"
                     onClick={handlePrintKardex}
+                    title={isAr ? 'طباعة كارت حركة الصنف' : 'Print product Kardex'}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition cursor-pointer"
                   >
                     <Printer className="h-3.5 w-3.5" />
@@ -1545,6 +1646,8 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                 <button
                   type="button"
                   onClick={() => setKardexSkuCode(null)}
+                  title={isAr ? 'إغلاق' : 'Close'}
+                  aria-label={isAr ? 'إغلاق' : 'Close'}
                   className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
                 >
                   <X className="h-4 w-4" />
@@ -1572,7 +1675,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                         size="sm"
                       />
                       <span className="text-[11px] font-bold text-slate-500">
-                        {isAr ? 'سجل حركات المنتج' : 'Product Movement Ledger'}
+                        {isAr ? 'سجل الحركات' : 'Movements'}
                       </span>
                     </div>
                     {kardexFilterCount > 0 && (
@@ -1597,9 +1700,10 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                       <select
                         value={kardexTypeFilter}
                         onChange={(e) => setKardexTypeFilter(e.target.value)}
+                        title={isAr ? 'تصفية حسب نوع الحركة' : 'Filter by movement type'}
                         className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-bold text-slate-800"
                       >
-                        <option value="all">{isAr ? 'كل أنواع الحركات' : 'All Movement Types'}</option>
+                        <option value="all">{isAr ? 'كل الحركات' : 'All Types'}</option>
                         {Object.entries(MOVEMENT_TYPE_META).map(([key, meta]) => (
                           <option key={key} value={key}>
                             {isAr ? meta.labelAr : meta.labelEn}
@@ -1610,9 +1714,10 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                       <select
                         value={kardexOptionFilter}
                         onChange={(e) => setKardexOptionFilter(e.target.value)}
+                        title={isAr ? 'تصفية حسب خيار التعبئة' : 'Filter by packaging option'}
                         className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-bold text-slate-800"
                       >
-                        <option value="all">{isAr ? 'كل خيارات التعبئة' : 'All Options'}</option>
+                        <option value="all">{isAr ? 'كل الخيارات' : 'All Options'}</option>
                         {(kardexTarget.optionsBreakdown || []).map((o) => (
                           <option key={o.suffix} value={o.suffix}>
                             {isAr ? o.nameAr : o.nameEn || o.nameAr} ({o.optionCode})
@@ -1641,29 +1746,41 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
 
             {/* Period KPI Summary */}
             <div className="px-5 py-3 bg-white border-b border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="text-[10px] font-bold text-slate-500">{isAr ? 'رصيد أول الفترة' : 'Period Opening'}</div>
+              <div
+                className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"
+                title={isAr ? 'رصيد أول الفترة المحددة' : 'Opening balance at start of selected period'}
+              >
+                <div className="text-[10px] font-bold text-slate-500">{isAr ? 'أول الفترة' : 'Opening'}</div>
                 <div className="font-mono font-black text-slate-900 mt-0.5">
                   {fmtNum(kardexSummary.periodOpeningLarge)} {kardexTarget.largeUnitName}
                   <span className="text-[10px] text-slate-500 ms-1">({fmtNum(kardexSummary.periodOpeningSmall, 0)} {kardexTarget.smallUnit})</span>
                 </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                <div className="text-[10px] font-bold text-emerald-700">{isAr ? 'إجمالي الوارد (+)' : 'Total Inward (+)'}</div>
+              <div
+                className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200"
+                title={isAr ? 'إجمالي الكميات الواردة خلال الفترة' : 'Total inward quantity during selected period'}
+              >
+                <div className="text-[10px] font-bold text-emerald-700">{isAr ? 'الوارد (+)' : 'Inward (+)'}</div>
                 <div className="font-mono font-black text-emerald-900 mt-0.5">
                   +{fmtNum(kardexSummary.periodInLarge)} {kardexTarget.largeUnitName}
                   <span className="text-[10px] text-emerald-700 ms-1">({fmtNum(kardexSummary.periodInSmall, 0)} {kardexTarget.smallUnit})</span>
                 </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200">
-                <div className="text-[10px] font-bold text-rose-700">{isAr ? 'إجمالي المنصرف (-)' : 'Total Outward (-)'}</div>
+              <div
+                className="p-2.5 rounded-xl bg-rose-50 border border-rose-200"
+                title={isAr ? 'إجمالي الكميات المنصرفة خلال الفترة' : 'Total outward quantity during selected period'}
+              >
+                <div className="text-[10px] font-bold text-rose-700">{isAr ? 'المنصرف (-)' : 'Outward (-)'}</div>
                 <div className="font-mono font-black text-rose-900 mt-0.5">
                   -{fmtNum(kardexSummary.periodOutLarge)} {kardexTarget.largeUnitName}
                   <span className="text-[10px] text-rose-700 ms-1">({fmtNum(kardexSummary.periodOutSmall, 0)} {kardexTarget.smallUnit})</span>
                 </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">
-                <div className="text-[10px] font-bold text-indigo-700">{isAr ? 'رصيد آخر الفترة' : 'Closing Balance'}</div>
+              <div
+                className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200"
+                title={isAr ? 'رصيد آخر الفترة المحددة' : 'Closing balance at end of selected period'}
+              >
+                <div className="text-[10px] font-bold text-indigo-700">{isAr ? 'آخر الفترة' : 'Closing'}</div>
                 <div className="font-mono font-black text-indigo-950 mt-0.5">
                   {fmtNum(kardexSummary.periodClosingLarge)} {kardexTarget.largeUnitName}
                   <span className="text-[10px] text-indigo-700 ms-1">({fmtNum(kardexSummary.periodClosingSmall, 0)} {kardexTarget.smallUnit})</span>
@@ -1677,20 +1794,29 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                 <thead>
                   <tr className="bg-slate-100 text-slate-800 border-b border-slate-300 font-extrabold text-[11px]">
                     <th className="py-2 px-2.5 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
-                    <th className="py-2 px-2.5 text-start">{isAr ? 'نوع الحركة' : 'Type'}</th>
-                    <th className="py-2 px-2.5 text-start">{isAr ? 'المستند / التعبئة' : 'Ref / Option'}</th>
+                    <th className="py-2 px-2.5 text-start">{isAr ? 'الحركة' : 'Type'}</th>
+                    <th className="py-2 px-2.5 text-start">{isAr ? 'المستند' : 'Ref'}</th>
                     <th className="py-2 px-2.5 text-start">{isAr ? 'البيان' : 'Description'}</th>
                     <th className="py-2 px-2.5 text-center text-emerald-800">{isAr ? 'وارد (+)' : 'In (+)'}</th>
                     <th className="py-2 px-2.5 text-center text-rose-800">{isAr ? 'صادر (-)' : 'Out (-)'}</th>
-                    <th className="py-2 px-2.5 text-center text-indigo-900">{isAr ? 'الرصيد التراكمي' : 'Running Balance'}</th>
+                    <th
+                      className="py-2 px-2.5 text-center text-indigo-900"
+                      title={isAr ? 'الرصيد التراكمي بعد كل حركة' : 'Running cumulative balance after each movement'}
+                    >
+                      {isAr ? 'الرصيد' : 'Balance'}
+                    </th>
                     <th className="py-2 px-2.5 text-start">{isAr ? 'بواسطة' : 'Actor'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {kardexSummary.filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-10 text-center text-slate-400 font-bold">
-                        {isAr ? 'لا توجد حركات مسجلة في هذه الفترة.' : 'No movements found in selected range.'}
+                      <td
+                        colSpan={8}
+                        className="py-10 text-center text-slate-400 font-bold"
+                        title={isAr ? 'لا توجد حركات مسجلة في هذه الفترة.' : 'No movements found in selected range.'}
+                      >
+                        {isAr ? 'لا توجد حركات' : 'No movements'}
                       </td>
                     </tr>
                   ) : (
@@ -1702,19 +1828,27 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                       };
                       return (
                         <tr key={m.id} className="hover:bg-slate-50">
-                          <td className="py-2 px-2.5 font-mono text-slate-700 whitespace-nowrap">{m.date || '—'}</td>
+                          <td className="py-2 px-2.5 font-mono font-bold text-slate-800 whitespace-nowrap">{m.date || '—'}</td>
                           <td className="py-2 px-2.5 whitespace-nowrap">
                             <span className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${meta.badgeClass}`}>
                               {isAr ? meta.labelAr : meta.labelEn}
                             </span>
                           </td>
-                          <td className="py-2 px-2.5 font-mono font-bold text-slate-900">
-                            <div>{m.refNumber}</div>
-                            <div className="text-[10px] text-slate-400 font-normal">{m.optionCode}</div>
+                          <td className="py-2 px-2.5">
+                            <div>
+                              <CopyableCode code={m.refNumber} className="text-slate-800" iconClassName="print:hidden" />
+                            </div>
+                            <div>
+                              <CopyableCode code={m.optionCode} iconClassName="print:hidden" />
+                            </div>
                           </td>
                           <td className="py-2 px-2.5 text-slate-700 font-semibold">
                             <div>{isAr ? m.noteAr : m.noteEn}</div>
-                            {m.batchOrLot && <div className="text-[10px] text-slate-500 font-mono">{m.batchOrLot}</div>}
+                            {m.batchOrLot && (
+                              <div>
+                                <CopyableCode code={m.batchOrLot} iconClassName="print:hidden" />
+                              </div>
+                            )}
                           </td>
                           <td className="py-2 px-2.5 text-center font-mono font-bold text-emerald-700">
                             {m.qtyInLarge > 0 ? (

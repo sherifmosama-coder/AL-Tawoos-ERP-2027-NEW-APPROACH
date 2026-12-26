@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { MASTER_COLLECTIONS_REGISTRY, COLLECTION_DISPLAY_NAMES, getCollectionDisplayName } from '../utils/adminCatalogs';
 import PeacockLoader from './PeacockLoader';
+import CopyableCode from './CopyableCode';
 import VatNumberInput from './VatNumberInput';
 import { extractCoordinates } from '../utils/locationUtils';
 import EtaUnitMappingModal from './invoicing/EtaUnitMappingModal';
@@ -369,22 +370,31 @@ export default function SystemConfigMaster({
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
+              <div
+                className="flex items-center gap-2"
+                title={isAr ? 'البيانات الرسمية والملف القانوني للمنشأة' : 'Legal Entity & Commercial Credentials'}
+              >
                 <Building2 className="h-4 w-4 text-emerald-600" />
                 <h3 className="font-extrabold text-sm text-slate-900">
-                  {isAr ? 'البيانات الرسمية والملف القانوني للمنشأة' : 'Legal Entity & Commercial Credentials'}
+                  {isAr ? 'بيانات المنشأة' : 'Company Profile'}
                 </h3>
               </div>
-              <span className="text-[10px] text-slate-400 font-semibold">
-                {isAr ? 'مستندات التوريد والفواتير' : 'Invoicing & Tax Compliance'}
+              <span
+                className="text-[10px] text-slate-400 font-semibold"
+                title={isAr ? 'مستندات التوريد والفواتير والامتثال الضريبي' : 'Invoicing & Tax Compliance'}
+              >
+                {isAr ? 'الضرائب والفواتير' : 'Tax & Invoices'}
               </span>
             </div>
 
             <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'اسم الشهرة التجاري (عربي)' : 'Trade Name (Arabic)'} *
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'اسم الشهرة التجاري بالعربية' : 'Trade Name in Arabic'}
+                  >
+                    {isAr ? 'الاسم التجاري (AR)' : 'Trade Name (AR)'} *
                   </label>
                   <input
                     type="text"
@@ -397,8 +407,11 @@ export default function SystemConfigMaster({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'اسم الشهرة التجاري (إنجليزي)' : 'Trade Name (English)'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'اسم الشهرة التجاري بالإنجليزية' : 'Trade Name in English'}
+                  >
+                    {isAr ? 'الاسم التجاري (EN)' : 'Trade Name (EN)'}
                   </label>
                   <input
                     type="text"
@@ -411,8 +424,11 @@ export default function SystemConfigMaster({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'اسم الممول القانوني المسجل' : 'Legal Taxpayer Registered Name'} *
+                <label
+                  className="block font-bold text-slate-700 mb-1"
+                  title={isAr ? 'اسم الممول القانوني المسجل' : 'Legal Taxpayer Registered Name'}
+                >
+                  {isAr ? 'الاسم القانوني' : 'Legal Name'} *
                 </label>
                 <input
                   type="text"
@@ -426,8 +442,11 @@ export default function SystemConfigMaster({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'رقم البطاقة الضريبية' : 'Tax Card Number'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'رقم البطاقة الضريبية للمنشأة' : 'Company tax card number'}
+                  >
+                    {isAr ? 'البطاقة الضريبية' : 'Tax Card'}
                   </label>
                   <VatNumberInput
                     value={companyProfile.taxCardNumber}
@@ -438,8 +457,11 @@ export default function SystemConfigMaster({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'رقم السجل التجاري' : 'Commercial Register'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'رقم السجل التجاري' : 'Commercial register number'}
+                  >
+                    {isAr ? 'السجل التجاري' : 'Commercial Reg.'}
                   </label>
                   <input
                     type="text"
@@ -451,8 +473,11 @@ export default function SystemConfigMaster({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'المأمورية التابع لها' : 'Tax District'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'المأمورية الضريبية التابع لها' : 'Registered tax district'}
+                  >
+                    {isAr ? 'المأمورية الضريبية' : 'Tax District'}
                   </label>
                   <input
                     type="text"
@@ -465,10 +490,13 @@ export default function SystemConfigMaster({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr
+                <label
+                  className="block font-bold text-slate-700 mb-1"
+                  title={isAr
                     ? 'حد الفاتورة النقدية بدون بطاقة ضريبية (منظومة الفاتورة الإلكترونية ETA — ج.م)'
                     : 'ETA Cash Sales Invoice Cap Without Buyer Tax Card (EGP)'}
+                >
+                  {isAr ? 'حد الفاتورة النقدية' : 'ETA Cash Cap'}
                 </label>
                 <input
                   type="number"
@@ -490,21 +518,23 @@ export default function SystemConfigMaster({
               {/* Invoice & Delivery Note Sequences (Prefix + Starting Serial) */}
               <div className="pt-3 border-t border-slate-100 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div
+                    className="flex items-center gap-1.5"
+                    title={isAr
+                      ? 'ترقيم وبادئة مستندات الفواتير وإذون التسليم'
+                      : 'Invoice & Delivery Note Serial Sequences & Prefixes'}
+                  >
                     <Hash className="w-4 h-4 text-indigo-600" />
                     <h4 className="font-extrabold text-xs text-slate-800">
-                      {isAr
-                        ? 'ترقيم وبادئة مستندات الفواتير وإذون التسليم'
-                        : 'Invoice & Delivery Note Serial Sequences & Prefixes'}
+                      {isAr ? 'ترقيم المستندات' : 'Serial Sequences'}
                     </h4>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200">
+                  <span
+                    className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200"
+                    title={isAr ? 'قابل للتعديل بواسطة المسؤول العام فقط' : 'Editable by General Admin only'}
+                  >
                     <ShieldCheck className="w-3 h-3" />
-                    <span>
-                      {isAr
-                        ? 'قابل للتعديل بواسطة المسؤول العام فقط'
-                        : 'Editable by General Admin only'}
-                    </span>
+                    <span>{isAr ? 'المسؤول العام' : 'Admin Only'}</span>
                   </span>
                 </div>
 
@@ -512,20 +542,26 @@ export default function SystemConfigMaster({
                   {/* Tax Sequence (Unified Tawoos + PL) */}
                   <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-black text-indigo-950 text-xs">
-                        {isAr ? 'الفواتير الضريبية (طاووس + علامة خاصة)' : 'Tax Invoices (Tawoos + PL)'}
+                      <span
+                        className="font-black text-indigo-950 text-xs"
+                        title={isAr ? 'الفواتير الضريبية (طاووس + علامة خاصة)' : 'Tax Invoices (Tawoos + Private Label)'}
+                      >
+                        {isAr ? 'الفواتير الضريبية' : 'Tax Invoices'}
                       </span>
                       {issuedSeqCounts.tax > 0 && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black font-mono">
-                          {issuedSeqCounts.tax} {isAr ? 'مستند صادر' : 'issued'}
+                          {issuedSeqCounts.tax} {isAr ? 'صادر' : 'issued'}
                         </span>
                       )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'البادئة الاختيارية (Prefix)' : 'Optional Prefix'}
+                        <label
+                          className="block text-[11px] font-bold text-slate-600 mb-1"
+                          title={isAr ? 'البادئة الاختيارية (Prefix)' : 'Optional Prefix'}
+                        >
+                          {isAr ? 'البادئة' : 'Prefix'}
                         </label>
                         <input
                           type="text"
@@ -541,8 +577,11 @@ export default function SystemConfigMaster({
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'رقم بداية التسلسل' : 'Starting Serial #'}
+                        <label
+                          className="block text-[11px] font-bold text-slate-600 mb-1"
+                          title={isAr ? 'رقم بداية التسلسل' : 'Starting Serial Number'}
+                        >
+                          {isAr ? 'بداية التسلسل' : 'Starting Serial'}
                         </label>
                         <input
                           type="number"
@@ -567,20 +606,26 @@ export default function SystemConfigMaster({
                   {/* Delivery Notes Sequence */}
                   <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/40 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-black text-amber-950 text-xs">
-                        {isAr ? 'إذون التسليم (Delivery Notes)' : 'Delivery Notes (DN)'}
+                      <span
+                        className="font-black text-amber-950 text-xs"
+                        title={isAr ? 'إذون التسليم (Delivery Notes)' : 'Delivery Notes (DN)'}
+                      >
+                        {isAr ? 'إذون التسليم' : 'Delivery Notes'}
                       </span>
                       {issuedSeqCounts.dn > 0 && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black font-mono">
-                          {issuedSeqCounts.dn} {isAr ? 'مستند صادر' : 'issued'}
+                          {issuedSeqCounts.dn} {isAr ? 'صادر' : 'issued'}
                         </span>
                       )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'البادئة الاختيارية (Prefix)' : 'Optional Prefix'}
+                        <label
+                          className="block text-[11px] font-bold text-slate-600 mb-1"
+                          title={isAr ? 'البادئة الاختيارية (Prefix)' : 'Optional Prefix'}
+                        >
+                          {isAr ? 'البادئة' : 'Prefix'}
                         </label>
                         <input
                           type="text"
@@ -596,8 +641,11 @@ export default function SystemConfigMaster({
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'رقم بداية التسلسل' : 'Starting Serial #'}
+                        <label
+                          className="block text-[11px] font-bold text-slate-600 mb-1"
+                          title={isAr ? 'رقم بداية التسلسل' : 'Starting Serial Number'}
+                        >
+                          {isAr ? 'بداية التسلسل' : 'Starting Serial'}
                         </label>
                         <input
                           type="number"
@@ -622,8 +670,11 @@ export default function SystemConfigMaster({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'العنوان والمقر الرئيسي للمصنع' : 'Factory Registered Address'}
+                <label
+                  className="block font-bold text-slate-700 mb-1"
+                  title={isAr ? 'العنوان والمقر الرئيسي للمصنع' : 'Factory Registered Address'}
+                >
+                  {isAr ? 'العنوان المسجل' : 'Registered Address'}
                 </label>
                 <input
                   type="text"
@@ -636,18 +687,21 @@ export default function SystemConfigMaster({
 
               <div>
                 <label className="flex items-center justify-between gap-2 font-bold text-slate-700 mb-1">
-                  <span className="inline-flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-                    {isAr
+                  <span
+                    className="inline-flex items-center gap-1.5"
+                    title={isAr
                       ? 'موقع المصنع / مخزن التام (رابط خرائط جوجل أو إحداثيات GPS لنقطة انطلاق الرحلات)'
                       : 'Factory / FG Warehouse GPS Location (Google Maps URL or lat, lng for Trip Routes)'}
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                    {isAr ? 'موقع المصنع (GPS)' : 'Factory GPS'}
                   </span>
                   {(() => {
                     const parsed = extractCoordinates(companyProfile.factoryGpsLocation || '');
                     if (!parsed) return null;
                     return (
                       <span className="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-mono font-bold">
-                        GPS ✓ {parsed.latStr}, {parsed.lngStr}
+                        GPS {parsed.latStr}, {parsed.lngStr}
                       </span>
                     );
                   })()}
@@ -665,8 +719,11 @@ export default function SystemConfigMaster({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'البريد الإلكتروني للعمليات' : 'Operations Contact Email'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'البريد الإلكتروني للعمليات' : 'Operations Contact Email'}
+                  >
+                    {isAr ? 'البريد الإلكتروني' : 'Contact Email'}
                   </label>
                   <input
                     type="email"
@@ -693,8 +750,11 @@ export default function SystemConfigMaster({
 
               {/* Operational Defaults */}
               <div className="pt-3 border-t border-slate-100">
-                <h4 className="font-extrabold text-xs text-slate-800 mb-3">
-                  {isAr ? 'المحددات التشغيلية والحسابية' : 'Operational & Accounting Defaults'}
+                <h4
+                  className="font-extrabold text-xs text-slate-800 mb-3"
+                  title={isAr ? 'المحددات التشغيلية والحسابية' : 'Operational & Accounting Defaults'}
+                >
+                  {isAr ? 'المحددات التشغيلية' : 'Operational Defaults'}
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
@@ -710,8 +770,11 @@ export default function SystemConfigMaster({
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'عدد الخانات العشرية' : 'Decimal Precision'}
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'عدد الخانات العشرية' : 'Decimal Precision'}
+                    >
+                      {isAr ? 'الخانات العشرية' : 'Decimals'}
                     </label>
                     <input
                       type="number"
@@ -724,8 +787,11 @@ export default function SystemConfigMaster({
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'ساعات الوردية القياسية' : 'Standard Shift Hours'}
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'ساعات الوردية القياسية' : 'Standard Shift Hours'}
+                    >
+                      {isAr ? 'ساعات الوردية' : 'Shift Hours'}
                     </label>
                     <input
                       type="number"
@@ -744,10 +810,11 @@ export default function SystemConfigMaster({
                   <button
                     type="submit"
                     disabled={isSaving}
+                    title={isAr ? 'حفظ إعدادات المنشأة' : 'Save Organization Profile'}
                     className="flex items-center gap-1.5 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition shadow-xs disabled:opacity-50"
                   >
                     <Save className="h-4 w-4" />
-                    <span>{isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ إعدادات المنشأة' : 'Save Organization Profile')}</span>
+                    <span>{isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ الإعدادات' : 'Save Profile')}</span>
                   </button>
                 </div>
               )}
@@ -766,9 +833,7 @@ export default function SystemConfigMaster({
                       ? 'يتم تخزين المفاتيح السرية في خزينة الخادم فقط (system_secrets) ولا تصل للمتصفح.'
                       : 'Client secrets are stored exclusively in server-side system_secrets and never exposed to browsers.'}
                   >
-                    {isAr
-                      ? 'تكامل الفاتورة الإلكترونية (ETA API & e-Token)'
-                      : 'Egypt ETA e-Invoicing Integration'}
+                    {isAr ? 'تكامل الضرائب (ETA)' : 'ETA Integration'}
                   </h3>
                 </div>
               </div>
@@ -781,7 +846,7 @@ export default function SystemConfigMaster({
                   title={isAr ? 'تعيين أكواد وحدات المنتجات الرسمية لبوابة الضرائب (ETA)' : 'Map product units to official ETA UnitTypes'}
                 >
                   <Ruler className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>{isAr ? 'تعيين وحدات ETA للمنتجات' : 'ETA Product Units'}</span>
+                  <span>{isAr ? 'وحدات ETA' : 'ETA Units'}</span>
                   {companyProfile?.etaUnitMappings && Object.keys(companyProfile.etaUnitMappings).length > 0 && (
                     <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-mono">
                       {Object.keys(companyProfile.etaUnitMappings).length}
@@ -790,6 +855,11 @@ export default function SystemConfigMaster({
                 </button>
 
                 <span
+                  title={
+                    companyProfile.etaEnvironment === 'production'
+                      ? (isAr ? 'بيئة التشغيل الفعلي: PRODUCTION v1.0' : 'ACTIVE: PRODUCTION (v1.0)')
+                      : (isAr ? 'بيئة الاختبار: PRE-PROD Sandbox' : 'ACTIVE: PRE-PROD Sandbox')
+                  }
                   className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-black ${
                     companyProfile.etaEnvironment === 'production'
                       ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
@@ -799,12 +869,12 @@ export default function SystemConfigMaster({
                   {companyProfile.etaEnvironment === 'production' ? (
                     <>
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>{isAr ? 'بيئة التشغيل الفعلي: PRODUCTION v1.0' : 'ACTIVE: PRODUCTION (v1.0)'}</span>
+                      <span>{isAr ? 'تشغيل فعلي' : 'PRODUCTION'}</span>
                     </>
                   ) : (
                     <>
                       <FlaskConical className="w-3.5 h-3.5 text-sky-600" />
-                      <span>{isAr ? 'بيئة الاختبار: PRE-PROD Sandbox' : 'ACTIVE: PRE-PROD Sandbox'}</span>
+                      <span>{isAr ? 'تجريبي Sandbox' : 'PRE-PROD'}</span>
                     </>
                   )}
                 </span>
@@ -813,15 +883,13 @@ export default function SystemConfigMaster({
 
             {/* Active Environment Switcher (General Admin Explicit Confirmation Guard) */}
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div>
-                <div className="font-black text-slate-800">
-                  {isAr ? 'تبديل بيئة الإرسال لمصلحة الضرائب' : 'Active ETA Submission Environment'}
-                </div>
-                <div className="text-[11px] text-slate-500">
-                  {isAr
-                    ? 'الإرسال لبيئة التشغيل الفعلي يتطلب تأكيد المسؤول العام + توقيع USB e-Token.'
-                    : 'Switching to Live Production requires explicit General Admin confirmation and Windows USB e-Token signing.'}
-                </div>
+              <div
+                className="font-black text-slate-800"
+                title={isAr
+                  ? 'الإرسال لبيئة التشغيل الفعلي يتطلب تأكيد المسؤول العام + توقيع USB e-Token.'
+                  : 'Switching to Live Production requires explicit General Admin confirmation and Windows USB e-Token signing.'}
+              >
+                {isAr ? 'بيئة الإرسال' : 'ETA Environment'}
               </div>
 
               {isGeneralAdmin ? (
@@ -831,10 +899,11 @@ export default function SystemConfigMaster({
                       type="button"
                       disabled={isSwitchingEtaEnv}
                       onClick={() => handleSwitchEtaEnvironment('preprod')}
+                      title={isAr ? 'العودة إلى بيئة التجارب Pre-Prod Sandbox' : 'Switch to Pre-Prod Sandbox'}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100 font-bold cursor-pointer"
                     >
                       <FlaskConical className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'العودة إلى Pre-Prod Sandbox' : 'Switch to Pre-Prod Sandbox'}</span>
+                      <span>{isAr ? 'تحويل للتجريبي' : 'Use Pre-Prod'}</span>
                     </button>
                   ) : (
                     <button
@@ -847,30 +916,38 @@ export default function SystemConfigMaster({
                           ? isAr
                             ? 'احفظ مفاتيح Production أولاً'
                             : 'Save Production credentials first'
-                          : ''
+                          : isAr
+                            ? 'التحويل إلى بيئة التشغيل الفعلي Production LIVE'
+                            : 'Switch to Production LIVE'
                       }
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'التحويل إلى التشغيل الفعلي (Production)' : 'Switch to Production LIVE'}</span>
+                      <span>{isAr ? 'تحويل للفعلي' : 'Go Live'}</span>
                     </button>
                   )}
                 </div>
               ) : (
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                <span
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg"
+                  title={isAr ? 'تبديل البيئة مقتصر على المسؤول العام' : 'Environment switching is restricted to General Admin'}
+                >
                   <Lock className="w-3 h-3" />
-                  <span>{isAr ? 'مقتصر على المسؤول العام' : 'General Admin only'}</span>
+                  <span>{isAr ? 'المسؤول العام' : 'Admin Only'}</span>
                 </span>
               )}
             </div>
 
             {showProdConfirmBox && isGeneralAdmin && companyProfile.etaEnvironment !== 'production' && (
               <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2.5 text-xs">
-                <div className="flex items-start gap-2 text-amber-950 font-black">
+                <div
+                  className="flex items-start gap-2 text-amber-950 font-black"
+                  title={isAr
+                    ? 'التحويل إلى Production سيجعل كل الموافقات ترسل مستندات ضريبية رسمية لمصلحة الضرائب المصرية.'
+                    : 'Production mode transmits legally binding invoices signed via USB e-Token to Egypt ETA.'}
+                >
                   <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <span>
-                    {isAr
-                      ? 'تنبيه هام: التحويل إلى Production سيجعل كل الموافقات ترسل مستندات ضريبية رسمية لمصلحة الضرائب المصرية.'
-                      : 'Explicit Confirmation Required: Production mode transmits legally binding invoices signed via USB e-Token to Egypt ETA.'}
+                    {isAr ? 'تأكيد التحويل للفعلي' : 'Confirm Live Mode'}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -893,8 +970,8 @@ export default function SystemConfigMaster({
                         ? 'جاري التحويل...'
                         : 'Switching...'
                       : isAr
-                        ? 'تأكيد التحويل إلى Production'
-                        : 'Confirm Switch to Production'}
+                        ? 'تأكيد التحويل'
+                        : 'Confirm Live'}
                   </button>
                   <button
                     type="button"
@@ -914,8 +991,11 @@ export default function SystemConfigMaster({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-black text-slate-800">
-                    {isAr ? 'Pre-Production (بيئة التجارب)' : 'Pre-Production Sandbox'}
+                  <span
+                    className="font-black text-slate-800"
+                    title={isAr ? 'Pre-Production (بيئة التجارب)' : 'Pre-Production Sandbox'}
+                  >
+                    {isAr ? 'التجريبي (Pre-Prod)' : 'Pre-Production'}
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
@@ -933,14 +1013,20 @@ export default function SystemConfigMaster({
                         : 'Not Set'}
                   </span>
                 </div>
-                <div className="font-mono text-[11px] text-slate-600">
-                  Client ID: {companyProfile.etaPreprodClientIdMasked || '—'}
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                  <span className="font-bold">Client ID:</span>
+                  {companyProfile.etaPreprodClientIdMasked ? (
+                    <CopyableCode code={companyProfile.etaPreprodClientIdMasked} />
+                  ) : (
+                    <span className="font-mono">—</span>
+                  )}
                 </div>
                 {isGeneralAdmin && companyProfile.etaPreprodConfigured && (
                   <button
                     type="button"
                     disabled={Boolean(isTestingEtaEnv)}
                     onClick={() => handleTestEtaConnection('preprod')}
+                    title={isAr ? 'اختبار اتصال Pre-Prod OAuth' : 'Test Pre-Prod OAuth connection'}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-800 cursor-pointer"
                   >
                     {isTestingEtaEnv === 'preprod' ? (
@@ -948,15 +1034,18 @@ export default function SystemConfigMaster({
                     ) : (
                       <Wifi className="w-3 h-3 text-sky-600" />
                     )}
-                    <span>{isAr ? 'اختبار اتصال Pre-Prod' : 'Test Pre-Prod OAuth'}</span>
+                    <span>{isAr ? 'اختبار الاتصال' : 'Test OAuth'}</span>
                   </button>
                 )}
               </div>
 
               <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-black text-slate-800">
-                    {isAr ? 'Production (البيئة الفعلية)' : 'Production (Live Tax Authority)'}
+                  <span
+                    className="font-black text-slate-800"
+                    title={isAr ? 'Production (البيئة الفعلية)' : 'Production (Live Tax Authority)'}
+                  >
+                    {isAr ? 'الفعلي (Production)' : 'Production'}
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
@@ -974,14 +1063,20 @@ export default function SystemConfigMaster({
                         : 'Not Set'}
                   </span>
                 </div>
-                <div className="font-mono text-[11px] text-slate-600">
-                  Client ID: {companyProfile.etaProdClientIdMasked || '—'}
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                  <span className="font-bold">Client ID:</span>
+                  {companyProfile.etaProdClientIdMasked ? (
+                    <CopyableCode code={companyProfile.etaProdClientIdMasked} />
+                  ) : (
+                    <span className="font-mono">—</span>
+                  )}
                 </div>
                 {isGeneralAdmin && companyProfile.etaProdConfigured && (
                   <button
                     type="button"
                     disabled={Boolean(isTestingEtaEnv)}
                     onClick={() => handleTestEtaConnection('production')}
+                    title={isAr ? 'اختبار اتصال Production OAuth' : 'Test Production OAuth connection'}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-800 cursor-pointer"
                   >
                     {isTestingEtaEnv === 'production' ? (
@@ -989,7 +1084,7 @@ export default function SystemConfigMaster({
                     ) : (
                       <Wifi className="w-3 h-3 text-emerald-600" />
                     )}
-                    <span>{isAr ? 'اختبار اتصال Production' : 'Test Production OAuth'}</span>
+                    <span>{isAr ? 'اختبار الاتصال' : 'Test OAuth'}</span>
                   </button>
                 )}
               </div>
@@ -1017,12 +1112,18 @@ export default function SystemConfigMaster({
             {isGeneralAdmin && (
               <form onSubmit={handleSaveEtaCredentials} className="space-y-3 pt-2 border-t border-slate-100 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-extrabold text-slate-800">
-                    {isAr ? 'تحديث بيانات الربط السرية (تُحفظ بالخادم فقط)' : 'Update ETA Credentials (Write-Only Server Vault)'}
+                  <span
+                    className="font-extrabold text-slate-800"
+                    title={isAr ? 'تحديث بيانات الربط السرية (تُحفظ بالخادم فقط)' : 'Update ETA Credentials (Write-Only Server Vault)'}
+                  >
+                    {isAr ? 'مفاتيح الربط' : 'ETA Credentials'}
                   </span>
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-bold cursor-pointer">
+                  <label
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-bold cursor-pointer"
+                    title={isAr ? 'استيراد ملف ETA PORTAL.TXT' : 'Import ETA PORTAL.TXT'}
+                  >
                     <Upload className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'استيراد ملف ETA PORTAL.TXT' : 'Import ETA PORTAL.TXT'}</span>
+                    <span>{isAr ? 'استيراد الملف' : 'Import TXT'}</span>
                     <input
                       type="file"
                       accept=".txt,text/plain"
@@ -1034,8 +1135,11 @@ export default function SystemConfigMaster({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'كود النشاط الضريبي (Activity Code)' : 'Taxpayer Activity Code'}
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'كود النشاط الضريبي (Activity Code)' : 'Taxpayer Activity Code'}
+                    >
+                      {isAr ? 'كود النشاط' : 'Activity Code'}
                     </label>
                     <input
                       type="text"
@@ -1047,8 +1151,11 @@ export default function SystemConfigMaster({
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'كود الفرع المسجل (Branch Code)' : 'ETA Registered Branch Code'}
+                    <label
+                      className="block font-bold text-slate-700 mb-1"
+                      title={isAr ? 'كود الفرع المسجل (Branch Code)' : 'ETA Registered Branch Code'}
+                    >
+                      {isAr ? 'كود الفرع' : 'Branch Code'}
                     </label>
                     <input
                       type="text"
@@ -1063,7 +1170,12 @@ export default function SystemConfigMaster({
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div className="p-3 rounded-xl border border-sky-200 bg-sky-50/40 space-y-2">
-                    <div className="font-black text-sky-900 text-[11px]">Pre-Production (Sandbox)</div>
+                    <div
+                      className="font-black text-sky-900 text-[11px]"
+                      title={isAr ? 'بيئة التجارب Sandbox' : 'Pre-Production Sandbox'}
+                    >
+                      Pre-Production
+                    </div>
                     <input
                       type="text"
                       dir="ltr"
@@ -1094,7 +1206,12 @@ export default function SystemConfigMaster({
                   </div>
 
                   <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2">
-                    <div className="font-black text-emerald-900 text-[11px]">Production (Live)</div>
+                    <div
+                      className="font-black text-emerald-900 text-[11px]"
+                      title={isAr ? 'البيئة الفعلية Live' : 'Production Live'}
+                    >
+                      Production
+                    </div>
                     <input
                       type="text"
                       dir="ltr"
@@ -1126,28 +1243,30 @@ export default function SystemConfigMaster({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                  <div
+                    className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 cursor-help"
+                    title={isAr
+                      ? 'جهاز التوقيع على ويندوز: شغّل tools/eta-usb-signer-windows/Start-EtaSigner.bat (منفذ 18499).'
+                      : 'Windows USB Token Signer: Run tools/eta-usb-signer-windows/Start-EtaSigner.bat on port 18499.'}
+                  >
                     <Usb className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                    <span>
-                      {isAr
-                        ? 'جهاز التوقيع على ويندوز: شغّل tools/eta-usb-signer-windows/Start-EtaSigner.bat (منفذ 18499).'
-                        : 'Windows USB Token Signer: Run tools/eta-usb-signer-windows/Start-EtaSigner.bat on port 18499.'}
-                    </span>
+                    <span>{isAr ? 'التوقيع الإلكتروني (USB)' : 'USB Token Signer'}</span>
                   </div>
                   <button
                     type="submit"
                     disabled={isSavingEtaVault}
+                    title={isAr ? 'حفظ مفاتيح ETA المشفرة في الخادم' : 'Save Encrypted ETA Keys to Server Vault'}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold cursor-pointer disabled:opacity-50"
                   >
                     <Save className="w-3.5 h-3.5" />
                     <span>
                       {isSavingEtaVault
                         ? isAr
-                          ? 'جاري التشفير والحفظ...'
-                          : 'Encrypting & Saving...'
+                          ? 'جاري الحفظ...'
+                          : 'Saving...'
                         : isAr
-                          ? 'حفظ مفاتيح ETA في الخادم'
-                          : 'Save Encrypted ETA Keys'}
+                          ? 'حفظ المفاتيح'
+                          : 'Save Keys'}
                     </span>
                   </button>
                 </div>
@@ -1168,11 +1287,14 @@ export default function SystemConfigMaster({
               >
                 <Server className="h-4 w-4 text-indigo-600" />
                 <h3 className="font-extrabold text-sm text-slate-900">
-                  {isAr ? `مصفوفة البيانات الأساسية (${MASTER_COLLECTIONS_REGISTRY.length})` : `Master Collections (${MASTER_COLLECTIONS_REGISTRY.length})`}
+                  {isAr ? `البيانات الأساسية (${MASTER_COLLECTIONS_REGISTRY.length})` : `Master Data (${MASTER_COLLECTIONS_REGISTRY.length})`}
                 </h3>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono font-bold text-[10px]">
-                Live Cloud Sync
+              <span
+                className="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono font-bold text-[10px]"
+                title={isAr ? 'مزامنة سحابية فورية' : 'Live Cloud Sync'}
+              >
+                {isAr ? 'مزامنة فورية' : 'Live Sync'}
               </span>
             </div>
 
@@ -1190,9 +1312,10 @@ export default function SystemConfigMaster({
                         <div className="font-bold text-slate-800 truncate">
                           {displayName}
                         </div>
-                        <div className="font-mono text-[10px] text-slate-400 truncate">
-                          {collKey}
-                        </div>
+                        <CopyableCode
+                          code={collKey}
+                          title={isAr ? 'نسخ اسم المجموعة' : 'Copy collection ID'}
+                        />
                       </div>
                     </div>
 

@@ -63,6 +63,7 @@ import {
 } from '../utils/hrHelpers.js';
 import { createActionRequired } from '../utils/notificationEngine.js';
 import { useNotification } from '../context/NotificationContext';
+import CopyableCode from './CopyableCode';
 
 const TAG_META_BY_ID = Object.fromEntries(OPERATIONAL_TAGS.map((t) => [t.id, t]));
 
@@ -665,26 +666,38 @@ export default function EmployeesDirectoryMaster({
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs">
-          <div className="text-[11px] font-bold text-slate-500">{isAr ? 'إجمالي النشطين' : 'Total Active Staff'}</div>
+        <div
+          className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs"
+          title={isAr ? 'إجمالي الموظفين والعمالة النشطين' : 'Total active employees and workers'}
+        >
+          <div className="text-[11px] font-bold text-slate-500">{isAr ? 'النشطون' : 'Active Staff'}</div>
           <div className="font-mono text-2xl font-black text-slate-900 mt-0.5">{kpis.total}</div>
         </div>
-        <div className="bg-emerald-50/60 rounded-2xl border border-emerald-200 p-3 shadow-2xs">
+        <div
+          className="bg-emerald-50/60 rounded-2xl border border-emerald-200 p-3 shadow-2xs"
+          title={isAr ? 'موظفون لديهم حساب دخول للنظام' : 'Staff with system login accounts'}
+        >
           <div className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
             <UserCheck className="w-3.5 h-3.5" />
             <span>{isAr ? 'مستخدمو النظام' : 'System Users'}</span>
           </div>
           <div className="font-mono text-2xl font-black text-emerald-900 mt-0.5">{kpis.systemUsers}</div>
         </div>
-        <div className="bg-amber-50/60 rounded-2xl border border-amber-200 p-3 shadow-2xs">
+        <div
+          className="bg-amber-50/60 rounded-2xl border border-amber-200 p-3 shadow-2xs"
+          title={isAr ? 'عمالة غير مستخدمة للنظام (بدون حساب دخول)' : 'Non-system workers without login accounts'}
+        >
           <div className="text-[11px] font-bold text-amber-800 flex items-center gap-1">
             <HardHat className="w-3.5 h-3.5" />
-            <span>{isAr ? 'عمالة غير مستخدمة للنظام' : 'Non-System Workers'}</span>
+            <span>{isAr ? 'بدون حساب' : 'No Account'}</span>
           </div>
           <div className="font-mono text-2xl font-black text-amber-900 mt-0.5">{kpis.nonSystemWorkers}</div>
         </div>
-        <div className="bg-slate-50 rounded-2xl border border-slate-200 p-3 shadow-2xs">
-          <div className="text-[11px] font-bold text-slate-600">{isAr ? 'بدون قسم محدد' : 'Unassigned Dept'}</div>
+        <div
+          className="bg-slate-50 rounded-2xl border border-slate-200 p-3 shadow-2xs"
+          title={isAr ? 'موظفون بدون قسم محدد' : 'Staff without an assigned department'}
+        >
+          <div className="text-[11px] font-bold text-slate-600">{isAr ? 'بدون قسم' : 'Unassigned'}</div>
           <div className="font-mono text-2xl font-black text-slate-800 mt-0.5">{kpis.unassignedDept}</div>
         </div>
       </div>
@@ -722,6 +735,7 @@ export default function EmployeesDirectoryMaster({
               type="button"
               disabled={isCheckingDocs}
               onClick={handleCheckExpiringDocs}
+              title={isAr ? 'فحص صلاحية المستندات وإرسال تنبيه التجديد' : 'Check renewable document expiries and send renewal alert'}
               className={`px-3 py-1.5 rounded-xl border text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60 ${
                 docExpirySummary.expired.length > 0
                   ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800'
@@ -743,10 +757,11 @@ export default function EmployeesDirectoryMaster({
             <button
               type="button"
               onClick={() => setIsCreatingWizard(true)}
+              title={isAr ? 'إضافة موظف أو عامل جديد' : 'Add new staff member or worker'}
               className="px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>{isAr ? 'إضافة موظف / عامل' : 'Add Staff / Worker'}</span>
+              <span>{isAr ? 'إضافة موظف' : 'Add Staff'}</span>
             </button>
           )}
         </div>
@@ -759,7 +774,8 @@ export default function EmployeesDirectoryMaster({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث بالاسم، الكود، الهاتف، المسمى...' : 'Search name, code, phone, title...'}
+                placeholder={isAr ? 'بحث...' : 'Search...'}
+                title={isAr ? 'بحث بالاسم، الكود، الهاتف أو المسمى الوظيفي' : 'Search by name, code, phone, or job title'}
                 className="w-full ps-9 pe-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl outline-none focus:border-teal-500"
               />
             </div>
@@ -767,6 +783,7 @@ export default function EmployeesDirectoryMaster({
             <select
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
+              title={isAr ? 'تصفية حسب القسم' : 'Filter by department'}
               className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
             >
               <option value="all">{isAr ? 'كل الأقسام' : 'All Departments'}</option>
@@ -781,19 +798,21 @@ export default function EmployeesDirectoryMaster({
             <select
               value={accessFilter}
               onChange={(e) => setAccessFilter(e.target.value)}
+              title={isAr ? 'تصفية حسب صلاحية الدخول للنظام' : 'Filter by system login access'}
               className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
             >
-              <option value="all">{isAr ? 'الكل (مستخدمين + عمالة)' : 'All Personnel'}</option>
-              <option value="system">{isAr ? 'مستخدمو النظام فقط' : 'System Users Only'}</option>
-              <option value="worker">{isAr ? 'العمالة فقط (بدون حساب)' : 'Non-System Workers Only'}</option>
+              <option value="all">{isAr ? 'الكل' : 'All Staff'}</option>
+              <option value="system">{isAr ? 'مستخدمو النظام' : 'System Users'}</option>
+              <option value="worker">{isAr ? 'بدون حساب' : 'No Account'}</option>
             </select>
 
             <select
               value={tagFilter}
               onChange={(e) => setTagFilter(e.target.value)}
+              title={isAr ? 'تصفية حسب التصنيف التشغيلي' : 'Filter by operational tag'}
               className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
             >
-              <option value="all">{isAr ? 'كل التصنيفات التشغيلية' : 'All Operational Tags'}</option>
+              <option value="all">{isAr ? 'كل التصنيفات' : 'All Tags'}</option>
               {OPERATIONAL_TAGS.map((t) => (
                 <option key={t.id} value={t.id}>
                   {isAr ? t.labelAr : t.labelEn}
@@ -804,21 +823,23 @@ export default function EmployeesDirectoryMaster({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
+              title={isAr ? 'تصفية حسب حالة التوظيف' : 'Filter by employment status'}
               className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
             >
-              <option value="active">{isAr ? 'النشطين فقط' : 'Active Only'}</option>
-              <option value="inactive">{isAr ? 'الموقوفين' : 'Inactive'}</option>
-              <option value="all">{isAr ? 'الكل' : 'All Statuses'}</option>
+              <option value="active">{isAr ? 'نشط' : 'Active'}</option>
+              <option value="inactive">{isAr ? 'موقوف' : 'Inactive'}</option>
+              <option value="all">{isAr ? 'الكل' : 'All'}</option>
             </select>
 
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
+              title={isAr ? 'تصفية حسب الفئة (EMP + WOR)' : 'Filter by collar type (EMP + WOR)'}
               className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
             >
-              <option value="all">{isAr ? 'كل التصنيفات (EMP + WOR)' : 'All Collar Types (EMP + WOR)'}</option>
-              <option value="basic">{isAr ? 'ياقة زرقاء — عمال (WOR)' : 'Blue Collar (WOR)'}</option>
-              <option value="pro">{isAr ? 'ياقة بيضاء — موظفين (EMP)' : 'White Collar (EMP)'}</option>
+              <option value="all">{isAr ? 'كل الفئات' : 'All Categories'}</option>
+              <option value="basic">{isAr ? 'عمال (WOR)' : 'Workers (WOR)'}</option>
+              <option value="pro">{isAr ? 'موظفون (EMP)' : 'Staff (EMP)'}</option>
             </select>
           </div>
         )}
@@ -830,19 +851,23 @@ export default function EmployeesDirectoryMaster({
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-black">
               <th className="py-3 px-4 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-              <th className="py-3 px-3 text-start">{isAr ? 'القسم والمسمى' : 'Department & Title'}</th>
+              <th className="py-3 px-3 text-start" title={isAr ? 'القسم والمسمى الوظيفي' : 'Department and job title'}>{isAr ? 'القسم / المسمى' : 'Dept / Title'}</th>
               <th className="py-3 px-3 text-start">{isAr ? 'المدير المباشر' : 'Direct Manager'}</th>
-              <th className="py-3 px-3 text-start">{isAr ? 'تاريخ الالتحاق والمدة' : 'Join Date & Tenure'}</th>
-              <th className="py-3 px-3 text-start">{isAr ? 'التعاقد والوردية' : 'Contract & Shift'}</th>
-              <th className="py-3 px-3 text-center">{isAr ? 'الحالة والتنبيهات' : 'Status & Alerts'}</th>
+              <th className="py-3 px-3 text-start" title={isAr ? 'تاريخ الالتحاق ومدة الخدمة' : 'Join date and tenure'}>{isAr ? 'الالتحاق / المدة' : 'Join / Tenure'}</th>
+              <th className="py-3 px-3 text-start" title={isAr ? 'نوع التعاقد والوردية' : 'Contract type and shift'}>{isAr ? 'التعاقد / الوردية' : 'Contract / Shift'}</th>
+              <th className="py-3 px-3 text-center" title={isAr ? 'حالة التوظيف وتنبيهات المستندات' : 'Employment status and document expiry alerts'}>{isAr ? 'الحالة' : 'Status'}</th>
               <th className="py-3 px-4 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredEmployees.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-10 text-center text-slate-400 font-bold">
-                  {isAr ? 'لا توجد سجلات مطابقة لمعايير البحث.' : 'No matching personnel records.'}
+                <td
+                  colSpan={7}
+                  className="py-10 text-center text-slate-400 font-bold"
+                  title={isAr ? 'لا توجد سجلات مطابقة لمعايير البحث' : 'No matching personnel records'}
+                >
+                  {isAr ? 'لا توجد سجلات' : 'No Records'}
                 </td>
               </tr>
             ) : (
@@ -874,17 +899,15 @@ export default function EmployeesDirectoryMaster({
                       <div className="font-black text-slate-900 text-[13px]">
                         {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
                       </div>
-                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap" dir="ltr">
                         {(() => {
                           const cat = getEmployeeCategoryMeta(empHr.employeeCategory);
                           const displayCode = formatEmployeeCodeWithCollar(emp.employeeCode || emp.id, empHr.employeeCategory);
                           return (
-                            <span
-                              dir="ltr"
-                              className={`inline-flex items-center px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-extrabold ${cat.codeClass}`}
-                            >
-                              {displayCode}
-                            </span>
+                            <CopyableCode
+                              code={displayCode}
+                              className={`px-1.5 py-0.5 rounded-md border ${cat.codeClass}`}
+                            />
                           );
                         })()}
                       </div>
@@ -908,7 +931,7 @@ export default function EmployeesDirectoryMaster({
                         </div>
                       ) : (
                         <span className="text-[10px] font-bold text-slate-400">
-                          {emp.departmentNameAr || (isAr ? '— بدون قسم —' : '— Unassigned —')}
+                          {emp.departmentNameAr || (isAr ? 'بدون قسم' : 'Unassigned')}
                         </span>
                       )}
                       {empHr.jobTitle && <div className="text-[11px] text-slate-600 font-semibold mt-0.5">{empHr.jobTitle}</div>}
@@ -1062,11 +1085,11 @@ export default function EmployeesDirectoryMaster({
             className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden text-xs"
           >
             <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2 font-black text-sm">
+              <div className="flex items-center gap-2 font-black text-sm" title={isAr ? 'تعيين كلمة مرور للدخول بالبريد الإلكتروني' : 'Provision email and password login'}>
                 <KeyRound className="w-4 h-4 text-amber-300" />
-                <span>{isAr ? 'تعيين كلمة مرور الدخول' : 'Provision Email/Password Login'}</span>
+                <span>{isAr ? 'كلمة مرور الدخول' : 'Login Password'}</span>
               </div>
-              <button type="button" onClick={() => setAuthModalEmp(null)} className="text-slate-300 hover:text-white cursor-pointer">
+              <button type="button" onClick={() => setAuthModalEmp(null)} className="text-slate-300 hover:text-white cursor-pointer" title={isAr ? 'إغلاق' : 'Close'} aria-label={isAr ? 'إغلاق' : 'Close'}>
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1075,8 +1098,8 @@ export default function EmployeesDirectoryMaster({
                 {authModalEmp.nameAr || authModalEmp.name}
               </div>
               <div>
-                <label className="block font-bold text-slate-600 mb-1">
-                  {isAr ? 'اختر البريد المرتبط:' : 'Select Linked Email:'}
+                <label className="block font-bold text-slate-600 mb-1" title={isAr ? 'اختر البريد الإلكتروني المرتبط بالحساب' : 'Select the linked login email'}>
+                  {isAr ? 'البريد المرتبط' : 'Linked Email'}
                 </label>
                 <select
                   value={authProvisionForm.email}
@@ -1093,14 +1116,15 @@ export default function EmployeesDirectoryMaster({
                 </select>
               </div>
               <div>
-                <label className="block font-bold text-slate-600 mb-1">
-                  {isAr ? 'كلمة المرور (6 أحرف فأكثر):' : 'Password (min 6 characters):'}
+                <label className="block font-bold text-slate-600 mb-1" title={isAr ? 'كلمة المرور (6 أحرف فأكثر)' : 'Password (minimum 6 characters)'}>
+                  {isAr ? 'كلمة المرور' : 'Password'}
                 </label>
                 <input
                   type="password"
                   dir="ltr"
                   required
                   minLength={6}
+                  title={isAr ? '6 أحرف فأكثر' : 'Minimum 6 characters'}
                   value={authProvisionForm.password}
                   onChange={(e) => setAuthProvisionForm((p) => ({ ...p, password: e.target.value }))}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
@@ -1120,7 +1144,7 @@ export default function EmployeesDirectoryMaster({
                 disabled={isProvisioningAuth}
                 className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black cursor-pointer disabled:opacity-50"
               >
-                {isProvisioningAuth ? (isAr ? 'جاري التفعيل...' : 'Saving...') : (isAr ? 'تفعيل كلمة المرور' : 'Save Password')}
+                {isProvisioningAuth ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ كلمة المرور' : 'Save Password')}
               </button>
             </div>
           </form>

@@ -24,6 +24,7 @@ import {
   ArrowUpDown
 } from 'lucide-react';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import { useNotification } from '../context/NotificationContext';
 
 const DEFAULT_FG_CATEGORIES = [
@@ -217,30 +218,39 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
 
       {/* KPI Ribbon */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs"
+          title={isAr ? 'إجمالي خطوط وتصنيفات المنتج التام' : 'Total finished goods categories'}
+        >
           <div className="text-xs text-slate-500 font-bold mb-1">
-            {isAr ? 'إجمالي خطوط وتصنيفات التام' : 'Total FG Categories'}
+            {isAr ? 'التصنيفات' : 'Categories'}
           </div>
           <div className="text-2xl font-black text-slate-900 font-mono">
             {categories.length}
           </div>
         </div>
 
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs"
+          title={isAr ? 'إجمالي المنتجات التامة المسجلة' : 'Total registered finished products'}
+        >
           <div className="text-xs text-slate-500 font-bold mb-1">
-            {isAr ? 'إجمالي المنتجات التامة المسجلة' : 'Total Finished Products'}
+            {isAr ? 'المنتجات' : 'Products'}
           </div>
           <div className="text-2xl font-black text-emerald-700 font-mono">
             {productsList.length}
           </div>
         </div>
 
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs">
+        <div
+          className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs"
+          title={isAr ? 'حالة الترتيب والفرز في القوائم' : 'Sort sequence status'}
+        >
           <div className="text-xs text-slate-500 font-bold mb-1">
-            {isAr ? 'حالة الترتيب والفرز' : 'Sort Sequence'}
+            {isAr ? 'الفرز' : 'Sort'}
           </div>
           <div className="text-2xl font-black text-indigo-700 font-mono">
-            {isAr ? 'تصاعدي تلقائي' : 'Ascending'}
+            {isAr ? 'تصاعدي' : 'Ascending'}
           </div>
         </div>
       </div>
@@ -259,10 +269,11 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
           {isGeneralAdmin && (
             <button
               onClick={handleOpenAdd}
+              title={isAr ? 'إضافة تصنيف منتج تام جديد' : 'Add new finished goods category'}
               className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
             >
               <Plus className="h-4 w-4" />
-              <span>{isAr ? 'إضافة تصنيف منتج تام' : 'Add FG Category'}</span>
+              <span>{isAr ? 'إضافة تصنيف' : 'Add Category'}</span>
             </button>
           )}
         </div>
@@ -273,7 +284,8 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
               <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
               <input
                 type="text"
-                placeholder={isAr ? 'بحث بكود الخط أو اسم التصنيف...' : 'Search by code or category name...'}
+                placeholder={isAr ? 'بحث بالكود أو الاسم...' : 'Search code or name...'}
+                title={isAr ? 'بحث بكود الخط أو اسم التصنيف' : 'Search by line key or category name'}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -288,19 +300,30 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
         <table className="w-full text-start border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-              <th className="p-3 text-start">{isAr ? 'الترتيب' : 'Sort'}</th>
-              <th className="p-3 text-start">{isAr ? 'كود التصنيف / الخط' : 'Line Key'}</th>
-              <th className="p-3 text-start">{isAr ? 'اسم التصنيف (عربي)' : 'Category Name (Ar)'}</th>
-              <th className="p-3 text-start">{isAr ? 'اسم التصنيف (إنجليزي)' : 'Category Name (En)'}</th>
-              <th className="p-3 text-center">{isAr ? 'المنتجات المرتبطة' : 'Linked Products'}</th>
+              <th className="p-3 text-start" title={isAr ? 'اسم التصنيف وكود الخط' : 'Category name and line key'}>
+                {isAr ? 'التصنيف' : 'Category'}
+              </th>
+              <th className="p-3 text-start" title={isAr ? 'الاسم باللغة الأخرى' : 'Alternate language name'}>
+                {isAr ? 'إنجليزي' : 'Arabic'}
+              </th>
+              <th className="p-3 text-start" title={isAr ? 'ترتيب الظهور' : 'Display sort order'}>
+                {isAr ? 'الترتيب' : 'Sort'}
+              </th>
+              <th className="p-3 text-center" title={isAr ? 'عدد المنتجات التامة المرتبطة' : 'Linked finished products count'}>
+                {isAr ? 'المنتجات' : 'Products'}
+              </th>
               {isGeneralAdmin && <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredCategories.length === 0 ? (
               <tr>
-                <td colSpan={isGeneralAdmin ? 6 : 5} className="p-8 text-center text-slate-400">
-                  {isAr ? 'لا توجد تصنيفات مطابقة للبحث.' : 'No FG categories found.'}
+                <td
+                  colSpan={isGeneralAdmin ? 5 : 4}
+                  className="p-8 text-center text-slate-400"
+                  title={isAr ? 'لا توجد تصنيفات مطابقة للبحث' : 'No matching FG categories found'}
+                >
+                  {isAr ? 'لا توجد تصنيفات' : 'No categories'}
                 </td>
               </tr>
             ) : (
@@ -308,19 +331,19 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
                 const linkedCount = productCountByCat[cat.id] || productCountByCat[cat.key] || 0;
                 return (
                   <tr key={cat.id} className="hover:bg-slate-50/70 transition">
-                    <td className="p-3 font-mono font-bold text-slate-600">
-                      #{cat.sortOrder || 1}
-                    </td>
-                    <td className="p-3 font-mono font-bold text-indigo-700">
-                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800">
-                        {cat.key || cat.id}
-                      </span>
-                    </td>
-                    <td className="p-3 font-bold text-slate-900">
-                      {cat.nameAr}
+                    <td className="p-3">
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <span className="font-bold text-slate-900">
+                          {isAr ? cat.nameAr : (cat.nameEn || cat.nameAr)}
+                        </span>
+                        <CopyableCode code={cat.key || cat.id} />
+                      </div>
                     </td>
                     <td className="p-3 text-slate-600 font-medium">
-                      {cat.nameEn || cat.nameAr}
+                      {isAr ? (cat.nameEn || '—') : (cat.nameAr || '—')}
+                    </td>
+                    <td className="p-3 font-mono font-bold text-slate-600">
+                      #{cat.sortOrder || 1}
                     </td>
                     <td className="p-3 text-center">
                       <span className={`inline-block px-2.5 py-0.5 rounded-full font-mono font-bold text-xs ${
@@ -370,11 +393,15 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="font-extrabold text-sm text-slate-900">
-                {editingCatId ? (isAr ? 'تعديل تصنيف منتج تام' : 'Edit FG Category') : (isAr ? 'إضافة تصنيف منتج تام جديد' : 'Add New FG Category')}
+              <h3
+                className="font-extrabold text-sm text-slate-900"
+                title={editingCatId ? (isAr ? 'تعديل تصنيف منتج تام' : 'Edit finished goods category') : (isAr ? 'إضافة تصنيف منتج تام جديد' : 'Add new finished goods category')}
+              >
+                {editingCatId ? (isAr ? 'تعديل تصنيف' : 'Edit Category') : (isAr ? 'تصنيف جديد' : 'New Category')}
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
+                title={isAr ? 'إغلاق' : 'Close'}
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
               >
                 <X className="h-4 w-4" />
@@ -384,8 +411,11 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
             <form onSubmit={handleSave} className="p-5 space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'كود الفئة / الخط (Key)' : 'Line Key'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'كود الفئة / الخط الفريد (Key)' : 'Unique category / line key'}
+                  >
+                    {isAr ? 'كود الخط' : 'Line Key'}
                   </label>
                   <input
                     type="text"
@@ -399,8 +429,11 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isAr ? 'ترتيب الظهور' : 'Sort Order'}
+                  <label
+                    className="block font-bold text-slate-700 mb-1"
+                    title={isAr ? 'ترتيب الظهور في القوائم' : 'Display sort order'}
+                  >
+                    {isAr ? 'الترتيب' : 'Sort'}
                   </label>
                   <input
                     type="number"
@@ -415,13 +448,13 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'اسم التصنيف (عربي)' : 'Category Name (Ar)'} *
+                  {isAr ? 'الاسم (عربي)' : 'Name (Ar)'} *
                 </label>
                 <input
                   type="text"
                   value={formData.nameAr}
                   onChange={(e) => setFormData({ ...formData, nameAr: e.target.value })}
-                  placeholder={isAr ? 'مثال: خل أبيض اقتصادي وتجاري' : 'e.g. White Vinegar'}
+                  placeholder={isAr ? 'مثال: خل أبيض' : 'e.g. White Vinegar'}
                   required
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium"
                 />
@@ -429,7 +462,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'اسم التصنيف (إنجليزي)' : 'Category Name (En)'}
+                  {isAr ? 'الاسم (إنجليزي)' : 'Name (En)'}
                 </label>
                 <input
                   type="text"
@@ -453,7 +486,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
                   disabled={isSaving}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition shadow-xs disabled:opacity-50"
                 >
-                  {isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ البيانات' : 'Save')}
+                  {isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ' : 'Save')}
                 </button>
               </div>
             </form>

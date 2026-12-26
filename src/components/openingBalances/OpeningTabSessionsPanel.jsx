@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import RowActionMenu from '../RowActionMenu';
+import CopyableCode from '../CopyableCode';
 import {
   collection,
   doc,
@@ -44,6 +45,19 @@ import {
   detectAndMergeCumulativeSessions,
   buildLegacySessionFromLiveRows,
 } from '../../utils/openingBalanceSessionsHelpers';
+
+const SHORT_MODE_LABELS = {
+  cumulative: { ar: 'تراكمي', en: 'Cumulative' },
+  snapshot: { ar: 'استبدال كامل', en: 'Snapshot' },
+};
+
+const SHORT_SESSION_STATUS_LABELS = {
+  draft: { ar: 'مسودة', en: 'Draft' },
+  in_progress: { ar: 'قيد الإدخال', en: 'In Progress' },
+  ready_for_review: { ar: 'للمراجعة', en: 'In Review' },
+  posted_locked: { ar: 'مُرحّل', en: 'Posted' },
+  superseded: { ar: 'مستبدل', en: 'Superseded' },
+};
 
 function formatShortTime(ts, isAr) {
   if (!ts) return '—';
@@ -232,7 +246,7 @@ export default function OpeningTabSessionsPanel({
     } catch (err) {
       console.error('Failed to create session:', err);
       showAlert({
-        title: isAr ? 'تعذر إنشاء الجلسة' : 'Could Not Create Session',
+        title: isAr ? 'فشل الإنشاء' : 'Create Failed',
         message: err?.message || 'Failed to create opening balance session.',
         variant: 'error',
       });
@@ -262,7 +276,7 @@ export default function OpeningTabSessionsPanel({
       // Guard against accidentally submitting a completely empty/unsaved session!
       if (snapSum.completedItems === 0 && overrideStatus === 'ready_for_review') {
         showAlert({
-          title: isAr ? 'لا توجد إدخالات محفوظة بعد' : 'No Saved Non-Zero Entries Found',
+          title: isAr ? 'لا توجد إدخالات' : 'No Entries',
           message: isAr
             ? 'يرجى إدخال القيم داخل النموذج بالأسفل ثم الضغط على زر «حفظ المسودة» أولاً قبل إرسال الجلسة للمراجعة.'
             : 'Please enter values in the form below and click "Save Draft" first before submitting this session for review.',
@@ -331,7 +345,7 @@ export default function OpeningTabSessionsPanel({
       );
     } catch (err) {
       showAlert({
-        title: isAr ? 'تعذر حفظ الجلسة' : 'Session Sync Failed',
+        title: isAr ? 'فشل الحفظ' : 'Sync Failed',
         message: err?.message || 'Failed to sync session snapshot.',
         variant: 'error',
       });
@@ -360,7 +374,7 @@ export default function OpeningTabSessionsPanel({
           return `• ${c.label} (${detail})`;
         });
         showAlert({
-          title: isAr ? 'تعارض بين الجلسات التراكمية' : 'Cumulative Session Conflict Detected',
+          title: isAr ? 'تعارض جلسات' : 'Session Conflict',
           message:
             (isAr
               ? 'تم العثور على قيَم غير صفرية متعارضة لنفس البند في أكثر من جلسة. القيمة (0) تُعامل كفارغة ولا تسبب تعارضاً:\n\n'
@@ -372,11 +386,11 @@ export default function OpeningTabSessionsPanel({
       }
 
       const confirmed = await showConfirm({
-        title: isAr ? 'اعتماد ودمج الجلسة التراكمية' : 'Approve & Merge Cumulative Session',
+        title: isAr ? 'دمج وترحيل' : 'Merge & Post',
         message: isAr
           ? `لا توجد تعارضات! سيتم دمج (${mergeResult.mergedRows.length}) سجل غير صفري من الجلسات النشطة وترحيلها رسمياً إلى الحسابات.`
           : `Zero conflicts found! Merge ${mergeResult.mergedRows.length} non-zero entries across active sessions and post to GL?`,
-        confirmLabel: isAr ? 'دمج وترحيل الآن' : 'Merge & Post',
+        confirmLabel: isAr ? 'دمج وترحيل' : 'Merge & Post',
         cancelLabel: isAr ? 'إلغاء' : 'Cancel',
         variant: 'warning',
       });
@@ -407,7 +421,7 @@ export default function OpeningTabSessionsPanel({
         await batch.commit();
       } catch (err) {
         showAlert({
-          title: isAr ? 'تعذر تحضير الدمج' : 'Merge Preparation Failed',
+          title: isAr ? 'فشل الدمج' : 'Merge Failed',
           message: err?.message || 'Could not write merged rows.',
           variant: 'error',
         });
@@ -459,7 +473,7 @@ export default function OpeningTabSessionsPanel({
         await batch.commit();
       } catch (err) {
         showAlert({
-          title: isAr ? 'تعذر تطبيق اللقطة' : 'Snapshot Apply Failed',
+          title: isAr ? 'فشل التطبيق' : 'Apply Failed',
           message: err?.message || 'Failed to apply session snapshot.',
           variant: 'error',
         });
@@ -519,9 +533,16 @@ export default function OpeningTabSessionsPanel({
     <div className="space-y-4">
       {/* 1. Top Sessions Header + New Session CTA */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <div className="flex items-center gap-2 text-xs font-black text-slate-800">
+        <div
+          className="flex items-center gap-2 text-xs font-black text-slate-800"
+          title={
+            isAr
+              ? 'جلسات الإدخال التاريخية لهذا التبويب'
+              : 'Historical entry sessions for this tab'
+          }
+        >
           <Layers className="w-4 h-4 text-brand-600" />
-          <span>{isAr ? 'جلسات الإدخال لهذا التبويب' : 'Tab Entry Sessions'}</span>
+          <span>{isAr ? 'جلسات التبويب' : 'Entry Sessions'}</span>
           <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 font-mono text-[10px] font-bold text-slate-600 tabular-nums">
             {displaySessions.length}
           </span>
@@ -548,7 +569,7 @@ export default function OpeningTabSessionsPanel({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
             <label className="space-y-1">
               <span className="font-bold text-slate-700">
-                {isAr ? 'اسم / وصف الجلسة' : 'Session Name / Label'}
+                {isAr ? 'اسم الجلسة' : 'Session Name'}
               </span>
               <input
                 type="text"
@@ -558,15 +579,15 @@ export default function OpeningTabSessionsPanel({
                 className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs focus:ring-2 focus:ring-brand-500/30"
               />
             </label>
-            <label className="space-y-1">
+            <label className="space-y-1" title={isAr ? 'ملاحظات اختيارية' : 'Optional notes'}>
               <span className="font-bold text-slate-700">
-                {isAr ? 'ملاحظات (اختياري)' : 'Notes (Optional)'}
+                {isAr ? 'ملاحظات' : 'Notes'}
               </span>
               <input
                 type="text"
                 value={newNotes}
                 onChange={(e) => setNewNotes(e.target.value)}
-                placeholder={isAr ? 'مثال: جرد مخزن أ أو حساب بنك مصر...' : 'e.g. Warehouse A count...'}
+                placeholder={isAr ? 'ملاحظة مختصرة...' : 'Short note...'}
                 className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs focus:ring-2 focus:ring-brand-500/30"
               />
             </label>
@@ -575,23 +596,27 @@ export default function OpeningTabSessionsPanel({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
             {Object.values(SESSION_MERGE_MODES).map((m) => {
               const selected = newMode === m.id;
+              const shortMode = SHORT_MODE_LABELS[m.id] || { ar: m.labelAr, en: m.labelEn };
               return (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => setNewMode(m.id)}
-                  className={`text-start p-3 rounded-xl border transition cursor-pointer ${
+                  title={isAr ? `${m.labelAr} — ${m.descAr}` : `${m.labelEn} — ${m.descEn}`}
+                  className={`text-start px-3.5 py-2.5 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${
                     selected
                       ? 'bg-white border-brand-500 ring-2 ring-brand-500/20'
                       : 'bg-white/70 border-slate-200 hover:border-slate-300'
                   }`}
                 >
-                  <div className="font-black text-slate-900">
-                    {isAr ? m.labelAr : m.labelEn}
-                  </div>
-                  <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                    {isAr ? m.descAr : m.descEn}
-                  </div>
+                  <span className="font-black text-slate-900">
+                    {isAr ? shortMode.ar : shortMode.en}
+                  </span>
+                  <span
+                    className={`w-3.5 h-3.5 rounded-full border-2 shrink-0 ${
+                      selected ? 'border-brand-600 bg-brand-600' : 'border-slate-300 bg-white'
+                    }`}
+                  />
                 </button>
               );
             })}
@@ -612,7 +637,7 @@ export default function OpeningTabSessionsPanel({
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
-              <span>{isAr ? 'بدء الإدخال' : 'Start Session'}</span>
+              <span>{isAr ? 'بدء الجلسة' : 'Start Session'}</span>
             </button>
           </div>
         </div>
@@ -623,18 +648,24 @@ export default function OpeningTabSessionsPanel({
         <div className="rounded-xl border border-brand-300 bg-white overflow-hidden">
           <div className="px-3.5 py-2.5 bg-brand-50 border-b border-brand-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-black text-brand-900">
-                #{activeSession.sessionNumber} — {activeSession.sessionLabel}
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
-                  (SESSION_MERGE_MODES[activeSession.mergeMode] || SESSION_MERGE_MODES.snapshot).badgeCls
-                }`}
-              >
-                {isAr
-                  ? (SESSION_MERGE_MODES[activeSession.mergeMode] || SESSION_MERGE_MODES.snapshot).labelAr
-                  : (SESSION_MERGE_MODES[activeSession.mergeMode] || SESSION_MERGE_MODES.snapshot).labelEn}
-              </span>
+              <div className="flex flex-col leading-tight">
+                <span className="font-black text-brand-900">
+                  #{activeSession.sessionNumber} — {activeSession.sessionLabel}
+                </span>
+                <CopyableCode code={activeSession.id} />
+              </div>
+              {(() => {
+                const editModeMeta = SESSION_MERGE_MODES[activeSession.mergeMode] || SESSION_MERGE_MODES.snapshot;
+                const editShortMode = SHORT_MODE_LABELS[editModeMeta.id] || { ar: editModeMeta.labelAr, en: editModeMeta.labelEn };
+                return (
+                  <span
+                    title={isAr ? `${editModeMeta.labelAr} — ${editModeMeta.descAr}` : `${editModeMeta.labelEn} — ${editModeMeta.descEn}`}
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${editModeMeta.badgeCls}`}
+                  >
+                    {isAr ? editShortMode.ar : editShortMode.en}
+                  </span>
+                );
+              })()}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -642,23 +673,34 @@ export default function OpeningTabSessionsPanel({
                 type="button"
                 disabled={savingSession}
                 onClick={() => handleSyncLiveToSession(activeSession)}
+                title={
+                  isAr
+                    ? 'مزامنة وحفظ القيم المحفوظة بالمسودة داخل هذه الجلسة'
+                    : 'Sync saved draft values into this session snapshot'
+                }
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-brand-300 hover:bg-brand-100 text-brand-800 text-[11px] font-bold cursor-pointer disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>{isAr ? 'حفظ اللقطة بالجلسة' : 'Sync to Session'}</span>
+                <span>{isAr ? 'حفظ اللقطة' : 'Sync Session'}</span>
               </button>
               <button
                 type="button"
                 disabled={savingSession}
                 onClick={() => handleSyncLiveToSession(activeSession, 'ready_for_review')}
+                title={
+                  isAr
+                    ? 'حفظ اللقطة وإرسال الجلسة لمراجعة المدير العام'
+                    : 'Sync snapshot and submit session for review'
+                }
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{isAr ? 'إرسال للمراجعة' : 'Submit Review'}</span>
+                <span>{isAr ? 'للمراجعة' : 'Submit'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActivePanel(null)}
+                title={isAr ? 'إغلاق' : 'Close'}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-bold cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
@@ -667,12 +709,19 @@ export default function OpeningTabSessionsPanel({
             </div>
           </div>
 
-          <div className="px-3.5 py-2 bg-amber-50/70 border-b border-amber-200/80 text-[11px] font-semibold text-amber-900 flex items-center gap-1.5">
+          <div
+            title={
+              isAr
+                ? '1) أدخل القيم بالأسفل واضغط «حفظ المسودة» داخل النموذج — 2) ثم اضغط «حفظ اللقطة» أو «للمراجعة» بالأعلى.'
+                : 'Step 1: Enter values below & click "Save Draft" inside the form — Step 2: Click "Sync Session" or "Submit" above.'
+            }
+            className="px-3.5 py-2 bg-amber-50/70 border-b border-amber-200/80 text-[11px] font-semibold text-amber-900 flex items-center gap-1.5"
+          >
             <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             <span>
               {isAr
-                ? '1) أدخل القيم بالأسفل واضغط «حفظ المسودة» داخل النموذج  ←  2) ثم اضغط «حفظ اللقطة بالجلسة» أو «إرسال للمراجعة» بالأعلى.'
-                : 'Step 1: Enter values below & click "Save Draft" inside the form  →  Step 2: Click "Sync to Session" or "Submit Review" above.'}
+                ? 'احفظ المسودة أولاً ثم اضغط «حفظ اللقطة»'
+                : 'Save Draft first, then click Sync Session'}
             </span>
           </div>
 
@@ -686,20 +735,28 @@ export default function OpeningTabSessionsPanel({
           <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <Eye className="w-4 h-4 text-slate-500" />
-              <span className="font-black text-slate-900">
-                #{activeSession.sessionNumber} — {activeSession.sessionLabel}
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
-                  (SESSION_STATUS_META[activeSession.status] || SESSION_STATUS_META.draft).badgeCls
-                }`}
-              >
-                {isAr
-                  ? (SESSION_STATUS_META[activeSession.status] || SESSION_STATUS_META.draft).labelAr
-                  : (SESSION_STATUS_META[activeSession.status] || SESSION_STATUS_META.draft).labelEn}
-              </span>
+              <div className="flex flex-col leading-tight">
+                <span className="font-black text-slate-900">
+                  #{activeSession.sessionNumber} — {activeSession.sessionLabel}
+                </span>
+                <CopyableCode code={activeSession.id} />
+              </div>
+              {(() => {
+                const viewStatusMeta = SESSION_STATUS_META[activeSession.status] || SESSION_STATUS_META.draft;
+                const viewShortStatus = SHORT_SESSION_STATUS_LABELS[activeSession.status] || SHORT_SESSION_STATUS_LABELS.draft;
+                return (
+                  <span
+                    title={isAr ? viewStatusMeta.labelAr : viewStatusMeta.labelEn}
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${viewStatusMeta.badgeCls}`}
+                  >
+                    {isAr ? viewShortStatus.ar : viewShortStatus.en}
+                  </span>
+                );
+              })()}
               {activeSession.notes && (
-                <span className="text-[11px] text-slate-500">— {activeSession.notes}</span>
+                <span className="text-[11px] text-slate-500 truncate max-w-[220px]" title={activeSession.notes}>
+                  — {activeSession.notes}
+                </span>
               )}
             </div>
 
@@ -711,14 +768,15 @@ export default function OpeningTabSessionsPanel({
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'استكمال الجلسة' : 'Resume'}</span>
+                  <span>{isAr ? 'استكمال' : 'Resume'}</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setActivePanel(null)}
                 className="p-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer"
-                aria-label="Close viewer"
+                aria-label={isAr ? 'إغلاق' : 'Close'}
+                title={isAr ? 'إغلاق' : 'Close'}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -729,25 +787,34 @@ export default function OpeningTabSessionsPanel({
             <table className="w-full text-xs">
               <thead className="bg-slate-50/80 border-b border-slate-200 text-[11px] text-slate-500 sticky top-0">
                 <tr>
-                  <th className="py-2 px-3 text-start">{isAr ? 'البند / الحساب' : 'Item / Account'}</th>
-                  <th className="py-2 px-3 text-end">{isAr ? 'القيمة / الكمية' : 'Value / Qty'}</th>
+                  <th className="py-2 px-3 text-start">{isAr ? 'البند' : 'Item'}</th>
+                  <th className="py-2 px-3 text-end">{isAr ? 'القيمة' : 'Value'}</th>
                   <th className="py-2 px-3 text-start">{isAr ? 'ملاحظات' : 'Notes'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {nonZeroViewRows.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="py-6 text-center text-slate-400">
-                      {isAr
-                        ? 'لا توجد إدخالات غير صفرية محفوظة في لقطة هذه الجلسة بعد.'
-                        : 'No non-zero entries saved in this session snapshot yet.'}
+                    <td
+                      colSpan={3}
+                      className="py-6 text-center text-slate-400"
+                      title={
+                        isAr
+                          ? 'لا توجد إدخالات غير صفرية محفوظة في لقطة هذه الجلسة بعد.'
+                          : 'No non-zero entries saved in this session snapshot yet.'
+                      }
+                    >
+                      {isAr ? 'لا توجد إدخالات محفوظة' : 'No saved entries'}
                     </td>
                   </tr>
                 ) : (
                   nonZeroViewRows.map((r, i) => (
                     <tr key={r.id || i}>
-                      <td className="py-1.5 px-3 font-semibold text-slate-800">
-                        {resolveRecordDisplayLabel(tabId, r, isAr)}
+                      <td className="py-1.5 px-3">
+                        <div className="font-semibold text-slate-800">
+                          {resolveRecordDisplayLabel(tabId, r, isAr)}
+                        </div>
+                        {r.id && <CopyableCode code={r.id} />}
                       </td>
                       <td className="py-1.5 px-3 text-end font-mono font-bold text-slate-900 tabular-nums">
                         {getRecordNumericValue(tabId, r).toLocaleString(undefined, {
@@ -776,23 +843,31 @@ export default function OpeningTabSessionsPanel({
                 <th className="py-2 px-3 text-start">{isAr ? 'الوضع' : 'Mode'}</th>
                 <th className="py-2 px-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
                 <th className="py-2 px-3 text-end">{isAr ? 'الإدخالات' : 'Entries'}</th>
-                <th className="py-2 px-3 text-start">{isAr ? 'آخر تحديث' : 'Last Updated'}</th>
-                <th className="py-2 px-3 text-end">{isAr ? 'الإجراءات' : 'Actions'}</th>
+                <th className="py-2 px-3 text-start">{isAr ? 'آخر تحديث' : 'Updated'}</th>
+                <th className="py-2 px-3 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {displaySessions.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
-                    {isAr
-                      ? 'لا توجد جلسات بعد — اضغط «جلسة جديدة» لبدء إدخال الأرصدة الافتتاحية.'
-                      : 'No sessions yet — click "New Session" to start entering opening balances.'}
+                  <td
+                    colSpan={7}
+                    className="py-8 text-center text-slate-400 text-xs"
+                    title={
+                      isAr
+                        ? 'اضغط «جلسة جديدة» لبدء إدخال الأرصدة الافتتاحية.'
+                        : 'Click "New Session" to start entering opening balances.'
+                    }
+                  >
+                    {isAr ? 'لا توجد جلسات بعد' : 'No sessions yet'}
                   </td>
                 </tr>
               ) : (
                 displaySessions.map((ses) => {
                   const modeMeta = SESSION_MERGE_MODES[ses.mergeMode] || SESSION_MERGE_MODES.snapshot;
+                  const shortMode = SHORT_MODE_LABELS[modeMeta.id] || { ar: modeMeta.labelAr, en: modeMeta.labelEn };
                   const statusMeta = SESSION_STATUS_META[ses.status] || SESSION_STATUS_META.draft;
+                  const shortStatus = SHORT_SESSION_STATUS_LABELS[ses.status] || SHORT_SESSION_STATUS_LABELS.draft;
                   const editable = isSessionEditable(ses);
                   const sum = ses.summary || summarizeSessionSnapshot(tabId, ses.rows || []);
                   const isSelected = activePanel?.sessionId === ses.id;
@@ -809,21 +884,37 @@ export default function OpeningTabSessionsPanel({
                         {ses.sessionNumber}
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="font-bold text-slate-900">{ses.sessionLabel}</div>
-                        {ses.notes && (
-                          <div className="text-[11px] text-slate-500 truncate max-w-[240px]">{ses.notes}</div>
-                        )}
+                        <div className="font-bold text-slate-900" title={ses.notes || ses.sessionLabel}>
+                          {ses.sessionLabel}
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <CopyableCode code={ses.id} />
+                          {ses.notes && (
+                            <span
+                              className="text-[10px] text-slate-400 truncate max-w-[180px]"
+                              title={ses.notes}
+                            >
+                              {ses.notes}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold ${modeMeta.badgeCls}`}>
-                          {isAr ? modeMeta.labelAr : modeMeta.labelEn}
+                        <span
+                          title={isAr ? `${modeMeta.labelAr} — ${modeMeta.descAr}` : `${modeMeta.labelEn} — ${modeMeta.descEn}`}
+                          className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold ${modeMeta.badgeCls}`}
+                        >
+                          {isAr ? shortMode.ar : shortMode.en}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${statusMeta.badgeCls}`}>
+                        <span
+                          title={isAr ? statusMeta.labelAr : statusMeta.labelEn}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${statusMeta.badgeCls}`}
+                        >
                           {ses.status === 'posted_locked' && <CheckCircle2 className="w-3 h-3" />}
                           {ses.status === 'in_progress' && <AlertTriangle className="w-3 h-3" />}
-                          {isAr ? statusMeta.labelAr : statusMeta.labelEn}
+                          {isAr ? shortStatus.ar : shortStatus.en}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-end font-mono font-bold text-slate-700 tabular-nums whitespace-nowrap">
@@ -850,13 +941,13 @@ export default function OpeningTabSessionsPanel({
                             items={[
                               {
                                 key: 'view',
-                                label: isAr ? 'عرض الجلسة' : 'View Session',
+                                label: isAr ? 'عرض' : 'View',
                                 icon: Eye,
                                 onClick: () => setActivePanel({ mode: 'view', sessionId: ses.id }),
                               },
                               {
                                 key: 'resume',
-                                label: isAr ? 'استكمال وتعديل' : 'Resume Session',
+                                label: isAr ? 'استكمال' : 'Resume',
                                 icon: Play,
                                 tone: 'info',
                                 hidden: !editable,
@@ -864,7 +955,7 @@ export default function OpeningTabSessionsPanel({
                               },
                               {
                                 key: 'unlock',
-                                label: isAr ? 'فتح للتعديل' : 'Unlock Session',
+                                label: isAr ? 'فتح للتعديل' : 'Unlock',
                                 icon: Unlock,
                                 tone: 'purple',
                                 dividerBefore: true,

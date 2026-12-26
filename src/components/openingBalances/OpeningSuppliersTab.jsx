@@ -12,6 +12,7 @@ import {
 import { db } from '../../firebase';
 import { Plus, Trash2, Download, Upload, Save, Search, Truck } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
 import {
@@ -368,7 +369,7 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
   if (loading) {
     return (
       <div className="py-10 flex items-center justify-center">
-        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري تحميل الموردين...' : 'Loading suppliers...'} />
+        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
       </div>
     );
   }
@@ -378,28 +379,40 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
       {/* KPI Summary Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 py-2.5 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-          <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
+          <span
+            className="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-help"
+            title={isAr ? 'عدد فواتير الموردين المفتوحة' : 'Count of open pre-ERP supplier bills'}
+          >
             <Truck className="w-4 h-4 text-brand-600" />
-            <span>{isAr ? 'فواتير مفتوحة:' : 'Open Bills:'}</span>
+            <span>{isAr ? 'فواتير مفتوحة:' : 'Bills:'}</span>
             <span className="font-mono font-black text-slate-900 tabular-nums">{summary.billCount}</span>
           </span>
           <span className="text-slate-300">|</span>
-          <span className="font-semibold text-slate-600">
-            {SUPPLIERS_RAW_AP_CODE} (CR){' '}
+          <span
+            className="font-semibold text-slate-600 cursor-help"
+            title={isAr ? `موردو خامات (دائن) — GL ${SUPPLIERS_RAW_AP_CODE}` : `Raw material suppliers AP credit — GL ${SUPPLIERS_RAW_AP_CODE}`}
+          >
+            GL {SUPPLIERS_RAW_AP_CODE} (CR){' '}
             <span className="font-mono font-black text-rose-700 tabular-nums">
               {summary.totalRawAp.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </span>
           <span className="text-slate-300">|</span>
-          <span className="font-semibold text-slate-600">
-            {SUPPLIERS_SERVICE_AP_CODE} (CR){' '}
+          <span
+            className="font-semibold text-slate-600 cursor-help"
+            title={isAr ? `موردو خدمات (دائن) — GL ${SUPPLIERS_SERVICE_AP_CODE}` : `Service suppliers AP credit — GL ${SUPPLIERS_SERVICE_AP_CODE}`}
+          >
+            GL {SUPPLIERS_SERVICE_AP_CODE} (CR){' '}
             <span className="font-mono font-black text-rose-700 tabular-nums">
               {summary.totalServiceAp.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </span>
           <span className="text-slate-300">|</span>
-          <span className="font-semibold text-slate-600">
-            {SUPPLIER_ADVANCES_CODE} (DR){' '}
+          <span
+            className="font-semibold text-slate-600 cursor-help"
+            title={isAr ? `دفعات مقدمة للموردين (مدين) — GL ${SUPPLIER_ADVANCES_CODE}` : `Supplier advances debit — GL ${SUPPLIER_ADVANCES_CODE}`}
+          >
+            GL {SUPPLIER_ADVANCES_CODE} (DR){' '}
             <span className="font-mono font-black text-emerald-700 tabular-nums">
               {summary.totalSupplierAdvances.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
@@ -416,7 +429,12 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث بالمورد أو رقم الفاتورة...' : 'Search supplier or bill #...'}
+              placeholder={isAr ? 'بحث بالمورد/الرقم...' : 'Search supplier/bill...'}
+              title={
+                isAr
+                  ? 'بحث باسم المورد أو الكود أو رقم الفاتورة أو المرجع أو الملاحظات'
+                  : 'Search by supplier name, code, bill number, reference, or notes'
+              }
               className="ps-8 pe-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600"
             />
           </div>
@@ -424,7 +442,7 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold">
             {[
               { id: 'all', labelAr: 'الكل', labelEn: 'All' },
-              { id: 'supplier_bill', labelAr: 'فواتير موردين', labelEn: 'Bills' },
+              { id: 'supplier_bill', labelAr: 'فواتير', labelEn: 'Bills' },
               { id: 'supplier_advance', labelAr: 'دفعات مقدمة', labelEn: 'Advances' },
             ].map((opt) => (
               <button
@@ -447,14 +465,16 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
               <button
                 type="button"
                 onClick={() => addRow('supplier_bill')}
+                title={isAr ? 'إضافة فاتورة مورد مفتوحة قبل بدء النظام' : 'Add an open pre-ERP supplier bill'}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-brand-300 bg-brand-50 hover:bg-brand-100 text-brand-800 text-[11px] font-bold transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{isAr ? 'فاتورة مورد' : 'Open Bill'}</span>
+                <span>{isAr ? 'فاتورة' : 'Bill'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => addRow('supplier_advance')}
+                title={isAr ? 'إضافة دفعة مقدمة لمورد' : 'Add a supplier advance payment'}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -466,10 +486,11 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
           <button
             type="button"
             onClick={handleExport}
+            title={isAr ? 'تصدير قالب Excel لبيانات الموردين الافتتاحية' : 'Export Excel template for opening suppliers'}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>{isAr ? 'قالب Excel' : 'Excel Template'}</span>
+            <span>{isAr ? 'قالب Excel' : 'Template'}</span>
           </button>
 
           {!isLocked && (
@@ -478,6 +499,7 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
+                title={isAr ? 'استيراد بيانات الموردين من ملف Excel (.xlsx)' : 'Import opening suppliers from Excel (.xlsx)'}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -488,6 +510,7 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
                 type="button"
                 disabled={saving || !dirty}
                 onClick={handleSaveDraft}
+                title={isAr ? 'حفظ جميع التعديلات كمسودة' : 'Save all changes as draft'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
@@ -503,35 +526,130 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
         <table className="w-full text-xs">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px]">
             <tr>
+              <th
+                className="py-2 px-2.5 text-start min-w-[200px]"
+                title={isAr ? 'اسم المورد وكوده ورقم الفاتورة أو المرجع' : 'Supplier name, partner code, and bill/reference code'}
+              >
+                {isAr ? 'المورد' : 'Supplier'}
+              </th>
               <th className="py-2 px-2.5 text-start">{isAr ? 'النوع' : 'Type'}</th>
-              <th className="py-2 px-2.5 text-start min-w-[180px]">{isAr ? 'المورد' : 'Supplier'}</th>
-              <th className="py-2 px-2.5 text-start">{isAr ? 'حساب GL' : 'GL'}</th>
-              <th className="py-2 px-2.5 text-start">{isAr ? 'رقم الفاتورة / المرجع' : 'Bill / Ref'}</th>
-              <th className="py-2 px-2.5 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
-              <th className="py-2 px-2.5 text-start">{isAr ? 'الاستحقاق' : 'Due Date'}</th>
-              <th className="py-2 px-2.5 text-end">{isAr ? 'الإجمالي' : 'Orig. Total'}</th>
-              <th className="py-2 px-2.5 text-end">{isAr ? 'مدفوع سابقاً' : 'Paid Before'}</th>
-              <th className="py-2 px-2.5 text-end">{isAr ? 'المتبقي / المبلغ' : 'Open / Amount'}</th>
+              <th
+                className="py-2 px-2.5 text-start"
+                title={isAr ? 'حساب الأستاذ العام (2020101 خامات، 2020102 خدمات، 1020407 مقدم)' : 'GL account (2020101 Raw AP, 2020102 Service AP, 1020407 Advances)'}
+              >
+                {isAr ? 'حساب GL' : 'GL'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-start"
+                title={isAr ? 'رقم فاتورة المورد أو مرجع الدفعة المقدمة' : 'Supplier bill number or advance reference'}
+              >
+                {isAr ? 'المستند' : 'Bill / Ref'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-start"
+                title={isAr ? 'تاريخ الفاتورة أو تاريخ سداد الدفعة المقدمة' : 'Bill date or advance payment date'}
+              >
+                {isAr ? 'التاريخ' : 'Date'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-start"
+                title={isAr ? 'تاريخ استحقاق الفاتورة' : 'Bill due date'}
+              >
+                {isAr ? 'الاستحقاق' : 'Due Date'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-end"
+                title={isAr ? 'إجمالي الفاتورة الأصلي' : 'Original bill total'}
+              >
+                {isAr ? 'الإجمالي' : 'Total'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-end"
+                title={isAr ? 'المبلغ المدفوع قبل تاريخ القطع' : 'Amount paid before cutover date'}
+              >
+                {isAr ? 'المدفوع' : 'Paid'}
+              </th>
+              <th
+                className="py-2 px-2.5 text-end"
+                title={isAr ? 'المبلغ المتبقي المفتوح أو قيمة الدفعة المقدمة' : 'Remaining open amount or advance amount'}
+              >
+                {isAr ? 'المتبقي' : 'Open'}
+              </th>
               <th className="py-2 px-2.5 text-start min-w-[130px]">{isAr ? 'ملاحظات' : 'Notes'}</th>
-              <th className="py-2 px-2 text-center w-16">{isAr ? 'إجراء' : 'Act'}</th>
+              <th className="py-2 px-2 text-center w-16">{isAr ? 'إجراء' : 'Actions'}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredRows.length === 0 ? (
               <tr>
-                <td colSpan={11} className="py-8 text-center text-slate-400 text-xs">
-                  {isAr
-                    ? 'لا توجد فواتير موردين مفتوحة أو دفعات مقدمة مسجلة بعد.'
-                    : 'No open supplier bills or advances added yet.'}
+                <td
+                  colSpan={11}
+                  className="py-8 text-center text-slate-400 text-xs"
+                  title={
+                    isAr
+                      ? 'أضف فاتورة مورد مفتوحة أو دفعة مقدمة أو استورد من Excel'
+                      : 'Add an open supplier bill, advance, or import from Excel'
+                  }
+                >
+                  {isAr ? 'لا توجد سجلات' : 'No entries yet'}
                 </td>
               </tr>
             ) : (
               filteredRows.map(({ row, idx }) => {
                 const isAdv = row.recordKind === 'supplier_advance';
+                const selectedSupplier = supplierMap[row.supplierId];
+                const supplierDisplayName =
+                  row.supplierName ||
+                  selectedSupplier?.nameAr ||
+                  selectedSupplier?.name ||
+                  selectedSupplier?.nameEn ||
+                  '';
+                const supplierCode = selectedSupplier?.code || row.supplierCode || row.supplierId || '';
+                const docCode = isAdv ? row.referenceNo : row.billNumber;
                 return (
                   <tr key={row.id || idx} className="hover:bg-slate-50/70">
+                    <td className="py-2 px-2.5 min-w-[200px]">
+                      {isLocked ? (
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {supplierDisplayName || '—'}
+                        </div>
+                      ) : (
+                        <select
+                          value={row.supplierId || ''}
+                          onChange={(e) => updateRow(idx, { supplierId: e.target.value })}
+                          className={`w-full px-2 py-1 rounded border border-slate-300 text-xs bg-white ${
+                            row.supplierId ? 'font-bold text-slate-900' : 'text-slate-400'
+                          }`}
+                        >
+                          <option value="">{isAr ? 'اختر المورد' : 'Select Supplier'}</option>
+                          {suppliers.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.code ? `${s.code} - ` : ''}{s.nameAr || s.name || s.nameEn || s.id}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {(supplierCode || docCode) && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
+                          {supplierCode && (
+                            <CopyableCode code={supplierCode} prefix={isAr ? 'كود:' : 'ID:'} />
+                          )}
+                          {docCode && (
+                            <CopyableCode
+                              code={docCode}
+                              prefix={isAdv ? (isAr ? 'مرجع:' : 'Ref:') : (isAr ? 'فاتورة:' : 'Bill:')}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-2 px-2.5 whitespace-nowrap">
                       <span
+                        title={
+                          isAdv
+                            ? isAr ? `دفعة مقدمة لمورد — GL ${SUPPLIER_ADVANCES_CODE}` : `Supplier advance — GL ${SUPPLIER_ADVANCES_CODE}`
+                            : isAr ? `فاتورة مورد — GL ${row.payableGlCode || SUPPLIERS_RAW_AP_CODE}` : `Supplier bill — GL ${row.payableGlCode || SUPPLIERS_RAW_AP_CODE}`
+                        }
                         className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           isAdv
                             ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -542,23 +660,11 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
                       </span>
                     </td>
                     <td className="py-2 px-2.5">
-                      <select
-                        disabled={isLocked}
-                        value={row.supplierId || ''}
-                        onChange={(e) => updateRow(idx, { supplierId: e.target.value })}
-                        className="w-full px-2 py-1 rounded border border-slate-300 text-xs bg-white disabled:bg-slate-50"
-                      >
-                        <option value="">{isAr ? '— اختر المورد —' : '— Select Supplier —'}</option>
-                        {suppliers.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.code ? `${s.code} - ` : ''}{s.nameAr || s.name || s.nameEn || s.id}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-2 px-2.5">
                       {isAdv ? (
-                        <span className="font-mono text-[11px] font-bold text-emerald-700">
+                        <span
+                          className="font-mono text-[11px] font-bold text-emerald-700 cursor-help"
+                          title={isAr ? 'دفعات مقدمة للموردين (مدين)' : 'Supplier Advances (DR)'}
+                        >
                           {SUPPLIER_ADVANCES_CODE}
                         </span>
                       ) : (
@@ -566,6 +672,11 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
                           disabled={isLocked}
                           value={row.payableGlCode || SUPPLIERS_RAW_AP_CODE}
                           onChange={(e) => updateRow(idx, { payableGlCode: e.target.value })}
+                          title={
+                            isAr
+                              ? '2020101: موردو خامات | 2020102: موردو خدمات'
+                              : '2020101: Raw Material AP | 2020102: Service AP'
+                          }
                           className="px-1.5 py-1 rounded border border-slate-300 text-[11px] font-mono bg-white"
                         >
                           <option value={SUPPLIERS_RAW_AP_CODE}>2020101</option>

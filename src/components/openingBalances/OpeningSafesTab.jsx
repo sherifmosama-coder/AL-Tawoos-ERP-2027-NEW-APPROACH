@@ -11,6 +11,7 @@ import {
 import { db } from '../../firebase';
 import { Download, Upload, Save, Coins } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
 import {
@@ -291,16 +292,22 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
     <div className="space-y-3">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-slate-600 font-medium">
-          {isAr
-            ? 'أدخل عدد الأوراق لكل فئة نقدية بكل خزنة (GL 1020101). يُحظر الحفظ بصفر رقمي ثابت — الحقول الفارغة تعني 0.'
-            : 'Enter note counts per denomination for each safe (GL 1020101). Empty inputs equal 0.'}
-        </p>
+        <div
+          className="text-xs text-slate-700 font-bold"
+          title={
+            isAr
+              ? 'أدخل عدد الأوراق لكل فئة نقدية بكل خزنة (GL 1020101). يُحظر الحفظ بصفر رقمي ثابت — الحقول الفارغة تعني 0.'
+              : 'Enter note counts per denomination for each safe (GL 1020101). Empty inputs equal 0.'
+          }
+        >
+          {isAr ? 'فئات الخزائن' : 'Safe Denominations'}
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleExportTemplate}
+            title={isAr ? 'تحميل قالب Excel للخزائن' : 'Download safes Excel template'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
@@ -319,6 +326,7 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
+                title={isAr ? 'استيراد أرصدة وفئات الخزائن من Excel' : 'Import safe denominations from Excel'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -329,6 +337,7 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
                 type="button"
                 disabled={saving}
                 onClick={handleSaveDraft}
+                title={isAr ? 'حفظ مسودة أرصدة وفئات الخزائن' : 'Save safes opening draft'}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
               >
                 {saving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="w-3.5 h-3.5" />}
@@ -344,16 +353,22 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
 
       {/* Safes Denomination Table */}
       {safes.length === 0 ? (
-        <div className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl">
+        <div
+          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
+          title={isAr ? 'لا توجد خزائن مضافة في البيانات الأساسية.' : 'No cash safes configured yet.'}
+        >
           <Coins className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr ? 'لا توجد خزائن مضافة في البيانات الأساسية.' : 'No cash safes configured yet.'}
+          {isAr ? 'لا توجد خزائن' : 'No Safes'}
         </div>
       ) : (
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-[11px] border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="py-2.5 px-3 text-start font-black sticky start-0 bg-slate-50 z-10 min-w-[160px]">
+                <th
+                  className="py-2.5 px-3 text-start font-black sticky start-0 bg-slate-50 z-10 min-w-[160px]"
+                  title={isAr ? 'اسم وكود الخزنة (GL 1020101)' : 'Safe name and code (GL 1020101)'}
+                >
                   {isAr ? 'الخزنة' : 'Safe'}
                 </th>
                 {EGP_SAFE_DENOMS.map((d) => (
@@ -386,7 +401,7 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
                       <div className="font-black text-slate-900 truncate max-w-[165px]">
                         {isAr ? safe.nameAr || safe.nameEn || safe.id : safe.nameEn || safe.nameAr || safe.id}
                       </div>
-                      <div className="text-[10px] font-mono text-slate-400">{safe.id}</div>
+                      <CopyableCode code={safe.id} className="mt-0.5" />
                     </td>
 
                     {EGP_SAFE_DENOMS.map((d) => {

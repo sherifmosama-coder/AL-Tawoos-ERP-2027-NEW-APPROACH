@@ -11,6 +11,7 @@ import {
 import { db } from '../../firebase';
 import { Download, Upload, Save, Landmark } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
 import {
@@ -28,10 +29,38 @@ import {
 } from '../../utils/openingBalancesExcel';
 
 const NATURE_GROUPS = [
-  { key: 'bank', gl: '1020103', labelAr: 'الحسابات الجارية والتوفير', labelEn: 'Current & Saving Accounts' },
-  { key: 'investment_fund', gl: '1020104', labelAr: 'صناديق الاستثمار قصيرة الأجل', labelEn: 'Investment Funds' },
-  { key: 'overdraft', gl: '2020401', labelAr: 'تسهيلات جاري مدين (التزام)', labelEn: 'Bank Overdrafts (Liability)' },
-  { key: 'loan', gl: '2020402 / 20301', labelAr: 'القروض البنكية (قصير ≤12ش / طويل >12ش)', labelEn: 'Bank Loans (ST ≤12m / LT >12m)' },
+  {
+    key: 'bank',
+    gl: '1020103',
+    labelAr: 'حسابات بنكية',
+    labelEn: 'Bank Accounts',
+    hintAr: 'الحسابات الجارية والتوفير (GL 1020103)',
+    hintEn: 'Current & Saving Accounts (GL 1020103)',
+  },
+  {
+    key: 'investment_fund',
+    gl: '1020104',
+    labelAr: 'صناديق استثمار',
+    labelEn: 'Investment Funds',
+    hintAr: 'صناديق الاستثمار قصيرة الأجل (GL 1020104)',
+    hintEn: 'Short-Term Investment Funds (GL 1020104)',
+  },
+  {
+    key: 'overdraft',
+    gl: '2020401',
+    labelAr: 'جاري مدين',
+    labelEn: 'Overdrafts',
+    hintAr: 'تسهيلات جاري مدين (التزام) (GL 2020401)',
+    hintEn: 'Bank Overdrafts (Liability) (GL 2020401)',
+  },
+  {
+    key: 'loan',
+    gl: '2020402 / 20301',
+    labelAr: 'قروض بنكية',
+    labelEn: 'Bank Loans',
+    hintAr: 'القروض البنكية (قصير ≤12ش: 2020402 / طويل >12ش: 20301)',
+    hintEn: 'Bank Loans (ST ≤12m: 2020402 / LT >12m: 20301)',
+  },
 ];
 
 /**
@@ -281,14 +310,14 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-500">
-          <span>
-            DR (1020103/4):{' '}
+          <span title={isAr ? 'إجمالي الأرصدة المدينة (GL 1020103/4)' : 'Total Debit balances (GL 1020103/4)'}>
+            {isAr ? 'مدين:' : 'DR:'}{' '}
             <span className="font-mono font-black text-emerald-700">
               {summary.totalDebitEgp.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </span>
-          <span>
-            CR (2020401/2 & 20301):{' '}
+          <span title={isAr ? 'إجمالي الأرصدة الدائنة (GL 2020401/2 & 20301)' : 'Total Credit balances (GL 2020401/2 & 20301)'}>
+            {isAr ? 'دائن:' : 'CR:'}{' '}
             <span className="font-mono font-black text-rose-700">
               {summary.totalCreditEgp.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
@@ -299,6 +328,7 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
           <button
             type="button"
             onClick={handleExportTemplate}
+            title={isAr ? 'تحميل قالب Excel للبنوك' : 'Download banks Excel template'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
@@ -311,6 +341,7 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
+                title={isAr ? 'استيراد أرصدة البنوك والتسهيلات من Excel' : 'Import bank opening balances from Excel'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -321,6 +352,7 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
                 type="button"
                 disabled={saving}
                 onClick={handleSaveDraft}
+                title={isAr ? 'حفظ مسودة أرصدة البنوك والتسهيلات' : 'Save banks opening draft'}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
               >
                 {saving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="w-3.5 h-3.5" />}
@@ -335,9 +367,12 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
       </div>
 
       {banks.length === 0 ? (
-        <div className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl">
+        <div
+          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
+          title={isAr ? 'لا توجد حسابات بنكية مسجلة.' : 'No corporate bank accounts configured yet.'}
+        >
           <Landmark className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr ? 'لا توجد حسابات بنكية مسجلة.' : 'No corporate bank accounts configured yet.'}
+          {isAr ? 'لا توجد حسابات' : 'No Accounts'}
         </div>
       ) : (
         NATURE_GROUPS.map((grp) => {
@@ -347,7 +382,10 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
           return (
             <div key={grp.key} className="border border-slate-200 rounded-xl overflow-hidden">
               <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-slate-800">
+                <span
+                  className="text-xs font-black text-slate-800"
+                  title={isAr ? grp.hintAr : grp.hintEn}
+                >
                   {isAr ? grp.labelAr : grp.labelEn}
                 </span>
                 <span className="font-mono text-[10px] font-bold text-slate-500">
@@ -359,33 +397,60 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
                 <table className="w-full text-[11px] border-collapse">
                   <thead className="bg-white border-b border-slate-100 text-slate-500">
                     <tr>
-                      <th className="py-2 px-3 text-start font-black min-w-[200px]">
-                        {isAr ? 'الحساب / البنك' : 'Account / Bank'}
+                      <th
+                        className="py-2 px-3 text-start font-black min-w-[200px]"
+                        title={isAr ? 'الحساب البنكي / الصندوق / التسهيل' : 'Bank Account / Fund / Facility'}
+                      >
+                        {isAr ? 'الحساب' : 'Account'}
                       </th>
-                      <th className="py-2 px-2 text-center font-black w-20">FX</th>
+                      <th
+                        className="py-2 px-2 text-center font-black w-20"
+                        title={isAr ? 'سعر الصرف مقابل الجنيه المصري' : 'Exchange rate to EGP'}
+                      >
+                        {isAr ? 'الصرف' : 'FX'}
+                      </th>
                       {grp.key === 'investment_fund' ? (
                         <>
-                          <th className="py-2 px-2 text-center font-black min-w-[110px]">
-                            {isAr ? 'عدد الوثائق' : 'Held Units'}
+                          <th
+                            className="py-2 px-2 text-center font-black min-w-[110px]"
+                            title={isAr ? 'عدد الوثائق المملوكة' : 'Held Units'}
+                          >
+                            {isAr ? 'الوثائق' : 'Units'}
                           </th>
-                          <th className="py-2 px-2 text-center font-black min-w-[110px]">
-                            {isAr ? 'سعر الوثيقة NAV' : 'Cutover NAV'}
+                          <th
+                            className="py-2 px-2 text-center font-black min-w-[110px]"
+                            title={isAr ? 'سعر الوثيقة عند القطع (NAV)' : 'Cutover NAV per unit'}
+                          >
+                            {isAr ? 'سعر الوثيقة' : 'NAV'}
                           </th>
                         </>
                       ) : grp.key === 'loan' ? (
                         <>
-                          <th className="py-2 px-2 text-center font-black min-w-[120px]">
-                            {isAr ? 'قصير ≤12ش (2020402)' : 'ST ≤12m (2020402)'}
+                          <th
+                            className="py-2 px-2 text-center font-black min-w-[120px]"
+                            title={isAr ? 'قصير الأجل ≤12 شهر (GL 2020402)' : 'Short-term ≤12 months (GL 2020402)'}
+                          >
+                            {isAr ? 'قصير الأجل' : 'Short-Term'}
                           </th>
-                          <th className="py-2 px-2 text-center font-black min-w-[120px]">
-                            {isAr ? 'طويل >12ش (20301)' : 'LT >12m (20301)'}
+                          <th
+                            className="py-2 px-2 text-center font-black min-w-[120px]"
+                            title={isAr ? 'طويل الأجل >12 شهر (GL 20301)' : 'Long-term >12 months (GL 20301)'}
+                          >
+                            {isAr ? 'طويل الأجل' : 'Long-Term'}
                           </th>
                         </>
                       ) : (
-                        <th className="py-2 px-2 text-center font-black min-w-[140px]">
+                        <th
+                          className="py-2 px-2 text-center font-black min-w-[140px]"
+                          title={
+                            grp.key === 'overdraft'
+                              ? (isAr ? 'الرصيد المسحوب (التزام)' : 'Drawn Overdraft (Liability)')
+                              : (isAr ? 'الرصيد الافتتاحي بعملة الحساب' : 'Opening balance in account currency')
+                          }
+                        >
                           {grp.key === 'overdraft'
-                            ? isAr ? 'المسحوب (التزام)' : 'Drawn Overdraft'
-                            : isAr ? 'الرصيد بعملة الحساب' : 'Opening Balance'}
+                            ? isAr ? 'المسحوب' : 'Drawn'
+                            : isAr ? 'الرصيد' : 'Balance'}
                         </th>
                       )}
                       <th className="py-2 px-3 text-end font-black min-w-[120px]">
@@ -411,9 +476,11 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
                             <div className="font-black text-slate-900">
                               {b.bankNameAr || b.accountLabel || b.bankNameEn || b.id}
                             </div>
-                            <div className="text-[10px] font-mono text-slate-400">
-                              {b.currency || 'EGP'} • {b.id}
-                            </div>
+                            <CopyableCode
+                              code={b.id}
+                              prefix={`${b.currency || 'EGP'} •`}
+                              className="mt-0.5"
+                            />
                           </td>
 
                           <td className="py-1.5 px-2 text-center">

@@ -76,7 +76,8 @@ import {
 } from 'lucide-react';
 import FilterToggleButton from './FilterToggleButton';
 import VatNumberInput from './VatNumberInput';
-import VatNumberDisplay from './VatNumberDisplay';
+import { formatVatNumber } from './VatNumberDisplay';
+import CopyableCode from './CopyableCode';
 import ClientProfileModal from './ClientProfileModal';
 import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster';
 import { RowCommentButton } from './comments';
@@ -178,14 +179,13 @@ const resizeClientLogo = (file, maxDimension = 160) => {
 const SETTLEMENT_MODES = [
   { id: 'cod', labelAr: 'نقدي', labelEn: 'Cash' },
   { id: 'credit', labelAr: 'آجل', labelEn: 'Credit' },
-  { id: 'rolling_credit', labelAr: 'فاتورة دايرة', labelEn: 'Rolling invoice' }
+  { id: 'rolling_credit', labelAr: 'فاتورة دايرة', labelEn: 'Rolling Invoice' }
 ];
 
 // Default Column Widths for Client Directory Table (px)
 const DEFAULT_COL_WIDTHS = {
   checkbox: 44,
-  code: 110,
-  name: 240,
+  name: 280,
   segment: 130,
   pricing: 135,
   settlement: 110,
@@ -2482,8 +2482,8 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       });
       const unassigned = {
         id: 'unassigned',
-        titleAr: 'غير مصنف بقطاع',
-        titleEn: 'Unassigned Segment',
+        titleAr: 'بدون قطاع',
+        titleEn: 'No Segment',
         color: '#64748b',
         icon: HelpCircle,
         clients: []
@@ -2516,8 +2516,8 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       });
       const unassigned = {
         id: 'unassigned',
-        titleAr: 'غير محدد باستراتيجية',
-        titleEn: 'Unassigned Strategy',
+        titleAr: 'بدون تسعير',
+        titleEn: 'No Strategy',
         color: '#64748b',
         icon: HelpCircle,
         clients: []
@@ -2539,8 +2539,8 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
     if (groupBy === 'settlementMode') {
       const modesConfig = [
-        { id: 'cod', titleAr: 'سداد نقدي / فوري', titleEn: 'Cash / COD', color: '#059669', icon: Coins },
-        { id: 'credit', titleAr: 'سداد آجل (ائتمان)', titleEn: 'Credit Terms', color: '#d97706', icon: Calendar },
+        { id: 'cod', titleAr: 'نقدي', titleEn: 'Cash', color: '#059669', icon: Coins },
+        { id: 'credit', titleAr: 'آجل', titleEn: 'Credit', color: '#d97706', icon: Calendar },
         { id: 'rolling_credit', titleAr: 'فاتورة دايرة', titleEn: 'Rolling Invoice', color: '#2563eb', icon: RefreshCw },
       ];
       const groupsMap = {};
@@ -2549,8 +2549,8 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       });
       const unassigned = {
         id: 'unassigned',
-        titleAr: 'غير محدد طريقة السداد',
-        titleEn: 'Unassigned Settlement',
+        titleAr: 'بدون سداد',
+        titleEn: 'No Settlement',
         color: '#64748b',
         icon: HelpCircle,
         clients: []
@@ -2573,16 +2573,20 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
     if (groupBy === 'activityStatus') {
       const activeGroup = {
         id: 'active',
-        titleAr: 'عملاء نشطون (مسجل لهم تسليم فعلي)',
-        titleEn: 'Active Clients (Delivery Recorded)',
+        titleAr: 'نشط',
+        titleEn: 'Active',
+        tooltipAr: 'عملاء نشطون مسجل لهم تسليم فعلي',
+        tooltipEn: 'Active clients with recorded deliveries',
         color: '#059669',
         icon: CheckCircle2,
         clients: []
       };
       const inactiveGroup = {
         id: 'inactive',
-        titleAr: 'لا يوجد نشاط تسليم مسجل',
-        titleEn: 'No Delivery Records Yet',
+        titleAr: 'غير نشط',
+        titleEn: 'Inactive',
+        tooltipAr: 'لا يوجد نشاط تسليم مسجل حتى الآن',
+        tooltipEn: 'No delivery records yet',
         color: '#64748b',
         icon: Clock,
         clients: []
@@ -2790,17 +2794,17 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
             <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 shadow-2xs">
               <Layers className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               <span className="text-[11px] font-bold text-slate-500 shrink-0 hidden md:inline">
-                {isAr ? 'تجميع حسب:' : 'Group By:'}
+                {isAr ? 'تجميع:' : 'Group:'}
               </span>
               <select
                 value={groupBy}
                 onChange={(e) => setGroupBy(e.target.value)}
                 className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer"
               >
-                <option value="segment">{isAr ? 'القطاع (افتراضي)' : 'Segment (Default)'}</option>
-                <option value="pricingStrategy">{isAr ? 'استراتيجية التسعير' : 'Pricing Strategy'}</option>
-                <option value="settlementMode">{isAr ? 'طريقة السداد' : 'Settlement Mode'}</option>
-                <option value="activityStatus">{isAr ? 'حالة النشاط' : 'Activity Status'}</option>
+                <option value="segment">{isAr ? 'القطاع' : 'Segment'}</option>
+                <option value="pricingStrategy">{isAr ? 'التسعير' : 'Pricing'}</option>
+                <option value="settlementMode">{isAr ? 'السداد' : 'Settlement'}</option>
+                <option value="activityStatus">{isAr ? 'النشاط' : 'Activity'}</option>
                 <option value="none">{isAr ? 'بدون تجميع' : 'No Grouping'}</option>
               </select>
               {groupBy !== 'none' && (
@@ -2817,9 +2821,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
               )}
             </div>
 
-            <span className="text-xs font-bold text-slate-500 hidden sm:inline">
-              {isAr ? 'عرض' : 'Showing'} <strong className="text-blue-600">{filteredClients.length}</strong>{' '}
-              {isAr ? 'من أصل' : 'of'} <strong className="text-slate-800">{clients.length}</strong>
+            <span
+              className="text-xs font-bold text-slate-500 hidden sm:inline"
+              title={isAr ? `عرض ${filteredClients.length} من أصل ${clients.length} عميل` : `Showing ${filteredClients.length} of ${clients.length} clients`}
+            >
+              <strong className="text-blue-600">{filteredClients.length}</strong> / <strong className="text-slate-800">{clients.length}</strong>
             </span>
           </div>
 
@@ -2827,9 +2833,12 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             {canBulkImport && (
               <div className="flex items-center gap-1">
-                <label className="flex items-center gap-2 px-3.5 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-200 transition cursor-pointer border border-slate-200">
+                <label
+                  className="flex items-center gap-2 px-3.5 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-200 transition cursor-pointer border border-slate-200"
+                  title={isAr ? 'استيراد العملاء والفروع من ملف CSV' : 'Import clients and branches from CSV'}
+                >
                   <UploadCloud className="w-4 h-4 text-slate-500" />
-                  <span>{isAr ? 'استيراد عملاء (CSV)' : 'Import CSV'}</span>
+                  <span>{isAr ? 'استيراد CSV' : 'Import CSV'}</span>
                   <input type="file" accept=".csv" onChange={handleParseCsvFile} className="hidden" />
                 </label>
 
@@ -2851,7 +2860,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
               title={isAr ? 'تصدير نسخة احتياطية شاملة لجميع العملاء وفروعهم (23 عمود)' : 'Export full re-importable CSV backup (23 columns)'}
             >
               <Download className="w-4 h-4 text-slate-500" />
-              <span>{isAr ? 'تصدير نسخة احتياطية' : 'Export Backup'}</span>
+              <span>{isAr ? 'تصدير CSV' : 'Export Backup'}</span>
             </button>
 
             {canCreate && (
@@ -2860,7 +2869,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 className="flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold shadow-md transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>{isAr ? 'إضافة عميل جديد' : 'New Client'}</span>
+                <span>{isAr ? 'عميل جديد' : 'New Client'}</span>
               </button>
             )}
           </div>
@@ -2898,7 +2907,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 onChange={(e) => setSelectedSegmentFilter(e.target.value)}
                 className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
               >
-                <option value="all">{isAr ? 'جميع القطاعات' : 'All Segments'}</option>
+                <option value="all">{isAr ? 'الكل' : 'All'}</option>
                 {segments.map((seg) => (
                   <option key={seg.id} value={seg.id}>
                     {seg.nameAr}
@@ -2915,7 +2924,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 onChange={(e) => setSelectedStrategyFilter(e.target.value)}
                 className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
               >
-                <option value="all">{isAr ? 'جميع استراتيجيات التسعير' : 'All Pricing'}</option>
+                <option value="all">{isAr ? 'الكل' : 'All'}</option>
                 {pricingStrategies.map((st) => (
                   <option key={st.id} value={st.id}>
                     {isAr ? (st.nameAr || st.labelAr) : (st.nameEn || st.labelEn)}
@@ -2926,13 +2935,13 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
             {/* 3. Settlement Mode Filter */}
             <div className="flex items-center gap-1">
-              <span className="text-slate-500 font-semibold">{isAr ? 'طريقة السداد:' : 'Settlement:'}</span>
+              <span className="text-slate-500 font-semibold">{isAr ? 'السداد:' : 'Settlement:'}</span>
               <select
                 value={selectedSettlementFilter}
                 onChange={(e) => setSelectedSettlementFilter(e.target.value)}
                 className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
               >
-                <option value="all">{isAr ? 'جميع طرق السداد' : 'All Settlement Modes'}</option>
+                <option value="all">{isAr ? 'الكل' : 'All'}</option>
                 {SETTLEMENT_MODES.map((sm) => (
                   <option key={sm.id} value={sm.id}>
                     {isAr ? sm.labelAr : sm.labelEn}
@@ -2949,7 +2958,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 onChange={(e) => setSelectedRegionFilter(e.target.value)}
                 className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
               >
-                <option value="all">{isAr ? 'جميع المناطق' : 'All Regions'}</option>
+                <option value="all">{isAr ? 'الكل' : 'All'}</option>
                 {availableRegions.map((reg) => (
                   <option key={reg} value={reg}>
                     {reg}
@@ -2965,7 +2974,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 className="ms-auto text-rose-600 hover:text-rose-800 text-xs font-bold hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>{isAr ? 'إعادة ضبط كل الفلاتر' : 'Reset All Filters'}</span>
+                <span>{isAr ? 'إعادة ضبط' : 'Reset Filters'}</span>
               </button>
             )}
             </div>
@@ -2993,7 +3002,6 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
             <table className="w-full text-start border-collapse table-fixed">
               <colgroup>
                 <col style={{ width: columnWidths.checkbox }} />
-                <col style={{ width: columnWidths.code }} />
                 <col style={{ width: columnWidths.name }} />
                 <col style={{ width: columnWidths.segment }} />
                 <col style={{ width: columnWidths.pricing }} />
@@ -3018,20 +3026,12 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                     />
                   </th>
 
-                  {/* Code */}
-                  <th className="sticky top-0 z-20 bg-slate-50 py-3 px-3 text-start relative group select-none">
-                    <span>{isAr ? 'كود العميل' : 'Code'}</span>
-                    <div
-                      onMouseDown={(e) => handleResizeStart(e, 'code')}
-                      onDoubleClick={() => handleResetColumnWidth('code')}
-                      className="absolute top-0 bottom-0 end-0 w-2.5 cursor-col-resize hover:bg-blue-400 group-hover:bg-slate-300 transition-colors z-30"
-                      title={isAr ? 'اسحب لتغيير العرض (انقر مرتين لإعادة الضبط)' : 'Drag to resize (double-click to reset)'}
-                    />
-                  </th>
-
-                  {/* Client Name */}
-                  <th className="sticky top-0 z-20 bg-slate-50 py-3 px-3 text-start relative group select-none">
-                    <span>{isAr ? 'العميل والشهرة' : 'Client Name'}</span>
+                  {/* Client Name (First-Column Hierarchy: Name bold on top, CopyableCode below) */}
+                  <th
+                    className="sticky top-0 z-20 bg-slate-50 py-3 px-3 text-start relative group select-none"
+                    title={isAr ? 'العميل والشهرة — الكود والبطاقة الضريبية أسفل الاسم' : 'Client name with code & tax ID below'}
+                  >
+                    <span>{isAr ? 'العميل' : 'Client'}</span>
                     <div
                       onMouseDown={(e) => handleResizeStart(e, 'name')}
                       onDoubleClick={() => handleResetColumnWidth('name')}
@@ -3052,8 +3052,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   </th>
 
                   {/* Pricing Strategy */}
-                  <th className="sticky top-0 z-20 bg-slate-50 py-3 px-3 text-start relative group select-none">
-                    <span>{isAr ? 'استراتيجية التسعير' : 'Pricing Strategy'}</span>
+                  <th
+                    className="sticky top-0 z-20 bg-slate-50 py-3 px-3 text-start relative group select-none"
+                    title={isAr ? 'استراتيجية التسعير المعتمدة' : 'Pricing Strategy'}
+                  >
+                    <span>{isAr ? 'التسعير' : 'Pricing'}</span>
                     <div
                       onMouseDown={(e) => handleResizeStart(e, 'pricing')}
                       onDoubleClick={() => handleResetColumnWidth('pricing')}
@@ -3063,8 +3066,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   </th>
 
                   {/* Settlement Strategy */}
-                  <th className="sticky top-0 z-20 bg-slate-50 py-3 px-3 text-start relative group select-none">
-                    <span>{isAr ? 'طريقة السداد' : 'Settlement Strategy'}</span>
+                  <th
+                    className="sticky top-0 z-20 bg-slate-50 py-3 px-3 text-start relative group select-none"
+                    title={isAr ? 'طريقة السداد المعتمدة' : 'Settlement Strategy'}
+                  >
+                    <span>{isAr ? 'السداد' : 'Settlement'}</span>
                     <div
                       onMouseDown={(e) => handleResizeStart(e, 'settlement')}
                       onDoubleClick={() => handleResetColumnWidth('settlement')}
@@ -3085,8 +3091,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   </th>
 
                   {/* Latest Activity */}
-                  <th className="sticky top-0 z-20 bg-slate-50 py-3 px-3 text-start relative group select-none">
-                    <span>{isAr ? 'آخر تسليم فعلي' : 'Latest Delivery'}</span>
+                  <th
+                    className="sticky top-0 z-20 bg-slate-50 py-3 px-3 text-start relative group select-none"
+                    title={isAr ? 'تاريخ آخر تسليم فعلي مسجل' : 'Latest recorded delivery date'}
+                  >
+                    <span>{isAr ? 'آخر تسليم' : 'Last Delivery'}</span>
                     <div
                       onMouseDown={(e) => handleResizeStart(e, 'latestActivity')}
                       onDoubleClick={() => handleResetColumnWidth('latestActivity')}
@@ -3097,7 +3106,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
                   {/* Actions */}
                   <th className="sticky top-0 z-20 bg-slate-50 py-3 px-3 text-center relative group select-none">
-                    <span>{isAr ? 'الإجراءات' : 'Actions'}</span>
+                    <span>{isAr ? 'إجراءات' : 'Actions'}</span>
                   </th>
                 </tr>
               </thead>
@@ -3116,11 +3125,12 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                     <React.Fragment key={`group-block-${group.id}`}>
                       {groupBy !== 'none' && (
                         <tr className="bg-slate-100/95 border-y border-slate-200 sticky top-[41px] z-10 backdrop-blur-xs select-none">
-                          <td colSpan={9} className="py-2.5 px-3">
+                          <td colSpan={8} className="py-2.5 px-3">
                             <div className="flex items-center justify-between gap-3 flex-wrap">
                               <div
                                 className="flex items-center gap-2 cursor-pointer"
                                 onClick={() => toggleGroupCollapse(group.id)}
+                                title={isAr ? (group.tooltipAr || group.titleAr) : (group.tooltipEn || group.titleEn)}
                               >
                                 <button
                                   type="button"
@@ -3158,6 +3168,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                 <label
                                   className="flex items-center gap-1.5 cursor-pointer text-slate-500 hover:text-slate-800 text-[11px] font-semibold"
                                   onClick={(e) => e.stopPropagation()}
+                                  title={isAr ? 'تحديد جميع عملاء هذه المجموعة' : 'Select all clients in this group'}
                                 >
                                   <input
                                     type="checkbox"
@@ -3168,7 +3179,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                     onChange={() => handleToggleSelectGroup(group.clients)}
                                     className="rounded text-blue-600 focus:ring-0 focus:ring-offset-0 border-slate-300 cursor-pointer w-3.5 h-3.5"
                                   />
-                                  <span>{isAr ? 'تحديد عملاء المجموعة' : 'Select group'}</span>
+                                  <span>{isAr ? 'تحديد المجموعة' : 'Select Group'}</span>
                                 </label>
                               </div>
                             </div>
@@ -3198,12 +3209,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                           />
                         </td>
 
-                        {/* Client Code */}
-                        <td className="py-3 px-3 font-mono font-bold text-xs text-blue-700 break-all">
-                          {client.id}
-                        </td>
-
-                        {/* Name & Legal */}
+                        {/* First-Column Hierarchy: Client Name bold on top, CopyableCode subtle below */}
                         <td className="py-3 px-3 break-words whitespace-normal leading-snug">
                           <div className="flex items-center gap-2.5">
                             <div className="w-8 h-8 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
@@ -3222,16 +3228,24 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                 {client.tradeNameAr || client.name}
                               </span>
                               {client.tradeNameEn && (
-                                <span className="text-xs text-slate-400 font-semibold break-words whitespace-normal" dir="ltr">
+                                <span className="text-[11px] text-slate-400 font-semibold break-words whitespace-normal" dir="ltr">
                                   {client.tradeNameEn}
                                 </span>
                               )}
-                              {canViewTaxCard && client.taxCardNumber && (
-                                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-                                  <span className="text-[10px] font-bold text-slate-400">{isAr ? 'ضريبي:' : 'VAT:'}</span>
-                                  <VatNumberDisplay value={client.taxCardNumber} className="text-xs font-mono font-bold" />
-                                </div>
-                              )}
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <CopyableCode code={client.id} />
+                                {canViewTaxCard && client.taxCardNumber && (
+                                  <CopyableCode
+                                    code={client.taxCardNumber}
+                                    label={
+                                      <bdi dir="ltr" style={{ unicodeBidi: 'isolate', direction: 'ltr' }}>
+                                        {formatVatNumber(client.taxCardNumber)}
+                                      </bdi>
+                                    }
+                                    prefix={isAr ? 'ضريبي:' : 'VAT:'}
+                                  />
+                                )}
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -3339,8 +3353,8 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                               <span>{new Date(client.latestActivityOn).toLocaleDateString(isAr ? 'ar-EG' : 'en-US')}</span>
                             </div>
                           ) : (
-                            <span className="text-xs text-slate-400 italic">
-                              {isAr ? 'لا يوجد' : 'No records'}
+                            <span className="text-xs text-slate-400 italic" title={isAr ? 'لا يوجد نشاط تسليم مسجل' : 'No delivery records yet'}>
+                              {isAr ? 'لا يوجد' : 'None'}
                             </span>
                           )}
                         </td>
@@ -3387,7 +3401,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                       {/* Expandable Branches Detail Drawer */}
                       {isExpanded && (
                         <tr className="bg-slate-50/90 border-b border-slate-200 animate__animated animate__fadeIn">
-                          <td colSpan={9} className="p-4">
+                          <td colSpan={8} className="p-4">
                             <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-inner space-y-3">
                               {/* Client Operational & Communication Banner */}
                               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -3454,7 +3468,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                   <StickyNote className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                                   <div className="space-y-0.5 flex-1 min-w-0">
                                     <span className="text-xs font-bold text-amber-900 block">
-                                      {isAr ? 'ملاحظات وتوجيهات خاصة بالعميل:' : 'Customer Notes & Instructions:'}
+                                      {isAr ? 'ملاحظات العميل:' : 'Client Notes:'}
                                     </span>
                                     <p className="text-xs text-amber-950 font-medium whitespace-pre-wrap break-words leading-relaxed">
                                       {client.notes}
@@ -3464,13 +3478,17 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                               )}
 
                               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                                <h4 className="text-xs font-black text-slate-800 flex items-center gap-2">
+                                <h4
+                                  className="text-xs font-black text-slate-800 flex items-center gap-2"
+                                  title={
+                                    isAr
+                                      ? 'قائمة الفروع ومواقع التسليم المسجلة — الفرع الرئيسي محدد بالأزرق'
+                                      : 'Registered branches & delivery points — main branch highlighted in blue'
+                                  }
+                                >
                                   <MapPin className="w-4 h-4 text-blue-600" />
-                                  <span>{isAr ? 'قائمة الفروع ومواقع التسليم المسجلة' : 'Registered Branches & Delivery Points'}</span>
+                                  <span>{isAr ? 'الفروع والمواقع' : 'Branches & Locations'}</span>
                                 </h4>
-                                <span className="text-[11px] font-bold text-slate-400">
-                                  {isAr ? 'الفرع الرئيسي محدد باللون الأزرق' : 'Main branch highlighted in blue'}
-                                </span>
                               </div>
 
                               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -3485,11 +3503,14 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                         : 'bg-slate-50 border-slate-200 text-slate-800'
                                     }`}
                                   >
-                                    <div className="flex items-center justify-between font-bold gap-1.5">
-                                      <span className="flex items-center gap-1.5 min-w-0">
-                                        <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                                        <span className={b.isActive === false ? 'line-through' : ''}>{b.nameAr}</span>
-                                      </span>
+                                    <div className="flex items-start justify-between font-bold gap-1.5">
+                                      <div className="flex items-start gap-1.5 min-w-0">
+                                        <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                                        <div className="flex flex-col min-w-0">
+                                          <span className={b.isActive === false ? 'line-through' : ''}>{b.nameAr}</span>
+                                          {b.id && <CopyableCode code={b.id} />}
+                                        </div>
+                                      </div>
                                       <div className="flex items-center gap-1 shrink-0">
                                         {b.isActive === false && (
                                           <span className="text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 rounded-full">
@@ -3543,7 +3564,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                           className="text-blue-600 hover:underline flex items-center gap-1 ms-auto"
                                         >
                                           <Navigation className="w-3 h-3" />
-                                          <span>{isAr ? 'موقع GPS' : 'Map'}</span>
+                                          <span>{isAr ? 'الخريطة' : 'Map'}</span>
                                         </a>
                                       )}
                                     </div>
@@ -3551,7 +3572,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                     {b.useCustomSchedule ? (
                                       <div className="pt-1 border-t border-slate-200/60 text-[10px] text-amber-800 font-bold">
                                         <span>
-                                          {isAr ? 'مواعيد خاصة:' : 'Custom hours:'}{' '}
+                                          {isAr ? 'مواعيد خاصة:' : 'Custom:'}{' '}
                                           {b.workingHoursFrom && b.workingHoursTo
                                             ? `${b.workingHoursFrom} - ${b.workingHoursTo}`
                                             : (b.workingHoursFrom
@@ -3565,8 +3586,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                         )}
                                       </div>
                                     ) : (
-                                      <div className="pt-1 border-t border-slate-200/60 text-[10px] text-slate-400 font-semibold">
-                                        <span>{isAr ? 'مواعيد العمل والعطلات: موحدة مع العميل' : 'Standard client operational schedule'}</span>
+                                      <div
+                                        className="pt-1 border-t border-slate-200/60 text-[10px] text-slate-400 font-semibold"
+                                        title={isAr ? 'مواعيد العمل والعطلات: موحدة مع العميل' : 'Uses standard client working hours & holidays'}
+                                      >
+                                        <span>{isAr ? 'مواعيد موحدة' : 'Standard Hours'}</span>
                                       </div>
                                     )}
                                   </div>
@@ -3627,7 +3651,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-blue-50 text-blue-700 font-bold transition cursor-pointer"
               >
                 <Eye className="w-4 h-4 text-blue-600 shrink-0" />
-                <span>{isAr ? 'عرض التفاصيل بالكامل' : 'Full Detailed View'}</span>
+                <span>{isAr ? 'عرض التفاصيل' : 'View Details'}</span>
               </button>
 
               {/* 2. Edit */}
@@ -3642,7 +3666,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-slate-50 text-slate-700 font-semibold transition cursor-pointer"
                 >
                   <Edit3 className="w-4 h-4 text-slate-500 shrink-0" />
-                  <span>{isAr ? 'تعديل بيانات العميل' : 'Edit Client'}</span>
+                  <span>{isAr ? 'تعديل' : 'Edit'}</span>
                 </button>
               )}
 
@@ -3658,7 +3682,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-rose-50 text-rose-600 font-semibold transition cursor-pointer border-t border-slate-100"
                 >
                   <Trash2 className="w-4 h-4 text-rose-500 shrink-0" />
-                  <span>{isAr ? 'حذف العميل' : 'Delete Client'}</span>
+                  <span>{isAr ? 'حذف' : 'Delete'}</span>
                 </button>
               )}
             </div>
@@ -3674,16 +3698,20 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-2xl border border-slate-700 flex flex-wrap items-center gap-3 animate__animated animate__fadeInUp max-w-[95vw] w-fit">
           <div className="flex items-center gap-2">
             <CheckSquare className="w-4 h-4 text-blue-400 shrink-0" />
-            <span className="text-xs font-bold whitespace-nowrap">
-              {isAr ? `تم تحديد (${selectedClientIds.size}) عميل` : `${selectedClientIds.size} clients selected`}
+            <span
+              className="text-xs font-bold whitespace-nowrap"
+              title={isAr ? `تم تحديد (${selectedClientIds.size}) عميل` : `${selectedClientIds.size} clients selected`}
+            >
+              {isAr ? `محدد: ${selectedClientIds.size}` : `Selected: ${selectedClientIds.size}`}
             </span>
             {selectedClientIds.size < filteredClients.length && (
               <button
                 type="button"
                 onClick={handleSelectAllFiltered}
                 className="text-[11px] text-blue-300 hover:text-white underline cursor-pointer ms-1 font-semibold whitespace-nowrap"
+                title={isAr ? `تحديد الكل المفلتر (${filteredClients.length})` : `Select all filtered (${filteredClients.length})`}
               >
-                {isAr ? `تحديد الكل المفلتر (${filteredClients.length})` : `Select all filtered (${filteredClients.length})`}
+                {isAr ? `تحديد الكل (${filteredClients.length})` : `Select All (${filteredClients.length})`}
               </button>
             )}
           </div>
@@ -3692,7 +3720,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
           {/* Bulk Edit Controls */}
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs text-slate-300 font-semibold whitespace-nowrap">{isAr ? 'تعديل جماعي:' : 'Bulk Edit:'}</span>
+            <span className="text-xs text-slate-300 font-semibold whitespace-nowrap">{isAr ? 'تعديل:' : 'Edit:'}</span>
             <select
               value={bulkEditField}
               onChange={(e) => {
@@ -3702,8 +3730,8 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
               className="px-2.5 py-1.5 bg-slate-800 border border-slate-600 rounded-xl text-xs font-bold text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
             >
               <option value="segmentId">{isAr ? 'القطاع' : 'Segment'}</option>
-              <option value="pricingStrategy">{isAr ? 'استراتيجية التسعير' : 'Pricing Strategy'}</option>
-              <option value="settlementMode">{isAr ? 'طريقة السداد' : 'Settlement Mode'}</option>
+              <option value="pricingStrategy">{isAr ? 'التسعير' : 'Pricing'}</option>
+              <option value="settlementMode">{isAr ? 'السداد' : 'Settlement'}</option>
             </select>
 
             {bulkEditField === 'segmentId' && (
@@ -3712,7 +3740,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 onChange={(e) => setBulkEditValue(e.target.value)}
                 className="px-2.5 py-1.5 bg-slate-800 border border-slate-600 rounded-xl text-xs font-bold text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
               >
-                <option value="">{isAr ? '-- اختر القطاع --' : '-- Select Segment --'}</option>
+                <option value="">{isAr ? '-- القطاع --' : '-- Segment --'}</option>
                 {segments.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.nameAr}
@@ -3727,7 +3755,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 onChange={(e) => setBulkEditValue(e.target.value)}
                 className="px-2.5 py-1.5 bg-slate-800 border border-slate-600 rounded-xl text-xs font-bold text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
               >
-                <option value="">{isAr ? '-- اختر الاستراتيجية --' : '-- Select Strategy --'}</option>
+                <option value="">{isAr ? '-- التسعير --' : '-- Strategy --'}</option>
                 {pricingStrategies.map((st) => (
                   <option key={st.id} value={st.id}>
                     {isAr ? (st.nameAr || st.labelAr) : (st.nameEn || st.labelEn)}
@@ -3742,7 +3770,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 onChange={(e) => setBulkEditValue(e.target.value)}
                 className="px-2.5 py-1.5 bg-slate-800 border border-slate-600 rounded-xl text-xs font-bold text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
               >
-                <option value="">{isAr ? '-- اختر طريقة السداد --' : '-- Select Settlement --'}</option>
+                <option value="">{isAr ? '-- السداد --' : '-- Settlement --'}</option>
                 {SETTLEMENT_MODES.map((sm) => (
                   <option key={sm.id} value={sm.id}>
                     {isAr ? sm.labelAr : sm.labelEn}
@@ -3801,8 +3829,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
               <ShieldAlert className="w-6 h-6" />
             </div>
 
-            <h3 className="text-lg font-black text-slate-800 text-center mb-2">
-              {isAr ? 'تأكيد الحذف الجماعي للعملاء' : 'Confirm Bulk Client Deletion'}
+            <h3
+              className="text-lg font-black text-slate-800 text-center mb-2"
+              title={isAr ? 'تأكيد الحذف الجماعي للعملاء المحددين' : 'Confirm permanent deletion of selected clients'}
+            >
+              {isAr ? 'حذف جماعي' : 'Bulk Delete'}
             </h3>
 
             <p className="text-xs text-slate-600 text-center mb-4 leading-relaxed">
@@ -3836,7 +3867,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 className="px-5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-md cursor-pointer flex items-center gap-1.5"
               >
                 {isDeletingBulk ? <PeacockLoader size="xxs" inline variant="white" /> : <Trash2 className="w-3.5 h-3.5" />}
-                <span>{isAr ? `تأكيد حذف (${selectedClientIds.size}) عميل` : `Confirm Delete (${selectedClientIds.size})`}</span>
+                <span>{isAr ? `حذف (${selectedClientIds.size})` : `Delete (${selectedClientIds.size})`}</span>
               </button>
             </div>
           </div>
@@ -3880,7 +3911,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   >
                     {editingClient ? (isAr ? 'تعديل العميل' : 'Edit Client') : (isAr ? 'عميل جديد' : 'New Client')}
                   </h3>
-                  <span className="text-[11px] font-mono text-slate-300">{formData.id}</span>
+                  <CopyableCode code={formData.id} className="text-slate-300 hover:text-white mt-0.5" />
                 </div>
               </div>
               <button
@@ -3899,9 +3930,10 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
                   activeFormTab === 'profile' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-600 hover:bg-slate-200'
                 }`}
+                title={isAr ? 'البيانات الأساسية والضريبية والتسعير' : 'Basic profile, tax info & pricing strategy'}
               >
                 <User className="w-3.5 h-3.5" />
-                <span>{isAr ? 'البيانات الأساسية والتسعير' : 'Profile & Pricing'}</span>
+                <span>{isAr ? 'البيانات والتسعير' : 'Profile & Pricing'}</span>
               </button>
 
               <button
@@ -3910,10 +3942,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
                   activeFormTab === 'branches' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-600 hover:bg-slate-200'
                 }`}
+                title={isAr ? 'الفروع ومواقع التسليم' : 'Branches & delivery locations'}
               >
                 <MapPin className="w-3.5 h-3.5" />
                 <span>
-                  {isAr ? 'الفروع ومواقع التسليم' : 'Branches & Locations'} ({(formData.branches || []).length})
+                  {isAr ? 'الفروع' : 'Branches'} ({(formData.branches || []).length})
                 </span>
               </button>
 
@@ -3923,10 +3956,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
                   activeFormTab === 'documents' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-600 hover:bg-slate-200'
                 }`}
+                title={isAr ? 'المستندات والعقود المرفقة' : 'Attached documents & contracts'}
               >
                 <Paperclip className="w-3.5 h-3.5" />
                 <span>
-                  {isAr ? 'المستندات والعقود' : 'Documents & Contracts'} ({(formData.attachments || []).length})
+                  {isAr ? 'المستندات' : 'Documents'} ({(formData.attachments || []).length})
                 </span>
               </button>
             </div>
@@ -3982,7 +4016,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                       <div className="flex items-center gap-2">
                         <label className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold cursor-pointer transition flex items-center gap-1.5 shadow-2xs">
                           <UploadCloud className="w-3.5 h-3.5 text-blue-600" />
-                          <span>{formData.logo ? (isAr ? 'تغيير الشعار' : 'Change Logo') : (isAr ? 'رفع شعار العميل' : 'Upload Logo')}</span>
+                          <span>{formData.logo ? (isAr ? 'تغيير الشعار' : 'Change Logo') : (isAr ? 'رفع الشعار' : 'Upload Logo')}</span>
                           <input
                             type="file"
                             accept="image/*"
@@ -3996,8 +4030,9 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                             type="button"
                             onClick={() => setFormData({ ...formData, logo: '' })}
                             className="px-2.5 py-1 text-xs text-rose-600 hover:bg-rose-50 rounded-lg font-bold transition cursor-pointer"
+                            title={isAr ? 'إزالة شعار العميل' : 'Remove client logo'}
                           >
-                            {isAr ? 'إزالة الشعار' : 'Remove Logo'}
+                            {isAr ? 'إزالة' : 'Remove'}
                           </button>
                         )}
                       </div>
@@ -4008,7 +4043,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {isAr ? 'اسم الشهرة التجاري (عربي) *' : 'Trade Name (Ar) *'}
+                        {isAr ? 'الاسم التجاري (عربي) *' : 'Trade Name (Ar) *'}
                       </label>
                       <input
                         type="text"
@@ -4022,7 +4057,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {isAr ? 'اسم الشهرة التجاري (إنجليزي)' : 'Trade Name (En)'}
+                        {isAr ? 'الاسم التجاري (إنجليزي)' : 'Trade Name (En)'}
                       </label>
                       <input
                         type="text"
@@ -4037,8 +4072,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
                   {/* Row 2: Legal Name */}
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {isAr ? 'اسم الممول القانوني (كما في البطاقة الضريبية)' : 'Taxpayer Legal Name'}
+                    <label
+                      className="block text-xs font-bold text-slate-700 mb-1"
+                      title={isAr ? 'اسم الممول القانوني كما في البطاقة الضريبية' : 'Official taxpayer legal name as registered on tax card'}
+                    >
+                      {isAr ? 'الاسم القانوني' : 'Legal Name'}
                     </label>
                     <input
                       type="text"
@@ -4053,7 +4091,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {isAr ? 'قطاع / تصنيف العميل *' : 'Client Market Segment *'}
+                        {isAr ? 'القطاع *' : 'Segment *'}
                       </label>
                       <select
                         required
@@ -4069,7 +4107,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                         }}
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                       >
-                        <option value="">{isAr ? '-- اختر القطاع --' : '-- Select Segment --'}</option>
+                        <option value="">{isAr ? '-- القطاع --' : '-- Segment --'}</option>
                         {segments.map((seg) => (
                           <option key={seg.id} value={seg.id}>
                             {seg.nameAr} ({seg.nameEn || seg.id})
@@ -4108,8 +4146,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {isAr ? 'استراتيجية التسعير المعتمدة *' : 'Pricing Strategy *'}
+                      <label
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                        title={isAr ? 'استراتيجية التسعير المعتمدة للعميل' : 'Approved pricing strategy for this client'}
+                      >
+                        {isAr ? 'التسعير *' : 'Pricing *'}
                       </label>
                       <select
                         required
@@ -4129,8 +4170,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   {/* Row 4: Tax & Legal */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {isAr ? 'البطاقة الضريبية (9 أرقام)' : 'Tax Card ID'}
+                      <label
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                        title={isAr ? 'رقم البطاقة الضريبية (9 أرقام)' : 'Tax Card ID (9 digits)'}
+                      >
+                        {isAr ? 'البطاقة الضريبية' : 'Tax ID'}
                       </label>
                       <VatNumberInput
                         value={formData.taxCardNumber}
@@ -4141,7 +4185,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {isAr ? 'السجل التجاري' : 'Commercial Register'}
+                        {isAr ? 'السجل التجاري' : 'Comm. Reg'}
                       </label>
                       <input
                         type="text"
@@ -4153,8 +4197,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {isAr ? 'مأمورية الضرائب' : 'Tax District'}
+                      <label
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                        title={isAr ? 'مأمورية الضرائب المختصة' : 'Assigned tax district office'}
+                      >
+                        {isAr ? 'المأمورية' : 'Tax District'}
                       </label>
                       <input
                         type="text"
@@ -4169,8 +4216,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   {/* Row 5: Financial Terms & Credit Limit */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-4 bg-blue-50/50 rounded-2xl border border-blue-100">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {isAr ? 'طريقة السداد المعتمدة' : 'Settlement Mode'}
+                      <label
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                        title={isAr ? 'طريقة السداد المعتمدة' : 'Approved settlement mode'}
+                      >
+                        {isAr ? 'السداد' : 'Settlement'}
                       </label>
                       <select
                         value={formData.settlementMode}
@@ -4186,8 +4236,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {isAr ? 'حد الائتمان (بالجنيه EGP)' : 'Credit Limit (EGP)'}
+                      <label
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                        title={isAr ? 'حد الائتمان بالجنيه المصري (0 = مفتوح وغير مقيد)' : 'Credit limit in EGP (0 = Unlimited / No Credit Limit)'}
+                      >
+                        {isAr ? 'حد الائتمان' : 'Credit Limit'}
                       </label>
                       <input
                         type="number"
@@ -4197,10 +4250,13 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                         onChange={(e) => setFormData({ ...formData, creditLimit: e.target.value })}
                         className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
-                      <span className="text-[11px] text-blue-700 font-bold mt-1 block">
+                      <span
+                        className="text-[11px] text-blue-700 font-bold mt-1 block"
+                        title={isAr ? 'قيمة 0 تعني حد ائتماني مفتوح وغير مقيد' : '0 means Unlimited / No Credit Limit'}
+                      >
                         {Number(formData.creditLimit) === 0
-                          ? (isAr ? '💡 0 تعني: حد ائتماني مفتوح وغير مقيد' : '💡 0 means Unlimited / No Credit Limit')
-                          : (isAr ? `الحد الأقصى للمديونية: ${Number(formData.creditLimit).toLocaleString()} ج.م` : `Cap: ${Number(formData.creditLimit).toLocaleString()} EGP`)}
+                          ? (isAr ? '0 = مفتوح' : '0 = Unlimited')
+                          : (isAr ? `الحد: ${Number(formData.creditLimit).toLocaleString()} ج.م` : `Cap: ${Number(formData.creditLimit).toLocaleString()} EGP`)}
                       </span>
                     </div>
                   </div>
@@ -4209,8 +4265,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-200">
                     {/* Multiple Phones */}
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {isAr ? 'أرقام هواتف التواصل (متعدد)' : 'Contact Phone Numbers (Multiple)'}
+                      <label
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                        title={isAr ? 'أرقام هواتف التواصل (متعدد)' : 'Multiple contact phone numbers'}
+                      >
+                        {isAr ? 'الهواتف' : 'Phones'}
                       </label>
                       <div className="flex items-center gap-1.5 mb-2">
                         <input
@@ -4267,8 +4326,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
                     {/* Multiple Emails */}
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {isAr ? 'عناوين البريد الإلكتروني (متعدد)' : 'Email Addresses (Multiple)'}
+                      <label
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                        title={isAr ? 'عناوين البريد الإلكتروني (متعدد)' : 'Multiple email addresses'}
+                      >
+                        {isAr ? 'البريد الإلكتروني' : 'Emails'}
                       </label>
                       <div className="flex items-center gap-1.5 mb-2">
                         <input
@@ -4321,22 +4383,25 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
                   {/* Row 7: Operational Schedule (Weekly Holidays & Working Hours) */}
                   <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div
+                      className="flex items-center justify-between"
+                      title={isAr ? 'المواعيد والعطلات القياسية الموحدة لفروع العميل' : 'Standard operational schedule defaults for client branches'}
+                    >
                       <div className="flex items-center gap-2">
                         <CalendarDays className="w-4 h-4 text-blue-600" />
                         <span className="text-xs font-bold text-slate-800">
-                          {isAr ? 'مواعيد العمل والعطلات الأسبوعية للعميل' : 'Client Operational Schedule & Holidays'}
+                          {isAr ? 'مواعيد العمل' : 'Work Schedule'}
                         </span>
                       </div>
-                      <span className="text-[11px] text-slate-400">
-                        {isAr ? 'المواعيد القياسية لفروع العميل' : 'Standard defaults for client branches'}
-                      </span>
                     </div>
 
                     {/* Holidays Days Checkbox Group */}
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
-                        {isAr ? 'أيام العطلة الأسبوعية (لا يتم جدولة تسليم فيها):' : 'Weekly Holidays (No deliveries scheduled):'}
+                      <label
+                        className="block text-[11px] font-bold text-slate-600 mb-1.5"
+                        title={isAr ? 'أيام العطلة الأسبوعية التي لا يتم جدولة تسليم فيها' : 'No deliveries scheduled on selected days'}
+                      >
+                        {isAr ? 'العطلات الأسبوعية:' : 'Weekly Holidays:'}
                       </label>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {WEEK_DAYS.map((day) => {
@@ -4364,7 +4429,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'ساعات العمل من:' : 'Working Hours From:'}
+                          {isAr ? 'من:' : 'From:'}
                         </label>
                         <input
                           type="time"
@@ -4376,7 +4441,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'ساعات العمل حتى:' : 'Working Hours To:'}
+                          {isAr ? 'إلى:' : 'To:'}
                         </label>
                         <input
                           type="time"
@@ -4392,8 +4457,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   <div className="p-4 bg-blue-50/50 border border-blue-200 rounded-2xl space-y-3">
                     <div className="flex items-center gap-2 border-b border-blue-200/70 pb-2">
                       <CalendarCheck className="w-4 h-4 text-blue-600" />
-                      <span className="text-xs font-extrabold text-slate-900">
-                        {isAr ? 'إجراءات حجز الدور ومواعيد التسليم للعميل' : 'Client Booking & Delivery Appointment Workflows'}
+                      <span
+                        className="text-xs font-extrabold text-slate-900"
+                        title={isAr ? 'إجراءات حجز الدور ومواعيد التسليم للعميل' : 'Client booking & delivery appointment workflows'}
+                      >
+                        {isAr ? 'إجراءات التسليم' : 'Delivery Workflows'}
                       </span>
                     </div>
 
@@ -4404,32 +4472,35 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                           ? 'bg-white border-blue-400 shadow-2xs'
                           : 'bg-white/70 border-slate-200'
                       }`}>
-                        <label className="flex items-start gap-2.5 cursor-pointer">
+                        <label
+                          className="flex items-center gap-2.5 cursor-pointer"
+                          title={
+                            isAr
+                              ? 'يتطلب حجز دور أونلاين على نافذة العميل — يتتبع حالة الحجز (لم يتم / رقم الحجز ####) على أوامر البيع وخطة التحميل'
+                              : 'Tracks online turn booking status (not yet / Booking # ####) on Sales Orders & Loading Plan'
+                          }
+                        >
                           <input
                             type="checkbox"
                             checked={Boolean(formData.requiresOnlineBookingWindow)}
                             onChange={(e) =>
                               setFormData({ ...formData, requiresOnlineBookingWindow: e.target.checked })
                             }
-                            className="mt-0.5 w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
+                            className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
                           />
-                          <div className="min-w-0">
-                            <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                              <Globe className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                              <span>{isAr ? 'يتطلب حجز دور أونلاين على نافذة العميل' : 'Requires Online Turn Booking'}</span>
-                            </span>
-                            <span className="text-[11px] text-slate-500 block mt-0.5">
-                              {isAr
-                                ? 'يتتبع حالة الحجز (لم يتم / رقم الحجز ####) على أوامر البيع وخطة التحميل.'
-                                : 'Tracks booking status (not yet / Booking # ####) on Sales Orders & Loading Plan.'}
-                            </span>
-                          </div>
+                          <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                            <Globe className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            <span>{isAr ? 'حجز دور أونلاين' : 'Online Booking'}</span>
+                          </span>
                         </label>
 
                         {formData.requiresOnlineBookingWindow && (
                           <div className="pt-1">
-                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                              {isAr ? 'رابط بوابة الحجز (اختياري):' : 'Booking Portal URL (Optional):'}
+                            <label
+                              className="block text-[10px] font-bold text-slate-500 mb-1"
+                              title={isAr ? 'رابط بوابة حجز العميل (اختياري)' : 'Booking portal URL (optional)'}
+                            >
+                              {isAr ? 'رابط البوابة:' : 'Portal URL:'}
                             </label>
                             <input
                               type="url"
@@ -4449,26 +4520,26 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                           ? 'bg-white border-indigo-400 shadow-2xs'
                           : 'bg-white/70 border-slate-200'
                       }`}>
-                        <label className="flex items-start gap-2.5 cursor-pointer">
+                        <label
+                          className="flex items-center gap-2.5 cursor-pointer"
+                          title={
+                            isAr
+                              ? 'يتطلب طلب وتأكيد موعد وتوقيت التسليم — يبدأ أمر البيع غير مؤكد حتى يتم تسجيل التاريخ والوقت المعتمد'
+                              : 'Defaults new orders to "Not Confirmed" until confirmed delivery date & time is set'
+                          }
+                        >
                           <input
                             type="checkbox"
                             checked={Boolean(formData.requiresDeliveryAppointment)}
                             onChange={(e) =>
                               setFormData({ ...formData, requiresDeliveryAppointment: e.target.checked })
                             }
-                            className="mt-0.5 w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+                            className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
                           />
-                          <div className="min-w-0">
-                            <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                              <CalendarCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                              <span>{isAr ? 'يتطلب طلب وتأكيد موعد وتوقيت التسليم' : 'Requires Delivery Date & Time Assignment'}</span>
-                            </span>
-                            <span className="text-[11px] text-slate-500 block mt-0.5">
-                              {isAr
-                                ? 'يبدأ أمر البيع كـ «غير مؤكد» ويتم تسجيل التاريخ والوقت المطلوب ثم المعتمد.'
-                                : 'Defaults new orders to "Not Confirmed" until confirmed delivery date & time is set.'}
-                            </span>
-                          </div>
+                          <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                            <CalendarCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                            <span>{isAr ? 'موعد تسليم محدد' : 'Appointment Slot'}</span>
+                          </span>
                         </label>
                       </div>
                     </div>
@@ -4476,8 +4547,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
                   {/* Notes */}
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {isAr ? 'ملاحظات وتوجيهات خاصة بالعميل' : 'Customer Notes'}
+                    <label
+                      className="block text-xs font-bold text-slate-700 mb-1"
+                      title={isAr ? 'ملاحظات وتوجيهات خاصة بالعميل' : 'Special notes & instructions for this client'}
+                    >
+                      {isAr ? 'ملاحظات العميل' : 'Client Notes'}
                     </label>
                     <textarea
                       rows={2}
@@ -4513,7 +4587,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                       className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl text-xs font-bold transition"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'إضافة فرع جديد' : 'Add Branch'}</span>
+                      <span>{isAr ? 'إضافة فرع' : 'Add Branch'}</span>
                     </button>
                   </div>
 
@@ -4531,15 +4605,21 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/60 pb-2">
                           <div className="flex items-center gap-2">
-                            <span className="w-6 h-6 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center font-mono font-bold text-xs">
+                            <span className="w-6 h-6 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center font-mono font-bold text-xs shrink-0">
                               {bIdx + 1}
                             </span>
-                            <span className={`font-bold text-slate-800 text-xs ${branch.isActive === false ? 'line-through text-slate-500' : ''}`}>
-                              {branch.nameAr || `Branch #${bIdx + 1}`}
-                            </span>
+                            <div className="flex flex-col min-w-0">
+                              <span className={`font-bold text-slate-800 text-xs ${branch.isActive === false ? 'line-through text-slate-500' : ''}`}>
+                                {branch.nameAr || `Branch #${bIdx + 1}`}
+                              </span>
+                              {branch.id && <CopyableCode code={branch.id} />}
+                            </div>
                             {branch.isActive === false && (
-                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black">
-                                {isAr ? 'غير نشط (مخفي في أوامر البيع)' : 'Inactive (Hidden in Sales Orders)'}
+                              <span
+                                className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black"
+                                title={isAr ? 'الفرع غير نشط ومخفي في أوامر البيع' : 'Inactive branch hidden in Sales Orders'}
+                              >
+                                {isAr ? 'غير نشط' : 'Inactive'}
                               </span>
                             )}
                           </div>
@@ -4556,17 +4636,20 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                               title={branch.isActive === false ? (isAr ? 'تفعيل الفرع ليظهر في أوامر البيع' : 'Activate branch') : (isAr ? 'إيقاف الفرع لإخفائه في أوامر البيع' : 'Deactivate branch')}
                             >
                               <Power className="w-3 h-3" />
-                              <span>{branch.isActive === false ? (isAr ? 'غير نشط — تفعيل' : 'Inactive — Enable') : (isAr ? 'نشط' : 'Active')}</span>
+                              <span>{branch.isActive === false ? (isAr ? 'تفعيل' : 'Enable') : (isAr ? 'نشط' : 'Active')}</span>
                             </button>
 
-                            <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer">
+                            <label
+                              className="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer"
+                              title={isAr ? 'تعيين كفرع رئيسي للعميل' : 'Set as main client branch'}
+                            >
                               <input
                                 type="checkbox"
                                 checked={branch.isMain || false}
                                 onChange={(e) => handleUpdateBranch(bIdx, 'isMain', e.target.checked)}
                                 className="rounded text-blue-600 focus:ring-blue-500"
                               />
-                              <span>{isAr ? 'الفرع الرئيسي' : 'Main Branch'}</span>
+                              <span>{isAr ? 'رئيسي' : 'Main'}</span>
                             </label>
 
                             {(formData.branches || []).length > 1 && (
@@ -4654,8 +4737,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
                           <div>
                             <div className="flex items-center justify-between mb-1">
-                              <label className="text-[11px] font-bold text-slate-600">
-                                {isAr ? 'موقع الخريطة (GPS Link)' : 'Google Maps Link'}
+                              <label
+                                className="text-[11px] font-bold text-slate-600"
+                                title={isAr ? 'رابط موقع الفرع على خرائط جوجل' : 'Google Maps link or GPS coordinates'}
+                              >
+                                {isAr ? 'رابط GPS' : 'GPS Link'}
                               </label>
                               {branch.gpsCoordinates && (
                                 <a
@@ -4665,7 +4751,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                   className="text-[10px] text-blue-600 hover:text-blue-700 font-bold hover:underline inline-flex items-center gap-1"
                                 >
                                   <Navigation className="w-2.5 h-2.5" />
-                                  <span>{isAr ? 'معاينة الموقع ↗' : 'Preview ↗'}</span>
+                                  <span>{isAr ? 'معاينة' : 'Preview'}</span>
                                 </a>
                               )}
                             </div>
@@ -4683,7 +4769,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                 return (
                                   <div className="mt-1 text-[10px] text-emerald-700 font-mono font-bold flex items-center gap-1">
                                     <Check className="w-3 h-3 text-emerald-600 shrink-0" />
-                                    <span>{isAr ? `إحداثيات دقيقة: ${coords.latStr}, ${coords.lngStr}` : `Exact GPS: ${coords.latStr}, ${coords.lngStr}`}</span>
+                                    <span>{isAr ? `إحداثيات: ${coords.latStr}, ${coords.lngStr}` : `GPS: ${coords.latStr}, ${coords.lngStr}`}</span>
                                   </div>
                                 );
                               }
@@ -4694,7 +4780,10 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
                         {/* Branch Schedule & Holidays Standardization Toggle */}
                         <div className="pt-2 border-t border-slate-200/60 space-y-2">
-                          <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                          <label
+                            className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer"
+                            title={isAr ? 'استخدام عطلات ومواعيد عمل العميل القياسية الموحدة' : 'Inherit standard client operational schedule & holidays'}
+                          >
                             <input
                               type="checkbox"
                               checked={!branch.useCustomSchedule}
@@ -4702,9 +4791,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                               className="rounded text-blue-600 focus:ring-blue-500"
                             />
                             <span>
-                              {isAr
-                                ? 'استخدام عطلات ومواعيد عمل العميل القياسية الموحدة'
-                                : 'Inherit standard client operational schedule & holidays'}
+                              {isAr ? 'مواعيد موحدة' : 'Standard Schedule'}
                             </span>
                           </label>
 
@@ -4712,7 +4799,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                             <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2.5">
                               <div>
                                 <span className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  {isAr ? 'عطلات هذا الفرع الخاصة:' : 'Branch-Specific Holidays:'}
+                                  {isAr ? 'عطلات الفرع:' : 'Branch Holidays:'}
                                 </span>
                                 <div className="flex items-center gap-1 flex-wrap">
                                   {WEEK_DAYS.map((day) => {
@@ -4739,7 +4826,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                               <div className="grid grid-cols-2 gap-2">
                                 <div>
                                   <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                    {isAr ? 'ساعات العمل من:' : 'Working Hours From:'}
+                                    {isAr ? 'من:' : 'From:'}
                                   </span>
                                   <input
                                     type="time"
@@ -4750,7 +4837,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                 </div>
                                 <div>
                                   <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                    {isAr ? 'حتى:' : 'Working Hours To:'}
+                                    {isAr ? 'إلى:' : 'To:'}
                                   </span>
                                   <input
                                     type="time"
@@ -4781,7 +4868,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                           : 'Upload tax ID scans, commercial registry, and formal agreements'
                       }
                     >
-                      {isAr ? 'مستندات وعقود العميل' : 'Client Documents & Contracts'}
+                      {isAr ? 'المستندات' : 'Documents'}
                     </h4>
 
                     <div className="border-2 border-dashed border-slate-300 rounded-2xl p-6 flex flex-col items-center justify-center bg-slate-50 gap-2.5 text-center">
@@ -4790,7 +4877,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                         variant="primary"
                         multiple
                         accept="image/*,.pdf"
-                        label={isAr ? 'رفع مستندات وعقود العميل' : 'Upload Client Documents'}
+                        label={isAr ? 'رفع مستندات' : 'Upload Docs'}
                         sessionLabel={isAr ? 'مستندات وعقود العميل' : 'Client Documents & Contracts'}
                         currentUser={currentUser}
                         onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } })}
@@ -4806,7 +4893,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   {(formData.attachments || []).length > 0 && (
                     <div className="space-y-2">
                       <h5 className="text-xs font-black text-slate-700">
-                        {isAr ? 'الملفات المرفقة حالياً:' : 'Attached Files:'}
+                        {isAr ? 'المرفقات:' : 'Attachments:'}
                       </h5>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {(formData.attachments || []).map((att) => (
@@ -5285,12 +5372,12 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   }`}
                 >
                   <option value="all">{isAr ? 'جميع المشاكل' : 'All Issues'}</option>
-                  <option value="missing_segment">{isAr ? '⚠️ قطاع مفقود / غير معرّف' : 'Missing Segment'}</option>
-                  <option value="missing_pricing">{isAr ? '⚠️ استراتيجية تسعير غير معرّفة / خطأ' : 'Missing / Invalid Pricing'}</option>
-                  <option value="missing_settlement">{isAr ? '⚠️ طريقة سداد غير معرّفة / خطأ' : 'Missing / Invalid Settlement'}</option>
-                  <option value="existing">{isAr ? '🔄 مسجل مسبقاً (مطلوب مراجعة)' : 'Existing in DB'}</option>
-                  <option value="tax_conflict">{isAr ? '⛔ تعارض بطاقة ضريبية' : 'Tax Card Conflict'}</option>
-                  <option value="name_conflict">{isAr ? '⛔ تعارض اسم تجاري' : 'Name Conflict'}</option>
+                  <option value="missing_segment">{isAr ? 'قطاع مفقود / غير معرّف' : 'Missing Segment'}</option>
+                  <option value="missing_pricing">{isAr ? 'استراتيجية تسعير غير معرّفة / خطأ' : 'Missing / Invalid Pricing'}</option>
+                  <option value="missing_settlement">{isAr ? 'طريقة سداد غير معرّفة / خطأ' : 'Missing / Invalid Settlement'}</option>
+                  <option value="existing">{isAr ? 'مسجل مسبقاً (مطلوب مراجعة)' : 'Existing in DB'}</option>
+                  <option value="tax_conflict">{isAr ? 'تعارض بطاقة ضريبية' : 'Tax Card Conflict'}</option>
+                  <option value="name_conflict">{isAr ? 'تعارض اسم تجاري' : 'Name Conflict'}</option>
                 </select>
               </div>
 
@@ -5307,7 +5394,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   }`}
                 >
                   <option value="all">{isAr ? 'جميع القطاعات' : 'All Segments'}</option>
-                  <option value="unassigned">{isAr ? '⚠️ غير محدد / خطأ قطاع' : 'Unassigned / Invalid'}</option>
+                  <option value="unassigned">{isAr ? 'غير محدد / خطأ قطاع' : 'Unassigned / Invalid'}</option>
                   {segments.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.nameAr}
@@ -5352,7 +5439,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   }`}
                 >
                   <option value="all">{isAr ? 'الكل' : 'All'}</option>
-                  <option value="__unassigned__">{isAr ? '⚠️ غير محدد / خطأ تسعير' : 'Unassigned / Invalid'}</option>
+                  <option value="__unassigned__">{isAr ? 'غير محدد / خطأ تسعير' : 'Unassigned / Invalid'}</option>
                   {pricingStrategies.map((st) => (
                     <option key={st.id} value={st.id}>
                       {isAr ? (st.nameAr || st.labelAr) : (st.nameEn || st.labelEn)}
@@ -5374,7 +5461,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   }`}
                 >
                   <option value="all">{isAr ? 'الكل' : 'All'}</option>
-                  <option value="__unassigned__">{isAr ? '⚠️ غير محدد / خطأ سداد' : 'Unassigned / Invalid'}</option>
+                  <option value="__unassigned__">{isAr ? 'غير محدد / خطأ سداد' : 'Unassigned / Invalid'}</option>
                   {SETTLEMENT_MODES.map((sm) => (
                     <option key={sm.id} value={sm.id}>
                       {isAr ? sm.labelAr : sm.labelEn}
@@ -5521,9 +5608,9 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                             : 'border-slate-300 bg-slate-100 text-slate-600'
                                         }`}
                                       >
-                                        <option value="replace">{isAr ? '🔄 استبدال السجل بالكامل' : 'Replace Entire Record'}</option>
-                                        <option value="merge">{isAr ? '🔀 دمج الفروع الجديدة' : 'Merge Branches'}</option>
-                                        <option value="skip">{isAr ? '⏭️ تخطي (عدم الاستيراد)' : 'Skip'}</option>
+                                        <option value="replace">{isAr ? 'استبدال السجل بالكامل' : 'Replace Entire Record'}</option>
+                                        <option value="merge">{isAr ? 'دمج الفروع الجديدة' : 'Merge Branches'}</option>
+                                        <option value="skip">{isAr ? 'تخطي (عدم الاستيراد)' : 'Skip'}</option>
                                       </select>
                                     </div>
                                   )

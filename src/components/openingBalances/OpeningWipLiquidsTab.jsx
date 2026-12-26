@@ -12,6 +12,7 @@ import {
 import { db } from '../../firebase';
 import { Plus, Trash2, Download, Upload, Save, FlaskConical } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
+import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
 import {
@@ -300,7 +301,7 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
   if (loading) {
     return (
       <div className="py-10 flex items-center justify-center">
-        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري تحميل السوائل...' : 'Loading liquids & WIP...'} />
+        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري التحميل...' : 'Loading...'} />
       </div>
     );
   }
@@ -315,18 +316,20 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
               <button
                 type="button"
                 onClick={() => addRow('vessel')}
+                title={isAr ? 'إضافة خزان صالة أو تانك تحضير' : 'Add floor vessel or bulk tank'}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 text-[11px] font-black transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{isAr ? 'خزان صالة / تانك' : 'Vessel / Tank'}</span>
+                <span>{isAr ? 'إضافة خزان' : 'Add Tank'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => addRow('staged')}
+                title={isAr ? 'إضافة خامة مرحّلة تحت التشغيل (WIP)' : 'Add staged work-in-progress material'}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-black transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{isAr ? 'خامة مرحّلة (WIP)' : 'Staged WIP'}</span>
+                <span>{isAr ? 'إضافة WIP' : 'Add WIP'}</span>
               </button>
             </>
           )}
@@ -336,6 +339,7 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
           <button
             type="button"
             onClick={handleExportTemplate}
+            title={isAr ? 'تحميل قالب Excel للسوائل' : 'Download WIP Excel template'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
@@ -348,6 +352,7 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
+                title={isAr ? 'استيراد أرصدة السوائل من Excel' : 'Import WIP balances from Excel'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -358,6 +363,7 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
                 type="button"
                 disabled={saving}
                 onClick={handleSaveDraft}
+                title={isAr ? 'حفظ مسودة السوائل وتحت التشغيل' : 'Save WIP and liquids draft'}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
               >
                 {saving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="w-3.5 h-3.5" />}
@@ -369,24 +375,56 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
       </div>
 
       {rows.length === 0 ? (
-        <div className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl">
+        <div
+          className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl"
+          title={isAr ? 'لا توجد أرصدة سوائل أو تشغيل تحت التنفيذ مسجلة' : 'No WIP or bulk liquid carryover rows added yet'}
+        >
           <FlaskConical className="w-6 h-6 mx-auto mb-2 opacity-50" />
-          {isAr
-            ? 'لا توجد أرصدة سوائل أو تشغيل تحت التنفيذ مسجلة.'
-            : 'No WIP or bulk liquid carryover rows added yet.'}
+          {isAr ? 'لا توجد أرصدة سوائل.' : 'No WIP liquids.'}
         </div>
       ) : (
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-[11px] border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
+                <th
+                  className="py-2 px-3 text-start font-black min-w-[180px]"
+                  title={isAr ? 'اسم التانك أو الخامة وأكواد المرجع واللوط' : 'Tank or material name with reference and lot codes'}
+                >
+                  {isAr ? 'التانك / الخامة' : 'Tank / Material'}
+                </th>
                 <th className="py-2 px-2 text-center font-black w-28">{isAr ? 'النوع' : 'Type'}</th>
                 <th className="py-2 px-2 text-start font-black min-w-[100px]">{isAr ? 'رقم التانك' : 'Tank #'}</th>
-                <th className="py-2 px-2 text-start font-black min-w-[180px]">{isAr ? 'الخامة / الخلطة (M)' : 'Material / Recipe'}</th>
-                <th className="py-2 px-2 text-start font-black min-w-[110px]">{isAr ? 'مرجع التشغيلة' : 'Batch Ref'}</th>
-                <th className="py-2 px-2 text-center font-black min-w-[105px]">{isAr ? 'الحجم / الكمية' : 'Volume (L/kg)'}</th>
-                <th className="py-2 px-2 text-center font-black min-w-[100px]">{isAr ? 'تكلفة / وحدة' : 'Unit Cost'}</th>
-                <th className="py-2 px-3 text-end font-black min-w-[110px]">{isAr ? 'القيمة (ج.م)' : 'Value (EGP)'}</th>
+                <th
+                  className="py-2 px-2 text-start font-black min-w-[180px]"
+                  title={isAr ? 'الخامة أو الخلطة الوسيطة (M)' : 'Intermediate material or recipe (M)'}
+                >
+                  {isAr ? 'الخامة' : 'Material'}
+                </th>
+                <th
+                  className="py-2 px-2 text-start font-black min-w-[110px]"
+                  title={isAr ? 'مرجع التشغيلة أو اللوط' : 'Batch or lot reference'}
+                >
+                  {isAr ? 'التشغيلة' : 'Batch'}
+                </th>
+                <th
+                  className="py-2 px-2 text-center font-black min-w-[105px]"
+                  title={isAr ? 'الحجم باللتر أو الوزن بالكجم' : 'Volume in liters or weight in kg'}
+                >
+                  {isAr ? 'الحجم' : 'Volume'}
+                </th>
+                <th
+                  className="py-2 px-2 text-center font-black min-w-[100px]"
+                  title={isAr ? 'تكلفة الوحدة (لتر أو كجم)' : 'Cost per unit (L or kg)'}
+                >
+                  {isAr ? 'التكلفة' : 'Unit Cost'}
+                </th>
+                <th
+                  className="py-2 px-3 text-end font-black min-w-[110px]"
+                  title={isAr ? 'إجمالي القيمة بالجنيه المصري' : 'Total value in EGP'}
+                >
+                  {isAr ? 'القيمة' : 'Value'}
+                </th>
                 <th className="py-2 px-2 text-start font-black min-w-[120px]">{isAr ? 'ملاحظات' : 'Notes'}</th>
                 <th className="py-2 px-2 text-center w-20" />
               </tr>
@@ -394,8 +432,30 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
             <tbody className="divide-y divide-slate-100">
               {rows.map((r, idx) => {
                 const val = computeWipEntryValue(r.volumeLiters, r.unitCost);
+                const matObj = materials.find((m) => m.code === r.materialCode);
+                const typeLabel =
+                  r.entryType === 'tank'
+                    ? (isAr ? 'تانك تحضير' : 'Bulk Tank')
+                    : r.entryType === 'staged'
+                    ? (isAr ? 'خامة WIP' : 'Staged WIP')
+                    : (isAr ? 'خزان صالة' : 'Floor Vessel');
+                const displayName = isAr
+                  ? (r.materialNameAr || matObj?.nameAr || r.tankNumber || typeLabel)
+                  : (matObj?.nameEn || r.materialNameAr || r.tankNumber || typeLabel);
                 return (
                   <tr key={r.id || idx} className="hover:bg-slate-50/60">
+                    <td className="py-2 px-3">
+                      <div className="font-black text-slate-900 truncate max-w-[190px]">
+                        {displayName}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        {r.materialCode && <CopyableCode code={r.materialCode} />}
+                        {r.tankNumber && r.tankNumber !== r.materialCode && (
+                          <CopyableCode code={r.tankNumber} prefix="#" />
+                        )}
+                        {r.batchNo && <CopyableCode code={r.batchNo} prefix="LOT" />}
+                      </div>
+                    </td>
                     <td className="py-1.5 px-2">
                       <select
                         disabled={isLocked}
@@ -426,7 +486,7 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
                           onChange={(e) => updateRow(idx, { materialCode: e.target.value })}
                           className="w-full h-8 px-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:border-brand-600 outline-none disabled:bg-slate-100"
                         >
-                          <option value="">{isAr ? 'اختر الخامة...' : 'Select material...'}</option>
+                          <option value="">{isAr ? 'اختر...' : 'Select...'}</option>
                           {materials.map((m) => (
                             <option key={m.code} value={m.code}>
                               {m.code} — {isAr ? m.nameAr : m.nameEn || m.nameAr}
@@ -519,10 +579,14 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
             </tbody>
             <tfoot className="bg-slate-900 text-white text-xs font-black">
               <tr>
-                <td colSpan={6} className="py-2.5 px-3 text-start">
+                <td
+                  colSpan={7}
+                  className="py-2.5 px-3 text-start"
+                  title={isAr ? 'إجمالي الحجم باللتر/كجم وعدد السجلات المكتملة' : 'Total volume (L/kg) and completed rows'}
+                >
                   {isAr
-                    ? `إجمالي الحجم: ${summary.totalVolumeLiters.toLocaleString()} لتر/كجم • السجلات: ${summary.completedItems}/${summary.totalItems}`
-                    : `Total Volume: ${summary.totalVolumeLiters.toLocaleString()} L/kg • Entries: ${summary.completedItems}/${summary.totalItems}`}
+                    ? `الحجم: ${summary.totalVolumeLiters.toLocaleString()} ل/كجم • السجلات: ${summary.completedItems}/${summary.totalItems}`
+                    : `Volume: ${summary.totalVolumeLiters.toLocaleString()} L/kg • Rows: ${summary.completedItems}/${summary.totalItems}`}
                 </td>
                 <td className="py-2.5 px-3 text-end font-mono tabular-nums">
                   {summary.totalDebitEgp.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP

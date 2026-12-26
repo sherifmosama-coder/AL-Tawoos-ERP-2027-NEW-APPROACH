@@ -627,31 +627,31 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
                 onChange={(e) => setSelectedPurgeTargetKey(e.target.value)}
                 className="w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-slate-50 font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-rose-500 focus:outline-none"
               >
-                <optgroup label={isAr ? '🛡️ 1. المسح التشغيلي الشامل الموصى به (آمن 100% على البيانات الأساسية ودليل الحسابات)' : '🛡️ 1. Recommended Full Operational Wipe (100% Safe for Master Data & COA)'}>
+                <optgroup label={isAr ? '1. المسح التشغيلي الشامل الموصى به (آمن 100% على البيانات الأساسية ودليل الحسابات)' : '1. Recommended Full Operational Wipe (100% Safe for Master Data & COA)'}>
                   <option value="operational_only">
-                    ⚡ {isAr ? 'مسح وتصفير كافة الحركات التشغيلية والمحاسبية فقط — مع الحفاظ الكامل (100%) على البيانات الأساسية ودليل الحسابات (Wipe Operational Only)' : 'Wipe Operational Data Only (Keep Master Data & Chart of Accounts 100% Intact)'}
+                    {isAr ? 'مسح وتصفير كافة الحركات التشغيلية والمحاسبية فقط — مع الحفاظ الكامل (100%) على البيانات الأساسية ودليل الحسابات' : 'Wipe Operational Data Only (Keep Master Data & Chart of Accounts 100% Intact)'}
                   </option>
                 </optgroup>
 
-                <optgroup label={isAr ? '🔗 2. مسح جدول تشغيلي محدد + كافة السجلات التلقائية المرتبطة به في الجداول الأخرى (Smart Relational Cascade)' : '🔗 2. Targeted Operational Table + Auto-Made Linked Records in Other Collections'}>
+                <optgroup label={isAr ? '2. مسح جدول تشغيلي محدد + كافة السجلات التلقائية المرتبطة به في الجداول الأخرى' : '2. Targeted Operational Table + Auto-Made Linked Records in Other Collections'}>
                   {PURGE_TARGETS_CATALOG.filter((t) => t.category === 'operational').map((t) => (
                     <option key={t.key} value={t.key}>
-                      🔹 {isAr ? t.labelAr : t.labelEn} [{t.collectionsLabel}]
+                      {isAr ? t.labelAr : t.labelEn} [{t.collectionsLabel}]
                     </option>
                   ))}
                 </optgroup>
 
-                <optgroup label={isAr ? '🗂️ 3. مسح جدول بيانات أساسية محدد (Master Data Reset — يحذف التعريفات الأساسية)' : '🗂️ 3. Specific Master Data Table Reset (Deletes Master Definitions)'}>
+                <optgroup label={isAr ? '3. مسح جدول بيانات أساسية محدد (يحذف التعريفات الأساسية)' : '3. Specific Master Data Table Reset (Deletes Master Definitions)'}>
                   {PURGE_TARGETS_CATALOG.filter((t) => t.category === 'master').map((t) => (
                     <option key={t.key} value={t.key}>
-                      ⚠️ {isAr ? t.labelAr : t.labelEn} ({t.collectionsLabel})
+                      {isAr ? t.labelAr : t.labelEn} ({t.collectionsLabel})
                     </option>
                   ))}
                 </optgroup>
 
-                <optgroup label={isAr ? '🚨 4. خطر: استعادة ضبط المصنع الشامل (يحذف كافة الجداول الأساسية والتشغيلية)' : '🚨 4. Danger: Full Factory Reset (Deletes All Operational & Master Tables)'}>
+                <optgroup label={isAr ? '4. خطر: استعادة ضبط المصنع الشامل (يحذف كافة الجداول الأساسية والتشغيلية)' : '4. Danger: Full Factory Reset (Deletes All Operational & Master Tables)'}>
                   <option value="all">
-                    🚨 {isAr ? 'استعادة ضبط المصنع الشامل لكامل النظام بما فيه البيانات الأساسية (Full Master Reset)' : 'Master Full Factory Reset (All Tables Including Master Data)'}
+                    {isAr ? 'استعادة ضبط المصنع الشامل لكامل النظام بما فيه البيانات الأساسية' : 'Master Full Factory Reset (All Tables Including Master Data)'}
                   </option>
                 </optgroup>
               </select>

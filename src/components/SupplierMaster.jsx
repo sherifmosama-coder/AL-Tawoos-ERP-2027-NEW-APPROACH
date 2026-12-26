@@ -42,6 +42,7 @@ import {
 import VatNumberInput from './VatNumberInput';
 import VatNumberDisplay from './VatNumberDisplay';
 import FilterToggleButton from './FilterToggleButton';
+import CopyableCode from './CopyableCode';
 import { useNotification } from '../context/NotificationContext';
 
 export default function SupplierMaster({ currentUser = {}, permissions = null }) {
@@ -654,15 +655,19 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
         {canCreate ? (
           <button
             onClick={handleOpenCreate}
+            title={isAr ? 'تسجيل مورد جديد في قاعدة البيانات' : 'Register a new supplier'}
             className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition cursor-pointer shadow-xs"
           >
             <Plus className="h-4 w-4" />
-            <span>{isAr ? 'إضافة مورد جديد' : 'Add New Supplier'}</span>
+            <span>{isAr ? 'مورد جديد' : 'New Supplier'}</span>
           </button>
         ) : (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+          <div
+            title={isAr ? 'ليس لديك صلاحية إضافة موردين جدد' : 'You do not have permission to create suppliers'}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium"
+          >
             <Lock className="h-3.5 w-3.5" />
-            <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+            <span>{isAr ? 'قراءة فقط' : 'Read-Only'}</span>
           </div>
         )}
       </div>
@@ -676,8 +681,13 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
               type="text"
               placeholder={
                 isAr
-                  ? 'بحث باسم المورد، السجل التجاري، البطاقة الضريبية...'
-                  : 'Search supplier, CR, Tax Card, District...'
+                  ? 'بحث بالاسم، س.ت، ب.ض...'
+                  : 'Search name, CR, Tax...'
+              }
+              title={
+                isAr
+                  ? 'بحث باسم المورد، السجل التجاري، البطاقة الضريبية، أو المأمورية'
+                  : 'Search by supplier name, commercial register, tax card, or tax district'
               }
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -692,19 +702,49 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
         <table className="w-full text-start border-collapse text-sm">
           <thead>
             <tr className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
-              <th className="p-3 text-start">{isAr ? 'الكود والمورد' : 'Supplier & Code'}</th>
+              <th
+                className="p-3 text-start"
+                title={isAr ? 'اسم المورد وكود المورد والاسم القانوني' : 'Supplier name, code, and legal name'}
+              >
+                {isAr ? 'المورد' : 'Supplier'}
+              </th>
               {(canViewTaxCard || canViewCR) && (
-                <th className="p-3 text-start">{isAr ? 'البيانات الضريبية والرسمية' : 'Tax & Statutory Info'}</th>
+                <th
+                  className="p-3 text-start"
+                  title={isAr ? 'البطاقة الضريبية والسجل التجاري والمأمورية' : 'Tax card, commercial register, and tax district'}
+                >
+                  {isAr ? 'البيانات الضريبية' : 'Tax Info'}
+                </th>
               )}
               {canViewContacts && (
-                <th className="p-3 text-start">{isAr ? 'جهات الاتصال والتواصل' : 'Contacts Directory'}</th>
+                <th
+                  className="p-3 text-start"
+                  title={isAr ? 'مسؤولي التواصل وأرقام التليفون والبريد الإلكتروني' : 'Contact persons, phone numbers, and emails'}
+                >
+                  {isAr ? 'جهات الاتصال' : 'Contacts'}
+                </th>
               )}
-              <th className="p-3 text-start">{isAr ? 'الخصم والإضافة' : 'WHT Compliance'}</th>
+              <th
+                className="p-3 text-start"
+                title={isAr ? 'موقف ضريبة الخصم والإضافة وشهادة الدفعات المقدمة' : 'Withholding tax compliance and advance payment certificate'}
+              >
+                {isAr ? 'الخصم والإضافة' : 'WHT Status'}
+              </th>
               {canViewPaymentTerms && (
-                <th className="p-3 text-start">{isAr ? 'شروط السداد والائتمان' : 'Payment Terms'}</th>
+                <th
+                  className="p-3 text-start"
+                  title={isAr ? 'عدد الدفعات وفترات الائتمان' : 'Installment tranches and grace periods'}
+                >
+                  {isAr ? 'شروط السداد' : 'Payment Terms'}
+                </th>
               )}
               {canViewOpeningBal && (
-                <th className="p-3 text-start">{isAr ? 'الرصيد الافتتاحي' : 'Opening Bal.'}</th>
+                <th
+                  className="p-3 text-start"
+                  title={isAr ? 'الرصيد الافتتاحي ومستند المصادقة' : 'Opening balance and reconciliation statement'}
+                >
+                  {isAr ? 'الرصيد الافتتاحي' : 'Opening Balance'}
+                </th>
               )}
               {(canEdit || canDelete) && (
                 <th className="p-3 text-center">{isAr ? 'إجراء' : 'Actions'}</th>
@@ -717,10 +757,17 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                 {/* Supplier Identity */}
                 <td className="p-3 align-top">
                   <div className="font-bold text-slate-900">{sup.name}</div>
-                  <div className="text-xs text-slate-500 font-mono mt-0.5">{sup.id}</div>
-                  <div className="text-xs text-slate-400 mt-1 max-w-[200px] truncate" title={sup.taxpayerLegalName}>
-                    {sup.taxpayerLegalName}
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <CopyableCode
+                      code={sup.id}
+                      title={isAr ? `نسخ كود المورد: ${sup.id}` : `Copy supplier code: ${sup.id}`}
+                    />
                   </div>
+                  {sup.taxpayerLegalName && sup.taxpayerLegalName !== sup.name && (
+                    <div className="text-[11px] text-slate-400 mt-0.5 max-w-[200px] truncate" title={sup.taxpayerLegalName}>
+                      {sup.taxpayerLegalName}
+                    </div>
+                  )}
                 </td>
 
                 {/* Tax & Legal Info (Completely Omitted if Both Fields are Unchecked) */}
@@ -729,7 +776,12 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                     {canViewTaxCard && sup.taxCardNumber && (
                       <div className="flex items-center gap-1.5">
                         <span className="text-slate-400">{isAr ? 'ب.ض:' : 'Tax Card:'}</span>{' '}
-                        <VatNumberDisplay value={sup.taxCardNumber} className="font-medium text-slate-800" />
+                        <CopyableCode
+                          code={sup.taxCardNumber}
+                          label={<VatNumberDisplay value={sup.taxCardNumber} className="font-medium text-slate-800" />}
+                          className="text-xs text-slate-800"
+                          title={isAr ? `نسخ البطاقة الضريبية: ${sup.taxCardNumber}` : `Copy tax card: ${sup.taxCardNumber}`}
+                        />
                         {sup.taxCardFile && (
                           <button
                             type="button"
@@ -747,7 +799,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                     {canViewCR && sup.commercialRegister && (
                       <div className="flex items-center gap-1.5">
                         <span className="text-slate-400">{isAr ? 'س.ت:' : 'CR:'}</span>{' '}
-                        <span className="font-mono font-medium text-slate-800">{sup.commercialRegister}</span>
+                        <CopyableCode
+                          code={sup.commercialRegister}
+                          className="text-xs font-medium text-slate-800"
+                          title={isAr ? `نسخ السجل التجاري: ${sup.commercialRegister}` : `Copy CR: ${sup.commercialRegister}`}
+                        />
                         {sup.commercialRegisterFile && (
                           <button
                             type="button"
@@ -805,13 +861,19 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                 {/* WHT Compliance */}
                 <td className="p-3 align-top text-xs">
                   {sup.whtCompliance === 'credit_notes' ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium bg-blue-50 text-blue-700 border border-blue-200">
-                      {isAr ? 'يقبل إشعارات خصم (1%)' : 'Accepts WHT (1%)'}
+                    <span
+                      title={isAr ? 'يقبل إشعارات الخصم والإضافة (1%)' : 'Accepts WHT credit notes (1%)'}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium bg-blue-50 text-blue-700 border border-blue-200"
+                    >
+                      {isAr ? 'خصم 1%' : 'WHT 1%'}
                     </span>
                   ) : (
                     <div className="space-y-1.5">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        {isAr ? 'سداد ضرائب مقدماً' : 'Advance Tax Paid'}
+                      <span
+                        title={isAr ? 'سداد ضرائب مقدماً بموجب شهادة معفاة من الخصم' : 'Advance tax settlement exempt from WHT deduction'}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      >
+                        {isAr ? 'دفعات مقدمة' : 'Advance WHT'}
                       </span>
                       <div className="text-[11px] text-slate-500">
                         <span className="text-slate-400">{isAr ? 'ساري حتى:' : 'Expires:'}</span>{' '}
@@ -826,7 +888,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                             title={isAr ? 'عرض شهادة الدفعات المقدمة' : 'View WHT Certificate'}
                           >
                             <Paperclip className="h-2.5 w-2.5 text-amber-700" />
-                            <span>{isAr ? 'شهادة الضرائب' : 'Cert.'}</span>
+                            <span>{isAr ? 'الشهادة' : 'Cert.'}</span>
                             <ExternalLink className="h-2.5 w-2.5" />
                           </button>
                         </div>
@@ -840,23 +902,33 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                   <td className="p-3 align-top text-xs text-slate-600">
                     <div className="font-semibold text-slate-800 mb-1">
                       {sup.paymentTerms?.tranchesCount || 1}{' '}
-                      {isAr ? ((sup.paymentTerms?.tranchesCount || 1) === 1 ? 'دفعة واحدة' : 'دفعات') : 'Tranche(s)'}
+                      {isAr ? ((sup.paymentTerms?.tranchesCount || 1) === 1 ? 'دفعة' : 'دفعات') : 'Tranche(s)'}
                     </div>
                     <div className="space-y-0.5">
                       {(sup.paymentTerms?.tranches || []).map((t, idx) => (
                         <div key={idx} className="text-slate-500 text-[11px]">
                           • {t.percent}%{' '}
                           {t.baseDate === 'advance_payment' ? (
-                            <span className="font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1 py-0.2 rounded">
-                              {isAr ? 'دفعة مقدمة (قبل التوريد)' : 'Advance (Before Delivery)'}
+                            <span
+                              title={isAr ? 'دفعة مقدمة عند أمر الشراء قبل التوريد' : 'Advance payment upon PO before delivery'}
+                              className="font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1 py-0.2 rounded"
+                            >
+                              {isAr ? 'دفعة مقدمة' : 'Advance'}
                             </span>
                           ) : (
                             <>
                               ({t.days} {isAr ? 'يوم' : 'days'}) -{' '}
-                              <span className="text-slate-400">
+                              <span
+                                className="text-slate-400"
+                                title={
+                                  t.baseDate === 'delivery_date'
+                                    ? isAr ? 'من تاريخ التوريد' : 'From delivery date'
+                                    : isAr ? 'من نهاية شهر التوريد' : 'From end of supply month'
+                                }
+                              >
                                 {t.baseDate === 'delivery_date'
-                                  ? isAr ? 'من التوريد' : 'from delivery'
-                                  : isAr ? 'نهاية الشهر' : 'end of month'}
+                                  ? isAr ? 'من التوريد' : 'delivery'
+                                  : isAr ? 'نهاية الشهر' : 'EOM'}
                               </span>
                             </>
                           )}
@@ -897,7 +969,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                         items={[
                           {
                             key: 'edit',
-                            label: isAr ? 'تعديل البيانات' : 'Edit Supplier',
+                            label: isAr ? 'تعديل' : 'Edit',
                             icon: Edit3,
                             tone: 'success',
                             hidden: !canEdit,
@@ -905,7 +977,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                           },
                           {
                             key: 'delete',
-                            label: isAr ? 'حذف المورد' : 'Delete Supplier',
+                            label: isAr ? 'حذف' : 'Delete',
                             icon: Trash2,
                             tone: 'danger',
                             dividerBefore: true,
@@ -934,14 +1006,18 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                   className="text-lg font-bold text-slate-900"
                   title={
                     isAr
-                      ? 'البيانات التجارية، الملف الضريبي، وجهات الاتصال'
+                      ? editingSupplierId
+                        ? `تعديل المورد (${formData.name}) — البيانات التجارية، الملف الضريبي، وجهات الاتصال`
+                        : 'البيانات التجارية، الملف الضريبي، وجهات الاتصال'
+                      : editingSupplierId
+                      ? `Edit Supplier (${formData.name}) — Statutory records, tax registration, and payment terms`
                       : 'Statutory records, tax registration, and payment terms'
                   }
                 >
                   {editingSupplierId
                     ? isAr
-                      ? `تعديل المورد (${formData.name})`
-                      : `Edit Supplier (${formData.name})`
+                      ? 'تعديل مورد'
+                      : 'Edit Supplier'
                     : isAr
                     ? 'مورد جديد'
                     : 'New Supplier'}
@@ -949,9 +1025,17 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-md">
-                  {editingSupplierId || 'NEW-SUP'}
-                </span>
+                {editingSupplierId ? (
+                  <CopyableCode
+                    code={editingSupplierId}
+                    className="text-xs font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-md"
+                    title={isAr ? `نسخ كود المورد: ${editingSupplierId}` : `Copy supplier code: ${editingSupplierId}`}
+                  />
+                ) : (
+                  <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-md">
+                    NEW-SUP
+                  </span>
+                )}
 
                 <button
                   type="button"
@@ -967,19 +1051,25 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
             <form onSubmit={handleSaveSupplier} className="space-y-5">
               {/* Section 1: Corporate & Tax Identity */}
               <div className="space-y-3">
-                <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider">
-                  {isAr ? '١- البيانات التجارية والرسمية' : '1. Corporate & Official Identity'}
+                <h4
+                  className="text-xs font-bold text-emerald-800 uppercase tracking-wider"
+                  title={isAr ? 'البيانات التجارية والرسمية للمورد' : 'Supplier corporate and official registration details'}
+                >
+                  {isAr ? '١- البيانات الأساسية' : '1. Official Identity'}
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isAr ? 'اسم الشهرة التجاري للمورد *' : 'Supplier Trade Name *'}
+                    <label
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                      title={isAr ? 'اسم الشهرة التجاري للمورد' : 'Supplier trade name'}
+                    >
+                      {isAr ? 'الاسم التجاري *' : 'Trade Name *'}
                     </label>
                     <input
                       type="text"
                       required
-                      placeholder="مثال: شركة الأمل للبتروكيماويات"
+                      placeholder={isAr ? 'شركة الأمل...' : 'e.g. Al-Amal Co.'}
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-lg text-sm"
@@ -987,12 +1077,15 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isAr ? 'اسم الممول الرسمي (في الأوراق الرسمية)' : 'Taxpayer Official Registered Name'}
+                    <label
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                      title={isAr ? 'اسم الممول الرسمي المسجل في السجل التجاري والبطاقة الضريبية' : 'Taxpayer official registered legal name'}
+                    >
+                      {isAr ? 'الاسم الرسمي' : 'Legal Name'}
                     </label>
                     <input
                       type="text"
-                      placeholder="الاسم المسجل في السجل التجاري والبطاقة الضريبية"
+                      placeholder={isAr ? 'الاسم القانوني' : 'Registered name'}
                       value={formData.taxpayerLegalName}
                       onChange={(e) => setFormData({ ...formData, taxpayerLegalName: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-lg text-sm"
@@ -1001,12 +1094,15 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {isAr ? 'عنوان الممول المسجل' : 'Registered Tax Address'}
+                  <label
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                    title={isAr ? 'العنوان التفصيلي طبقاً للأوراق الرسمية' : 'Detailed address per official documents'}
+                  >
+                    {isAr ? 'العنوان المسجل' : 'Tax Address'}
                   </label>
                   <input
                     type="text"
-                    placeholder="العنوان التفصيلي طبقا للأوراق الرسمية"
+                    placeholder={isAr ? 'العنوان التفصيلي' : 'Official address'}
                     value={formData.taxpayerAddress}
                     onChange={(e) => setFormData({ ...formData, taxpayerAddress: e.target.value })}
                     className="w-full p-2 border border-slate-300 rounded-lg text-sm"
@@ -1015,8 +1111,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isAr ? 'رقم البطاقة الضريبية' : 'Tax Card No.'}
+                    <label
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                      title={isAr ? 'رقم البطاقة الضريبية' : 'Tax card number'}
+                    >
+                      {isAr ? 'البطاقة الضريبية' : 'Tax Card'}
                     </label>
                     <VatNumberInput
                       value={formData.taxCardNumber}
@@ -1026,12 +1125,15 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isAr ? 'رقم السجل التجاري' : 'CR No.'}
+                    <label
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                      title={isAr ? 'رقم السجل التجاري' : 'Commercial register number'}
+                    >
+                      {isAr ? 'السجل التجاري' : 'CR No.'}
                     </label>
                     <input
                       type="text"
-                      placeholder="رقم السجل"
+                      placeholder={isAr ? 'رقم السجل' : 'CR No.'}
                       value={formData.commercialRegister}
                       onChange={(e) => setFormData({ ...formData, commercialRegister: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-lg text-sm"
@@ -1039,12 +1141,15 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isAr ? 'رقم الملف الضريبي' : 'Tax File No.'}
+                    <label
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                      title={isAr ? 'رقم الملف الضريبي' : 'Tax file number'}
+                    >
+                      {isAr ? 'الملف الضريبي' : 'Tax File'}
                     </label>
                     <input
                       type="text"
-                      placeholder="رقم الملف"
+                      placeholder={isAr ? 'رقم الملف' : 'File No.'}
                       value={formData.taxFileNumber}
                       onChange={(e) => setFormData({ ...formData, taxFileNumber: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-lg text-sm"
@@ -1052,12 +1157,15 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isAr ? 'المأمورية التابع لها' : 'Tax District'}
+                    <label
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                      title={isAr ? 'مأمورية الضرائب التابع لها الممول' : 'Assigned tax district office'}
+                    >
+                      {isAr ? 'المأمورية' : 'Tax District'}
                     </label>
                     <input
                       type="text"
-                      placeholder="اسم المأمورية"
+                      placeholder={isAr ? 'اسم المأمورية' : 'District name'}
                       value={formData.taxDistrict}
                       onChange={(e) => setFormData({ ...formData, taxDistrict: e.target.value })}
                       className="w-full p-2 border border-slate-300 rounded-lg text-sm"
@@ -1067,33 +1175,42 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
 
                 {/* 3. Regulatory Documents & Attachments with Dual Optional Modes */}
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
-                  <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <h4
+                    className="text-xs font-bold text-slate-800 flex items-center gap-1.5"
+                    title={isAr ? 'المستندات القانونية والمرفقات' : 'Statutory documents and attachments'}
+                  >
                     <FileText className="h-4 w-4 text-emerald-600" />
-                    <span>{isAr ? 'المستندات القانونية والمرفقات' : 'Statutory Documents'}</span>
+                    <span>{isAr ? 'المرفقات الرسمية' : 'Statutory Docs'}</span>
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {[
-                      { field: 'taxCardFile', labelAr: 'مرفق البطاقة الضريبية', labelEn: 'Tax Card Document' },
-                      { field: 'commercialRegisterFile', labelAr: 'مرفق السجل التجاري', labelEn: 'Commercial Register Document' },
-                      ...(formData.whtCompliance === 'advance_payment' ? [{ field: 'whtAdvanceCertFile', labelAr: 'شهادة الدفعات المقدمة', labelEn: 'WHT Advance Exemption Certificate' }] : []),
-                      ...(Number(formData.openingBalance) > 0 ? [{ field: 'openingBalanceFile', labelAr: 'مستند المصادقة على الرصيد الافتتاحي', labelEn: 'Opening Balance Statement Document' }] : []),
+                      { field: 'taxCardFile', labelAr: 'البطاقة الضريبية', labelEn: 'Tax Card', titleAr: 'مرفق البطاقة الضريبية', titleEn: 'Tax Card Document' },
+                      { field: 'commercialRegisterFile', labelAr: 'السجل التجاري', labelEn: 'CR Document', titleAr: 'مرفق السجل التجاري', titleEn: 'Commercial Register Document' },
+                      ...(formData.whtCompliance === 'advance_payment' ? [{ field: 'whtAdvanceCertFile', labelAr: 'شهادة الضرائب', labelEn: 'WHT Certificate', titleAr: 'شهادة سداد الدفعات المقدمة', titleEn: 'WHT Advance Exemption Certificate' }] : []),
+                      ...(Number(formData.openingBalance) > 0 ? [{ field: 'openingBalanceFile', labelAr: 'مصادقة الرصيد', labelEn: 'Balance Proof', titleAr: 'مستند المصادقة على الرصيد الافتتاحي', titleEn: 'Opening Balance Statement Document' }] : []),
                     ].map((slot) => {
                       const hasFile = Boolean(formData[slot.field]);
                       const stat = compressionStats[slot.field];
 
                       return (
                         <div key={slot.field} className="space-y-1.5 bg-white p-3 rounded-xl border border-slate-200">
-                          <label className="block text-xs font-bold text-slate-700">
+                          <label
+                            className="block text-xs font-bold text-slate-700"
+                            title={isAr ? slot.titleAr : slot.titleEn}
+                          >
                             {isAr ? slot.labelAr : slot.labelEn}
                           </label>
 
                           <div className="flex flex-wrap items-center gap-2">
                             {hasFile ? (
                               <div className="flex items-center gap-2 w-full justify-between">
-                                <span className="text-xs text-emerald-700 font-bold flex items-center gap-1">
+                                <span
+                                  className="text-xs text-emerald-700 font-bold flex items-center gap-1"
+                                  title={isAr ? 'تم إرفاق المستند' : 'Document attached'}
+                                >
                                   <FileCheck className="h-4 w-4 text-emerald-600" />
-                                  <span>{isAr ? 'تم إرفاق المستند' : 'Attached'}</span>
+                                  <span>{isAr ? 'مرفق' : 'Attached'}</span>
                                 </span>
                                 <div className="flex items-center gap-1.5">
                                   <button
@@ -1125,9 +1242,12 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                             ) : (
                               <div className="flex flex-wrap items-center gap-2 w-full">
                                 {/* Option 1: Smart Compress & Convert */}
-                                <label className="flex-1 min-w-[130px] flex items-center justify-center gap-1.5 p-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg cursor-pointer transition text-xs font-bold shadow-2xs">
+                                <label
+                                  title={isAr ? 'ضغط وتحويل المستند لتقليل حجمه' : 'Compress and convert file to reduce size'}
+                                  className="flex-1 min-w-[130px] flex items-center justify-center gap-1.5 p-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg cursor-pointer transition text-xs font-bold shadow-2xs"
+                                >
                                   <Zap className="h-3.5 w-3.5" />
-                                  <span>{isAr ? 'ضغط وتحويل ذكي' : 'Smart Compress'}</span>
+                                  <span>{isAr ? 'ضغط ذكي' : 'Smart Compress'}</span>
                                   <input
                                     type="file"
                                     accept="image/*,application/pdf"
@@ -1137,9 +1257,12 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                                 </label>
 
                                 {/* Option 2: Upload Original As-Is */}
-                                <label className="flex-1 min-w-[130px] flex items-center justify-center gap-1.5 p-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg cursor-pointer transition text-xs font-semibold shadow-2xs">
+                                <label
+                                  title={isAr ? 'رفع الملف الأصلي كما هو بدون ضغط' : 'Upload original uncompressed file as-is'}
+                                  className="flex-1 min-w-[130px] flex items-center justify-center gap-1.5 p-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg cursor-pointer transition text-xs font-semibold shadow-2xs"
+                                >
                                   <FileUp className="h-3.5 w-3.5 text-slate-500" />
-                                  <span>{isAr ? 'الأصلي كما هو' : 'Original As-Is'}</span>
+                                  <span>{isAr ? 'الملف الأصلي' : 'Original'}</span>
                                   <input
                                     type="file"
                                     accept="image/*,application/pdf"
@@ -1171,8 +1294,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                                 <span className="text-emerald-700">{stat.elapsedMs}ms</span>
                               </div>
                             ) : (
-                              <div className="p-1.5 bg-indigo-50 border border-indigo-200 rounded-lg text-[10px] text-indigo-900 flex items-center justify-between">
-                                <span>{isAr ? 'ملف أصلي غير مضغوط' : 'Original Uncompressed'}</span>
+                              <div
+                                title={isAr ? 'ملف أصلي غير مضغوط' : 'Original uncompressed file'}
+                                className="p-1.5 bg-indigo-50 border border-indigo-200 rounded-lg text-[10px] text-indigo-900 flex items-center justify-between"
+                              >
+                                <span>{isAr ? 'أصلي' : 'Original'}</span>
                                 <span className="font-mono font-bold">{formatFileSize(stat.originalSize)}</span>
                               </div>
                             )
@@ -1187,16 +1313,20 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
               {/* Section 2: Contact Persons */}
               <div className="space-y-3 pt-3 border-t border-slate-100">
                 <div className="flex justify-between items-center">
-                  <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider">
-                    {isAr ? '٢- مسؤولي التواصل وجهات الاتصال' : '2. Contacts Directory'}
+                  <h4
+                    className="text-xs font-bold text-emerald-800 uppercase tracking-wider"
+                    title={isAr ? 'مسؤولي التواصل وأرقامهم' : 'Contact persons and phone directory'}
+                  >
+                    {isAr ? '٢- جهات الاتصال' : '2. Contacts'}
                   </h4>
                     <button
                       type="button"
                       onClick={handleAddContact}
+                      title={isAr ? 'إضافة مسؤول تواصل جديد' : 'Add a new contact person'}
                       className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-800 font-semibold cursor-pointer"
                     >
                       <PlusCircle className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'إضافة مسؤول تواصل' : 'Add Contact Person'}</span>
+                      <span>{isAr ? 'إضافة جهة' : 'Add Contact'}</span>
                     </button>
                   </div>
 
@@ -1205,12 +1335,15 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                       <div key={cIdx} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                              {isAr ? 'اسم الشخص المسئول' : 'Contact Name'}
+                            <label
+                              className="block text-[11px] font-semibold text-slate-600 mb-1"
+                              title={isAr ? 'اسم الشخص المسئول' : 'Contact person full name'}
+                            >
+                              {isAr ? 'الاسم' : 'Name'}
                             </label>
                             <input
                               type="text"
-                              placeholder="الاسم"
+                              placeholder={isAr ? 'الاسم' : 'Name'}
                               value={contact.name}
                               onChange={(e) => handleContactChange(cIdx, 'name', e.target.value)}
                               className="w-full p-1.5 border border-slate-300 rounded-md text-xs bg-white"
@@ -1218,12 +1351,15 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                           </div>
 
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                              {isAr ? 'الصفة / المنصب' : 'Role / Designation'}
+                            <label
+                              className="block text-[11px] font-semibold text-slate-600 mb-1"
+                              title={isAr ? 'الصفة أو المنصب الوظيفي' : 'Role or designation'}
+                            >
+                              {isAr ? 'المنصب' : 'Role'}
                             </label>
                             <input
                               type="text"
-                              placeholder="مثال: مدير مبيعات"
+                              placeholder={isAr ? 'مدير مبيعات' : 'Sales Manager'}
                               value={contact.role}
                               onChange={(e) => handleContactChange(cIdx, 'role', e.target.value)}
                               className="w-full p-1.5 border border-slate-300 rounded-md text-xs bg-white"
@@ -1231,8 +1367,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                           </div>
 
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                              {isAr ? 'البريد الإلكتروني' : 'Email Address'}
+                            <label
+                              className="block text-[11px] font-semibold text-slate-600 mb-1"
+                              title={isAr ? 'البريد الإلكتروني' : 'Email address'}
+                            >
+                              {isAr ? 'البريد' : 'Email'}
                             </label>
                             <input
                               type="email"
@@ -1247,15 +1386,19 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                         {/* Phone numbers list */}
                         <div>
                           <div className="flex justify-between items-center mb-1">
-                            <label className="text-[11px] font-semibold text-slate-600">
-                              {isAr ? 'أرقام التليفون' : 'Phone Numbers'}
+                            <label
+                              className="text-[11px] font-semibold text-slate-600"
+                              title={isAr ? 'أرقام التليفون' : 'Phone numbers'}
+                            >
+                              {isAr ? 'التليفون' : 'Phones'}
                             </label>
                             <button
                               type="button"
                               onClick={() => handleAddPhone(cIdx)}
+                              title={isAr ? 'إضافة رقم تليفون آخر' : 'Add another phone number'}
                               className="text-[11px] text-emerald-700 hover:underline cursor-pointer"
                             >
-                              + {isAr ? 'إضافة رقم آخر' : 'Add Phone'}
+                              + {isAr ? 'رقم' : 'Phone'}
                             </button>
                           </div>
 
@@ -1288,9 +1431,10 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                             <button
                               type="button"
                               onClick={() => handleRemoveContact(cIdx)}
+                              title={isAr ? 'حذف جهة الاتصال' : 'Remove this contact'}
                               className="text-xs text-red-600 hover:underline cursor-pointer"
                             >
-                              {isAr ? 'حذف جهة الاتصال' : 'Remove Contact'}
+                              {isAr ? 'حذف' : 'Remove'}
                             </button>
                           </div>
                         )}
@@ -1301,14 +1445,20 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
 
               {/* Section 3: Financial Baseline & WHT Compliance */}
               <div className="space-y-3 pt-3 border-t border-slate-100">
-                <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider">
-                  {isAr ? '٣- الرصيد الافتتاحي والخصم والإضافة' : '3. Financial Baseline & WHT'}
+                <h4
+                  className="text-xs font-bold text-emerald-800 uppercase tracking-wider"
+                  title={isAr ? 'الرصيد الافتتاحي وموقف ضريبة الخصم والإضافة' : 'Opening balance and WHT compliance status'}
+                >
+                  {isAr ? '٣- الرصيد والضرائب' : '3. Balance & WHT'}
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isAr ? 'الرصيد الافتتاحي (ج.م) *' : 'Opening Balance (EGP) *'}
+                    <label
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                      title={isAr ? 'الرصيد الافتتاحي بالجنيه المصري' : 'Opening balance in EGP'}
+                    >
+                      {isAr ? 'الرصيد الافتتاحي *' : 'Opening Bal. *'}
                     </label>
                     <input
                       type="number"
@@ -1321,19 +1471,27 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isAr ? 'موقف ضريبة الخصم والإضافة (WHT) *' : 'WHT Compliance Status *'}
+                    <label
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                      title={isAr ? 'موقف ضريبة الخصم والإضافة (WHT)' : 'Withholding tax (WHT) compliance status'}
+                    >
+                      {isAr ? 'الخصم والإضافة *' : 'WHT Status *'}
                     </label>
                     <select
                       value={formData.whtCompliance}
                       onChange={(e) => setFormData({ ...formData, whtCompliance: e.target.value })}
+                      title={
+                        isAr
+                          ? 'يقبل إشعارات خصم 1% لصالح الضرائب، أو سداد ضرائب مقدماً بموجب شهادة إعفاء (0%)'
+                          : 'Accepts 1% WHT credit notes, or advance tax settlement exempt certificate (0%)'
+                      }
                       className="w-full p-2 border border-slate-300 rounded-lg text-sm bg-white font-medium"
                     >
                       <option value="credit_notes">
-                        {isAr ? 'يقبل إشعارات الخصم والإضافة (خصم 1% لصالح الضرائب)' : 'Accepts WHT Credit Notes (1%)'}
+                        {isAr ? 'إشعارات خصم (1%)' : 'WHT Notes (1%)'}
                       </option>
                       <option value="advance_payment">
-                        {isAr ? 'سداد ضرائب مقدماً (معفى بموجب شهادة دفعات مقدمة)' : 'Advance Tax Settlement (0% Deduction)'}
+                        {isAr ? 'دفعات مقدمة (0%)' : 'Advance Tax (0%)'}
                       </option>
                     </select>
                   </div>
@@ -1341,8 +1499,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
 
                 {/* Optional Opening Balance Document Attachment */}
                 <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">
-                    {isAr ? 'مرفق مصادقة الرصيد الافتتاحي / كشف الحساب (اختياري)' : 'Opening Balance Statement / Reconciliation (Optional)'}
+                  <label
+                    className="block text-[11px] font-semibold text-slate-700 mb-1.5"
+                    title={isAr ? 'مرفق مصادقة الرصيد الافتتاحي / كشف الحساب (اختياري)' : 'Opening balance statement / reconciliation (optional)'}
+                  >
+                    {isAr ? 'مصادقة الرصيد' : 'Balance Statement'}
                   </label>
                   {formData.openingBalanceFile ? (
                     <div className="flex items-center justify-between p-2 bg-white border border-blue-200 rounded-lg">
@@ -1361,10 +1522,13 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                       </button>
                     </div>
                   ) : (
-                    <label className="flex items-center justify-center gap-2 p-2 border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-lg cursor-pointer transition">
+                    <label
+                      title={isAr ? 'اختر ملف كشف الحساب والمصادقة' : 'Upload opening balance statement attachment'}
+                      className="flex items-center justify-center gap-2 p-2 border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-lg cursor-pointer transition"
+                    >
                       <UploadCloud className="h-4 w-4 text-slate-400" />
                       <span className="text-xs text-slate-500 font-medium">
-                        {isAr ? 'اختر ملف كشف الحساب والمصادقة' : 'Upload Statement Attachment'}
+                        {isAr ? 'رفع كشف' : 'Upload File'}
                       </span>
                       <input
                         type="file"
@@ -1383,15 +1547,21 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                 {/* Conditional Mandatory Fields for Advance Tax Payment with Real File Upload */}
                 {formData.whtCompliance === 'advance_payment' && (
                   <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl space-y-3">
-                    <div className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                    <div
+                      className="text-xs font-bold text-amber-900 flex items-center gap-1.5"
+                      title={isAr ? 'بيانات شهادة سداد الدفعات المقدمة الإلزامية' : 'Mandatory advance tax payment certificate details'}
+                    >
                       <AlertCircle className="h-4 w-4 text-amber-600" />
-                      <span>{isAr ? 'بيانات شهادة سداد الدفعات المقدمة الإلزامية' : 'Mandatory Advance Tax Certificate Details'}</span>
+                      <span>{isAr ? 'شهادة الدفعات المقدمة' : 'Advance Tax Cert.'}</span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[11px] font-semibold text-amber-900 mb-1">
-                          {isAr ? 'تاريخ انتهاء سريان الشهادة *' : 'Certificate Expiry Date *'}
+                        <label
+                          className="block text-[11px] font-semibold text-amber-900 mb-1"
+                          title={isAr ? 'تاريخ انتهاء سريان الشهادة' : 'Certificate expiry date'}
+                        >
+                          {isAr ? 'تاريخ الانتهاء *' : 'Expiry Date *'}
                         </label>
                         <input
                           type="date"
@@ -1403,8 +1573,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold text-amber-900 mb-1">
-                          {isAr ? 'مرفق الشهادة المعتمدة من الضرائب *' : 'Tax Certificate Document Upload *'}
+                        <label
+                          className="block text-[11px] font-semibold text-amber-900 mb-1"
+                          title={isAr ? 'مرفق الشهادة المعتمدة من مصلحة الضرائب' : 'Official tax certificate document upload'}
+                        >
+                          {isAr ? 'مرفق الشهادة *' : 'Certificate File *'}
                         </label>
                         {formData.whtAdvanceCertFile ? (
                           <div className="flex items-center justify-between p-2 bg-white border border-amber-300 rounded-lg">
@@ -1414,9 +1587,10 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                                 <button
                                   type="button"
                                   onClick={() => openBase64Document(formData.whtAdvanceCertFile)}
+                                  title={isAr ? 'معاينة شهادة الدفعات المقدمة' : 'Preview WHT advance certificate'}
                                   className="text-xs font-semibold text-amber-800 hover:underline truncate cursor-pointer"
                                 >
-                                  {isAr ? 'شهادة الدفعات المقدمة مرفقة (معاينة)' : 'WHT Certificate attached (Preview)'}
+                                  {isAr ? 'الشهادة مرفقة' : 'Cert. Attached'}
                                 </button>
                               ) : (
                                 <span className="text-xs font-medium text-slate-800 truncate">
@@ -1433,10 +1607,13 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                             </button>
                           </div>
                         ) : (
-                          <label className="flex items-center justify-center gap-2 p-2 border-2 border-dashed border-amber-300 hover:border-amber-500 bg-white rounded-lg cursor-pointer transition">
+                          <label
+                            title={isAr ? 'اختر ملف الشهادة (PDF أو صورة)' : 'Select certificate file (PDF or image)'}
+                            className="flex items-center justify-center gap-2 p-2 border-2 border-dashed border-amber-300 hover:border-amber-500 bg-white rounded-lg cursor-pointer transition"
+                          >
                             <UploadCloud className="h-4 w-4 text-amber-600" />
                             <span className="text-xs text-amber-900 font-medium">
-                              {isAr ? 'اختر ملف الشهادة (PDF/صورة)' : 'Upload Official Certificate'}
+                              {isAr ? 'رفع الشهادة' : 'Upload Cert.'}
                             </span>
                             <input
                               type="file"
@@ -1459,8 +1636,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
               {/* Section 4: Payment Terms Engine */}
               <div className="space-y-3 pt-3 border-t border-slate-100">
                 <div className="flex flex-wrap justify-between items-center gap-2">
-                  <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider">
-                    {isAr ? '٤- شروط السداد والائتمان' : '4. Payment Terms & Installments'}
+                  <h4
+                    className="text-xs font-bold text-emerald-800 uppercase tracking-wider"
+                    title={isAr ? 'شروط السداد وعدد الدفعات وفترات الائتمان' : 'Payment terms, tranches, and credit periods'}
+                  >
+                    {isAr ? '٤- شروط السداد' : '4. Payment Terms'}
                   </h4>
                   <div className="flex items-center gap-2">
                     <button
@@ -1469,7 +1649,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                       className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-md text-[11px] font-bold transition cursor-pointer"
                       title={isAr ? 'تطبيق قالب: دفعة مقدمة % عند أمر الشراء + نسبة متبقية بفترة ائتمان' : 'Preset: Advance % upon PO + Remaining % with grace period'}
                     >
-                      {isAr ? '+ دفعة مقدمة + باقي آجل' : '+ Advance + Deferred'}
+                      {isAr ? '+ مقدم وآجل' : '+ Advance/Credit'}
                     </button>
                     <span className="text-xs text-slate-600">{isAr ? 'عدد الدفعات:' : 'Tranches:'}</span>
                     <select
@@ -1508,7 +1688,9 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                       </div>
 
                       <div className="flex items-center gap-1">
-                        <span>{isAr ? 'فترة الائتمان:' : 'Grace Period:'}</span>
+                        <span title={isAr ? 'فترة الائتمان بالأيام' : 'Grace period in days'}>
+                          {isAr ? 'الائتمان:' : 'Days:'}
+                        </span>
                         <input
                           type="number"
                           placeholder="0"
@@ -1523,16 +1705,21 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                         <select
                           value={tranche.baseDate}
                           onChange={(e) => handleTrancheDetailChange(tIdx, 'baseDate', e.target.value)}
+                          title={
+                            isAr
+                              ? 'تاريخ استحقاق الدفعة: مقدمة عند أمر الشراء، من تاريخ التوريد، أو من نهاية شهر التوريد'
+                              : 'Due date basis: advance upon PO, from delivery date, or end of supply month'
+                          }
                           className="w-full p-1 border border-slate-300 rounded bg-white font-medium"
                         >
                           <option value="advance_payment">
-                            {isAr ? 'دفعة مقدمة (عند أمر الشراء / قبل التوريد)' : 'Advance Payment (Upon PO / Before Delivery)'}
+                            {isAr ? 'دفعة مقدمة' : 'Advance Payment'}
                           </option>
                           <option value="delivery_date">
-                            {isAr ? 'من تاريخ التوريد' : 'From Delivery Date'}
+                            {isAr ? 'من التوريد' : 'Delivery Date'}
                           </option>
                           <option value="end_of_month">
-                            {isAr ? 'من نهاية شهر التوريد' : 'From End of Supply Month'}
+                            {isAr ? 'نهاية الشهر' : 'End of Month'}
                           </option>
                         </select>
                       </div>
@@ -1559,8 +1746,8 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                       ? 'حفظ التعديلات'
                       : 'Save Changes'
                     : isAr
-                    ? 'تسجيل المورد'
-                    : 'Register Supplier'}
+                    ? 'حفظ المورد'
+                    : 'Save Supplier'}
                 </button>
               </div>
             </form>

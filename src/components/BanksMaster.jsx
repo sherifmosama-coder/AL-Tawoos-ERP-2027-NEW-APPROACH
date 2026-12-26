@@ -45,7 +45,16 @@ import BankFacilitiesWorkspace from './banks/BankFacilitiesWorkspace';
 import BankChequesWorkspace from './banks/BankChequesWorkspace';
 import PeacockLoader from './PeacockLoader';
 import AdaptiveSelect from './banks/AdaptiveSelect';
+import CopyableCode from './CopyableCode';
 import { useNotification } from '../context/NotificationContext';
+
+const SHORT_NATURE_LABELS = {
+  current: { ar: 'جاري', en: 'Current' },
+  saving: { ar: 'توفير', en: 'Saving' },
+  overdraft: { ar: 'مكشوف', en: 'Overdraft' },
+  investment: { ar: 'استثمار', en: 'Investment' },
+  loan: { ar: 'قرض', en: 'Loan' },
+};
 
 export default function BanksMaster({
   currentUser = {},
@@ -504,7 +513,7 @@ export default function BanksMaster({
             title={isAr ? 'فتح سجل الحسابات في البيانات الأساسية لإضافة أو تعديل الحسابات' : 'Open Master Data → Bank Accounts Master'}
           >
             <ExternalLink className="h-3 w-3 shrink-0" />
-            <span>{isAr ? 'إدارة الحسابات (البيانات الأساسية)' : 'Master Data Accounts'}</span>
+            <span>{isAr ? 'إدارة الحسابات' : 'Master Accounts'}</span>
           </button>
         )}
 
@@ -513,6 +522,7 @@ export default function BanksMaster({
             type="button"
             onClick={() => handleSelectSubTab('configuration')}
             aria-current={activeSubTab === 'configuration' ? 'page' : undefined}
+            title={isAr ? 'التهيئة وإعدادات البنوك وبرامج التسهيلات ودفاتر الشيكات' : 'Bank settings, facility programs, and cheque books'}
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${
               activeSubTab === 'configuration'
                 ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
@@ -520,7 +530,7 @@ export default function BanksMaster({
             }`}
           >
             <Settings className={`h-3 w-3 shrink-0 ${activeSubTab === 'configuration' ? 'text-emerald-400' : 'text-slate-400'}`} />
-            <span>{isAr ? 'التهيئة والإعدادات' : 'Configuration'}</span>
+            <span>{isAr ? 'التهيئة' : 'Configuration'}</span>
           </button>
         )}
       </div>
@@ -529,7 +539,7 @@ export default function BanksMaster({
       <div>
         <FolderTabs
           size="md"
-          ariaLabel={isAr ? 'أقسام الحسابات البنكية والشيكات' : 'Banks & Cheques Subtabs'}
+          ariaLabel={isAr ? 'الحسابات البنكية والشيكات' : 'Banks & Cheques'}
           activeId={activeSubTab}
           onChange={handleSelectSubTab}
           tabs={[
@@ -537,10 +547,14 @@ export default function BanksMaster({
               id: 'journal',
               hidden: !canViewJournal,
               icon: FileSpreadsheet,
-              label: isAr ? 'سجل الحركات البنكية' : 'Transactions Journal',
+              label: isAr ? 'سجل الحركات' : 'Journal',
+              title: isAr ? 'سجل الحركات البنكية التفصيلي والقيود' : 'Bank Transactions Journal & Ledger',
               count: bankTransactions.length,
               badge: pendingBankTxCount > 0 ? (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-100 text-amber-800 border border-amber-200">
+                <span
+                  title={isAr ? `${pendingBankTxCount} حركة معلقة أو متوقعة` : `${pendingBankTxCount} pending or expected transactions`}
+                  className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-100 text-amber-800 border border-amber-200"
+                >
                   {pendingBankTxCount} {isAr ? 'معلق' : 'pend'}
                 </span>
               ) : null,
@@ -549,27 +563,31 @@ export default function BanksMaster({
               id: 'overview',
               hidden: !canViewOverview,
               icon: Landmark,
-              label: isAr ? 'دليل الحسابات والأرصدة' : 'Accounts Directory Overview',
+              label: isAr ? 'دليل الحسابات' : 'Overview',
+              title: isAr ? 'دليل الحسابات والأرصدة البنكية' : 'Accounts Directory Overview & Balances',
               count: banksList.length,
             },
             {
               id: 'facilities',
               hidden: !canViewFacilities,
               icon: TrendingUp,
-              label: isAr ? 'القروض والتسهيلات وصناديق الاستثمار' : 'Loans, Overdrafts & Funds',
+              label: isAr ? 'القروض والتسهيلات' : 'Facilities',
+              title: isAr ? 'القروض والتسهيلات الائتمانية وصناديق الاستثمار' : 'Loans, Overdrafts & Investment Funds',
             },
             {
               id: 'statements',
               hidden: !canViewStatements,
               icon: CalendarDays,
-              label: isAr ? 'كشوف الحساب البنكية' : 'Bank Statements',
+              label: isAr ? 'كشوف الحساب' : 'Statements',
+              title: isAr ? 'كشوف الحساب البنكية ومطابقة الرصيد' : 'Bank Statements & Coverage Calendar',
               count: bankStatements.length,
             },
             {
               id: 'cheques',
               hidden: !canViewCheques,
               icon: Printer,
-              label: isAr ? 'الشيكات وطباعتها' : 'Cheques & Printing',
+              label: isAr ? 'الشيكات' : 'Cheques',
+              title: isAr ? 'الشيكات الصادرة ودفاترها وطباعتها' : 'Outgoing Cheques, Books & Printing',
               count: bankTransactions.filter((tx) => !tx.isDeleted && tx.tranxType === 'cheque_out').length,
             },
           ]}
@@ -582,41 +600,56 @@ export default function BanksMaster({
         <div className="space-y-5">
           {/* KPIs */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+            <div
+              title={isAr ? 'إجمالي الرصيد التشغيلي للحسابات الجارية والتوفير' : 'Total operating balance across current and saving accounts'}
+              className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs"
+            >
               <span className="text-[11px] font-bold text-slate-500 block">
-                {isAr ? 'الرصيد التشغيلي (جاري وتوفير)' : 'Operating Balance (Current/Saving)'}
+                {isAr ? 'الرصيد التشغيلي' : 'Operating Cash'}
               </span>
               <div className="text-lg sm:text-xl font-black font-mono text-emerald-700 mt-1">
                 {formatMoney(kpis.operatingCash)} <span className="text-[10px] text-slate-400">EGP</span>
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+            <div
+              title={isAr ? 'إجمالي قيمة صناديق الاستثمار والودائع' : 'Total valuation of investment funds and deposits'}
+              className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs"
+            >
               <span className="text-[11px] font-bold text-slate-500 block">
-                {isAr ? 'صناديق الاستثمار والودائع' : 'Investment Funds Value'}
+                {isAr ? 'صناديق الاستثمار' : 'Investments'}
               </span>
               <div className="text-lg sm:text-xl font-black font-mono text-violet-700 mt-1">
                 {formatMoney(kpis.investmentsTotal)} <span className="text-[10px] text-slate-400">EGP</span>
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+            <div
+              title={isAr ? 'إجمالي المسحوب على المكشوف (Overdraft) عبر التسهيلات النشطة' : 'Total overdraft balance drawn across active facilities'}
+              className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs"
+            >
               <span className="text-[11px] font-bold text-slate-500 block">
-                {isAr ? 'المسحوب على المكشوف (Overdraft)' : 'Overdraft Drawn'}
+                {isAr ? 'السحب المكشوف' : 'Overdraft Drawn'}
               </span>
               <div className="text-lg sm:text-xl font-black font-mono text-amber-700 mt-1">
                 {formatMoney(kpis.overdraftDrawn)} <span className="text-[10px] text-slate-400">EGP</span>
               </div>
               {kpis.overdraftHeadroom > 0 && (
-                <span className="text-[10px] font-mono text-slate-500 block mt-0.5">
+                <span
+                  title={isAr ? 'الحد المتاح المتبقي من السقف الائتماني' : 'Available remaining credit limit headroom'}
+                  className="text-[10px] font-mono text-slate-500 block mt-0.5"
+                >
                   {isAr ? 'متاح:' : 'Avail:'} {formatMoney(kpis.overdraftHeadroom)}
                 </span>
               )}
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+            <div
+              title={isAr ? 'إجمالي التزامات القروض والتمويل القائمة' : 'Total outstanding balance of loans and financing facilities'}
+              className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs"
+            >
               <span className="text-[11px] font-bold text-slate-500 block">
-                {isAr ? 'التزامات القروض والتمويل' : 'Loan Facilities Balance'}
+                {isAr ? 'التزامات القروض' : 'Loans Balance'}
               </span>
               <div className="text-lg sm:text-xl font-black font-mono text-rose-700 mt-1">
                 {formatMoney(kpis.loansOutstanding)} <span className="text-[10px] text-slate-400">EGP</span>
@@ -636,8 +669,11 @@ export default function BanksMaster({
               <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-extrabold text-slate-700">
-                      {isAr ? `دليل الحسابات البنكية (${filteredBanks.length})` : `Bank Accounts Directory (${filteredBanks.length})`}
+                    <span
+                      title={isAr ? 'دليل الحسابات البنكية المطابقة للبحث والفلاتر' : 'Bank Accounts Directory matching active filters'}
+                      className="text-xs font-extrabold text-slate-700"
+                    >
+                      {isAr ? `الحسابات البنكية (${filteredBanks.length})` : `Bank Accounts (${filteredBanks.length})`}
                     </span>
                     {overviewFilterCount > 0 && (
                       <button
@@ -647,6 +683,7 @@ export default function BanksMaster({
                           setGroupFilter('all');
                           setNatureFilter('all');
                         }}
+                        title={isAr ? 'مسح البحث وإعادة ضبط الفلاتر' : 'Clear search and reset filters'}
                         className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
                       >
                         {isAr ? 'ضبط' : 'Reset'}
@@ -669,10 +706,11 @@ export default function BanksMaster({
                             type="button"
                             onClick={enterReorderMode}
                             aria-pressed={false}
+                            title={isAr ? 'ترتيب أولوية الحسابات عالمياً في جميع قوائم النظام' : 'Reorder global bank account priority across the ERP'}
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
                           >
                             <ArrowUpDown className="h-3.5 w-3.5 text-emerald-400" />
-                            <span>{isAr ? 'ترتيب أولوية الحسابات' : 'Reorder Priority'}</span>
+                            <span>{isAr ? 'ترتيب الحسابات' : 'Reorder'}</span>
                           </button>
                         ) : (
                           <>
@@ -689,6 +727,7 @@ export default function BanksMaster({
                               type="button"
                               disabled={isSavingOrder}
                               onClick={handleSaveGlobalOrder}
+                              title={isAr ? 'حفظ الترتيب العالمي لأولوية الحسابات' : 'Save global priority ordering'}
                               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
                             >
                               {isSavingOrder ? (
@@ -699,7 +738,7 @@ export default function BanksMaster({
                               <span>
                                 {isSavingOrder
                                   ? isAr ? 'جاري الحفظ...' : 'Saving...'
-                                  : isAr ? 'حفظ الترتيب العالمي' : 'Save Priority Order'}
+                                  : isAr ? 'حفظ الترتيب' : 'Save Order'}
                               </span>
                             </button>
                           </>
@@ -717,7 +756,8 @@ export default function BanksMaster({
                         type="text"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        placeholder={isAr ? 'بحث باسم الحساب، البنك، أو رقم الحساب...' : 'Search account name, bank, or account #...'}
+                        title={isAr ? 'بحث باسم الحساب أو اسم البنك أو رقم الحساب' : 'Search by account name, bank name, or account number'}
+                        placeholder={isAr ? 'بحث بالحساب أو البنك أو الرقم...' : 'Search account, bank, or #...'}
                         className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
                     </div>
@@ -740,12 +780,18 @@ export default function BanksMaster({
                       value={natureFilter}
                       onChange={(e) => setNatureFilter(e.target.value)}
                       disabled={isReorderMode}
+                      title={isAr ? 'تصفية حسب نوع الحساب البنكي' : 'Filter by bank account nature'}
                       className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer disabled:opacity-50"
                     >
                       <option value="all">{isAr ? 'كل الأنواع' : 'All Natures'}</option>
-                      {BANK_ACCOUNT_NATURES.map((nat) => (
-                        <option key={nat.id} value={nat.id}>{isAr ? nat.labelAr : nat.labelEn}</option>
-                      ))}
+                      {BANK_ACCOUNT_NATURES.map((nat) => {
+                        const shortNat = SHORT_NATURE_LABELS[nat.id];
+                        return (
+                          <option key={nat.id} value={nat.id}>
+                            {shortNat ? (isAr ? shortNat.ar : shortNat.en) : (isAr ? nat.labelAr : nat.labelEn)}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 )}
@@ -758,11 +804,17 @@ export default function BanksMaster({
           </p>
 
           {isReorderMode && (
-            <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-950 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                {isAr
-                  ? 'وضع تحديد الأولوية العالمية: اسحب البطاقات أو استخدم أزرار الأسهم/الرقم. الحساب رقم (#1) يتم تعيينه كـ "الحساب الرئيسي للتشغيل اليومي (MAIN ACCOUNT)"، ويظهر أولاً في جميع قوائم النظام.'
-                  : 'Global Priority Reorder Mode: Drag cards or use arrows/rank controls. Rank #1 is assigned as MAIN ACCOUNT for daily operations and placed first in all lists across the ERP.'}
+            <div
+              title={
+                isAr
+                  ? 'اسحب البطاقات أو استخدم الأسهم أو الرقم. الحساب #1 يصبح الحساب الرئيسي للتشغيل اليومي ويظهر أولاً في جميع قوائم النظام.'
+                  : 'Drag cards or use arrows/rank controls. Rank #1 is assigned as MAIN ACCOUNT for daily operations and listed first across the ERP.'
+              }
+              className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-950 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>{isAr ? 'وضع ترتيب الأولوية' : 'Priority Reorder Mode'}</span>
+              <span className="text-[11px] font-medium text-indigo-800">
+                {isAr ? '#1 = الحساب الرئيسي' : '#1 = Main Account'}
               </span>
             </div>
           )}
@@ -810,21 +862,29 @@ export default function BanksMaster({
           {filteredBanks.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-3xl p-10 text-center space-y-3">
               <Landmark className="h-10 w-10 mx-auto text-slate-300" />
-              <p className="text-xs font-bold text-slate-500">
+              <p
+                title={
+                  banksList.length === 0
+                    ? (isAr
+                        ? 'افتح تبويب التهيئة لاستيراد الـ ٢٥ حساباً من شيت BANKS 25-26 أو أضف حساباً من البيانات الأساسية.'
+                        : 'Open the Configuration tab to import the 25 accounts from BANKS 25-26 or add via Master Data.')
+                    : (isAr ? 'جرب تعديل كلمات البحث أو الفلاتر النشطة.' : 'Try adjusting search terms or active filters.')
+                }
+                className="text-xs font-bold text-slate-500"
+              >
                 {banksList.length === 0
-                  ? (isAr
-                      ? 'لم يتم تأسيس الحسابات البنكية بعد. افتح تبويب "التهيئة والإعدادات" لاستيراد الـ ٢٥ حساباً من شيت BANKS 25-26 أو أضف حساباً من البيانات الأساسية.'
-                      : 'No bank accounts configured yet. Open the Configuration tab to import the 25 accounts from BANKS 25-26 or add via Master Data.')
-                  : (isAr ? 'لا توجد حسابات تطابق الفلاتر الحالية.' : 'No accounts match the active filters.')}
+                  ? (isAr ? 'لا توجد حسابات بنكية' : 'No Bank Accounts')
+                  : (isAr ? 'لا توجد نتائج مطابقة' : 'No Matching Accounts')}
               </p>
               {banksList.length === 0 && (
                 <button
                   type="button"
                   onClick={() => handleSelectSubTab('configuration')}
+                  title={isAr ? 'الانتقال إلى التهيئة والإعدادات لاستيراد أو إعداد الحسابات البنكية' : 'Open Configuration to import or configure bank accounts'}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
                 >
                   <Settings className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>{isAr ? 'الانتقال إلى التهيئة والإعدادات' : 'Open Configuration'}</span>
+                  <span>{isAr ? 'فتح التهيئة' : 'Open Config'}</span>
                 </button>
               )}
             </div>
@@ -833,7 +893,9 @@ export default function BanksMaster({
               {orderedBanksInReorderMode.map((bank, cardIndex) => {
                 const bankGroup = inferBankGroup(bank);
                 const brand = resolveBankGroupBrand(bankGroup, bankConfig);
-                const natureMeta = BANK_NATURE_MAP[bank.accountType || 'current'] || BANK_NATURE_MAP.current;
+                const natureKey = bank.accountType || 'current';
+                const natureMeta = BANK_NATURE_MAP[natureKey] || BANK_NATURE_MAP.current;
+                const shortNat = SHORT_NATURE_LABELS[natureKey];
                 const metrics = getAccountFacilityMetrics(bank);
                 const liveMetrics = computeAccountLiveAndProjectedMetrics(bank, bankTransactions);
                 const bookBalance = getAccountBookBalance(bank);
@@ -873,6 +935,12 @@ export default function BanksMaster({
                             <h4 className="font-extrabold text-sm text-slate-900 truncate">
                               {getAccountDisplayName(bank, isAr)}
                             </h4>
+                            <div className="mt-0.5">
+                              <CopyableCode
+                                code={bank.accountNumber || bank.id}
+                                title={isAr ? 'رقم الحساب البنكي' : 'Bank account number'}
+                              />
+                            </div>
                             <div className="flex flex-wrap items-center gap-1.5 mt-1">
                               <span
                                 title={bankGroup}
@@ -885,11 +953,17 @@ export default function BanksMaster({
                               >
                                 {isAr ? brand.nameAr : brand.nameEn}
                               </span>
-                              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${natureMeta.badgeClass}`}>
-                                {isAr ? natureMeta.labelAr : natureMeta.labelEn}
+                              <span
+                                title={isAr ? natureMeta.descAr : natureMeta.descEn}
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${natureMeta.badgeClass}`}
+                              >
+                                {shortNat ? (isAr ? shortNat.ar : shortNat.en) : (isAr ? natureMeta.labelAr : natureMeta.labelEn)}
                               </span>
                               {bank.isCps && (
-                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                <span
+                                  title={isAr ? 'حساب مدفوعات حكومية / ضريبية (CPS)' : 'Government / tax CPS payment account'}
+                                  className="text-[10px] font-black px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                >
                                   CPS
                                 </span>
                               )}
@@ -913,21 +987,30 @@ export default function BanksMaster({
 
                       <div className="p-3 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-between">
                         <div>
-                          <span className="text-[10px] font-bold text-slate-400 block">
-                            {isAr ? 'الرصيد الحالي (المنفذ)' : 'Cleared Book Balance'}
+                          <span
+                            title={isAr ? 'الرصيد الحالي (المنفذ) في الدفاتر' : 'Cleared Book Balance'}
+                            className="text-[10px] font-bold text-slate-400 block"
+                          >
+                            {isAr ? 'الرصيد الحالي' : 'Book Balance'}
                           </span>
                           <span className={`font-mono font-black text-base ${bookBalance < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
                             {formatMoney(bookBalance)}
                           </span>
                           {liveMetrics.pendingCount > 0 && (
-                            <span className="text-[10px] font-mono font-bold text-amber-700 block mt-0.5">
-                              {isAr ? 'المتوقع:' : 'Proj:'} {formatMoney(liveMetrics.projectedBalance)} ({liveMetrics.pendingCount})
+                            <span
+                              title={isAr ? 'الرصيد المتوقع شاملاً الحركات المعلقة' : 'Projected balance including pending transactions'}
+                              className="text-[10px] font-mono font-bold text-amber-700 block mt-0.5"
+                            >
+                              {isAr ? 'متوقع:' : 'Proj:'} {formatMoney(liveMetrics.projectedBalance)} ({liveMetrics.pendingCount})
                             </span>
                           )}
                         </div>
                         <div className="text-end">
-                          <span className="text-[10px] font-bold text-slate-400 block">
-                            {isAr ? 'الرصيد الافتتاحي' : 'Opening'}
+                          <span
+                            title={isAr ? 'الرصيد الافتتاحي للحساب' : 'Opening balance'}
+                            className="text-[10px] font-bold text-slate-400 block"
+                          >
+                            {isAr ? 'الافتتاحي' : 'Opening'}
                           </span>
                           <span className="font-mono font-bold text-xs text-slate-600">
                             {formatMoney(bank.openingBalance || 0)}
@@ -936,22 +1019,31 @@ export default function BanksMaster({
                       </div>
 
                       {bank.accountType === 'overdraft' && metrics.creditLimit > 0 && (
-                        <div className="text-[11px] bg-amber-50 border border-amber-200/70 rounded-xl px-3 py-2 flex items-center justify-between font-bold text-amber-950">
-                          <span>{isAr ? 'المتاح من السقف:' : 'Available Limit:'}</span>
+                        <div
+                          title={isAr ? 'المتاح من السقف الائتماني المعتمد' : 'Available credit limit headroom'}
+                          className="text-[11px] bg-amber-50 border border-amber-200/70 rounded-xl px-3 py-2 flex items-center justify-between font-bold text-amber-950"
+                        >
+                          <span>{isAr ? 'المتاح:' : 'Available:'}</span>
                           <span className="font-mono">{formatMoney(metrics.availableHeadroom)} / {formatMoney(metrics.creditLimit)}</span>
                         </div>
                       )}
 
                       {bank.accountType === 'loan' && metrics.installmentAmount > 0 && (
-                        <div className="text-[11px] bg-rose-50 border border-rose-200/70 rounded-xl px-3 py-2 flex items-center justify-between font-bold text-rose-900">
-                          <span>{isAr ? 'القسط الدوري:' : 'Installment:'}</span>
+                        <div
+                          title={isAr ? 'القسط الدوري المستحق للقرض' : 'Periodic loan installment amount'}
+                          className="text-[11px] bg-rose-50 border border-rose-200/70 rounded-xl px-3 py-2 flex items-center justify-between font-bold text-rose-900"
+                        >
+                          <span>{isAr ? 'القسط:' : 'Installment:'}</span>
                           <span className="font-mono">{formatMoney(metrics.installmentAmount)}</span>
                         </div>
                       )}
 
                       {bank.accountType === 'investment' && bank.unitBased && metrics.heldUnits > 0 && (
-                        <div className="text-[11px] bg-violet-50 border border-violet-200/70 rounded-xl px-3 py-2 flex items-center justify-between font-bold text-violet-900">
-                          <span>{isAr ? 'الوحدات المملوكة:' : 'Held Units:'}</span>
+                        <div
+                          title={isAr ? 'عدد الوحدات المملوكة في صندوق الاستثمار' : 'Held investment fund units'}
+                          className="text-[11px] bg-violet-50 border border-violet-200/70 rounded-xl px-3 py-2 flex items-center justify-between font-bold text-violet-900"
+                        >
+                          <span>{isAr ? 'الوحدات:' : 'Units:'}</span>
                           <span className="font-mono">{metrics.heldUnits}</span>
                         </div>
                       )}
@@ -962,8 +1054,11 @@ export default function BanksMaster({
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-black text-sm">#{cardIndex + 1}</span>
                           {cardIndex === 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black">
-                              {isAr ? 'MAIN ACCOUNT (الرئيسي)' : 'MAIN ACCOUNT'}
+                            <span
+                              title={isAr ? 'الحساب الرئيسي للتشغيل اليومي (MAIN ACCOUNT)' : 'MAIN ACCOUNT for daily operations'}
+                              className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black"
+                            >
+                              {isAr ? 'الرئيسي' : 'MAIN'}
                             </span>
                           )}
                         </div>
@@ -1006,7 +1101,14 @@ export default function BanksMaster({
                     )}
 
                     <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                      <span className="font-mono text-slate-500">{bank.accountNumber}</span>
+                      {bank.id && bank.id !== bank.accountNumber ? (
+                        <CopyableCode
+                          code={bank.id}
+                          title={isAr ? 'كود الحساب' : 'Account code'}
+                        />
+                      ) : (
+                        <span />
+                      )}
                       {!isReorderMode && (
                         <div className="flex items-center gap-1.5">
                           {canViewFacilities && ['loan', 'overdraft', 'investment'].includes(bank.accountType) && (
@@ -1016,6 +1118,7 @@ export default function BanksMaster({
                                 setFacilitiesFocusAccountId(bank.id);
                                 handleSelectSubTab('facilities');
                               }}
+                              title={isAr ? 'إدارة التسهيل الائتماني أو القرض أو الصندوق' : 'Manage facility, loan, or investment fund'}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 font-bold transition cursor-pointer"
                             >
                               <TrendingUp className="h-3 w-3" />
@@ -1026,6 +1129,7 @@ export default function BanksMaster({
                             <button
                               type="button"
                               onClick={() => setStatementsModalAccountId(bank.id)}
+                              title={isAr ? 'عرض كشوف الحساب وتغطية الفترات' : 'View bank statements and period coverage'}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 text-slate-800 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 font-bold transition cursor-pointer"
                             >
                               <FileText className="h-3 w-3" />
@@ -1044,9 +1148,10 @@ export default function BanksMaster({
                                 setJournalAccountSeed(bank.id);
                                 handleSelectSubTab('journal');
                               }}
+                              title={isAr ? 'فتح سجل حركات هذا الحساب' : 'Open transactions journal for this account'}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white font-bold transition cursor-pointer"
                             >
-                              <span>{isAr ? 'سجل الحركات' : 'Journal'}</span>
+                              <span>{isAr ? 'الحركات' : 'Journal'}</span>
                               <ArrowRight className={`h-2.5 w-2.5 ${isAr ? 'rotate-180' : ''}`} />
                             </button>
                           )}
