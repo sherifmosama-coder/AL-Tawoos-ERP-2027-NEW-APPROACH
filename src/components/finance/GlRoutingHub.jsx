@@ -27,6 +27,7 @@ import { db, functions } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
 import SearchableSelect from '../SearchableSelect';
 import CopyableCode from '../CopyableCode';
+import { RowCommentButton } from '../comments';
 import { PRECONFIGURED_COA } from '../../utils/preconfiguredChartOfAccounts';
 import {
   SUSPENSE_GL_CODE,
@@ -945,6 +946,11 @@ export default function GlRoutingHub({
                   return (
                     <tr
                       key={row.rowKey}
+                      data-row-id={row.rowKey}
+                      data-comment-doc={row.rowKey}
+                      data-comment-number={row.reference}
+                      data-comment-tab="gl_routing"
+                      data-comment-module="finance"
                       className={`transition align-top ${
                         dirty
                           ? 'bg-amber-50/70'
@@ -1103,6 +1109,12 @@ export default function GlRoutingHub({
                               </button>
                             </>
                           )}
+                          <RowCommentButton
+                            docId={row.rowKey}
+                            docNumber={row.reference}
+                            tab="gl_routing"
+                            module="finance"
+                          />
                           <button
                             type="button"
                             onClick={() => setHistoryRow(row)}

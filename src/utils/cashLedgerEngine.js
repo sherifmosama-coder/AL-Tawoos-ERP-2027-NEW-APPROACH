@@ -1713,13 +1713,23 @@ export async function postCashVoucher({
     await createActionRequired({
       actionType: 'approve_cash_voucher',
       docId: result.voucherId,
+      docNumber: result.voucherId,
       title: `مطلوب اعتماد سند ${typeConfig.labelAr}: ${result.voucherId}`,
-      details: `مبلغ ${numAmount.toLocaleString()} ${currency} من ${safeId} لحساب ${subAccountName || mainAccount}`,
-      targetModule: 'cash_treasury',
-      targetTab: safeId.toLowerCase().replace('-', '_'),
+      titleEn: `Cash Voucher Approval Required (${typeConfig.labelEn || typeConfig.id}): ${result.voucherId}`,
+      message: `مبلغ ${numAmount.toLocaleString()} ${currency} من ${safeId} لحساب ${subAccountName || mainAccount}`,
+      messageEn: `Amount ${numAmount.toLocaleString()} ${currency} from ${safeId} to account ${subAccountName || mainAccount}`,
+      targetModule: 'finance',
+      targetTab: 'cash_safes',
       highlightId: result.voucherId,
       targetRoles: ['general_admin'],
-      createdBy: currentUser?.id
+      createdBy: currentUser?.id,
+      createdByName: currentUser?.name || currentUser?.nameAr || currentUser?.id,
+      metadata: {
+        safeId,
+        type,
+        amount: numAmount,
+        currency,
+      },
     }).catch((e) => console.warn('[Action Required Error]:', e));
   }
 

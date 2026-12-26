@@ -33,6 +33,7 @@ import {
 import FolderTabs from './FolderTabs';
 import FilterToggleButton from './FilterToggleButton';
 import CopyableCode from './CopyableCode';
+import { RowCommentButton } from './comments';
 import PeacockLoader from './PeacockLoader';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import ContractEditorModal from './contracts/ContractEditorModal';
@@ -813,6 +814,11 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     return (
       <div
         key={c.id}
+        data-row-id={c.id}
+        data-comment-doc={c.id}
+        data-comment-number={c.contractNumber || c.id}
+        data-comment-tab="client_contracts"
+        data-comment-module="sales"
         className={`p-3.5 rounded-xl border transition ${
           isActiveHighlight
             ? 'bg-gradient-to-r from-emerald-50/70 via-white to-amber-50/40 border-emerald-300 shadow-xs'
@@ -877,7 +883,13 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             <div className="pt-1">{renderRuleChips(c.normalizedRules)}</div>
           </div>
 
-          <div className="shrink-0">
+          <div className="shrink-0 inline-flex items-center gap-1">
+            <RowCommentButton
+              docId={c.id}
+              docNumber={c.contractNumber || c.id}
+              tab="client_contracts"
+              module="sales"
+            />
             <ContractActionMenu
               isAr={isAr}
               items={[
@@ -933,6 +945,11 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     return (
       <div
         key={s.id}
+        data-row-id={s.id}
+        data-comment-doc={s.id}
+        data-comment-number={s.code || s.id}
+        data-comment-tab="client_contracts"
+        data-comment-module="sales"
         className={`p-3.5 rounded-xl border transition ${
           isActiveHighlight
             ? 'bg-gradient-to-r from-emerald-50/70 via-white to-slate-50 border-emerald-300 shadow-xs'
@@ -987,7 +1004,13 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             </div>
           </div>
 
-          <div className="shrink-0">
+          <div className="shrink-0 inline-flex items-center gap-1">
+            <RowCommentButton
+              docId={s.id}
+              docNumber={s.code || s.id}
+              tab="client_contracts"
+              module="sales"
+            />
             <ContractActionMenu
               isAr={isAr}
               items={[
@@ -1642,7 +1665,15 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                     const voucherAuditTrail = persistedDoc?.auditTrail || v.auditTrail || [];
 
                     return (
-                      <tr key={v.voucherCode} className="hover:bg-slate-50/70 align-top">
+                      <tr
+                        key={v.voucherCode}
+                        data-row-id={v.id || v.voucherCode}
+                        data-comment-doc={v.id || v.voucherCode}
+                        data-comment-number={v.voucherCode}
+                        data-comment-tab="client_contracts"
+                        data-comment-module="sales"
+                        className="hover:bg-slate-50/70 align-top"
+                      >
                         <td className="py-3 px-3">
                           <div className="font-bold text-slate-900">
                             {v.clientName || clientsById[v.clientId]?.tradeNameAr || v.clientId}
@@ -1716,7 +1747,13 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                           )}
                         </td>
                         <td className="py-3 px-3 text-center">
-                          <div className="inline-flex justify-center">
+                          <div className="inline-flex items-center justify-center gap-1">
+                            <RowCommentButton
+                              docId={v.id || v.voucherCode}
+                              docNumber={v.voucherCode}
+                              tab="client_contracts"
+                              module="sales"
+                            />
                             <ContractActionMenu
                               isAr={isAr}
                               items={[

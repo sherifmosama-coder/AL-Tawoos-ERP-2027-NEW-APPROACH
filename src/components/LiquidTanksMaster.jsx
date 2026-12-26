@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import { RowCommentButton } from './comments';
 import CopyableCode from './CopyableCode';
 import { useTranslation } from 'react-i18next';
 import { db, functions } from '../firebase';
@@ -2006,6 +2007,11 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
             return (
               <div
                 key={tank.id}
+                data-row-id={tank.id}
+                data-comment-doc={tank.id}
+                data-comment-number={tank.tankNumber ? `#${tank.tankNumber}` : (tank.shortLotNumber || tank.lotNumber || tank.id)}
+                data-comment-tab="liquid_tanks"
+                data-comment-module="production"
                 className={`p-3.5 sm:p-4 rounded-3xl border transition-all shadow-md flex flex-col justify-between space-y-3 ${
                   isPumping
                     ? 'bg-[#151c2e] border-blue-500 ring-2 ring-blue-500/30'
@@ -2226,47 +2232,55 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                       </span>
                     )}
 
-                    {/* Secondary Actions (Audit, Edit, Delete, Admin) */}
-                    <RowActionMenu
-                      isAr={isAr}
-                      size="xs"
-                      className="bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white"
-                      items={[
-                        {
-                          key: 'audit',
-                          label: isAr ? 'سجل التدقيق' : 'Audit Log',
-                          icon: History,
-                          tone: 'info',
-                          hidden: !canViewAudit,
-                          onClick: () => setShowAuditModal(tank),
-                        },
-                        {
-                          key: 'edit',
-                          label: isAr ? 'تعديل' : 'Edit',
-                          icon: Edit3,
-                          tone: 'warning',
-                          hidden: !(canEdit && !isCompleted && !tank.isReversed),
-                          onClick: () => handleOpenEdit(tank),
-                        },
-                        {
-                          key: 'reverse',
-                          label: isAr ? 'إلغاء إداري' : 'Admin Reversal',
-                          icon: ShieldAlert,
-                          tone: 'purple',
-                          dividerBefore: true,
-                          hidden: !isGeneralAdmin,
-                          onClick: () => handleOpenAdminTankReversal(tank),
-                        },
-                        {
-                          key: 'delete',
-                          label: isAr ? 'حذف وإلغاء' : 'Delete',
-                          icon: Trash2,
-                          tone: 'danger',
-                          hidden: !(canDelete && !tank.isReversed),
-                          onClick: () => handleDeleteTank(tank),
-                        },
-                      ]}
-                    />
+                    {/* Secondary Actions (Comment, Audit, Edit, Delete, Admin) */}
+                    <div className="inline-flex items-center gap-1.5">
+                      <RowCommentButton
+                        docId={tank.id}
+                        docNumber={tank.tankNumber ? `#${tank.tankNumber}` : (tank.shortLotNumber || tank.lotNumber || tank.id)}
+                        tab="liquid_tanks"
+                        module="production"
+                      />
+                      <RowActionMenu
+                        isAr={isAr}
+                        size="xs"
+                        className="bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white"
+                        items={[
+                          {
+                            key: 'audit',
+                            label: isAr ? 'سجل التدقيق' : 'Audit Log',
+                            icon: History,
+                            tone: 'info',
+                            hidden: !canViewAudit,
+                            onClick: () => setShowAuditModal(tank),
+                          },
+                          {
+                            key: 'edit',
+                            label: isAr ? 'تعديل' : 'Edit',
+                            icon: Edit3,
+                            tone: 'warning',
+                            hidden: !(canEdit && !isCompleted && !tank.isReversed),
+                            onClick: () => handleOpenEdit(tank),
+                          },
+                          {
+                            key: 'reverse',
+                            label: isAr ? 'إلغاء إداري' : 'Admin Reversal',
+                            icon: ShieldAlert,
+                            tone: 'purple',
+                            dividerBefore: true,
+                            hidden: !isGeneralAdmin,
+                            onClick: () => handleOpenAdminTankReversal(tank),
+                          },
+                          {
+                            key: 'delete',
+                            label: isAr ? 'حذف وإلغاء' : 'Delete',
+                            icon: Trash2,
+                            tone: 'danger',
+                            hidden: !(canDelete && !tank.isReversed),
+                            onClick: () => handleDeleteTank(tank),
+                          },
+                        ]}
+                      />
+                    </div>
                   </div>
                 </div>
 

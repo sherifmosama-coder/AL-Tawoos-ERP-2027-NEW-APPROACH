@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import RowActionMenu from './RowActionMenu';
+import { RowCommentButton } from './comments';
 import { useTranslation } from 'react-i18next';
 import {
   collection,
@@ -1529,7 +1530,15 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   const anyPrinted = items.some((i) => i.isPrinted === true);
 
                   return (
-                    <tr key={voucher.id} className="hover:bg-slate-50/60 transition">
+                    <tr
+                      key={voucher.id}
+                      data-row-id={voucher.id}
+                      data-comment-doc={voucher.id}
+                      data-comment-number={voucher.id}
+                      data-comment-tab="faulty_fg"
+                      data-comment-module="production"
+                      className="hover:bg-slate-50/60 transition"
+                    >
                       {/* Date & ID */}
                       <td className="p-3.5 whitespace-nowrap align-top">
                         <div className="font-bold text-slate-900 flex items-center gap-1">
@@ -1708,6 +1717,12 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       {/* Actions */}
                       <td className="p-3.5 text-center whitespace-nowrap align-top">
                         <div className="inline-flex items-center justify-center gap-1">
+                          <RowCommentButton
+                            docId={voucher.id}
+                            docNumber={voucher.id}
+                            tab="faulty_fg"
+                            module="production"
+                          />
                           <RowActionMenu
                             isAr={isAr}
                             items={[

@@ -1,6 +1,10 @@
-import { db, getFirebaseMessaging } from '../firebase';
-import { getToken } from 'firebase/messaging';
-import { sendOneSignalPush, requestOneSignalPermission } from './oneSignalEngine';
+import { db } from '../firebase';
+import {
+  sendFcmPushViaServer,
+  requestFcmPushPermission,
+  registerFcmServiceWorker,
+  syncFcmUserDevice,
+} from './fcmPushEngine';
 import {
   collection,
   doc,
@@ -73,32 +77,77 @@ export function playNotificationSound() {
  * Dispatches an event and locates the DOM element by ID or data-row-id,
  * smoothly scrolls it into view, and pulses an amber highlight ring.
  */
-export function highlightTargetRow(highlightId) {
+export function highlightTargetRow(highlightId, { commentThreadId = '', fieldKey = '' } = {}) {
   if (!highlightId || typeof window === 'undefined') return;
 
-  window.dispatchEvent(new CustomEvent('app_highlight_row', { detail: { highlightId } }));
+  window.dispatchEvent(
+    new CustomEvent('app_highlight_row', { detail: { highlightId, commentThreadId, fieldKey } })
+  );
 
-  // Run DOM check with slight delays to accommodate React tab render cycles
-  const attemptHighlight = (attemptsLeft) => {
-    const cleanId = String(highlightId).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    const el =
-      document.getElementById(String(highlightId)) ||
-      document.getElementById(`row-${String(highlightId)}`) ||
+  const findElement = () => {
+    const raw = String(highlightId);
+    const cleanId = raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return (
+      document.getElementById(raw) ||
+      document.getElementById(`row-${raw}`) ||
+      document.getElementById(`po-row-${raw}`) ||
+      document.getElementById(`grn-row-${raw}`) ||
+      document.getElementById(`wo-row-${raw}`) ||
+      document.getElementById(`sales-order-row-${raw}`) ||
+      document.getElementById(`loading-plan-card-${raw}`) ||
+      document.getElementById(`inv-order-card-${raw}`) ||
+      document.getElementById(`item-row-${raw}`) ||
       document.querySelector(
-        `[data-highlight-id="${cleanId}"], [data-row-id="${cleanId}"], [data-id="${cleanId}"]`
+        `[data-highlight-id="${cleanId}"], [data-row-id="${cleanId}"], [data-id="${cleanId}"], [data-comment-doc="${cleanId}"]`
+      )
+    );
+  };
+
+  const applyHighlight = (el) => {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('ring-4', 'ring-amber-400', 'bg-amber-50', 'transition-all', 'duration-500');
+    setTimeout(() => {
+      el.classList.remove('ring-4', 'ring-amber-400', 'bg-amber-50');
+    }, 4000);
+    if (commentThreadId) {
+      const rect = el.getBoundingClientRect();
+      window.dispatchEvent(
+        new CustomEvent('app_open_comment_thread', {
+          detail: { threadId: commentThreadId, docId: String(highlightId), fieldKey, rect },
+        })
       );
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      el.classList.add('ring-4', 'ring-amber-400', 'bg-amber-50', 'transition-all', 'duration-500');
-      setTimeout(() => {
-        el.classList.remove('ring-4', 'ring-amber-400', 'bg-amber-50');
-      }, 4000);
-    } else if (attemptsLeft > 0) {
-      setTimeout(() => attemptHighlight(attemptsLeft - 1), 300);
     }
   };
 
-  setTimeout(() => attemptHighlight(3), 200);
+  let done = false;
+  let observer = null;
+  let timeoutId = null;
+
+  const tryMatch = () => {
+    if (done) return true;
+    const el = findElement();
+    if (el) {
+      done = true;
+      if (observer) observer.disconnect();
+      if (timeoutId) clearTimeout(timeoutId);
+      applyHighlight(el);
+      return true;
+    }
+    return false;
+  };
+
+  setTimeout(() => {
+    if (tryMatch()) return;
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      observer = new MutationObserver(() => {
+        tryMatch();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      timeoutId = setTimeout(() => {
+        if (observer) observer.disconnect();
+      }, 5000);
+    }
+  }, 180);
 }
 
 /**
@@ -213,14 +262,18 @@ export function resolveModuleAndTab(targetModule, targetTab) {
   }
 
   // Always infer the canonical module for unambiguous tabs, even if a stale/wrong targetModule was passed
+  if (tab === 'spare_parts_issue') tab = 'spare_parts';
   const purchasesTabs = ['orders', 'receipts', 'transfers', 'stock', 'stock_count', 'spare_parts'];
   const productionTabs = ['work_orders', 'liquid_tanks', 'liquid_storage', 'faulty_fg', 'fg_inward', 'fg_balances', 'production_reports'];
   const masterTabs = ['items', 'suppliers', 'clients', 'client_segments', 'categories', 'finished_products', 'finished_product_categories', 'bom', 'intermediate_bom', 'production_processes', 'warehouses', 'safes', 'bank_accounts', 'vehicles', 'departments', 'production_workers', 'users', 'system_config'];
   const financeTabs = ['cash_safes', 'cash_safes_hub', 'custodies_advances', 'dues_tracking', 'accounts', 'party_statements', 'financial_statements', 'gl_routing'];
   const salesTabs = ['sales_orders', 'loading_plan', 'truck_dispatch', 'sales_invoicing', 'delivery_plan', 'dispatch_plan', 'price_lists', 'client_contracts', 'contracts'];
+  const hrTabs = ['hr_org', 'hr_insurance', 'hr_attendance', 'hr_payroll', 'hr_config'];
 
   if (tab === 'employees') {
     mod = targetModule === 'hr' ? 'hr' : 'master_data';
+  } else if (hrTabs.includes(tab)) {
+    mod = 'hr';
   } else if (purchasesTabs.includes(tab)) {
     mod = 'purchases';
   } else if (productionTabs.includes(tab)) {
@@ -245,60 +298,17 @@ export function resolveModuleAndTab(targetModule, targetTab) {
  * Registers the background Service Worker for Push and offline notification handlers.
  */
 export async function registerServiceWorker() {
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null;
-
-  try {
-    const registration = await navigator.serviceWorker.register('/service-worker.js', {
-      scope: '/'
-    });
-    console.debug('ServiceWorker registered successfully with scope:', registration.scope);
-    return registration;
-  } catch (error) {
-    console.debug('ServiceWorker registration omitted or failed:', error);
-    return null;
-  }
+  return registerFcmServiceWorker();
 }
 
 /**
- * Requests Notification permission from the browser.
-/**
- * Registers an FCM Web Push Token for the current user in Firestore.
- * This token enables Firebase Cloud Functions to wake the phone and trigger
- * notifications even when the screen is locked/off.
+ * Registers the current device's native FCM Web Push token in Firestore (`users/{userId}`).
  */
-export async function registerFcmPushToken(userId) {
-  if (typeof window === 'undefined' || !userId) return null;
-  if (!('Notification' in window) || Notification.permission !== 'granted') return null;
-
-  try {
-    const messaging = await getFirebaseMessaging();
-    if (!messaging) return null;
-
-    const swReg = await navigator.serviceWorker.ready;
-    const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY || 'BMx-PLACEHOLDER-VAPID-KEY';
-
-    const token = await getToken(messaging, {
-      vapidKey,
-      serviceWorkerRegistration: swReg
-    });
-
-    if (token) {
-      console.debug('[FCM] Push token registered for user:', userId);
-      const userRef = doc(db, 'users', userId);
-      await setDoc(
-        userRef,
-        {
-          fcmTokens: arrayUnion(token),
-          lastPushTokenRefresh: serverTimestamp()
-        },
-        { merge: true }
-      );
-      return token;
-    }
-  } catch (error) {
-    console.debug('[FCM] Token registration note (VAPID key required for off-screen push):', error.message);
-  }
-  return null;
+export async function registerFcmPushToken(userOrId) {
+  const userObj = typeof userOrId === 'string' ? { id: userOrId } : userOrId;
+  if (!userObj?.id) return null;
+  const res = await syncFcmUserDevice(userObj);
+  return res?.token || null;
 }
 
 /**
@@ -360,41 +370,28 @@ export function checkPushNotificationSupport() {
  * Requests Notification permission from the browser.
  * Returns { success, permission, reason, support }.
  */
-export async function requestNotificationPermission(userId = null) {
+export async function requestNotificationPermission(userOrId = null) {
   const support = checkPushNotificationSupport();
   if (!support.supported) {
     console.debug('[Notifications] Push not supported:', support.reason);
     return { success: false, reason: support.reason, support };
   }
 
-  // Also prompt OneSignal subscription registration
-  requestOneSignalPermission().catch(() => {});
-
-  if (Notification.permission === 'granted') {
-    if (userId) registerFcmPushToken(userId);
-    return { success: true, permission: 'granted', support };
+  const userObj = typeof userOrId === 'string' ? { id: userOrId } : userOrId;
+  const fcmRes = await requestFcmPushPermission(userObj);
+  if (fcmRes.success && fcmRes.permission === 'granted' && Notification.permission === 'granted') {
+    showDesktopNotification({
+      title: 'Al-Tawoos ERP | الطاووس',
+      body: 'تم تفعيل إشعارات الجهاز بنجاح | Push notifications enabled',
+    });
   }
-
-  if (Notification.permission !== 'denied') {
-    try {
-      const permission = await Notification.requestPermission();
-      if (permission === 'granted') {
-        if (userId) registerFcmPushToken(userId);
-        requestOneSignalPermission().catch(() => {});
-        // Send immediate welcome test alert to confirm delivery on mobile
-        showDesktopNotification({
-          title: 'Al-Tawoos ERP | الطاووس',
-          body: 'تم تفعيل إشعارات الهاتف بنجاح ✓ | Mobile notifications enabled'
-        });
-      }
-      return { success: permission === 'granted', permission, support };
-    } catch (e) {
-      console.error('Error requesting notification permission:', e);
-      return { success: false, reason: 'error', error: e.message, support };
-    }
-  }
-
-  return { success: false, reason: 'denied', permission: Notification.permission, support };
+  return {
+    success: fcmRes.permission === 'granted',
+    permission: fcmRes.permission,
+    token: fcmRes.token || null,
+    reason: fcmRes.reason || null,
+    support,
+  };
 }
 
 /**
@@ -417,7 +414,14 @@ export async function showDesktopNotification({
 
   if (Notification.permission !== 'granted') return;
 
-  const targetUrl = targetTab ? `/#tab=${targetTab}${highlightId ? `&highlight=${highlightId}` : ''}` : '/';
+  const effectiveTitle = title;
+  const targetUrl = targetTab
+    ? buildCanonicalHash({
+        tab: targetTab,
+        module: targetModule,
+        highlight: highlightId,
+      })
+    : '/';
 
   const options = {
     body: body || '',
@@ -549,7 +553,9 @@ export async function createActionRequired({
   messageEn = '',
   targetTab,
   targetModule,
+  subTab = '',
   highlightId,
+  commentThreadId = '',
   createdBy,
   createdByName,
   targetUserId = null,
@@ -558,39 +564,58 @@ export async function createActionRequired({
   targetRoles = [],
   includeGeneralAdmins = true,
   createdAt = null,
+  reopen = false,
   metadata = {}
 }) {
   if (!actionType || !docId) {
     console.error('createActionRequired missing actionType or docId');
-    return;
+    return null;
   }
 
   const queueId = `${actionType}_${docId}`;
   const actionDocRef = doc(db, 'user_actions_queue', queueId);
+  const resolvedIncomingUserIds = Array.isArray(targetUserIds) && targetUserIds.length > 0
+    ? Array.from(new Set(targetUserIds.filter(Boolean)))
+    : (targetUserId ? [targetUserId] : []);
+  const shouldReopen = Boolean(reopen || actionType === 'comment_task');
+  const pushUrl = targetTab
+    ? `/#${targetTab}?${new URLSearchParams({
+        ...(targetModule ? { module: targetModule } : {}),
+        ...(subTab ? { subTab } : {}),
+        ...(highlightId || docId ? { highlight: String(highlightId || docId) } : {}),
+        ...(commentThreadId || actionType === 'comment_task' ? { commentThread: String(commentThreadId || docId) } : {}),
+      }).toString()}`
+    : '/';
 
   try {
     const existingSnap = await getDoc(actionDocRef);
     if (existingSnap.exists()) {
       const existingData = existingSnap.data();
-      // If it already completed or cancelled, do not revert to pending
-      if (existingData.status === 'completed' || existingData.status === 'cancelled') {
-        return;
+      const wasClosed = existingData.status === 'completed' || existingData.status === 'cancelled';
+
+      if (wasClosed && !shouldReopen) {
+        return queueId;
       }
 
-      // If pending, update text and routing details WITHOUT touching the original createdAt!
+      const prevUserIds = Array.isArray(existingData.targetUserIds) ? existingData.targetUserIds : [];
+      const mergedUserIds = Array.from(new Set([...prevUserIds, ...resolvedIncomingUserIds]));
+      const newlyAddedUserIds = wasClosed
+        ? resolvedIncomingUserIds
+        : resolvedIncomingUserIds.filter((id) => !prevUserIds.includes(id));
+
       await setDoc(
         actionDocRef,
         {
+          ...(wasClosed ? { status: 'pending', completedBy: null, completedByName: null, completedAt: null, resolutionNote: null } : {}),
           title: title || existingData.title,
           titleEn: titleEn || existingData.titleEn,
           message: message || existingData.message,
           messageEn: messageEn || existingData.messageEn,
           targetTab: targetTab || existingData.targetTab,
           targetModule: targetModule || existingData.targetModule,
+          ...(subTab ? { subTab } : {}),
           targetUserId: targetUserId !== undefined ? targetUserId : existingData.targetUserId,
-          targetUserIds: Array.isArray(targetUserIds) && targetUserIds.length > 0
-            ? targetUserIds
-            : (existingData.targetUserIds || []),
+          targetUserIds: mergedUserIds.length > 0 ? mergedUserIds : prevUserIds,
           targetDepartmentIds: Array.isArray(targetDepartmentIds) && targetDepartmentIds.length > 0
             ? targetDepartmentIds
             : (existingData.targetDepartmentIds || []),
@@ -604,14 +629,27 @@ export async function createActionRequired({
         },
         { merge: true }
       );
-      return;
+
+      // Push newly assigned users (or reopened assignees) via server FCM
+      if (newlyAddedUserIds.length > 0) {
+        sendFcmPushViaServer({
+          targetUserIds: newlyAddedUserIds,
+          title: title || existingData.title || 'إجراء واعتماد مطلوب',
+          body: message || existingData.message || `مطلوب اعتماد مستند: ${docNumber || docId}`,
+          url: pushUrl,
+          targetModule: targetModule || existingData.targetModule || '',
+          targetTab: targetTab || existingData.targetTab || '',
+          subTab,
+          highlightId: String(highlightId || existingData.highlightId || docId),
+          commentThreadId: String(commentThreadId || (actionType === 'comment_task' ? docId : '')),
+          actionType,
+          priority: 'high',
+        }).catch(() => {});
+      }
+      return queueId;
     }
 
     // New action document: set the static snapshot createdAt once
-    const resolvedUserIds = Array.isArray(targetUserIds) && targetUserIds.length > 0
-      ? targetUserIds
-      : (targetUserId ? [targetUserId] : []);
-
     const payload = {
       id: queueId,
       actionType,
@@ -623,11 +661,13 @@ export async function createActionRequired({
       messageEn: messageEn || '',
       targetTab: targetTab || '',
       targetModule: targetModule || '',
+      ...(subTab ? { subTab } : {}),
       highlightId: highlightId || docId,
+      ...(commentThreadId ? { commentThreadId } : {}),
       createdBy: createdBy || 'system',
       createdByName: createdByName || 'System',
       targetUserId: targetUserId || null,
-      targetUserIds: resolvedUserIds,
+      targetUserIds: resolvedIncomingUserIds,
       targetDepartmentIds: Array.isArray(targetDepartmentIds) ? targetDepartmentIds : [],
       targetRoles: Array.isArray(targetRoles) ? targetRoles : [],
       includeGeneralAdmins: includeGeneralAdmins !== false,
@@ -643,19 +683,25 @@ export async function createActionRequired({
     await setDoc(actionDocRef, payload);
     console.debug(`[ActionQueue] Created action ${queueId}`);
 
-    // Dispatch OneSignal Web Push to wake recipient phones (100% free on Spark plan)
-    sendOneSignalPush({
-      targetUserId,
-      targetUserIds,
-      targetRoles,
+    // Dispatch native FCM Web Push via authenticated Cloud Function
+    sendFcmPushViaServer({
+      targetUserIds: resolvedIncomingUserIds,
       title: title || 'إجراء واعتماد مطلوب',
-      message: message || `مطلوب اعتماد مستند: ${docNumber || docId}`,
-      url: targetTab ? `/#tab=${targetTab}${highlightId ? `&highlight=${highlightId}` : ''}` : '/',
-      docId,
-      actionType
+      body: message || `مطلوب اعتماد مستند: ${docNumber || docId}`,
+      url: pushUrl,
+      targetModule: targetModule || '',
+      targetTab: targetTab || '',
+      subTab,
+      highlightId: String(highlightId || docId),
+      commentThreadId: String(commentThreadId || (actionType === 'comment_task' ? docId : '')),
+      actionType,
+      priority: 'high',
     }).catch(() => {});
+
+    return queueId;
   } catch (error) {
     console.error(`[ActionQueue] Error creating action ${queueId}:`, error);
+    return null;
   }
 }
 
@@ -704,20 +750,37 @@ export async function completeActionRequired({
     await Promise.all(updates);
     console.debug(`[ActionQueue] Completed actions for docId: ${docId}`);
 
-    // 3. Dual-Sync: If this action is a comment task, resolve the corresponding comment thread
+    // 3. Dual-Sync: If this action is a comment task, resolve the corresponding comment thread + message tasks
     if (actionType === 'comment_task' || docId.startsWith('th_')) {
       try {
         const commentDocRef = doc(db, 'record_comments', docId);
         const commentSnap = await getDoc(commentDocRef);
         if (commentSnap.exists() && commentSnap.data().status !== 'resolved') {
+          const cData = commentSnap.data();
+          const syncedMessages = Array.isArray(cData.messages)
+            ? cData.messages.map((m) =>
+                m?.isActionRequired && !m?.isResolved
+                  ? {
+                      ...m,
+                      isResolved: true,
+                      resolvedAt: nowIso,
+                      resolvedBy: completedBy || 'system',
+                      resolvedByName: completedByName || 'System',
+                      resolutionNote: resolutionNote || 'تم الإغلاق من قائمة الإجراءات',
+                    }
+                  : m
+              )
+            : [];
           await updateDoc(commentDocRef, {
             status: 'resolved',
+            isActionRequired: false,
+            messages: syncedMessages,
             resolvedAt: nowIso,
             resolvedBy: completedBy || 'system',
             resolvedByName: completedByName || 'System',
             resolutionNote: resolutionNote || 'تم الاعتماد عبر قائمة الإجراءات المطلوبة'
           });
-          console.debug(`[ActionQueue] Dual-Sync: Resolved comment thread ${docId}`);
+          console.debug(`[ActionQueue] Dual-Sync: Resolved comment thread & message tasks ${docId}`);
         }
       } catch (commentErr) {
         console.debug('[ActionQueue] Dual-Sync comment resolution omitted:', commentErr);
@@ -775,7 +838,8 @@ export async function cancelActionRequired({ actionType, docId, cancelledBy, not
  * Creates an informational Notification entry in `system_notifications`.
  */
 export async function createNotification({
-  type = 'info', // 'info' | 'success' | 'warning' | 'action_completed'
+  type = 'info', // 'info' | 'success' | 'warning' | 'action_completed' | 'comment_added' | 'comment_reply'
+  notificationType = '',
   title,
   titleEn = '',
   message,
@@ -787,21 +851,28 @@ export async function createNotification({
   includeGeneralAdmins = true,
   targetTab = '',
   targetModule = '',
+  subTab = '',
   highlightId = '',
+  docId = '',
+  docNumber = '',
+  commentThreadId = '',
   createdBy = 'system',
   createdByName = 'System',
   metadata = {}
 }) {
   const notifId = `notif_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
   const notifDocRef = doc(db, 'system_notifications', notifId);
+  const effectiveType = notificationType || type || 'info';
+  const effectiveHighlight = highlightId || docId || '';
+  const effectiveThreadId = commentThreadId || metadata?.threadId || '';
 
   const resolvedUserIds = Array.isArray(targetUserIds) && targetUserIds.length > 0
-    ? targetUserIds
+    ? Array.from(new Set(targetUserIds.filter(Boolean)))
     : (targetUserId ? [targetUserId] : []);
 
   const payload = {
     id: notifId,
-    type,
+    type: effectiveType,
     title: title || 'إشعار جديد',
     titleEn: titleEn || 'New Notification',
     message: message || '',
@@ -813,28 +884,47 @@ export async function createNotification({
     includeGeneralAdmins: includeGeneralAdmins !== false,
     targetTab: targetTab || '',
     targetModule: targetModule || '',
-    highlightId: highlightId || '',
+    ...(subTab ? { subTab } : {}),
+    highlightId: effectiveHighlight,
+    ...(docNumber ? { docNumber } : {}),
+    ...(effectiveThreadId ? { commentThreadId: effectiveThreadId } : {}),
     createdBy: createdBy || 'system',
     createdByName: createdByName || 'System',
     readBy: [],
     createdAt: serverTimestamp(),
-    metadata: metadata || {}
+    metadata: {
+      ...(metadata || {}),
+      ...(effectiveThreadId && !metadata?.threadId ? { threadId: effectiveThreadId } : {}),
+      ...(docId && !metadata?.docId ? { docId } : {}),
+    }
   };
 
   try {
     await setDoc(notifDocRef, payload);
     console.debug(`[Notifications] Created notification ${notifId}`);
 
-    // Dispatch OneSignal Web Push to wake recipient phones (100% free on Spark plan)
-    sendOneSignalPush({
-      targetUserId,
+    const pushUrl = targetTab
+      ? `/#${targetTab}?${new URLSearchParams({
+          ...(targetModule ? { module: targetModule } : {}),
+          ...(subTab ? { subTab } : {}),
+          ...(effectiveHighlight ? { highlight: String(effectiveHighlight) } : {}),
+          ...(effectiveThreadId ? { commentThread: String(effectiveThreadId) } : {}),
+        }).toString()}`
+      : '/';
+
+    // Dispatch native FCM Web Push via authenticated Cloud Function
+    sendFcmPushViaServer({
       targetUserIds: resolvedUserIds,
-      targetRoles,
       title: title || 'إشعار جديد | New Notification',
-      message: message || '',
-      url: targetTab ? `/#tab=${targetTab}${highlightId ? `&highlight=${highlightId}` : ''}` : '/',
-      docId: highlightId || notifId,
-      actionType: type
+      body: message || '',
+      url: pushUrl,
+      targetModule: targetModule || '',
+      targetTab: targetTab || '',
+      subTab,
+      highlightId: String(effectiveHighlight),
+      commentThreadId: String(effectiveThreadId),
+      actionType: effectiveType,
+      priority: 'normal',
     }).catch(() => {});
 
     return notifId;

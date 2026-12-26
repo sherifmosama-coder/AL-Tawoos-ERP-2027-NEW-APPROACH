@@ -1,4 +1,5 @@
 import RowActionMenu from './RowActionMenu';
+import { RowCommentButton } from './comments';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -169,28 +170,43 @@ export default function EmployeesDirectoryMaster({
         return;
       }
 
-      const previewLines = [...res.expired, ...res.expiringSoon]
-        .slice(0, 8)
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const flaggedSlice = [...res.expired, ...res.expiringSoon].slice(0, 8);
+      const previewLinesAr = flaggedSlice
         .map((d) =>
-          isAr
-            ? `• ${d.employeeNameAr} — ${d.docLabelAr}: ${d.status === 'expired' ? `منتهي منذ ${Math.abs(d.daysRemaining)} يوم` : `ينتهي خلال ${d.daysRemaining} يوم`}`
-            : `• ${d.employeeNameEn} — ${d.docLabelEn}: ${d.status === 'expired' ? `expired ${Math.abs(d.daysRemaining)}d ago` : `expires in ${d.daysRemaining}d`}`
+          `• ${d.employeeNameAr} — ${d.docLabelAr}: ${d.status === 'expired' ? `منتهي منذ ${Math.abs(d.daysRemaining)} يوم` : `ينتهي خلال ${d.daysRemaining} يوم`}`
         )
         .join('\n');
+      const previewLinesEn = flaggedSlice
+        .map((d) =>
+          `• ${d.employeeNameEn} — ${d.docLabelEn}: ${d.status === 'expired' ? `expired ${Math.abs(d.daysRemaining)}d ago` : `expires in ${d.daysRemaining}d`}`
+        )
+        .join('\n');
+      const previewLines = isAr ? previewLinesAr : previewLinesEn;
+      const docId = `hr_doc_expiry_${todayStr}`;
+      const highlightId = flaggedSlice[0]?.employeeId || docId;
 
       await createActionRequired({
-        id: `hr_doc_expiry_${new Date().toISOString().slice(0, 10)}`,
-        eventKey: 'hr_document_expiring',
-        type: 'hr_document_expiring',
+        actionType: 'hr_document_expiring',
+        docId,
+        docNumber: `HR-DOCS-${todayStr}`,
+        title: `مستندات موظفين تحتاج تجديد (${res.expired.length} منتهي | ${res.expiringSoon.length} قريب الانتهاء)`,
+        titleEn: `Employee Documents Need Renewal (${res.expired.length} expired | ${res.expiringSoon.length} expiring)`,
+        message: previewLinesAr,
+        messageEn: previewLinesEn,
         targetModule: 'hr',
         targetTab: 'employees',
-        referenceId: 'hr_doc_expiry',
-        titleAr: `مستندات موظفين تحتاج تجديد (${res.expired.length} منتهي | ${res.expiringSoon.length} قريب الانتهاء)`,
-        titleEn: `Employee Documents Need Renewal (${res.expired.length} expired | ${res.expiringSoon.length} expiring)`,
-        descriptionAr: previewLines,
-        descriptionEn: previewLines,
-        priority: res.expired.length > 0 ? 'high' : 'normal',
+        highlightId,
+        targetRoles: ['general_admin', 'hr_manager'],
+        includeGeneralAdmins: true,
         createdBy: currentUser?.id || 'system',
+        createdByName: currentUser?.nameAr || currentUser?.name || 'System',
+        metadata: {
+          priority: res.expired.length > 0 ? 'high' : 'normal',
+          expiredCount: res.expired.length,
+          expiringSoonCount: res.expiringSoon.length,
+          totalFlagged: res.totalFlagged,
+        },
       });
 
       showAlert({
@@ -998,6 +1014,12 @@ export default function EmployeesDirectoryMaster({
 
                     <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
+                        <RowCommentButton
+                          docId={emp.id}
+                          docNumber={emp.employeeCode || emp.id}
+                          tab="employees"
+                          module="hr"
+                        />
                         <RowActionMenu
                           isAr={isAr}
                           items={[

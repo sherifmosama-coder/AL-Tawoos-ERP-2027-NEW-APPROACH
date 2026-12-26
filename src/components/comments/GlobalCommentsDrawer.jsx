@@ -23,6 +23,8 @@ export default function GlobalCommentsDrawer() {
     jumpToTarget,
     currentUser,
     cloudPermissions = {},
+    cloudDeptPermissions = {},
+    departmentsList = [],
     stats
   } = useRecordComments();
 
@@ -40,7 +42,9 @@ export default function GlobalCommentsDrawer() {
         user: currentUser,
         targetModule: t.targetModule,
         targetTab: t.targetTab,
-        cloudPermissions
+        cloudPermissions,
+        departmentOverrides: cloudDeptPermissions,
+        departments: departmentsList
       });
       if (!isAuthorized) return false;
 
@@ -84,7 +88,7 @@ export default function GlobalCommentsDrawer() {
 
       return true;
     });
-  }, [threads, activeFilter, searchQuery, currentUser]);
+  }, [threads, activeFilter, searchQuery, currentUser, cloudPermissions, cloudDeptPermissions, departmentsList]);
 
   if (!isDrawerOpen) return null;
 

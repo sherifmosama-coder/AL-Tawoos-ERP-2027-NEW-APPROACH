@@ -78,7 +78,7 @@ import {
   playNotificationSound
 } from '../utils/notificationEngine';
 import { OPENING_BALANCE_TABS, toOpeningRouteTabId } from '../utils/openingBalancesSchema';
-import { optInOneSignalPush, syncOneSignalDevicesWithFirestore } from '../utils/oneSignalEngine';
+import { syncFcmUserDevice, requestFcmPushPermission } from '../utils/fcmPushEngine';
 
 // =========================================================================
 // MAIN TOP NAVBAR COMPONENT
@@ -152,9 +152,15 @@ export default function TopNavbar({
     };
     document.addEventListener('mousedown', handleOutsideClick);
     document.addEventListener('keydown', handleKeyDown);
+    const handleOpenAlertsEvent = () => {
+      setRecentMenuOpen(false);
+      setOpenDropdown((prev) => (prev === 'notifications' ? null : 'notifications'));
+    };
+    window.addEventListener('app_open_alerts_popover', handleOpenAlertsEvent);
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
       document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('app_open_alerts_popover', handleOpenAlertsEvent);
     };
   }, []);
 
@@ -211,7 +217,9 @@ export default function TopNavbar({
       onSelectModule(module, tab);
     }
     if (act.highlightId || act.docId) {
-      highlightTargetRow(act.highlightId || act.docId);
+      highlightTargetRow(act.highlightId || act.docId, {
+        commentThreadId: act.commentThreadId || (act.actionType === 'comment_task' ? act.docId : ''),
+      });
     }
   };
 
@@ -225,8 +233,10 @@ export default function TopNavbar({
       if (onSelectModule) {
         onSelectModule(module, tab);
       }
-      if (notif.highlightId) {
-        highlightTargetRow(notif.highlightId);
+      const hlId = notif.highlightId || notif.metadata?.targetDocId || '';
+      const threadId = notif.commentThreadId || notif.metadata?.threadId || '';
+      if (hlId || threadId) {
+        highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
       }
     }
   };
@@ -951,8 +961,9 @@ export default function TopNavbar({
                     </div>
                   )}
 
-                  {/* Link Device Banner if permission is granted but this persona token is not registered yet */}
-                  {headerAlerts?.permissionStatus === 'granted' && !currentUser?.onesignalSubscriptionId && (
+                  {/* Link Device Banner if permission is granted but this device has no FCM token yet */}
+                  {headerAlerts?.permissionStatus === 'granted' &&
+                    (!Array.isArray(currentUser?.fcmTokens) || currentUser.fcmTokens.length === 0) && (
                     <div className="p-2.5 bg-blue-50 border-b border-blue-100 flex flex-col gap-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
@@ -976,10 +987,14 @@ export default function TopNavbar({
                             setIsLinkingDevice(true);
                             setDeviceLinkFeedback(null);
                             try {
-                              await optInOneSignalPush(currentUser);
-                              await syncOneSignalDevicesWithFirestore();
-                              setDeviceLinkFeedback(isAr ? '✓ تم ربط وتفعيل هذا الهاتف بنجاح!' : '✓ Device linked successfully!');
-                              playNotificationSound();
+                              await requestFcmPushPermission(currentUser);
+                              const res = await syncFcmUserDevice(currentUser);
+                              setDeviceLinkFeedback(
+                                res?.synced
+                                  ? (isAr ? 'تم ربط وتفعيل هذا الجهاز بنجاح' : 'Device linked successfully')
+                                  : (isAr ? 'تعذر ربط الجهاز' : 'Could not link device')
+                              );
+                              if (res?.synced) playNotificationSound();
                             } catch (err) {
                               setDeviceLinkFeedback(err.message);
                             } finally {

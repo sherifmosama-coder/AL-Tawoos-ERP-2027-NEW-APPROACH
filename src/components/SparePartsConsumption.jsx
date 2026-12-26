@@ -38,6 +38,7 @@ import {
   Package
 } from 'lucide-react';
 import { useNotification } from '../context/NotificationContext';
+import { RowCommentButton } from './comments';
 
 export default function SparePartsConsumption({ currentUser = {}, permissions = null }) {
   const { showAlert, showConfirm } = useNotification();
@@ -532,7 +533,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
 
                 return (
                   <React.Fragment key={issue.id}>
-                    <tr className={`transition ${isExpanded ? 'bg-slate-50/90' : 'hover:bg-slate-50/60'} ${isCancelled ? 'opacity-60 bg-slate-50' : ''}`}>
+                    <tr data-row-id={issue.id} className={`transition ${isExpanded ? 'bg-slate-50/90' : 'hover:bg-slate-50/60'} ${isCancelled ? 'opacity-60 bg-slate-50' : ''}`}>
                       <td className="p-3 text-center">
                         <button
                           type="button"
@@ -587,16 +588,24 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                       </td>
 
                       <td className="p-3 align-top text-center">
-                        {!isCancelled && canCancel && (
-                          <button
-                            type="button"
-                            onClick={() => handleCancelVoucher(issue)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'إلغاء الإذن ورد الرصيد للمخزن' : 'Cancel & Revert Stock'}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
+                        <div className="flex items-center justify-center gap-1">
+                          <RowCommentButton
+                            docId={issue.id}
+                            docNumber={issue.id}
+                            tab="spare_parts"
+                            module="purchases"
+                          />
+                          {!isCancelled && canCancel && (
+                            <button
+                              type="button"
+                              onClick={() => handleCancelVoucher(issue)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                              title={isAr ? 'إلغاء الإذن ورد الرصيد للمخزن' : 'Cancel & Revert Stock'}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
 

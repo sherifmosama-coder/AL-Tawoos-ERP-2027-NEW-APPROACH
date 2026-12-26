@@ -135,7 +135,7 @@ import { useUserPresence } from './hooks/useUserPresence';
 import InAppAlertToast from './components/InAppAlertToast';
 import { highlightTargetRow, resolveModuleAndTab } from './utils/notificationEngine';
 import { parseHashLocation, buildCanonicalHash } from './utils/urlRouting';
-import { syncOneSignalUser } from './utils/oneSignalEngine';
+import { syncFcmUserDevice } from './utils/fcmPushEngine';
 import PeacockLoader, { ErpWorkspaceContentSkeleton } from './components/PeacockLoader';
 import AuthActionPage from './components/AuthActionPage';
 import { DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions } from './config/appArchitecture';
@@ -710,6 +710,15 @@ export default function App() {
           setActiveTab(resolved.tab);
         }
       }
+
+      // Universal push/deep-link row highlight & comment thread opener
+      const highlightParam = getParam('highlight');
+      const commentThreadParam = getParam('commentThread');
+      if (highlightParam || commentThreadParam) {
+        highlightTargetRow(highlightParam || commentThreadParam, {
+          commentThreadId: commentThreadParam || '',
+        });
+      }
     };
 
     handleHashRouting();
@@ -871,10 +880,10 @@ export default function App() {
     return usersList.find((u) => u.id === currentUserId) || authenticatedErpUser;
   }, [canUsePersonaSwitcher, authenticatedErpUser, usersList, currentUserId]);
 
-  // Sync active user persona with OneSignal for targeted mobile web push
+  // Sync active user device token with native Firebase Cloud Messaging (FCM)
   useEffect(() => {
     if (authState.status === 'authenticated' && currentUser?.id) {
-      syncOneSignalUser(currentUser);
+      syncFcmUserDevice(currentUser).catch(() => {});
     }
   }, [authState.status, currentUser?.id]);
 
@@ -1473,7 +1482,11 @@ export default function App() {
         onNavigate={(alertItem) => {
           if (alertItem.targetTab) {
             handleSelectModule(alertItem.targetModule || activeModule, alertItem.targetTab);
-            highlightTargetRow(alertItem.highlightId || alertItem.docId);
+            const hlId = alertItem.highlightId || alertItem.docId || alertItem.metadata?.targetDocId || '';
+            const threadId = alertItem.commentThreadId || alertItem.metadata?.threadId || '';
+            if (hlId || threadId) {
+              highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
+            }
           }
         }}
       />
@@ -2615,6 +2628,7 @@ export default function App() {
         alertsCount={(headerAlerts?.actionsBadgeCount || 0) + (headerAlerts?.notificationsBadgeCount || 0)}
         onOpenAlerts={() => {
           window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.dispatchEvent(new CustomEvent('app_open_alerts_popover'));
         }}
         isAr={isAr}
       />

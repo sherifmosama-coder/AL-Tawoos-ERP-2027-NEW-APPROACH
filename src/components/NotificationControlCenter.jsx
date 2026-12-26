@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import PeacockLoader from './PeacockLoader';
+import CopyableCode from './CopyableCode';
 import {
   collection,
   doc,
@@ -20,19 +21,13 @@ import {
   Send,
   Sparkles,
   RefreshCw,
-  Copy,
-  Check,
   Shield,
   Volume2,
   Vibrate,
   Sliders,
   Radio,
-  Layers,
-  Key,
   Database,
-  ExternalLink,
   ClipboardCheck,
-  Info,
   Building2,
   Users,
   Save
@@ -43,17 +38,14 @@ import {
   resolveTargetUsers,
 } from '../utils/routingEngine';
 import {
-  ONESIGNAL_APP_ID,
-  ONESIGNAL_REST_API_KEY,
-  isOneSignalConfigured,
-  detectDeviceName,
-  getOneSignalDeviceSubscription,
-  optInOneSignalPush,
-  syncOneSignalUser,
-  syncOneSignalDevicesWithFirestore,
-  requestOneSignalPermission,
-  sendOneSignalPush
-} from '../utils/oneSignalEngine';
+  isFcmConfigured,
+  getCurrentFcmToken,
+  requestFcmPushPermission,
+  syncFcmUserDevice,
+  sendFcmPushViaServer,
+  FIREBASE_VAPID_KEY,
+  detectClientDeviceType,
+} from '../utils/fcmPushEngine';
 import {
   playNotificationSound,
   createActionRequired,
@@ -61,30 +53,93 @@ import {
 } from '../utils/notificationEngine';
 import { useNotification } from '../context/NotificationContext';
 
+const TAB_TO_MODULE = {
+  fg_inward: 'production',
+  orders: 'purchasing',
+  receipts: 'purchasing',
+  transfers: 'inventory',
+  work_orders: 'production',
+  landing: 'landing',
+};
+
+function truncateToken(token) {
+  const s = String(token || '');
+  if (s.length <= 20) return s;
+  return `${s.slice(0, 12)}…${s.slice(-6)}`;
+}
+
+function getUserFcmDevices(user) {
+  if (!user) return [];
+  const rawDevices = Array.isArray(user.fcmDevices) ? user.fcmDevices : [];
+  const rawTokens = Array.isArray(user.fcmTokens) ? user.fcmTokens : [];
+  const seen = new Set();
+  const normalized = [];
+
+  for (const dev of rawDevices) {
+    if (!dev || !dev.token) continue;
+    const tok = String(dev.token).trim();
+    if (!tok || seen.has(tok)) continue;
+    seen.add(tok);
+    normalized.push({
+      token: tok,
+      deviceType: dev.deviceType || user.deviceType || 'Web',
+      browser: dev.browser || '',
+      lastActive: dev.lastActive || user.deviceLastActive || null,
+    });
+  }
+
+  for (const tokRaw of rawTokens) {
+    const tok = String(tokRaw || '').trim();
+    if (!tok || seen.has(tok)) continue;
+    seen.add(tok);
+    normalized.push({
+      token: tok,
+      deviceType: user.deviceType || 'Web',
+      browser: '',
+      lastActive: user.deviceLastActive || null,
+    });
+  }
+
+  return normalized;
+}
+
+function getLatestDeviceActive(user, devices) {
+  const timestamps = [
+    ...(devices || []).map((d) => d.lastActive).filter(Boolean),
+    user?.deviceLastActive || null,
+  ]
+    .filter(Boolean)
+    .map((val) => {
+      const ms = new Date(val).getTime();
+      return Number.isNaN(ms) ? 0 : ms;
+    })
+    .filter((ms) => ms > 0);
+  if (timestamps.length === 0) return null;
+  return new Date(Math.max(...timestamps));
+}
+
 export default function NotificationControlCenter({ currentUser }) {
   const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
   const [usersList, setUsersList] = useState([]);
-  const [currentDeviceSub, setCurrentDeviceSub] = useState(null);
+  const [currentFcmToken, setCurrentFcmToken] = useState(null);
   const [devicePermission, setDevicePermission] = useState(
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default'
   );
   const [isSubscribing, setIsSubscribing] = useState(false);
   const [subscribeMessage, setSubscribeMessage] = useState(null);
-  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
-  const [cloudSyncResult, setCloudSyncResult] = useState(null);
-  const [copiedKey, setCopiedKey] = useState(null);
+  const [isSyncingDevice, setIsSyncingDevice] = useState(false);
+  const [deviceSyncResult, setDeviceSyncResult] = useState(null);
   const [isSending, setIsSending] = useState(false);
   const [lastResponse, setLastResponse] = useState(null);
   const [isReconciling, setIsReconciling] = useState(false);
   const [reconcileResult, setReconcileResult] = useState(null);
 
   // Custom Push Form State
-  const [targetMode, setTargetMode] = useState('user'); // 'user' | 'direct_sub' | 'role' | 'broadcast'
+  const [targetMode, setTargetMode] = useState('user'); // 'user' | 'role' | 'broadcast'
   const [selectedUserId, setSelectedUserId] = useState('');
-  const [customSubscriptionId, setCustomSubscriptionId] = useState('');
   const [selectedRole, setSelectedRole] = useState('general_admin');
   const [customTitleAr, setCustomTitleAr] = useState('إجراء واعتماد مطلوب | الطاووس ERP');
   const [customTitleEn, setCustomTitleEn] = useState('Action & Approval Required | Tawoos ERP');
@@ -120,16 +175,21 @@ export default function NotificationControlCenter({ currentUser }) {
       setUsersList(list);
       setSelectedUserId((prev) => {
         if (prev && list.some((u) => u.id === prev)) return prev;
-        const withDevice = list.find((u) => u.onesignalSubscriptionId);
+        const withDevice = list.find((u) => getUserFcmDevices(u).length > 0);
         const currentInList = list.find((u) => u.id === currentUser?.id);
         return withDevice?.id || currentInList?.id || list[0]?.id || '';
       });
     });
 
-    // Detect current device status
-    getOneSignalDeviceSubscription().then((sub) => {
-      setCurrentDeviceSub(sub);
-      if (sub?.permission) setDevicePermission('granted');
+    // Detect current device FCM token status
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      setDevicePermission(Notification.permission);
+    }
+    getCurrentFcmToken().then((token) => {
+      if (token) {
+        setCurrentFcmToken(token);
+        setDevicePermission('granted');
+      }
     });
 
     // 2. Subscribe to general system notification configuration + routing overrides
@@ -235,14 +295,19 @@ export default function NotificationControlCenter({ currentUser }) {
     }
   };
 
-  const currentDeviceName = useMemo(() => detectDeviceName(), []);
+  const currentDeviceName = useMemo(() => detectClientDeviceType(), []);
 
-  const copyToClipboard = (text, keyName) => {
-    if (!text) return;
-    navigator.clipboard.writeText(text);
-    setCopiedKey(keyName);
-    setTimeout(() => setCopiedKey(null), 2000);
-  };
+  const totalRegisteredDevices = useMemo(
+    () => usersList.reduce((acc, u) => acc + getUserFcmDevices(u).length, 0),
+    [usersList]
+  );
+
+  const usersWithFcmCount = useMemo(
+    () => usersList.filter((u) => getUserFcmDevices(u).length > 0).length,
+    [usersList]
+  );
+
+  const fcmReady = isFcmConfigured();
 
   // Preset Selection Handler
   const handleSelectPreset = (preset) => {
@@ -278,54 +343,63 @@ export default function NotificationControlCenter({ currentUser }) {
     }
   };
 
-  // Dispatch Test Push
+  // Dispatch Test Push via FCM Cloud Function (Admin SDK)
   const handleDispatchPush = async (overrideTarget = null) => {
     setIsSending(true);
     setLastResponse(null);
 
     const title = isAr ? customTitleAr : customTitleEn;
-    const message = isAr ? customMessageAr : customMessageEn;
-    const targetTab = customTargetTab;
+    const body = isAr ? customMessageAr : customMessageEn;
+    const targetTab = overrideTarget?.targetTab || customTargetTab || 'landing';
+    const targetModule = overrideTarget?.targetModule || TAB_TO_MODULE[targetTab] || 'landing';
 
-    let payload = {
-      title,
-      message,
-      url: `/#tab=${targetTab}&highlight=TEST-HIGHLIGHT`,
-      docId: 'TEST-PUSH-DOC',
-      actionType: notificationPreset
-    };
-
-    if (overrideTarget) {
-      if (overrideTarget.onesignalSubscriptionId) {
-        payload.includeSubscriptionIds = [overrideTarget.onesignalSubscriptionId];
-      } else {
-        payload.targetUserId = overrideTarget.id;
-      }
-    } else if (targetMode === 'direct_sub') {
-      if (!customSubscriptionId.trim()) {
-        showAlert({ message: isAr ? 'يرجى إدخال معرف الاشتراك (Subscription ID)' : 'Please enter a Subscription ID', variant: 'warning' });
-        setIsSending(false);
-        return;
-      }
-      payload.includeSubscriptionIds = [customSubscriptionId.trim()];
+    let targetUserIds = [];
+    if (overrideTarget?.id) {
+      targetUserIds = [overrideTarget.id];
     } else if (targetMode === 'user') {
       const targetUser = usersList.find((u) => u.id === selectedUserId);
-      if (targetUser?.onesignalSubscriptionId) {
-        payload.includeSubscriptionIds = [targetUser.onesignalSubscriptionId];
-      } else {
-        payload.targetUserId = selectedUserId;
-      }
+      if (targetUser?.id) targetUserIds = [targetUser.id];
     } else if (targetMode === 'role') {
-      payload.targetRoles = [selectedRole];
+      targetUserIds = usersList
+        .filter((u) => u.role === selectedRole)
+        .map((u) => u.id)
+        .filter(Boolean);
     } else {
-      payload.sendToAll = true;
+      targetUserIds = usersList
+        .filter((u) => getUserFcmDevices(u).length > 0)
+        .map((u) => u.id)
+        .filter(Boolean);
+    }
+
+    if (targetUserIds.length === 0) {
+      setLastResponse({
+        timestamp: new Date().toLocaleTimeString(),
+        result: { sentCount: 0, failedCount: 0, prunedCount: 0, skipped: true },
+      });
+      setIsSending(false);
+      return;
     }
 
     try {
-      const res = await sendOneSignalPush(payload);
+      const res = await sendFcmPushViaServer({
+        targetUserIds,
+        title,
+        body,
+        targetModule,
+        targetTab,
+        priority: 'high',
+        url: `/#tab=${targetTab}&highlight=TEST-HIGHLIGHT`,
+        actionType: notificationPreset,
+      });
       setLastResponse({
         timestamp: new Date().toLocaleTimeString(),
-        result: res
+        result: {
+          sentCount: Number(res?.sentCount || 0),
+          failedCount: Number(res?.failedCount || 0),
+          prunedCount: Number(res?.prunedCount || 0),
+          ...(res?.skipped ? { skipped: true } : {}),
+          ...(res?.error ? { error: res.error } : {}),
+        },
       });
 
       // Play chime locally for tester
@@ -333,7 +407,7 @@ export default function NotificationControlCenter({ currentUser }) {
     } catch (e) {
       setLastResponse({
         timestamp: new Date().toLocaleTimeString(),
-        result: { success: false, error: e.message }
+        result: { sentCount: 0, failedCount: 0, prunedCount: 0, error: e.message },
       });
     } finally {
       setIsSending(false);
@@ -364,26 +438,86 @@ export default function NotificationControlCenter({ currentUser }) {
     }
   };
 
-  // Run Cloud OneSignal Device Reconciliation
-  const handleSyncCloudDevices = async () => {
-    setIsSyncingCloud(true);
-    setCloudSyncResult(null);
+  // Sync / Link Current Device with FCM
+  const handleLinkCurrentDevice = async () => {
+    setIsSubscribing(true);
+    setSubscribeMessage(null);
     try {
-      const res = await syncOneSignalDevicesWithFirestore();
-      if (res?.success) {
-        setCloudSyncResult(
-          isAr
-            ? `تم بنجاح تحديث ${res.synced || 0} أجهزة من سحابة OneSignal ✓`
-            : `Successfully synced ${res.synced || 0} devices from OneSignal Cloud ✓`
-        );
+      const permRes = await requestFcmPushPermission(currentUser);
+      if (permRes?.permission) setDevicePermission(permRes.permission);
+
+      if (permRes?.permission !== 'granted') {
+        setSubscribeMessage({
+          type: 'error',
+          text: isAr
+            ? 'تعذر الحصول على إذن الإشعارات. تأكد من السماح بالإشعارات أو إضافة التطبيق للشاشة الرئيسية على الآيفون.'
+            : 'Push permission not granted. Allow notifications or install the PWA on iPhone.',
+        });
+        return;
+      }
+
+      const syncRes = await syncFcmUserDevice(currentUser);
+      const token = syncRes?.token || permRes?.token || null;
+      if (token) {
+        setCurrentFcmToken(token);
+        setDevicePermission('granted');
+        setSubscribeMessage({
+          type: 'success',
+          text: isAr
+            ? `✓ تم ربط وتسجيل هذا الجهاز بنجاح! (${syncRes?.devicesCount || 1} جهاز)`
+            : `✓ Device linked successfully! (${syncRes?.devicesCount || 1} device)`,
+        });
+        playNotificationSound();
       } else {
-        setCloudSyncResult(isAr ? 'لم يتم العثور على أجهزة جديدة' : 'No new devices found in cloud');
+        setSubscribeMessage({
+          type: 'error',
+          text: isAr
+            ? 'تعذر الحصول على توكن FCM. تأكد من تفعيل Service Worker وإذن الإشعارات.'
+            : 'Could not acquire FCM token. Verify Service Worker and browser permission.',
+        });
       }
     } catch (e) {
-      setCloudSyncResult(`Error: ${e.message}`);
+      setSubscribeMessage({ type: 'error', text: e.message });
     } finally {
-      setIsSyncingCloud(false);
-      setTimeout(() => setCloudSyncResult(null), 5000);
+      setIsSubscribing(false);
+      setTimeout(() => setSubscribeMessage(null), 5000);
+    }
+  };
+
+  // Sync / Refresh Current Device Token via FCM
+  const handleSyncCurrentDevice = async () => {
+    setIsSyncingDevice(true);
+    setDeviceSyncResult(null);
+    try {
+      const permRes = await requestFcmPushPermission(currentUser);
+      if (permRes?.permission) setDevicePermission(permRes.permission);
+
+      if (permRes?.permission !== 'granted') {
+        setDeviceSyncResult(
+          isAr
+            ? 'لم يتم منح إذن الإشعارات على هذا المتصفح'
+            : 'Notification permission not granted on this browser'
+        );
+        return;
+      }
+
+      const syncRes = await syncFcmUserDevice(currentUser);
+      const token = syncRes?.token || permRes?.token || null;
+      if (token) {
+        setCurrentFcmToken(token);
+        setDeviceSyncResult(
+          isAr
+            ? `تمت مزامنة الجهاز بنجاح (${syncRes?.devicesCount || 1} جهاز مرتبط) ✓`
+            : `Device synced successfully (${syncRes?.devicesCount || 1} linked device) ✓`
+        );
+      } else {
+        setDeviceSyncResult(isAr ? 'تعذر تحديث توكن FCM لهذا الجهاز' : 'Could not refresh FCM token');
+      }
+    } catch (e) {
+      setDeviceSyncResult(`Error: ${e.message}`);
+    } finally {
+      setIsSyncingDevice(false);
+      setTimeout(() => setDeviceSyncResult(null), 5000);
     }
   };
 
@@ -405,7 +539,7 @@ export default function NotificationControlCenter({ currentUser }) {
     <div className="space-y-6 text-start animate-in fade-in duration-200">
       {/* 1. Header Hero & Diagnostic Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Card 1: OneSignal Push Engine */}
+        {/* Card 1: Firebase Cloud Messaging (FCM) Engine */}
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs relative overflow-hidden">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
@@ -415,59 +549,44 @@ export default function NotificationControlCenter({ currentUser }) {
               <div>
                 <h4
                   className="font-extrabold text-sm text-slate-900"
-                  title={isAr ? 'خطة Spark المجانية (بدون Cloud Functions)' : 'Free Spark Plan (No Cloud Functions)'}
+                  title={isAr ? 'Firebase Admin SDK من الخادم بدون أي مفاتيح سرية بالعميل' : 'Server-side Firebase Admin SDK with zero exposed client secrets'}
                 >
-                  {isAr ? 'إشعارات الويب (OneSignal)' : 'OneSignal Web Push'}
+                  {isAr ? 'Firebase Cloud Messaging (FCM)' : 'Firebase Cloud Messaging (FCM)'}
                 </h4>
               </div>
             </div>
             <span
               className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                isOneSignalConfigured()
+                fcmReady
                   ? 'bg-emerald-100 text-emerald-800'
                   : 'bg-rose-100 text-rose-800'
               }`}
             >
-              {isOneSignalConfigured() ? (isAr ? 'متصل وجاهز' : 'Connected') : (isAr ? 'مفقود' : 'Not Configured')}
+              {fcmReady ? (isAr ? 'متصل وجاهز' : 'Connected') : (isAr ? 'مفقود' : 'Not Configured')}
             </span>
           </div>
 
           <div className="space-y-1.5 text-xs text-slate-600 mt-3 pt-3 border-t border-slate-100">
             <div className="flex items-center justify-between">
-              <span className="text-slate-400 font-medium">App ID:</span>
-              <div className="flex items-center gap-1 font-mono text-[11px]">
-                <span>{ONESIGNAL_APP_ID ? `${ONESIGNAL_APP_ID.slice(0, 8)}...` : 'Not Set'}</span>
-                {ONESIGNAL_APP_ID && (
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(ONESIGNAL_APP_ID, 'app_id')}
-                    className="p-1 hover:bg-slate-100 rounded text-slate-500"
-                    title="Copy App ID"
-                  >
-                    {copiedKey === 'app_id' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                  </button>
-                )}
-              </div>
+              <span className="text-slate-400 font-medium">{isAr ? 'مفتاح VAPID العام:' : 'Public VAPID Key:'}</span>
+              <span className={`font-bold ${fcmReady ? 'text-emerald-700' : 'text-rose-600'}`}>
+                {fcmReady
+                  ? (isAr ? `مفعّل (${FIREBASE_VAPID_KEY.slice(0, 8)}…)` : `Active (${FIREBASE_VAPID_KEY.slice(0, 8)}…)`)
+                  : (isAr ? 'غير مهيأ' : 'Missing')}
+              </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-400 font-medium">REST API Key:</span>
-              <div className="flex items-center gap-1 font-mono text-[11px]">
-                <span>{ONESIGNAL_REST_API_KEY ? `${ONESIGNAL_REST_API_KEY.slice(0, 10)}...` : 'Not Set'}</span>
-                {ONESIGNAL_REST_API_KEY && (
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(ONESIGNAL_REST_API_KEY, 'api_key')}
-                    className="p-1 hover:bg-slate-100 rounded text-slate-500"
-                    title="Copy REST API Key"
-                  >
-                    {copiedKey === 'api_key' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                  </button>
-                )}
-              </div>
+              <span className="text-slate-400 font-medium">{isAr ? 'أمان الإرسال:' : 'Dispatch Auth:'}</span>
+              <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
+                <Shield className="h-3 w-3" />
+                <span>{isAr ? 'Admin SDK (بدون أسرار بالعميل)' : 'Admin SDK (Zero Secrets)'}</span>
+              </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-400 font-medium">{isAr ? 'الترخيص والتكلفة:' : 'Plan & Cost:'}</span>
-              <span className="text-emerald-700 font-bold">$0.00 / month (10,000 Users)</span>
+              <span className="text-slate-400 font-medium">{isAr ? 'دعم الأجهزة:' : 'Device Mode:'}</span>
+              <span className="text-slate-700 font-bold">
+                {isAr ? 'متعدد الأجهزة (حتى 5 لكل مستخدم)' : 'Multi-Device Ready (5 / user)'}
+              </span>
             </div>
           </div>
         </div>
@@ -506,70 +625,35 @@ export default function NotificationControlCenter({ currentUser }) {
                 {devicePermission}
               </span>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-slate-400 font-medium">{isAr ? 'معرف الاشتراك (Sub ID):' : 'Subscription ID:'}</span>
-              {currentDeviceSub?.subscriptionId ? (
-                <div className="flex items-center gap-1">
-                  <span className="font-mono text-[11px] text-emerald-800 font-bold truncate max-w-[120px]">
-                    {currentDeviceSub.subscriptionId}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(currentDeviceSub.subscriptionId, 'current_sub_id')}
-                    className="p-1 hover:bg-slate-100 rounded text-slate-400"
-                    title="Copy"
-                  >
-                    {copiedKey === 'current_sub_id' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                  </button>
-                </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400 font-medium shrink-0">{isAr ? 'توكن FCM:' : 'FCM Token:'}</span>
+              {currentFcmToken ? (
+                <CopyableCode
+                  code={currentFcmToken}
+                  label={truncateToken(currentFcmToken)}
+                  className="text-[11px] text-emerald-800 font-bold"
+                />
               ) : (
                 <span className="font-bold text-amber-600 text-[11px]">
-                  {isAr ? 'لم يولد بعد' : 'Not Subscribed'}
+                  {isAr ? 'لم يولد بعد' : 'Not Registered'}
                 </span>
               )}
             </div>
 
             {/* Subscription Action Button */}
             <div className="pt-1.5 space-y-1.5">
-              {!currentDeviceSub?.subscriptionId ? (
+              {!currentFcmToken ? (
                 <button
                   type="button"
                   disabled={isSubscribing}
-                  onClick={async () => {
-                    setIsSubscribing(true);
-                    setSubscribeMessage(null);
-                    try {
-                      const res = await optInOneSignalPush(currentUser);
-                      if (res?.subscriptionId) {
-                        setCurrentDeviceSub(res);
-                        setDevicePermission('granted');
-                        setSubscribeMessage({
-                          type: 'success',
-                          text: isAr ? '✓ تم ربط وتسجيل هذا الجهاز بنجاح!' : '✓ Device registered successfully!'
-                        });
-                        playNotificationSound();
-                      } else {
-                        setSubscribeMessage({
-                          type: 'error',
-                          text: isAr
-                            ? 'تعذر الحصول على معرف الاشتراك. تأكد من السماح بالإشعارات أو إضافة التطبيق للشاشة الرئيسية على الآيفون.'
-                            : 'Could not acquire subscription ID. Ensure push is allowed or PWA is installed on iPhone.'
-                        });
-                      }
-                    } catch (e) {
-                      setSubscribeMessage({ type: 'error', text: e.message });
-                    } finally {
-                      setIsSubscribing(false);
-                      setTimeout(() => setSubscribeMessage(null), 5000);
-                    }
-                  }}
+                  onClick={handleLinkCurrentDevice}
                   className="w-full py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl font-black text-xs transition cursor-pointer shadow-sm flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   {isSubscribing ? <PeacockLoader size="xxs" inline variant="white" /> : <Sparkles className="h-3.5 w-3.5" />}
                   <span>
                     {isSubscribing
-                      ? (isAr ? 'جاري التوليد والربط...' : 'Generating & Subscribing...')
-                      : (isAr ? '🔗 ربط هذا الجهاز وتوليد التوكن' : 'Register & Subscribe This Device')}
+                      ? (isAr ? 'جاري التوليد والربط...' : 'Generating & Linking...')
+                      : (isAr ? '🔗 ربط هذا الجهاز وتوليد توكن FCM' : 'Sync / Link Current Device')}
                   </span>
                 </button>
               ) : (
@@ -579,7 +663,8 @@ export default function NotificationControlCenter({ currentUser }) {
                     onClick={() => {
                       handleDispatchPush({
                         id: currentUser?.id,
-                        onesignalSubscriptionId: currentDeviceSub.subscriptionId
+                        targetModule: 'landing',
+                        targetTab: 'landing',
                       });
                     }}
                     className="flex-1 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold text-[11px] transition cursor-pointer flex items-center justify-center gap-1"
@@ -589,14 +674,10 @@ export default function NotificationControlCenter({ currentUser }) {
                   </button>
                   <button
                     type="button"
-                    title={isAr ? 'إعادة المزامنة' : 'Re-sync'}
-                    onClick={async () => {
-                      setIsSubscribing(true);
-                      const res = await optInOneSignalPush(currentUser);
-                      if (res) setCurrentDeviceSub(res);
-                      setIsSubscribing(false);
-                    }}
-                    className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-xs font-bold transition cursor-pointer"
+                    title={isAr ? 'مزامنة / إعادة ربط الجهاز الحالي' : 'Sync / Link Current Device'}
+                    disabled={isSubscribing}
+                    onClick={handleLinkCurrentDevice}
+                    className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50"
                   >
                     {isSubscribing ? <PeacockLoader size="xxs" inline /> : <RefreshCw className="h-3.5 w-3.5" />}
                   </button>
@@ -638,13 +719,15 @@ export default function NotificationControlCenter({ currentUser }) {
             <div className="grid grid-cols-2 gap-2 mt-3 text-center">
               <div className="bg-slate-50 p-2 rounded-xl border border-slate-100">
                 <span className="text-lg font-black text-slate-800">
-                  {usersList.filter((u) => u.pushEnabled || u.onesignalSubscriptionId).length}
+                  {totalRegisteredDevices}
                 </span>
-                <p className="text-[10px] text-slate-400 font-bold">{isAr ? 'أجهزة مسجلة' : 'Registered Devices'}</p>
+                <p className="text-[10px] text-slate-400 font-bold">{isAr ? 'أجهزة مسجلة (FCM)' : 'Registered Devices'}</p>
               </div>
               <div className="bg-slate-50 p-2 rounded-xl border border-slate-100">
-                <span className="text-lg font-black text-emerald-700">{usersList.length}</span>
-                <p className="text-[10px] text-slate-400 font-bold">{isAr ? 'إجمالي الحسابات' : 'Total Accounts'}</p>
+                <span className="text-lg font-black text-emerald-700">
+                  {usersWithFcmCount} / {usersList.length}
+                </span>
+                <p className="text-[10px] text-slate-400 font-bold">{isAr ? 'حسابات متصلة' : 'Connected Users'}</p>
               </div>
             </div>
           </div>
@@ -652,12 +735,12 @@ export default function NotificationControlCenter({ currentUser }) {
           <div className="mt-3 pt-2 border-t border-slate-100 space-y-2">
             <button
               type="button"
-              onClick={handleSyncCloudDevices}
-              disabled={isSyncingCloud}
+              onClick={handleSyncCurrentDevice}
+              disabled={isSyncingDevice}
               className="w-full py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              {isSyncingCloud ? <PeacockLoader size="xxs" inline variant="emerald" /> : <RefreshCw className="h-3.5 w-3.5 text-emerald-600" />}
-              <span>{isSyncingCloud ? (isAr ? 'جاري المزامنة...' : 'Syncing...') : (isAr ? 'مزامنة أجهزة السحابة (OneSignal)' : 'Sync Cloud Devices')}</span>
+              {isSyncingDevice ? <PeacockLoader size="xxs" inline variant="emerald" /> : <RefreshCw className="h-3.5 w-3.5 text-emerald-600" />}
+              <span>{isSyncingDevice ? (isAr ? 'جاري المزامنة...' : 'Syncing...') : (isAr ? 'مزامنة / ربط الجهاز الحالي (FCM)' : 'Sync / Link Current Device')}</span>
             </button>
             <button
               type="button"
@@ -668,9 +751,9 @@ export default function NotificationControlCenter({ currentUser }) {
               {isReconciling ? <PeacockLoader size="xxs" inline /> : <RefreshCw className="h-3.5 w-3.5" />}
               <span>{isAr ? 'تسوية المعلقات المكتملة تلقائياً' : 'Reconcile Stuck Actions'}</span>
             </button>
-            {cloudSyncResult && (
+            {deviceSyncResult && (
               <p className="text-[10px] text-emerald-700 font-bold text-center mt-1 animate-in fade-in">
-                {cloudSyncResult}
+                {deviceSyncResult}
               </p>
             )}
             {reconcileResult && (
@@ -699,22 +782,22 @@ export default function NotificationControlCenter({ currentUser }) {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={handleSyncCloudDevices}
-              disabled={isSyncingCloud}
+              onClick={handleSyncCurrentDevice}
+              disabled={isSyncingDevice}
               className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs cursor-pointer"
             >
-              {isSyncingCloud ? <PeacockLoader size="xxs" inline variant="white" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              <span>{isSyncingCloud ? (isAr ? 'جاري الفحص...' : 'Syncing...') : (isAr ? '🔄 مزامنة أجهزة السحابة' : '🔄 Sync Cloud Devices')}</span>
+              {isSyncingDevice ? <PeacockLoader size="xxs" inline variant="white" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              <span>{isSyncingDevice ? (isAr ? 'جاري الربط...' : 'Linking...') : (isAr ? '🔄 مزامنة / ربط الجهاز الحالي' : '🔄 Sync / Link Current Device')}</span>
             </button>
             <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-lg text-xs font-black">
-              {usersList.filter((u) => u.onesignalSubscriptionId).length} / {usersList.length} {isAr ? 'أجهزة متصلة' : 'Connected'}
+              {usersWithFcmCount} / {usersList.length} {isAr ? 'حسابات متصلة' : 'Connected'} • {totalRegisteredDevices} {isAr ? 'جهاز' : 'Devices'}
             </span>
           </div>
         </div>
-        {cloudSyncResult && (
+        {deviceSyncResult && (
           <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-100 text-xs font-bold text-emerald-800 flex items-center gap-2 animate-in fade-in">
             <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-            <span>{cloudSyncResult}</span>
+            <span>{deviceSyncResult}</span>
           </div>
         )}
 
@@ -723,8 +806,8 @@ export default function NotificationControlCenter({ currentUser }) {
             <thead className="bg-slate-100/70 text-slate-600 font-extrabold border-b border-slate-200">
               <tr>
                 <th className="p-3 text-start">{isAr ? 'المستخدم / الدور' : 'User / Role'}</th>
-                <th className="p-3 text-start">{isAr ? 'نوع الجهاز المسجل' : 'Device Platform'}</th>
-                <th className="p-3 text-start">{isAr ? 'معرف التوكن (OneSignal Sub ID)' : 'OneSignal Subscription ID'}</th>
+                <th className="p-3 text-start">{isAr ? 'الأجهزة المسجلة' : 'Devices'}</th>
+                <th className="p-3 text-start">{isAr ? 'توكنات FCM' : 'FCM Tokens'}</th>
                 <th className="p-3 text-center">{isAr ? 'حالة الإشعارات' : 'Push Status'}</th>
                 <th className="p-3 text-start">{isAr ? 'آخر نشاط' : 'Last Synced'}</th>
                 <th className="p-3 text-end">{isAr ? 'إجراءات الفحص والتجربة' : 'Direct Test Actions'}</th>
@@ -732,7 +815,9 @@ export default function NotificationControlCenter({ currentUser }) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {usersList.map((user) => {
-                const hasDevice = Boolean(user.onesignalSubscriptionId);
+                const devices = getUserFcmDevices(user);
+                const deviceCount = devices.length;
+                const latestActive = getLatestDeviceActive(user, devices);
                 const isCurrent = user.id === currentUser?.id;
                 return (
                   <tr key={user.id} className="hover:bg-slate-50/80 transition">
@@ -756,28 +841,46 @@ export default function NotificationControlCenter({ currentUser }) {
                     </td>
 
                     <td className="p-3">
-                      {user.deviceType ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-100">
-                          {user.deviceType.includes('iPhone') ? <Smartphone className="h-3.5 w-3.5" /> : <Laptop className="h-3.5 w-3.5" />}
-                          <span>{user.deviceType}</span>
-                        </span>
+                      {deviceCount > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-black bg-emerald-100 text-emerald-800">
+                            {deviceCount}
+                          </span>
+                          {devices.map((dev) => {
+                            const isMobile = /iOS|iPhone|iPad|Android/i.test(dev.deviceType || '');
+                            return (
+                              <span
+                                key={dev.token}
+                                title={dev.browser ? `${dev.deviceType} (${dev.browser})` : dev.deviceType}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-100"
+                              >
+                                {isMobile ? <Smartphone className="h-3 w-3" /> : <Laptop className="h-3 w-3" />}
+                                <span>{dev.deviceType || 'Web'}</span>
+                              </span>
+                            );
+                          })}
+                        </div>
                       ) : (
                         <span className="text-slate-400 italic text-[11px]">{isAr ? 'لم يسجل جهازاً بعد' : 'No device registered'}</span>
                       )}
                     </td>
 
-                    <td className="p-3 font-mono text-[11px] text-slate-600">
-                      {user.onesignalSubscriptionId ? (
-                        <div className="flex items-center gap-1">
-                          <span className="truncate max-w-[150px]">{user.onesignalSubscriptionId}</span>
-                          <button
-                            type="button"
-                            onClick={() => copyToClipboard(user.onesignalSubscriptionId, `sub_${user.id}`)}
-                            className="p-1 hover:bg-slate-200 rounded text-slate-400"
-                            title="Copy ID"
-                          >
-                            {copiedKey === `sub_${user.id}` ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                          </button>
+                    <td className="p-3">
+                      {deviceCount > 0 ? (
+                        <div className="flex flex-col gap-1">
+                          {devices.slice(0, 2).map((dev) => (
+                            <CopyableCode
+                              key={dev.token}
+                              code={dev.token}
+                              label={truncateToken(dev.token)}
+                              className="text-[11px] text-slate-600"
+                            />
+                          ))}
+                          {deviceCount > 2 && (
+                            <span className="text-[10px] text-slate-400 font-bold">
+                              +{deviceCount - 2} {isAr ? 'جهاز إضافي' : 'more'}
+                            </span>
+                          )}
                         </div>
                       ) : (
                         <span className="text-slate-300">—</span>
@@ -785,7 +888,7 @@ export default function NotificationControlCenter({ currentUser }) {
                     </td>
 
                     <td className="p-3 text-center">
-                      {user.pushEnabled ? (
+                      {deviceCount > 0 || user.pushEnabled ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
                           <CheckCircle2 className="h-3 w-3" />
                           <span>{isAr ? 'مفعل ✓' : 'Active'}</span>
@@ -798,8 +901,8 @@ export default function NotificationControlCenter({ currentUser }) {
                     </td>
 
                     <td className="p-3 text-[11px] text-slate-400">
-                      {user.deviceLastActive
-                        ? new Date(user.deviceLastActive).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                      {latestActive
+                        ? latestActive.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                         : '—'}
                     </td>
 
@@ -1034,7 +1137,7 @@ export default function NotificationControlCenter({ currentUser }) {
               <label className="block font-bold text-slate-700 mb-1.5">
                 {isAr ? '١. وجهة الإرسال (Target Audience):' : '1. Target Audience:'}
               </label>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setTargetMode('user')}
@@ -1046,19 +1149,6 @@ export default function NotificationControlCenter({ currentUser }) {
                 >
                   <Smartphone className="h-4 w-4" />
                   <span>{isAr ? 'مستخدم محدد' : 'Specific User'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setTargetMode('direct_sub')}
-                  className={`p-2.5 rounded-xl border font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
-                    targetMode === 'direct_sub'
-                      ? 'bg-emerald-50 border-emerald-500 text-emerald-800'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Key className="h-4 w-4" />
-                  <span>{isAr ? 'معرف توكن مباشر' : 'Direct Sub ID'}</span>
                 </button>
 
                 <button
@@ -1101,10 +1191,10 @@ export default function NotificationControlCenter({ currentUser }) {
                   className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-bold text-slate-800"
                 >
                   {usersList.map((u) => {
-                    const hasDevice = Boolean(u.onesignalSubscriptionId);
+                    const devices = getUserFcmDevices(u);
                     return (
                       <option key={u.id} value={u.id}>
-                        {isAr ? (u.nameAr || u.name || u.id) : (u.name || u.id)} ({u.role || 'user'}) — {hasDevice ? `${u.deviceType || 'Device'} (Ready)` : 'No Device Registered'}
+                        {isAr ? (u.nameAr || u.name || u.id) : (u.name || u.id)} ({u.role || 'user'}) — {devices.length > 0 ? `${devices.length} ${isAr ? 'جهاز' : 'device(s)'} (FCM Ready)` : (isAr ? 'بدون أجهزة' : 'No Device Registered')}
                       </option>
                     );
                   })}
@@ -1113,51 +1203,33 @@ export default function NotificationControlCenter({ currentUser }) {
                 {(() => {
                   const targetUser = usersList.find((u) => u.id === selectedUserId);
                   if (!targetUser) return null;
-                  if (targetUser.onesignalSubscriptionId) {
+                  const devices = getUserFcmDevices(targetUser);
+                  if (devices.length > 0) {
                     return (
-                      <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-bold">
+                      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-bold">
                         <span className="flex items-center gap-1.5">
                           <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                          <span>{isAr ? 'الجهاز المسجل جاهز للاستقبال:' : 'Target Device Ready:'} {targetUser.deviceType || 'Device'}</span>
+                          <span>
+                            {isAr ? 'جاهز للاستقبال عبر FCM:' : 'Target Ready (FCM):'}{' '}
+                            {devices.length} {isAr ? 'جهاز' : 'device(s)'}
+                          </span>
                         </span>
-                        <span className="font-mono text-[10px] text-emerald-700">Sub ID: {targetUser.onesignalSubscriptionId.slice(0, 16)}...</span>
+                        <CopyableCode
+                          code={devices[0].token}
+                          label={truncateToken(devices[0].token)}
+                          className="text-[10px] text-emerald-700"
+                        />
                       </div>
                     );
                   } else {
                     return (
                       <div className="flex items-center gap-1.5 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-medium">
                         <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                        <span>{isAr ? 'هذا المستخدم لم يسجل جهازاً بعد. قم بتسجيل الدخول بهذا الحساب على الهاتف واضغط "ربط هذا الجهاز".' : 'This user has no registered device token yet. Log in on their phone to link.'}</span>
+                        <span>{isAr ? 'هذا المستخدم لم يسجل جهازاً بعد. قم بتسجيل الدخول بهذا الحساب على الهاتف واضغط "ربط هذا الجهاز".' : 'This user has no registered FCM device token yet. Log in on their phone to link.'}</span>
                       </div>
                     );
                   }
                 })()}
-              </div>
-            )}
-
-            {targetMode === 'direct_sub' && (
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'أدخل معرف الاشتراك المباشر للجهاز (Subscription UUID):' : 'Enter Direct OneSignal Subscription UUID:'}
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    placeholder="e.g. 9f3c7a11-58ab-4172-8877-e630129abcde"
-                    value={customSubscriptionId}
-                    onChange={(e) => setCustomSubscriptionId(e.target.value)}
-                    className="flex-1 p-2.5 rounded-xl border border-slate-200 font-mono text-xs text-slate-800"
-                  />
-                  {currentDeviceSub?.subscriptionId && (
-                    <button
-                      type="button"
-                      onClick={() => setCustomSubscriptionId(currentDeviceSub.subscriptionId)}
-                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-[11px] whitespace-nowrap transition cursor-pointer"
-                    >
-                      {isAr ? 'استخدام جهازي الحالي' : 'Use Current Device'}
-                    </button>
-                  )}
-                </div>
               </div>
             )}
 
@@ -1270,7 +1342,7 @@ export default function NotificationControlCenter({ currentUser }) {
             <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
               <span className="font-bold text-emerald-400 flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span>OneSignal Live Console</span>
+                <span>FCM Live Console</span>
               </span>
               <span className="text-[10px] text-slate-500 font-sans">
                 {lastResponse?.timestamp || 'Idle'}
@@ -1278,15 +1350,35 @@ export default function NotificationControlCenter({ currentUser }) {
             </div>
 
             {lastResponse ? (
-              <div className="space-y-2 overflow-y-auto max-h-[380px] p-2 bg-slate-950/80 rounded-xl border border-slate-800/80">
+              <div className="space-y-3 overflow-y-auto max-h-[380px] p-2.5 bg-slate-950/80 rounded-xl border border-slate-800/80">
                 <p className="text-[11px] font-bold text-slate-300">
-                  Status: {lastResponse.result?.success ? '🟢 200 OK (Delivered)' : '🔴 Error'}
+                  Status:{' '}
+                  {lastResponse.result?.error
+                    ? '🔴 Error'
+                    : lastResponse.result?.skipped
+                    ? '🟡 Skipped (No Targets)'
+                    : '🟢 Dispatched via Admin SDK'}
                 </p>
-                {lastResponse.result?.endpoint && (
-                  <p className="text-[10px] text-slate-400">
-                    Endpoint: {lastResponse.result.endpoint}
-                  </p>
-                )}
+                <div className="grid grid-cols-3 gap-1.5 text-center font-sans">
+                  <div className="bg-emerald-950/60 border border-emerald-800/60 rounded-lg py-1.5 px-1">
+                    <div className="text-sm font-black text-emerald-400 font-mono">
+                      {lastResponse.result?.sentCount ?? 0}
+                    </div>
+                    <div className="text-[9px] text-emerald-200/80 font-bold">sentCount</div>
+                  </div>
+                  <div className="bg-rose-950/60 border border-rose-800/60 rounded-lg py-1.5 px-1">
+                    <div className="text-sm font-black text-rose-400 font-mono">
+                      {lastResponse.result?.failedCount ?? 0}
+                    </div>
+                    <div className="text-[9px] text-rose-200/80 font-bold">failedCount</div>
+                  </div>
+                  <div className="bg-amber-950/60 border border-amber-800/60 rounded-lg py-1.5 px-1">
+                    <div className="text-sm font-black text-amber-400 font-mono">
+                      {lastResponse.result?.prunedCount ?? 0}
+                    </div>
+                    <div className="text-[9px] text-amber-200/80 font-bold">prunedCount</div>
+                  </div>
+                </div>
                 <pre className="text-[10px] text-emerald-300 overflow-x-auto whitespace-pre-wrap">
                   {JSON.stringify(lastResponse.result, null, 2)}
                 </pre>
@@ -1296,7 +1388,7 @@ export default function NotificationControlCenter({ currentUser }) {
                 <Radio className="h-8 w-8 mx-auto text-slate-700" />
                 <p className="text-xs">{isAr ? 'بانتظار إرسال تنبيه...' : 'Waiting for test dispatch...'}</p>
                 <p className="text-[10px] text-slate-600">
-                  {isAr ? 'سيظهر هنا الرد المباشر الصادر من خوادم OneSignal' : 'Real-time response logs will appear here'}
+                  {isAr ? 'سيظهر هنا الرد المباشر الصادر من Firebase Cloud Messaging' : 'Real-time FCM Admin SDK response logs will appear here'}
                 </p>
               </div>
             )}
@@ -1305,7 +1397,7 @@ export default function NotificationControlCenter({ currentUser }) {
           <div className="mt-4 pt-3 border-t border-slate-800 text-[10px] text-slate-500 font-sans leading-relaxed">
             <p className="font-bold text-slate-400 mb-0.5">💡 iPhone Off-Screen Test Note:</p>
             <p>
-              Lock your iPhone screen immediately after clicking dispatch. OneSignal pushes via Apple APNs to wake the device with ring and vibration.
+              Lock your iPhone screen immediately after clicking dispatch. Firebase Cloud Messaging (FCM) pushes via Web Push / APNs using server-side Admin SDK and auto-prunes stale tokens.
             </p>
           </div>
         </div>

@@ -4,11 +4,11 @@ import './index.css'
 import './i18n'
 import App from './App.jsx'
 import { NotificationProvider } from './context/NotificationContext'
-import { initOneSignal } from './utils/oneSignalEngine'
+import { initFcmPush } from './utils/fcmPushEngine'
 import { installGlobalArabicNumeralNormalizer } from './utils/numeralNormalizer'
 
-// Initialize OneSignal Web Push SDK
-initOneSignal();
+// Initialize native Firebase Cloud Messaging (FCM) Web Push
+initFcmPush();
 
 // Auto-convert Arabic-Indic & Persian numerals (٠-٩ / ۰-۹) and Arabic decimal mark (٫) to ASCII globally
 installGlobalArabicNumeralNormalizer();

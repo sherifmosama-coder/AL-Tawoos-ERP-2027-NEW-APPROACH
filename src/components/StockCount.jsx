@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import { RowCommentButton } from './comments';
 import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
@@ -72,6 +73,7 @@ import {
 } from '../utils/stockResolver';
 import { exportSheetsToXlsx, readXlsxBufferToRows } from '../utils/excelWorkbook';
 import { useNotification } from '../context/NotificationContext';
+import { createActionRequired, completeActionRequired } from '../utils/notificationEngine';
 
 // 5-Priority Hierarchical Sorting Helper: Warehouse -> Category -> Item -> Variant -> Lot
 const sortStockCountLines = (lines = []) => {
@@ -1184,6 +1186,40 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
         auditLog: submitLog,
         currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
+      try {
+        const varianceLines = (session.lines || []).filter(
+          (l) => l.variance !== null && l.variance !== undefined && l.variance !== 0
+        ).length;
+        await createActionRequired({
+          actionType: 'stock_count_variance',
+          docId: session.id,
+          docNumber: session.id,
+          title: `مراجعة واعتماد جرد المخزون (${session.id})`,
+          titleEn: `Review & Approve Stock Count (${session.id})`,
+          message:
+            varianceLines > 0
+              ? `تم تسليم دورة الجرد (${session.id}) للمراجعة وبها (${varianceLines}) بند بفروقات.`
+              : `تم تسليم دورة الجرد (${session.id}) للمراجعة والاعتماد النهائي.`,
+          messageEn:
+            varianceLines > 0
+              ? `Stock count session (${session.id}) submitted for review with ${varianceLines} variance line(s).`
+              : `Stock count session (${session.id}) submitted for review and final approval.`,
+          targetModule: 'purchases',
+          targetTab: 'stock_count',
+          highlightId: session.id,
+          targetRoles: ['general_admin'],
+          includeGeneralAdmins: true,
+          createdBy: currentUserId || 'system',
+          createdByName: currentUserName,
+          metadata: {
+            sessionId: session.id,
+            varianceLines,
+            totalLines: (session.lines || []).length,
+          },
+        });
+      } catch (notifErr) {
+        console.error('Error creating stock count action required:', notifErr);
+      }
       showAlert({ message: isAr ? 'تم تسليم نتائج الجرد بنجاح! بانتظار مراجعة واعتماد المسؤول العام.' : 'Findings submitted for Admin Review.', variant: 'success' });
     } catch (err) {
       console.error('Error submitting findings:', err);
@@ -1208,11 +1244,31 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     setIsProcessingApproval(true);
     try {
       const approveCountFn = httpsCallable(functions, 'inventoryApproveStockCountLines');
-      await approveCountFn({
+      const approveRes = await approveCountFn({
         sessionId: session.id,
         indicesToApprove,
         currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
+
+      const nextStatus = approveRes?.data?.status;
+      const remainingUnapproved = (session.lines || []).filter(
+        (l, idx) => l.status !== 'approved' && !indicesToApprove.includes(idx)
+      ).length;
+      if (nextStatus === 'done' || nextStatus === 'completed' || remainingUnapproved === 0) {
+        try {
+          await completeActionRequired({
+            actionType: 'stock_count_variance',
+            docId: session.id,
+            completedBy: currentUserId || 'unknown',
+            completedByName: currentUserName,
+            resolutionNote: isAr
+              ? `تم اعتماد وتسوية جميع بنود دورة الجرد (${session.id}).`
+              : `All lines approved and reconciled for stock count (${session.id}).`,
+          });
+        } catch (notifErr) {
+          console.error('Error completing stock count action required:', notifErr);
+        }
+      }
 
       setSelectedLineIndices([]);
       showAlert({ message: isAr ? `تم اعتماد وتسوية (${indicesToApprove.length}) بند بنجاح وتحديث أرصدة المخازن فورياً!` : `Approved (${indicesToApprove.length}) reconciliation lines successfully!`, variant: 'success' });
@@ -1369,7 +1425,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               ) : (
                 sessions.map((sess) => {
                   return (
-                    <tr key={sess.id} className="hover:bg-slate-50/70 transition">
+                    <tr key={sess.id} data-row-id={sess.id} className="hover:bg-slate-50/70 transition">
                       <td className="p-3 align-top">
                         <div className="flex flex-col items-start gap-0.5">
                           <span className="font-bold text-slate-900 text-xs tabular-nums">{sess.sessionDate}</span>
@@ -1446,6 +1502,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       {/* Actions */}
                       <td className="p-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
+                          <RowCommentButton
+                            docId={sess.id}
+                            docNumber={sess.id}
+                            tab="stock_count"
+                            module="purchases"
+                          />
                           <RowActionMenu
                             isAr={isAr}
                             items={[

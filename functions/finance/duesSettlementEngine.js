@@ -17,6 +17,7 @@ import { round2, assertValidDuesReleaseServer, assertBalancedJournalEntryServer 
 import { buildServerReversalJournalEntry } from "./journalEngine.js";
 import { resolveBankRuleDefaultsServer } from "./bankTransactionHelpers.js";
 import { extractInvoiceGlTotals, computeInvoicePaymentRollup } from "../sales/salesAccountingHelpers.js";
+import { sendFcmPushToUsers } from "../system/pushNotificationEngine.js";
 
 export async function ensureSupplierAdvancesCoaExists(db) {
   const accRef = db.collection("chart_of_accounts").doc("1020407");
@@ -370,6 +371,7 @@ export const financeReleaseDuesBatchPayment = onCall(
 
       let linkedBankTxId = "";
       let linkedCashTxId = "";
+      let pushPayload = null;
 
       if (!isPreparedVoucher && netReleaseAmount > 0 && paymentMethod === "cash" && safeSnap?.exists) {
         const safeData = safeSnap.data() || {};
@@ -414,20 +416,23 @@ export const financeReleaseDuesBatchPayment = onCall(
         tx.set(db.collection("cash_transactions").doc(linkedCashTxId), vchDoc);
 
         const queueId = `dues_cash_payment_finalize_${linkedCashTxId}`;
+        const queueTitleAr = `اعتماد وصرف دفعة مورد نقداً: ${supplierName} (${netReleaseAmount.toLocaleString()} ج.م)`;
+        const queueMsgAr = `تم جدولة دفعة ${batchId} من ${safeData.nameAr || sourceSafeId} — يرجى عد الفئات النقدية والاعتماد.`;
         tx.set(db.collection("user_actions_queue").doc(queueId), {
           id: queueId,
           actionType: "dues_cash_payment_finalize",
           docId: linkedCashTxId,
           docNumber: linkedCashTxId,
-          title: `اعتماد وصرف دفعة مورد نقداً: ${supplierName} (${netReleaseAmount.toLocaleString()} ج.م)`,
+          title: queueTitleAr,
           titleEn: `Finalize Supplier Cash Payout: ${supplierName} (${netReleaseAmount.toLocaleString()} EGP)`,
-          message: `تم جدولة دفعة ${batchId} من ${safeData.nameAr || sourceSafeId} — يرجى عد الفئات النقدية والاعتماد.`,
+          message: queueMsgAr,
           messageEn: `Scheduled from Dues Batch ${batchId} on ${safeData.nameAr || sourceSafeId}. Count banknotes and approve.`,
           targetTab: "cash_safes",
           targetModule: "finance",
           highlightId: linkedCashTxId,
           createdBy: actor.effectiveUserId,
           createdByName: actor.effectiveUserName,
+          targetRoles: ["general_admin", "finance_manager", "accountant"],
           includeGeneralAdmins: true,
           status: "pending",
           createdAt: FieldValue.serverTimestamp(),
@@ -439,6 +444,16 @@ export const financeReleaseDuesBatchPayment = onCall(
             amount: netReleaseAmount,
           },
         });
+        pushPayload = {
+          title: queueTitleAr,
+          body: queueMsgAr,
+          targetModule: "finance",
+          targetTab: "cash_safes",
+          highlightId: linkedCashTxId,
+          actionType: "dues_cash_payment_finalize",
+          priority: "high",
+          tag: queueId,
+        };
       } else if (!isPreparedVoucher && netReleaseAmount > 0 && bankSnap?.exists && bankSeqPlan) {
         const bankData = { id: bankSnap.id, ...bankSnap.data() };
         const bankConfig = bankCfgSnap?.exists ? bankCfgSnap.data() : {};
@@ -551,20 +566,23 @@ export const financeReleaseDuesBatchPayment = onCall(
         }
 
         const queueId = `dues_bank_payment_finalize_${linkedBankTxId}`;
+        const queueTitleAr = `تأكيد تنفيذ سداد بنكي للمورد: ${supplierName} (${netReleaseAmount.toLocaleString()} ${bnkDoc.currency})`;
+        const queueMsgAr = `مرتبط بدفعة الاستحقاق ${batchId} على ${bnkDoc.bankAccountNameAr}. يرجى مراجعة المرجع وتأكيد تاريخ القيمة الفعلي (Done).`;
         tx.set(db.collection("user_actions_queue").doc(queueId), {
           id: queueId,
           actionType: "dues_bank_payment_finalize",
           docId: linkedBankTxId,
           docNumber: linkedBankTxId,
-          title: `تأكيد تنفيذ سداد بنكي للمورد: ${supplierName} (${netReleaseAmount.toLocaleString()} ${bnkDoc.currency})`,
+          title: queueTitleAr,
           titleEn: `Finalize Supplier Bank Payment: ${supplierName} (${netReleaseAmount.toLocaleString()} ${bnkDoc.currency})`,
-          message: `مرتبط بدفعة الاستحقاق ${batchId} على ${bnkDoc.bankAccountNameAr}. يرجى مراجعة المرجع وتأكيد تاريخ القيمة الفعلي (Done).`,
+          message: queueMsgAr,
           messageEn: `Linked to Dues Batch ${batchId} on ${bnkDoc.bankAccountNameEn}. Confirm ref & Value Date (Done).`,
           targetTab: "banks",
           targetModule: "finance",
           highlightId: linkedBankTxId,
           createdBy: actor.effectiveUserId,
           createdByName: actor.effectiveUserName,
+          targetRoles: ["general_admin", "finance_manager", "accountant"],
           includeGeneralAdmins: true,
           status: "pending",
           createdAt: FieldValue.serverTimestamp(),
@@ -577,6 +595,17 @@ export const financeReleaseDuesBatchPayment = onCall(
             amount: netReleaseAmount,
           },
         });
+        pushPayload = {
+          title: queueTitleAr,
+          body: queueMsgAr,
+          targetModule: "finance",
+          targetTab: "banks",
+          subTab: "journal",
+          highlightId: linkedBankTxId,
+          actionType: "dues_bank_payment_finalize",
+          priority: "high",
+          tag: queueId,
+        };
       }
 
       const batchDoc = {
@@ -628,10 +657,37 @@ export const financeReleaseDuesBatchPayment = onCall(
         after: batchDoc,
       });
 
-      return { batchId, netReleaseAmount, allocatedItems, linkedBankTxId, linkedCashTxId };
+      return { batchId, netReleaseAmount, allocatedItems, linkedBankTxId, linkedCashTxId, pushPayload };
     });
 
-    return { success: true, ...result };
+    const { pushPayload, ...publicResult } = result;
+    if (pushPayload) {
+      try {
+        const targetRoles = new Set(["general_admin", "finance_manager", "accountant"]);
+        const usersSnap = await db.collection("users").get();
+        const targetUserIds = [];
+        usersSnap.forEach((docSnap) => {
+          const u = docSnap.data() || {};
+          if (u.status === "inactive" || u.isActive === false || u.disabled === true) return;
+          if (docSnap.id === actor.effectiveUserId) return;
+          const isAdmin = Boolean(u.isGeneralAdmin || u.role === "general_admin" || u.role === "admin");
+          const hasRole = targetRoles.has(String(u.role || "").trim());
+          if (isAdmin || hasRole) {
+            targetUserIds.push(docSnap.id);
+          }
+        });
+        if (targetUserIds.length > 0) {
+          await sendFcmPushToUsers(db, {
+            targetUserIds,
+            ...pushPayload,
+          });
+        }
+      } catch (pushErr) {
+        console.warn("FCM push failed for dues payment finalize:", pushErr?.message || pushErr);
+      }
+    }
+
+    return { success: true, ...publicResult };
   }
 );
 

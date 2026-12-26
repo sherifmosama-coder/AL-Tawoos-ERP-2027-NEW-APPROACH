@@ -27,6 +27,7 @@ import { buildReturnWriteOffJournalEntry } from "./salesAccountingHelpers.js";
 import { syncOrderDeliveryGlCore } from "./salesAccountingEngine.js";
 import { assertBalancedJournalEntryServer } from "../finance/financeValidators.js";
 import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
+import { sendFcmPushToUsers } from "../system/pushNotificationEngine.js";
 
 function formatSeqDocNumber(prefix, seq, padLen = 5) {
   const n = Math.max(1, Math.floor(Number(seq) || 0));
@@ -759,7 +760,7 @@ export const salesRequestDispatchExceptionApproval = onCall(
       .filter(Boolean)
       .join(" + ");
 
-    await db.runTransaction(async (tx) => {
+    const txOut = await db.runTransaction(async (tx) => {
       const dispRef = db.collection("truck_dispatches").doc(tripId);
       const dispSnap = await tx.get(dispRef);
       const existing = dispSnap.exists ? dispSnap.data() : {};
@@ -870,7 +871,38 @@ export const salesRequestDispatchExceptionApproval = onCall(
         summary: `Requested General Admin approval on ${tripId} (${flagsLabelEn})`,
         after: { bypassPalletPicking, allowInsufficientStockTempSave, totalShortfall },
       });
+
+      return { loNum };
     });
+
+    try {
+      const usersSnap = await db.collection("users").get();
+      const adminIds = [];
+      usersSnap.forEach((docSnap) => {
+        const u = docSnap.data() || {};
+        if (u.status === "inactive" || u.isActive === false || u.disabled === true) return;
+        const isAdmin = Boolean(u.isGeneralAdmin || u.role === "general_admin" || u.role === "admin");
+        if (isAdmin && docSnap.id !== actor.effectiveUserId) {
+          adminIds.push(docSnap.id);
+        }
+      });
+      if (adminIds.length > 0) {
+        const loNum = txOut?.loNum || payload.loadingOrderNumber || tripId;
+        await sendFcmPushToUsers(db, {
+          targetUserIds: adminIds,
+          title: `اعتماد استثناء صرف شاحنة #${loNum}: ${flagsLabelAr}`,
+          body: `طلب ${actor.effectiveUserName} موافقة المسؤول العام (${flagsLabelAr})${reason ? ` — ${reason}` : ""}`,
+          targetModule: "sales",
+          targetTab: "truck_dispatch",
+          highlightId: tripId,
+          actionType: "truck_dispatch_exception_approval",
+          priority: "high",
+          tag: queueId,
+        });
+      }
+    } catch (pushErr) {
+      console.warn("FCM push failed for truck_dispatch_exception_approval:", pushErr?.message || pushErr);
+    }
 
     return { success: true, tripId, queueId };
   }

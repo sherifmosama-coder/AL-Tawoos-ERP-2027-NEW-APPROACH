@@ -39,9 +39,23 @@ export async function syncLowStockAlertsToFirestore(evaluation, { triggeredBy = 
 
   // Resolve recovered alerts first
   for (const item of toResolve) {
-    const actionId = item.prevEntry?.actionId || makeActionId(item.alertKey);
+    if (item.prevEntry?.severity === 'watch' && !item.prevEntry?.actionId) {
+      continue;
+    }
+    const actionType =
+      item.prevEntry?.actionType ||
+      (item.prevEntry?.isWarehouseAlert
+        ? 'warehouse_replenishment_needed'
+        : LOW_STOCK_LEVELS[item.prevEntry?.severity]?.eventKey || undefined);
+    const docId = item.prevEntry?.docId || item.prevEntry?.actionId || makeActionId(item.alertKey);
     try {
-      await completeActionRequired(actionId, triggeredBy?.id || 'system');
+      await completeActionRequired({
+        actionType,
+        docId,
+        completedBy: triggeredBy?.id || 'system',
+        completedByName: triggeredBy?.nameAr || triggeredBy?.name || 'System',
+        resolutionNote: 'تم تعافي الرصيد فوق الحد الأدنى',
+      });
     } catch (err) {
       console.debug('Low-stock auto-resolve notice:', err);
     }
@@ -59,26 +73,41 @@ export async function syncLowStockAlertsToFirestore(evaluation, { triggeredBy = 
         String(alert.suggestedTransferQty || 0)
       )}`;
 
+      const eventKey = 'warehouse_replenishment_needed';
+      const includeGeneralAdmins = alert.severity === 'critical' || alert.severity === 'out_of_stock';
       try {
         await createActionRequired({
-          id: actionId,
-          eventKey: 'warehouse_replenishment_needed',
-          type: 'warehouse_replenishment_needed',
-          targetModule: 'purchases',
-          targetTab: 'transfers',
-          referenceId: alert.itemCode,
-          highlightId: alert.itemCode,
-          deepLinkUrl: targetUrl,
-          titleAr: `طلب تعزيز مخزن (${alert.warehouseNameAr}): ${alert.itemNameAr}`,
+          actionType: eventKey,
+          docId: actionId,
+          docNumber: alert.variantCode || alert.itemCode,
+          title: `طلب تعزيز مخزن (${alert.warehouseNameAr}): ${alert.itemNameAr}`,
           titleEn: `Warehouse Replenishment (${alert.warehouseNameEn}): ${alert.itemNameEn}`,
-          descriptionAr: `المستوى: ${meta.labelAr} — الرصيد المتاح: ${alert.currentQty.toLocaleString()} ${alert.smallUnit} | الكمية المقترحة للتحويل: ${alert.suggestedTransferQty.toLocaleString()} ${alert.smallUnit}`,
-          descriptionEn: `Level: ${meta.labelEn} — On hand: ${alert.currentQty.toLocaleString()} ${alert.smallUnit} | Suggested transfer: ${alert.suggestedTransferQty.toLocaleString()} ${alert.smallUnit}`,
-          priority: alert.severity === 'critical' || alert.severity === 'out_of_stock' ? 'high' : 'normal',
+          message: `المستوى: ${meta.labelAr} — الرصيد المتاح: ${alert.currentQty.toLocaleString()} ${alert.smallUnit} | الكمية المقترحة للتحويل: ${alert.suggestedTransferQty.toLocaleString()} ${alert.smallUnit}`,
+          messageEn: `Level: ${meta.labelEn} — On hand: ${alert.currentQty.toLocaleString()} ${alert.smallUnit} | Suggested transfer: ${alert.suggestedTransferQty.toLocaleString()} ${alert.smallUnit}`,
+          targetModule: 'purchases',
+          targetTab: 'stock',
+          highlightId: alert.itemCode,
+          targetRoles: ['warehouse_keeper', 'storekeeper', 'purchasing_manager'],
+          targetUserIds: [],
+          targetDepartmentIds: [],
+          includeGeneralAdmins,
           createdBy: triggeredBy?.id || 'system',
+          createdByName: triggeredBy?.nameAr || triggeredBy?.name || 'System',
+          metadata: {
+            eventKey,
+            severity: alert.severity,
+            priority: includeGeneralAdmins ? 'high' : 'normal',
+            isWarehouseAlert: true,
+            warehouseId: alert.warehouseId,
+            suggestedTransferQty: alert.suggestedTransferQty || 0,
+            deepLinkUrl: targetUrl,
+          },
         });
         nextStateMap[alert.alertKey] = {
           ...nextStateMap[alert.alertKey],
           actionId,
+          actionType: eventKey,
+          docId: actionId,
         };
       } catch (err) {
         console.debug('Warehouse replenishment alert error:', err);
@@ -100,36 +129,55 @@ export async function syncLowStockAlertsToFirestore(evaluation, { triggeredBy = 
     try {
       if (isNotificationOnly) {
         await createNotification({
-          eventKey,
           type: eventKey,
+          title: titleAr,
+          titleEn,
+          message: descAr,
+          messageEn: descEn,
           targetModule: 'purchases',
           targetTab: 'stock',
-          referenceId: alert.itemCode,
           highlightId: alert.itemCode,
-          titleAr,
-          titleEn,
-          messageAr: descAr,
-          messageEn: descEn,
+          docId: actionId,
+          docNumber: alert.variantCode || alert.itemCode,
+          targetRoles: ['purchasing_manager', 'purchasing_specialist', 'warehouse_keeper', 'storekeeper'],
+          includeGeneralAdmins: false,
+          createdBy: triggeredBy?.id || 'system',
+          createdByName: triggeredBy?.nameAr || triggeredBy?.name || 'System',
+          metadata: {
+            eventKey,
+            severity: alert.severity,
+          },
         });
       } else {
+        const includeGeneralAdmins = alert.severity === 'out_of_stock' || alert.severity === 'critical';
         await createActionRequired({
-          id: actionId,
-          eventKey,
-          type: eventKey,
-          targetModule: 'purchases',
-          targetTab: 'purchase_orders',
-          referenceId: alert.itemCode,
-          highlightId: alert.itemCode,
-          titleAr,
+          actionType: eventKey,
+          docId: actionId,
+          docNumber: alert.variantCode || alert.itemCode,
+          title: titleAr,
           titleEn,
-          descriptionAr: descAr,
-          descriptionEn: descEn,
-          priority: alert.severity === 'out_of_stock' || alert.severity === 'critical' ? 'high' : 'normal',
+          message: descAr,
+          messageEn: descEn,
+          targetModule: 'purchases',
+          targetTab: 'stock',
+          highlightId: alert.itemCode,
+          targetRoles: ['purchasing_manager', 'purchasing_specialist'],
+          targetUserIds: [],
+          targetDepartmentIds: [],
+          includeGeneralAdmins,
           createdBy: triggeredBy?.id || 'system',
+          createdByName: triggeredBy?.nameAr || triggeredBy?.name || 'System',
+          metadata: {
+            eventKey,
+            severity: alert.severity,
+            priority: includeGeneralAdmins ? 'high' : 'normal',
+          },
         });
         nextStateMap[alert.alertKey] = {
           ...nextStateMap[alert.alertKey],
           actionId,
+          actionType: eventKey,
+          docId: actionId,
         };
       }
     } catch (err) {

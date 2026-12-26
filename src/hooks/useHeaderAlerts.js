@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { db } from '../firebase';
 import {
   collection,
+  doc,
   query,
   where,
   orderBy,
@@ -14,14 +15,17 @@ import {
   checkPushNotificationSupport,
   showDesktopNotification,
   registerServiceWorker,
-  registerFcmPushToken,
   markNotificationAsRead,
   markAllNotificationsAsRead,
   completeActionRequired,
   resolveModuleAndTab
 } from '../utils/notificationEngine';
 import { buildCanonicalHash } from '../utils/urlRouting';
-import { syncOneSignalUser, sendTestMobilePush, optInOneSignalPush } from '../utils/oneSignalEngine';
+import {
+  syncFcmUserDevice,
+  requestFcmPushPermission,
+  sendFcmPushViaServer,
+} from '../utils/fcmPushEngine';
 import { getRecordDepartmentIds } from '../utils/personnelDirectory';
 
 export function useHeaderAlerts(currentUser, departmentsList = []) {
@@ -35,13 +39,37 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
   // Tracking sets to differentiate initial boot records from newly arrived live events
   const seenActionIdsRef = useRef(null);
   const seenNotifIdsRef = useRef(null);
+  const policyRef = useRef({ soundEnabled: true, vibrationEnabled: true });
 
-  // Initialize Service Worker once on mount
+  // Live listener for Notification Policy toggles (sound/vibration)
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, 'system_config', 'notifications_config'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data() || {};
+          policyRef.current = {
+            soundEnabled: d.soundEnabled !== false,
+            vibrationEnabled: d.vibrationEnabled !== false,
+          };
+        }
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, []);
+
+  // Initialize Service Worker once on mount and keep permission state synced
   useEffect(() => {
     registerServiceWorker();
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      setPermissionStatus(Notification.permission);
-    }
+    const syncPerm = () => {
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        setPermissionStatus(Notification.permission);
+      }
+    };
+    syncPerm();
+    document.addEventListener('visibilitychange', syncPerm);
+    return () => document.removeEventListener('visibilitychange', syncPerm);
   }, []);
 
   // Filter helper: matches current user permissions & excludes self-initiator
@@ -148,11 +176,19 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
 
   // Trigger arrival alerts (sound + vibration + mobile notification + in-app toast)
   const triggerArrivalAlert = useCallback((item, kind = 'notification') => {
-    // 1. Play sound chime
-    playNotificationSound();
+    const policy = policyRef.current || { soundEnabled: true, vibrationEnabled: true };
 
-    // 2. Mobile Physical Vibration (Haptic feedback for phones)
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    // 1. Play sound chime (respects Notification Policy toggle)
+    if (policy.soundEnabled !== false) {
+      playNotificationSound();
+    }
+
+    // 2. Mobile Physical Vibration (respects Notification Policy toggle)
+    if (
+      policy.vibrationEnabled !== false &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.vibrate === 'function'
+    ) {
       try {
         navigator.vibrate([200, 100, 200]);
       } catch (e) {}
@@ -263,6 +299,7 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
 
     const q = query(
       collection(db, 'system_notifications'),
+      orderBy('createdAt', 'desc'),
       limit(50)
     );
 
@@ -349,7 +386,7 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
     setActiveToasts((prev) => prev.filter((t) => t.id !== toastId));
   }, []);
 
-  // Automatically register / sync FCM push token if permission was already granted
+  // Automatically register / sync native FCM push token if permission was already granted
   useEffect(() => {
     if (
       currentUser?.id &&
@@ -357,25 +394,32 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
       'Notification' in window &&
       Notification.permission === 'granted'
     ) {
-      registerFcmPushToken(currentUser.id).catch(() => {});
+      syncFcmUserDevice(currentUser).catch(() => {});
     }
   }, [currentUser?.id]);
 
   const handleRequestPermission = useCallback(async () => {
-    const result = await requestNotificationPermission(currentUser?.id);
+    const result = await requestNotificationPermission(currentUser);
     if (typeof window !== 'undefined' && 'Notification' in window) {
       setPermissionStatus(Notification.permission);
     }
     if (result?.success && currentUser) {
-      syncOneSignalUser(currentUser);
-      await optInOneSignalPush(currentUser).catch(() => {});
+      await requestFcmPushPermission(currentUser).catch(() => {});
     }
     return result;
   }, [currentUser]);
 
   const handleSendTestPush = useCallback(async () => {
-    return sendTestMobilePush(currentUser);
-  }, [currentUser]);
+    if (!currentUser?.id) return { sentCount: 0, error: 'no_user' };
+    return sendFcmPushViaServer({
+      targetUserIds: [currentUser.id],
+      title: 'Al-Tawoos ERP | اختبار الإشعارات',
+      body: 'تم إرسال إشعار تجريبي عبر Firebase Cloud Messaging بنجاح.',
+      targetModule: 'landing',
+      targetTab: 'landing',
+      priority: 'high',
+    });
+  }, [currentUser?.id]);
 
   return {
     actionsQueue,

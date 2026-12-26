@@ -11,7 +11,8 @@ import {
   where,
   orderBy,
   serverTimestamp,
-  onSnapshot
+  onSnapshot,
+  arrayUnion
 } from 'firebase/firestore';
 import { APP_ARCHITECTURE, DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions } from '../config/appArchitecture';
 import { getRecordDepartmentIds } from './personnelDirectory';
@@ -171,7 +172,9 @@ export async function createCommentThread({
   customAudience = null,
   currentUser,
   allUsers = [],
-  cloudPermissions = {}
+  cloudPermissions = {},
+  departmentOverrides = {},
+  departments = []
 }) {
   if (!targetDocId || !text?.trim() || !currentUser?.id) {
     throw new Error('Missing required comment parameters');
@@ -190,7 +193,7 @@ export async function createCommentThread({
     assignedUserIds = customAudience.actionUserIds.filter((uid) => {
       if (!uid || uid === currentUser.id) return false;
       const userObj = allUsers.find((usr) => usr.id === uid);
-      return userObj ? isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions }) : false;
+      return userObj ? isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments }) : false;
     });
     assignedUserNames = assignedUserIds.map((uid) => {
       const u = allUsers.find((usr) => usr.id === uid);
@@ -201,7 +204,7 @@ export async function createCommentThread({
     const permittedAssignedUsers = (Array.isArray(assignedUsers) ? assignedUsers : []).filter((u) => {
       if (!u || !u.id || u.id === currentUser.id) return false;
       const userObj = allUsers.find((usr) => usr.id === u.id) || u;
-      return isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions });
+      return isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments });
     });
     assignedUserIds = permittedAssignedUsers.map((u) => u.id);
     assignedUserNames = permittedAssignedUsers.map((u) => u.name || u.nameAr || u.id);
@@ -314,7 +317,7 @@ export async function createCommentThread({
       targetNotificationUserIds = customAudience.notifyUserIds.filter((uid) => {
         if (!uid || uid === currentUser.id || assignedUserIds.includes(uid)) return false;
         const userObj = allUsers.find((usr) => usr.id === uid);
-        if (!userObj || !isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions })) return false;
+        if (!userObj || !isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments })) return false;
         if (isSensitive) {
           const hasSensitiveAccess =
             userObj.isGeneralAdmin ||
@@ -336,12 +339,15 @@ export async function createCommentThread({
         isSensitive,
         allUsers,
         cloudPermissions,
+        departmentOverrides,
+        departments,
         excludeUserId: currentUser.id
       }).filter((uid) => !assignedUserIds.includes(uid));
     }
 
     if (targetNotificationUserIds.length > 0) {
       await createNotification({
+        type: 'comment_added',
         notificationType: 'comment_added',
         docId: threadId,
         docNumber: targetDocNumber || targetDocId,
@@ -352,11 +358,15 @@ export async function createCommentThread({
         targetTab: targetTab || '',
         targetModule: targetModule || '',
         highlightId: targetDocId,
+        commentThreadId: threadId,
         createdBy: currentUser.id,
         createdByName: currentUser.name || 'User',
         targetUserIds: targetNotificationUserIds,
         metadata: {
           threadId,
+          targetDocId,
+          targetTab: targetTab || '',
+          targetModule: targetModule || '',
           targetFieldKey,
           targetFieldLabel
         }
@@ -383,7 +393,9 @@ export async function addThreadReply({
   customAudience = null,
   currentUser,
   allUsers = [],
-  cloudPermissions = {}
+  cloudPermissions = {},
+  departmentOverrides = {},
+  departments = []
 }) {
   if (!threadId || !text?.trim() || !currentUser?.id) {
     throw new Error('Missing reply parameters');
@@ -410,7 +422,9 @@ export async function addThreadReply({
             user: userObj,
             targetModule: threadData.targetModule,
             targetTab: threadData.targetTab,
-            cloudPermissions
+            cloudPermissions,
+            departmentOverrides,
+            departments
           })
         : false;
     });
@@ -422,7 +436,9 @@ export async function addThreadReply({
         user: userObj,
         targetModule: threadData.targetModule,
         targetTab: threadData.targetTab,
-        cloudPermissions
+        cloudPermissions,
+        departmentOverrides,
+        departments
       });
     });
     newlyAssignedIds = newlyAssigned.map((u) => u.id);
@@ -512,7 +528,7 @@ export async function addThreadReply({
       targetNotificationUserIds = customAudience.notifyUserIds.filter((uid) => {
         if (!uid || uid === currentUser.id || mergedAssignedUserIds.includes(uid)) return false;
         const userObj = allUsers.find((usr) => usr.id === uid);
-        if (!userObj || !isUserAuthorizedForTab({ user: userObj, targetModule: threadData.targetModule, targetTab: threadData.targetTab, cloudPermissions })) return false;
+        if (!userObj || !isUserAuthorizedForTab({ user: userObj, targetModule: threadData.targetModule, targetTab: threadData.targetTab, cloudPermissions, departmentOverrides, departments })) return false;
         if (threadData.isSensitive) {
           const hasSensitiveAccess =
             userObj.isGeneralAdmin ||
@@ -547,7 +563,9 @@ export async function addThreadReply({
               user: userObj,
               targetModule: threadData.targetModule,
               targetTab: threadData.targetTab,
-              cloudPermissions
+              cloudPermissions,
+              departmentOverrides,
+              departments
             })
           : false;
       });
@@ -555,6 +573,7 @@ export async function addThreadReply({
 
     if (targetNotificationUserIds.length > 0) {
       await createNotification({
+        type: 'comment_reply',
         notificationType: 'comment_reply',
         docId: threadId,
         docNumber: threadData.targetDocNumber || threadData.targetDocId,
@@ -565,9 +584,16 @@ export async function addThreadReply({
         targetTab: threadData.targetTab || '',
         targetModule: threadData.targetModule || '',
         highlightId: threadData.targetDocId,
+        commentThreadId: threadId,
         createdBy: currentUser.id,
         createdByName: currentUser.name || 'User',
-        targetUserIds: targetNotificationUserIds
+        targetUserIds: targetNotificationUserIds,
+        metadata: {
+          threadId,
+          targetDocId: threadData.targetDocId,
+          targetTab: threadData.targetTab || '',
+          targetModule: threadData.targetModule || ''
+        }
       });
     }
   } catch (err) {
@@ -605,6 +631,31 @@ export async function markThreadAsRead({ threadId, userId }) {
     }
   } catch (err) {
     console.debug('[CommentEngine] markThreadAsRead note:', err.message);
+  }
+
+  // Best-effort sync: mark linked unread system_notifications as read for this user
+  try {
+    const [byMetaSnap, byFieldSnap] = await Promise.all([
+      getDocs(query(collection(db, 'system_notifications'), where('metadata.threadId', '==', threadId))),
+      getDocs(query(collection(db, 'system_notifications'), where('commentThreadId', '==', threadId)))
+    ]);
+    const seenNotifIds = new Set();
+    const updates = [];
+    [...byMetaSnap.docs, ...byFieldSnap.docs].forEach((docSnap) => {
+      if (seenNotifIds.has(docSnap.id)) return;
+      seenNotifIds.add(docSnap.id);
+      const readList = Array.isArray(docSnap.data()?.readBy) ? docSnap.data().readBy : [];
+      if (!readList.includes(userId)) {
+        updates.push(
+          updateDoc(docSnap.ref, { readBy: arrayUnion(userId) }).catch(() => {})
+        );
+      }
+    });
+    if (updates.length > 0) {
+      await Promise.all(updates);
+    }
+  } catch (err) {
+    console.debug('[CommentEngine] markThreadAsRead notif sync note:', err.message);
   }
 }
 
@@ -689,6 +740,40 @@ export async function resolveMessageTask({
       completedByName: currentUser.name || 'User',
       resolutionNote: resolutionNote || 'All message tasks completed'
     });
+  }
+
+  // Notify thread creator (excluding self) that a task was resolved
+  if (thread.createdBy && thread.createdBy !== currentUser.id) {
+    try {
+      const actorName = currentUser.nameAr || currentUser.name || currentUser.displayName || 'User';
+      const refLabel = thread.targetDocNumber || thread.targetDocId;
+      await createNotification({
+        type: 'action_completed',
+        docId: threadId,
+        docNumber: refLabel,
+        title: `تم إنجاز مهمة تعليق: ${refLabel}`,
+        titleEn: `Comment Task Completed: ${refLabel}`,
+        message: `${actorName}: ${resolutionNote || 'تم إنجاز المهمة المطلوبة'}`,
+        messageEn: `${currentUser.name || actorName}: ${resolutionNote || 'Task marked as completed'}`,
+        targetTab: thread.targetTab || '',
+        targetModule: thread.targetModule || '',
+        highlightId: thread.targetDocId,
+        commentThreadId: threadId,
+        createdBy: currentUser.id,
+        createdByName: currentUser.name || actorName,
+        targetUserIds: [thread.createdBy],
+        includeGeneralAdmins: false,
+        metadata: {
+          threadId,
+          targetDocId: thread.targetDocId,
+          targetTab: thread.targetTab || '',
+          targetModule: thread.targetModule || '',
+          messageId
+        }
+      });
+    } catch (err) {
+      console.debug('[CommentEngine] Failed to send task completion notification:', err);
+    }
   }
 
   return updatedTargetMsg;
@@ -825,6 +910,39 @@ export async function resolveCommentThread({
       completedByName: currentUser.name || 'User',
       resolutionNote: resolutionNote || 'Resolved via comment thread'
     });
+  }
+
+  // Notify thread creator (excluding self) that the thread was resolved
+  if (thread.createdBy && thread.createdBy !== currentUser.id) {
+    try {
+      const actorName = currentUser.nameAr || currentUser.name || currentUser.displayName || 'User';
+      const refLabel = thread.targetDocNumber || thread.targetDocId;
+      await createNotification({
+        type: 'action_completed',
+        docId: threadId,
+        docNumber: refLabel,
+        title: `تم إغلاق محادثة التعليق: ${refLabel}`,
+        titleEn: `Comment Thread Resolved: ${refLabel}`,
+        message: `${actorName}: ${resolutionNote || 'تم حل وإغلاق المحادثة'}`,
+        messageEn: `${currentUser.name || actorName}: ${resolutionNote || 'Thread resolved'}`,
+        targetTab: thread.targetTab || '',
+        targetModule: thread.targetModule || '',
+        highlightId: thread.targetDocId,
+        commentThreadId: threadId,
+        createdBy: currentUser.id,
+        createdByName: currentUser.name || actorName,
+        targetUserIds: [thread.createdBy],
+        includeGeneralAdmins: false,
+        metadata: {
+          threadId,
+          targetDocId: thread.targetDocId,
+          targetTab: thread.targetTab || '',
+          targetModule: thread.targetModule || ''
+        }
+      });
+    } catch (err) {
+      console.debug('[CommentEngine] Failed to send thread resolution notification:', err);
+    }
   }
 }
 

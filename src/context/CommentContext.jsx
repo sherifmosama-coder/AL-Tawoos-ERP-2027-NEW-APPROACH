@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { db } from '../firebase';
-import { collection, onSnapshot, query, orderBy } from 'firebase/firestore';
+import { collection, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
 import { markThreadAsRead, isUserAuthorizedForTab } from '../utils/commentEngine';
 
 const CommentContext = createContext(null);
@@ -35,9 +35,9 @@ export function CommentProvider({
   // Global Slide-Over Comments Drawer state
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
-  // 1. Subscribe to Live Firestore `record_comments` Collection
+  // 1. Subscribe to Live Firestore `record_comments` Collection (bounded to latest 200 threads)
   useEffect(() => {
-    const q = query(collection(db, 'record_comments'), orderBy('updatedAt', 'desc'));
+    const q = query(collection(db, 'record_comments'), orderBy('updatedAt', 'desc'), limit(200));
 
     const unsubscribe = onSnapshot(
       q,
@@ -155,7 +155,7 @@ export function CommentProvider({
         thread
       };
     },
-    [getThread, currentUser, cloudPermissions]
+    [getThread, currentUser, cloudPermissions, cloudDeptPermissions, departmentsList]
   );
 
   // 3. User Filtered Counts (for header badge - strictly filtered by authorized tabs)
@@ -169,7 +169,9 @@ export function CommentProvider({
         user: currentUser,
         targetModule: t.targetModule,
         targetTab: t.targetTab,
-        cloudPermissions
+        cloudPermissions,
+        departmentOverrides: cloudDeptPermissions,
+        departments: departmentsList,
       })) {
         return;
       }
@@ -204,7 +206,7 @@ export function CommentProvider({
     });
 
     return { openCount, actionRequiredForMe, total: threads.length };
-  }, [threads, currentUser, cloudPermissions]);
+  }, [threads, currentUser, cloudPermissions, cloudDeptPermissions, departmentsList]);
 
   // 4. Popover & Context Menu Actions
   const openCommentPopover = useCallback((targetInfo, anchorElementOrRect) => {
@@ -366,6 +368,60 @@ export function CommentProvider({
       document.removeEventListener('click', handleGlobalClick);
     };
   }, [getCommentStatus, closeContextMenu]);
+
+  // 7. Listen for `app_open_comment_thread` events from notification / push clicks
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+
+    const handleOpenCommentThread = (e) => {
+      const { threadId, docId, fieldKey, rect } = e?.detail || {};
+      if (!threadId && !docId) return;
+
+      const matchedThread =
+        (threadId ? threads.find((t) => t.id === threadId) : null) ||
+        (docId ? getThread(docId) : null);
+
+      if (
+        matchedThread &&
+        !isUserAuthorizedForTab({
+          user: currentUser,
+          targetModule: matchedThread.targetModule,
+          targetTab: matchedThread.targetTab,
+          cloudPermissions,
+          departmentOverrides: cloudDeptPermissions,
+          departments: departmentsList,
+        })
+      ) {
+        return;
+      }
+
+      const resolvedDocId = docId || matchedThread?.targetDocId || '';
+      const escapedDocId = String(resolvedDocId).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      const targetEl = resolvedDocId
+        ? document.querySelector(`[data-comment-doc="${escapedDocId}"]`)
+        : null;
+      const anchorRect = rect || (targetEl ? targetEl.getBoundingClientRect() : null);
+
+      openCommentPopover(
+        {
+          docId: resolvedDocId,
+          docNumber: matchedThread?.targetDocNumber || resolvedDocId,
+          fieldKey: fieldKey || matchedThread?.targetFieldKey || null,
+          fieldLabel: matchedThread?.targetFieldLabel || null,
+          module: matchedThread?.targetModule || '',
+          tab: matchedThread?.targetTab || '',
+          isSensitive: Boolean(matchedThread?.isSensitive),
+          threadId: threadId || matchedThread?.id || null,
+        },
+        anchorRect
+      );
+    };
+
+    window.addEventListener('app_open_comment_thread', handleOpenCommentThread);
+    return () => {
+      window.removeEventListener('app_open_comment_thread', handleOpenCommentThread);
+    };
+  }, [threads, getThread, currentUser, cloudPermissions, cloudDeptPermissions, departmentsList, openCommentPopover]);
 
   const value = {
     threads,

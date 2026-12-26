@@ -27,10 +27,14 @@ rules_version = '2';
 //    - Access: Active ERP users (`isSignedIn()`) can read directory for task routing/mentions.
 //              Create/Delete: General Admin only.
 //              Update: General Admin (with validation) OR self-update restricted strictly to
-//              FCM push token & timestamp fields (`fcmTokens`, `updatedAt`, `lastPushTokenRefresh`).
+//              multi-device FCM push token/device metadata & preference/timestamp fields
+//              (`fcmDevices`, `fcmTokens`, `pushEnabled`, `deviceType`, `deviceLastActive`,
+//              `lastPushTokenRefresh`, `updatedAt`, `defaultModuleTabs`, and legacy OneSignal
+//              fields during migration) — ALL role/permission/privilege fields locked.
 //    - Fields: id, name, nameAr, email, secondaryEmail, loginEmails, role, isGeneralAdmin,
 //              isPurchasingAdmin, isActive, disabled, status, department, departmentId,
-//              departmentIds, allowedModules, permissions, defaultModuleTabs, fcmTokens,
+//              departmentIds, allowedModules, permissions, defaultModuleTabs, fcmDevices (max 10),
+//              fcmTokens (max 10), pushEnabled, deviceType, deviceLastActive,
 //              createdAt (immutable after create), updatedAt, lastPushTokenRefresh.
 //
 // 3b. user_presence/{uid}
@@ -85,30 +89,42 @@ rules_version = '2';
 //
 // 6. record_comments/{commentId}
 //    - Document ID: `th_<tab>_<docId>_<field>_<ts>`.
-//    - Access: Read/Create/Update by active ERP users (immutable metadata fields protected on update).
+//    - Access: Read/Create/Update by active ERP users (immutable metadata fields protected on update;
+//              collection-wide `onSnapshot` in `CommentContext.jsx` requires `isSignedIn()` read).
 //              Delete by General Admin or original thread author (`createdBy` / `authorId`).
-//    - Fields: id, targetModule, targetTab, targetDocId, targetDocNumber, targetFieldKey,
-//              targetFieldLabel, targetContextType, isSensitive, status ('open' | 'resolved'),
-//              isActionRequired, assignedUserIds, assignedUserNames, actionQueueIds,
-//              createdBy, createdByName, createdByRole, createdAt, updatedAt,
-//              resolvedBy, resolvedByName, resolvedAt, resolutionNote, messages.
+//    - Fields: id, targetModule, targetTab, subTab, targetDocId, targetDocNumber, targetFieldKey,
+//              targetFieldLabel, targetContextType, commentThreadId, isSensitive,
+//              status ('open' | 'resolved'), isActionRequired, assignedUserIds, assignedUserNames,
+//              actionQueueIds, pushStatus, createdBy, createdByName, createdByRole, createdAt,
+//              updatedAt, resolvedBy, resolvedByName, resolvedAt, resolutionNote, messages.
 //
 // 7. user_actions_queue/{actionId}
 //    - Document ID: `<actionType>_<docId>`.
-//    - Access: Read/Create/Update by active ERP users; Delete by General Admin only.
+//    - Access: Read/Create by active ERP users (collection-wide pending listener requires
+//              `isSignedIn()` read). Update: General Admin (immutable `id`/`docId`/`createdAt`),
+//              OR active ERP users strictly on `pending` tasks for valid status transitions
+//              (`completed`/`cancelled`), FG self-heal routing (`transfers` -> `fg_inward`), or
+//              pending metadata refresh — blocking tampering on `comment_task` and user-only
+//              tasks by unrelated users, and blocking reopening completed/cancelled tasks.
+//              Delete by General Admin only.
 //    - Fields: id, actionType, docId, docNumber, title, titleEn, message, messageEn,
-//              targetTab, targetModule, highlightId, createdBy, createdByName,
-//              targetUserId, targetUserIds, targetDepartmentIds, targetRoles,
-//              includeGeneralAdmins, status ('pending' | 'completed' | 'cancelled'),
+//              targetTab, subTab, targetModule, highlightId, commentThreadId, createdBy,
+//              createdByName, targetUserId, targetUserIds, targetDepartmentIds, targetRoles,
+//              includeGeneralAdmins, status ('pending' | 'completed' | 'cancelled'), pushStatus,
 //              createdAt, completedBy, completedByName, completedAt, cancelledBy,
 //              cancelledAt, resolutionNote, metadata.
 //
 // 8. system_notifications/{notifId}
 //    - Document ID: `notif_<ts>_<rand>`.
-//    - Access: Read/Create/Update by active ERP users; Delete by General Admin only.
+//    - Access: Read/Create by active ERP users (collection-wide `limit(50)` listener requires
+//              `isSignedIn()` read). Update: General Admin (immutable `id`/`type`/`createdBy`/
+//              `createdAt`) OR active ERP users strictly appending their own `erpUserId()` to
+//              `readBy` (no tampering with other fields or removing existing readers).
+//              Delete by General Admin only.
 //    - Fields: id, type, title, titleEn, message, messageEn, targetUserId, targetUserIds,
-//              targetDepartmentIds, targetRoles, includeGeneralAdmins, targetTab,
-//              targetModule, highlightId, createdBy, createdByName, readBy, createdAt, metadata.
+//              targetDepartmentIds, targetRoles, includeGeneralAdmins, targetTab, subTab,
+//              targetModule, highlightId, commentThreadId, pushStatus, createdBy, createdByName,
+//              readBy, createdAt, metadata.
 //
 // 9. Master Collections (19) & Operational ERP Collections (35)
 //    - Explicitly scoped by collection name; read/write restricted to active allowlisted ERP users
@@ -253,6 +269,69 @@ service cloud.firestore {
       return !(field in data) || isValidTimestampOrIso(data[field]);
     }
 
+    function isValidFcmToken(tok) {
+      return tok is string && tok.size() >= 1 && tok.size() <= 512;
+    }
+
+    function isValidFcmTokensList(val) {
+      return val is list &&
+        val.size() <= 10 &&
+        (val.size() < 1 || isValidFcmToken(val[0])) &&
+        (val.size() < 2 || isValidFcmToken(val[1])) &&
+        (val.size() < 3 || isValidFcmToken(val[2])) &&
+        (val.size() < 4 || isValidFcmToken(val[3])) &&
+        (val.size() < 5 || isValidFcmToken(val[4])) &&
+        (val.size() < 6 || isValidFcmToken(val[5])) &&
+        (val.size() < 7 || isValidFcmToken(val[6])) &&
+        (val.size() < 8 || isValidFcmToken(val[7])) &&
+        (val.size() < 9 || isValidFcmToken(val[8])) &&
+        (val.size() < 10 || isValidFcmToken(val[9]));
+    }
+
+    function isValidOptionalFcmTokensList(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidFcmTokensList(data[field]);
+    }
+
+    function isValidFcmDeviceEntry(entry) {
+      return entry is map &&
+        entry.keys().size() <= 15 &&
+        (!('token' in entry) || entry.token == null || isValidFcmToken(entry.token)) &&
+        (!('deviceType' in entry) || entry.deviceType == null || (entry.deviceType is string && entry.deviceType.size() <= 128)) &&
+        (!('platform' in entry) || entry.platform == null || (entry.platform is string && entry.platform.size() <= 64)) &&
+        (!('userAgent' in entry) || entry.userAgent == null || (entry.userAgent is string && entry.userAgent.size() <= 512)) &&
+        (!('deviceLastActive' in entry) || isValidTimestampOrIso(entry.deviceLastActive));
+    }
+
+    function isValidFcmDevicesList(val) {
+      return val is list &&
+        val.size() <= 10 &&
+        (val.size() < 1 || isValidFcmDeviceEntry(val[0])) &&
+        (val.size() < 2 || isValidFcmDeviceEntry(val[1])) &&
+        (val.size() < 3 || isValidFcmDeviceEntry(val[2])) &&
+        (val.size() < 4 || isValidFcmDeviceEntry(val[3])) &&
+        (val.size() < 5 || isValidFcmDeviceEntry(val[4])) &&
+        (val.size() < 6 || isValidFcmDeviceEntry(val[5])) &&
+        (val.size() < 7 || isValidFcmDeviceEntry(val[6])) &&
+        (val.size() < 8 || isValidFcmDeviceEntry(val[7])) &&
+        (val.size() < 9 || isValidFcmDeviceEntry(val[8])) &&
+        (val.size() < 10 || isValidFcmDeviceEntry(val[9]));
+    }
+
+    function isValidOptionalFcmDevicesList(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidFcmDevicesList(data[field]);
+    }
+
+    function isValidOptionalPushStatus(data) {
+      return !('pushStatus' in data) ||
+        data.pushStatus == null ||
+        (data.pushStatus is string && data.pushStatus.size() <= 100) ||
+        (data.pushStatus is map && data.pushStatus.keys().size() <= 20);
+    }
+
     // ===============================================================
     // Domain Validators (Called on BOTH create and update)
     // ===============================================================
@@ -280,7 +359,8 @@ service cloud.firestore {
         isValidOptionalList(data, 'loginEmails', 10) &&
         isValidOptionalList(data, 'departmentIds', 30) &&
         isValidOptionalList(data, 'allowedModules', 30) &&
-        isValidOptionalList(data, 'fcmTokens', 50) &&
+        isValidOptionalFcmDevicesList(data, 'fcmDevices') &&
+        isValidOptionalFcmTokensList(data, 'fcmTokens') &&
         isValidOptionalMap(data, 'permissions', 100) &&
         isValidOptionalMap(data, 'defaultModuleTabs', 30) &&
         isValidOptionalStringOrNull(data, 'onesignalSubscriptionId', 0, 256) &&
@@ -295,6 +375,7 @@ service cloud.firestore {
     function isValidUserSelfUpdate(userId) {
       return isOwner(userId) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'fcmDevices',
           'fcmTokens',
           'updatedAt',
           'lastPushTokenRefresh',
@@ -305,7 +386,8 @@ service cloud.firestore {
           'deviceType',
           'deviceLastActive'
         ]) &&
-        isValidOptionalList(request.resource.data, 'fcmTokens', 50) &&
+        isValidOptionalFcmDevicesList(request.resource.data, 'fcmDevices') &&
+        isValidOptionalFcmTokensList(request.resource.data, 'fcmTokens') &&
         isValidOptionalTimestampOrIso(request.resource.data, 'updatedAt') &&
         isValidOptionalTimestampOrIso(request.resource.data, 'lastPushTokenRefresh') &&
         isValidOptionalMap(request.resource.data, 'defaultModuleTabs', 30) &&
@@ -504,11 +586,14 @@ service cloud.firestore {
         isValidOptionalString(data, 'id', 1, 250) &&
         isValidOptionalString(data, 'targetModule', 0, 100) &&
         isValidOptionalString(data, 'targetTab', 0, 100) &&
+        isValidOptionalStringOrNull(data, 'subTab', 0, 100) &&
         isValidOptionalString(data, 'targetDocId', 1, 200) &&
         isValidOptionalStringOrNull(data, 'targetDocNumber', 0, 200) &&
         isValidOptionalStringOrNull(data, 'targetFieldKey', 0, 150) &&
         isValidOptionalStringOrNull(data, 'targetFieldLabel', 0, 300) &&
         isValidOptionalStringOrNull(data, 'targetContextType', 0, 100) &&
+        isValidOptionalStringOrNull(data, 'commentThreadId', 0, 250) &&
+        isValidOptionalPushStatus(data) &&
         isValidOptionalBool(data, 'isSensitive') &&
         isValidOptionalBool(data, 'isActionRequired') &&
         (!('status' in data) || data.status in ['open', 'resolved']) &&
@@ -539,8 +624,11 @@ service cloud.firestore {
         isValidOptionalStringOrNull(data, 'message', 0, 5000) &&
         isValidOptionalStringOrNull(data, 'messageEn', 0, 5000) &&
         isValidOptionalStringOrNull(data, 'targetTab', 0, 100) &&
+        isValidOptionalStringOrNull(data, 'subTab', 0, 100) &&
         isValidOptionalStringOrNull(data, 'targetModule', 0, 100) &&
         isValidOptionalStringOrNull(data, 'highlightId', 0, 200) &&
+        isValidOptionalStringOrNull(data, 'commentThreadId', 0, 250) &&
+        isValidOptionalPushStatus(data) &&
         isValidOptionalStringOrNull(data, 'createdBy', 0, 128) &&
         isValidOptionalStringOrNull(data, 'createdByName', 0, 200) &&
         isValidOptionalStringOrNull(data, 'targetUserId', 0, 128) &&
@@ -559,6 +647,106 @@ service cloud.firestore {
         isValidOptionalTimestampOrIso(data, 'cancelledAt');
     }
 
+    function isActionPending(data) {
+      return !('status' in data) || data.status == 'pending';
+    }
+
+    function isActionCreatorOrTarget(data) {
+      return ('createdBy' in data && data.createdBy == erpUserId()) ||
+        ('targetUserId' in data && data.targetUserId == erpUserId()) ||
+        ('targetUserIds' in data && data.targetUserIds is list && erpUserId() in data.targetUserIds);
+    }
+
+    function isActionTargetedToSpecificUsersOnly(data) {
+      return (
+        ('targetUserId' in data && data.targetUserId is string && data.targetUserId.size() > 0) ||
+        ('targetUserIds' in data && data.targetUserIds is list && data.targetUserIds.size() > 0)
+      ) &&
+        (!('targetRoles' in data) || !(data.targetRoles is list) || data.targetRoles.size() == 0) &&
+        (!('targetDepartmentIds' in data) || !(data.targetDepartmentIds is list) || data.targetDepartmentIds.size() == 0);
+    }
+
+    function isValidActionStatusTransition() {
+      let diffKeys = request.resource.data.diff(resource.data).affectedKeys();
+      return isActionPending(resource.data) &&
+        diffKeys.hasOnly([
+          'status',
+          'completedBy',
+          'completedByName',
+          'completedAt',
+          'cancelledBy',
+          'cancelledAt',
+          'resolutionNote'
+        ]) &&
+        request.resource.data.status in ['completed', 'cancelled'] &&
+        (
+          isActionCreatorOrTarget(resource.data) ||
+          (
+            (!('actionType' in resource.data) || resource.data.actionType != 'comment_task') &&
+            !isActionTargetedToSpecificUsersOnly(resource.data)
+          )
+        ) &&
+        (
+          !diffKeys.hasAny(['completedBy']) ||
+          request.resource.data.completedBy == null ||
+          request.resource.data.completedBy == erpUserId() ||
+          request.resource.data.completedBy == 'unknown'
+        ) &&
+        (
+          !diffKeys.hasAny(['cancelledBy']) ||
+          request.resource.data.cancelledBy == null ||
+          request.resource.data.cancelledBy == erpUserId() ||
+          request.resource.data.cancelledBy == 'unknown'
+        );
+    }
+
+    function isValidActionSelfHealFgRouting() {
+      return isActionPending(resource.data) &&
+        'targetTab' in resource.data &&
+        resource.data.targetTab == 'transfers' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'targetTab',
+          'targetModule',
+          'actionType',
+          'title',
+          'titleEn'
+        ]) &&
+        request.resource.data.targetTab == 'fg_inward' &&
+        request.resource.data.actionType == 'fg_inward_verification';
+    }
+
+    function isValidActionPendingMetadataUpdate() {
+      return isActionPending(resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title',
+          'titleEn',
+          'message',
+          'messageEn',
+          'targetTab',
+          'subTab',
+          'targetModule',
+          'targetUserId',
+          'targetUserIds',
+          'targetDepartmentIds',
+          'targetRoles',
+          'includeGeneralAdmins',
+          'metadata',
+          'commentThreadId',
+          'pushStatus'
+        ]) &&
+        (
+          isActionCreatorOrTarget(resource.data) ||
+          (
+            (!('actionType' in resource.data) || resource.data.actionType != 'comment_task') &&
+            !isActionTargetedToSpecificUsersOnly(resource.data) &&
+            (
+              !('includeGeneralAdmins' in resource.data) ||
+              request.resource.data.includeGeneralAdmins == resource.data.includeGeneralAdmins
+            )
+          )
+        );
+    }
+
     function isValidSystemNotification(data) {
       return data is map &&
         data.keys().size() <= 50 &&
@@ -574,13 +762,33 @@ service cloud.firestore {
         isValidOptionalList(data, 'targetRoles', 50) &&
         isValidOptionalBool(data, 'includeGeneralAdmins') &&
         isValidOptionalStringOrNull(data, 'targetTab', 0, 100) &&
+        isValidOptionalStringOrNull(data, 'subTab', 0, 100) &&
         isValidOptionalStringOrNull(data, 'targetModule', 0, 100) &&
         isValidOptionalStringOrNull(data, 'highlightId', 0, 200) &&
+        isValidOptionalStringOrNull(data, 'commentThreadId', 0, 250) &&
+        isValidOptionalPushStatus(data) &&
         isValidOptionalStringOrNull(data, 'createdBy', 0, 128) &&
         isValidOptionalStringOrNull(data, 'createdByName', 0, 200) &&
         isValidOptionalList(data, 'readBy', 500) &&
         isValidOptionalMap(data, 'metadata', 50) &&
         isValidOptionalTimestampOrIso(data, 'createdAt');
+    }
+
+    function isValidSelfReadByUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']) &&
+        request.resource.data.readBy is list &&
+        (
+          (
+            (!('readBy' in resource.data) || resource.data.readBy == null) &&
+            request.resource.data.readBy.toSet().hasOnly([erpUserId()])
+          ) ||
+          (
+            'readBy' in resource.data &&
+            resource.data.readBy is list &&
+            request.resource.data.readBy.hasAll(resource.data.readBy) &&
+            request.resource.data.readBy.toSet().difference(resource.data.readBy.toSet()).hasOnly([erpUserId()])
+          )
+        );
     }
 
     function isValidErpRecord(data) {
@@ -871,18 +1079,36 @@ service cloud.firestore {
     match /user_actions_queue/{actionId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && isValidActionQueueItem(request.resource.data);
-      allow update: if isSignedIn() &&
-        isValidActionQueueItem(request.resource.data) &&
-        areImmutableFieldsUnchanged(['id', 'docId', 'createdAt']);
+      allow update: if isValidActionQueueItem(request.resource.data) && (
+        (isGeneralAdmin() &&
+          areImmutableFieldsUnchanged(['id', 'docId', 'createdAt'])) ||
+        (isSignedIn() &&
+          areImmutableFieldsUnchanged([
+            'id',
+            'docId',
+            'docNumber',
+            'createdAt',
+            'createdBy',
+            'createdByName',
+            'highlightId'
+          ]) &&
+          (
+            isValidActionStatusTransition() ||
+            isValidActionSelfHealFgRouting() ||
+            isValidActionPendingMetadataUpdate()
+          ))
+      );
       allow delete: if isGeneralAdmin();
     }
 
     match /system_notifications/{notifId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && isValidSystemNotification(request.resource.data);
-      allow update: if isSignedIn() &&
-        isValidSystemNotification(request.resource.data) &&
-        areImmutableFieldsUnchanged(['id', 'type', 'createdBy', 'createdAt']);
+      allow update: if isValidSystemNotification(request.resource.data) && (
+        (isGeneralAdmin() &&
+          areImmutableFieldsUnchanged(['id', 'type', 'createdBy', 'createdAt'])) ||
+        (isSignedIn() && isValidSelfReadByUpdate())
+      );
       allow delete: if isGeneralAdmin();
     }
 

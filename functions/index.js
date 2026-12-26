@@ -183,6 +183,7 @@ import {
 } from "./aggregates/rollupsEngine.js";
 import { systemSoftDeleteDocument } from "./shared/softDeleteEngine.js";
 import { systemGetFirebaseQuota } from "./system/quotaMonitoringEngine.js";
+import { systemSendPushNotification } from "./system/pushNotificationEngine.js";
 import { systemExecuteFactoryReset } from "./system/factoryResetEngine.js";
 import {
   systemRestoreSaveConfig,
@@ -324,6 +325,7 @@ export {
   aggregatesRebuildAll,
   systemSoftDeleteDocument,
   systemGetFirebaseQuota,
+  systemSendPushNotification,
   systemExecuteFactoryReset,
   systemRestoreSaveConfig,
   systemRestoreCreatePoint,

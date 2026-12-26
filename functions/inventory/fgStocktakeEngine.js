@@ -17,6 +17,7 @@ import {
 import { round2, assertBalancedJournalEntryServer } from "../finance/financeValidators.js";
 import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
 import { reconcilePendingStockDispatchesCore } from "../sales/truckDispatchEngine.js";
+import { sendFcmPushToUsers } from "../system/pushNotificationEngine.js";
 import {
   buildBomCostLookupIndexes,
   resolveBestSameSkuCostPerLarge,
@@ -280,17 +281,30 @@ export const inventorySaveFgDailyStocktake = onCall(
           {
             id: queueId,
             actionType: "fg_stocktake_variance",
-            module: "production",
-            targetTab: "fg_balances",
-            recordId: stocktakeId,
-            stocktakeId,
-            stocktakeDate,
-            titleAr: `مراجعة واعتماد فروقات جرد المنتج التام ليوم ${stocktakeDate} (${summary.discrepancyCount} بند)`,
+            docId: stocktakeId,
+            docNumber: stocktakeId,
+            title: `مراجعة واعتماد فروقات جرد المنتج التام ليوم ${stocktakeDate} (${summary.discrepancyCount} بند)`,
             titleEn: `Review & Approve FG Daily Stocktake Variances for ${stocktakeDate} (${summary.discrepancyCount} items)`,
+            message: `تم حفظ مسودة جرد ${stocktakeId} بواسطة ${actor.effectiveUserName} مع وجود ${summary.discrepancyCount} بند بفروقات بانتظار اعتماد المسؤول العام.`,
+            messageEn: `${actor.effectiveUserName} saved stocktake draft ${stocktakeId} with ${summary.discrepancyCount} discrepant item(s) awaiting General Admin approval.`,
+            targetModule: "production",
+            targetTab: "fg_balances",
+            highlightId: stocktakeId,
+            targetRoles: ["general_admin"],
+            includeGeneralAdmins: true,
             status: "pending",
             createdAt: queueSnap.exists ? queueSnap.data()?.createdAt || nowIso : nowIso,
-            createdBy: existing?.createdBy || actor.effectiveUserName,
+            createdBy: actor.effectiveUserId,
+            createdByName: actor.effectiveUserName,
             updatedAt: nowIso,
+            metadata: {
+              stocktakeId,
+              stocktakeDate,
+              discrepancyCount: summary.discrepancyCount,
+              surplusLinesCount: summary.surplusLinesCount,
+              shortageLinesCount: summary.shortageLinesCount,
+              netVarianceValue: summary.netVarianceValue,
+            },
           },
           { merge: true }
         );
@@ -321,6 +335,36 @@ export const inventorySaveFgDailyStocktake = onCall(
 
       return docPayload;
     });
+
+    if (summary.discrepancyCount > 0) {
+      try {
+        const usersSnap = await db.collection("users").get();
+        const adminIds = [];
+        usersSnap.forEach((docSnap) => {
+          const u = docSnap.data() || {};
+          if (u.status === "inactive" || u.isActive === false || u.disabled === true) return;
+          const isAdmin = Boolean(u.isGeneralAdmin || u.role === "general_admin" || u.role === "admin");
+          if (isAdmin && docSnap.id !== actor.effectiveUserId) {
+            adminIds.push(docSnap.id);
+          }
+        });
+        if (adminIds.length > 0) {
+          await sendFcmPushToUsers(db, {
+            targetUserIds: adminIds,
+            title: `مراجعة واعتماد فروقات جرد المنتج التام ليوم ${stocktakeDate} (${summary.discrepancyCount} بند)`,
+            body: `تم حفظ مسودة جرد ${stocktakeId} بواسطة ${actor.effectiveUserName} مع وجود ${summary.discrepancyCount} بند بفروقات بانتظار اعتماد المسؤول العام.`,
+            targetModule: "production",
+            targetTab: "fg_balances",
+            highlightId: stocktakeId,
+            actionType: "fg_stocktake_variance",
+            priority: "high",
+            tag: queueId,
+          });
+        }
+      } catch (pushErr) {
+        console.warn("FCM push failed for fg_stocktake_variance:", pushErr?.message || pushErr);
+      }
+    }
 
     return { success: true, stocktake: saved };
   }

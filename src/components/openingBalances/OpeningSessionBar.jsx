@@ -12,6 +12,7 @@ import MobileDeepLinkQrButton from '../MobileDeepLinkQrButton';
 import { RowCommentButton } from '../comments';
 import OpeningTabAttachmentsButton from './OpeningTabAttachmentsButton';
 import { useNotification } from '../../context/NotificationContext';
+import { createNotification } from '../../utils/notificationEngine';
 import {
   OPENING_SESSIONS_COLLECTION,
   OPENING_SESSION_STATUSES,
@@ -97,6 +98,7 @@ export default function OpeningSessionBar({
         { merge: true }
       );
       showToast(isAr ? successMsgAr : successMsgEn);
+      return true;
     } catch (err) {
       console.error('Failed to update opening balance session:', err);
       showAlert({
@@ -104,18 +106,40 @@ export default function OpeningSessionBar({
         message: err?.message || 'Could not update session state.',
         variant: 'error',
       });
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const handleMarkReady = () => {
+  const handleMarkReady = async () => {
     if (isLocked) return;
-    updateSession(
+    const ok = await updateSession(
       { status: 'ready_for_review' },
       'تم إرسال التبويب لمراجعة المدير العام',
       'Marked ready for review'
     );
+    if (!ok) return;
+    try {
+      const targetTab = routeTabId || `ob_${tab.id}`;
+      const tabLabelAr = tab?.shortLabelAr || tab?.labelAr || tab?.id;
+      const tabLabelEn = tab?.shortLabelEn || tab?.labelEn || tab?.id;
+      await createNotification({
+        type: 'info',
+        title: `أرصدة افتتاحية جاهزة للمراجعة: ${tabLabelAr}`,
+        titleEn: `Opening Balances Ready for Review: ${tabLabelEn}`,
+        message: `قام ${actorName} بتحويل تبويب (${tabLabelAr}) إلى جاهز للمراجعة والاعتماد.`,
+        messageEn: `${actorName} marked (${tabLabelEn}) ready for General Admin review.`,
+        targetModule: 'opening_balances',
+        targetTab,
+        targetRoles: ['general_admin'],
+        includeGeneralAdmins: true,
+        createdBy: actorId,
+        createdByName: actorName,
+      });
+    } catch (notifErr) {
+      console.error('Failed to send opening balance ready_for_review notification:', notifErr);
+    }
   };
 
   return (

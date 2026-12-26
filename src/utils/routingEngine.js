@@ -24,6 +24,7 @@ export const WORKFLOW_MODULE_GROUPS = [
   { id: 'purchases', labelAr: 'المشتريات والمخازن', labelEn: 'Purchases & Inventory' },
   { id: 'finance', labelAr: 'المالية والخزائن', labelEn: 'Finance & Safes' },
   { id: 'hr', labelAr: 'الموارد البشرية', labelEn: 'Human Resources (HR)' },
+  { id: 'collaboration', labelAr: 'التعليقات والتعاون', labelEn: 'Comments & Collaboration' },
 ];
 
 export const WORKFLOW_EVENT_CATALOG = [
@@ -278,6 +279,35 @@ export const WORKFLOW_EVENT_CATALOG = [
     labelEn: 'Custody Settlement Pending Financial Review',
     requiredPermission: { tabId: 'cash_safes', actionKey: 'canApprove' },
     defaultIncludeGeneralAdmins: true,
+  },
+
+  // 6. Comments & Collaboration
+  {
+    key: 'comment_added',
+    module: 'collaboration',
+    kind: 'notification',
+    labelAr: 'إضافة تعليق جديد على سجل أو خلية',
+    labelEn: 'New Comment Added on Record / Cell',
+    requiredPermission: null,
+    defaultIncludeGeneralAdmins: false,
+  },
+  {
+    key: 'comment_reply',
+    module: 'collaboration',
+    kind: 'notification',
+    labelAr: 'رد جديد في محادثة تعليقات',
+    labelEn: 'New Reply on Comment Thread',
+    requiredPermission: null,
+    defaultIncludeGeneralAdmins: false,
+  },
+  {
+    key: 'comment_task',
+    module: 'collaboration',
+    kind: 'action_required',
+    labelAr: 'مهمة / إجراء مطلوب عبر تعليق (@إشارة)',
+    labelEn: 'Action Required Task Assigned via Comment',
+    requiredPermission: null,
+    defaultIncludeGeneralAdmins: false,
   },
 ];
 
