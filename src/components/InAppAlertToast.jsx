@@ -4,26 +4,24 @@ import {
   Bell,
   AlertCircle,
   CheckCircle2,
-  Info,
+  AlertTriangle,
   X,
-  ExternalLink,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Pause,
 } from 'lucide-react';
 
 /**
- * In-App 15-second Auto-Dismissing Alert Popup
- * Shows when new Actions Required or Notifications arrive while the user is online inside the ERP.
- * Features:
- * - 15-second smooth countdown progress bar
- * - Pause countdown on hover
- * - Direct "Inspect / View" CTA button
- * - Manual close button
+ * Upgraded In-App Toast & Notification Stack (#9):
+ * - 15-second smooth countdown progress bar with pause-on-hover indicator
+ * - Semantic accent dots & pills aligned with DESIGN.md (The Brand Blue Rule)
+ * - Safe positioning beneath sticky header height (`--erp-header-height`)
+ * - Crisp RTL / LTR mirroring and direct quick-action CTA button
  */
 export default function InAppAlertToast({
   alerts = [],
   onDismiss = () => {},
-  onNavigate = () => {}
+  onNavigate = () => {},
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -32,9 +30,8 @@ export default function InAppAlertToast({
 
   return (
     <div
-      className={`fixed top-16 inset-x-3 sm:inset-x-auto ${
-        isAr ? 'sm:start-5' : 'sm:end-5'
-      } sm:w-96 z-9999 flex flex-col gap-2.5 pointer-events-none`}
+      dir={isAr ? 'rtl' : 'ltr'}
+      className="no-print fixed top-[calc(var(--erp-header-height,64px)+8px)] inset-x-3 sm:inset-x-auto sm:end-5 sm:w-[376px] z-9999 flex flex-col gap-2.5 pointer-events-none"
     >
       {alerts.map((alert) => (
         <SingleToastItem
@@ -49,8 +46,61 @@ export default function InAppAlertToast({
   );
 }
 
+function getToastTone(alert) {
+  const kind = String(alert?.kind || '').toLowerCase();
+  const severity = String(alert?.severity || alert?.type || '').toLowerCase();
+
+  if (severity === 'error' || severity === 'danger' || kind === 'error') {
+    return {
+      dotClass: 'bg-rose-500',
+      barClass: 'bg-rose-500',
+      badgeClass: 'bg-rose-50 text-rose-800 border-rose-200',
+      iconWrapClass: 'bg-rose-50 text-rose-600 border-rose-200',
+      ctaClass: 'bg-rose-600 hover:bg-rose-700 text-white',
+      labelAr: 'تنبيه هام',
+      labelEn: 'Alert',
+      Icon: AlertTriangle,
+    };
+  }
+  if (kind === 'action_required' || severity === 'warning') {
+    return {
+      dotClass: 'bg-amber-500',
+      barClass: 'bg-amber-500',
+      badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+      iconWrapClass: 'bg-amber-50 text-amber-700 border-amber-200',
+      ctaClass: 'bg-amber-600 hover:bg-amber-700 text-white',
+      labelAr: 'إجراء مطلوب منك',
+      labelEn: 'Action Required',
+      Icon: AlertCircle,
+    };
+  }
+  if (severity === 'success' || kind === 'success') {
+    return {
+      dotClass: 'bg-emerald-500',
+      barClass: 'bg-emerald-500',
+      badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+      iconWrapClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      ctaClass: 'bg-[#014EA8] hover:bg-[#013f8a] text-white',
+      labelAr: 'تم بنجاح',
+      labelEn: 'Completed',
+      Icon: CheckCircle2,
+    };
+  }
+  // Default notification uses Royal Blue (#014EA8) per DESIGN.md Brand Blue Rule
+  return {
+    dotClass: 'bg-[#014EA8]',
+    barClass: 'bg-[#014EA8]',
+    badgeClass: 'bg-[#eef5fd] text-[#014EA8] border-[#b8d4f5]',
+    iconWrapClass: 'bg-[#eef5fd] text-[#014EA8] border-[#b8d4f5]',
+    ctaClass: 'bg-[#014EA8] hover:bg-[#013f8a] text-white',
+    labelAr: 'إشعار جديد',
+    labelEn: 'New Notification',
+    Icon: Bell,
+  };
+}
+
 function SingleToastItem({ alert, isAr, onDismiss, onNavigate }) {
-  const DURATION_MS = 15000; // 15 seconds auto-dismiss
+  const DURATION_MS = 15000;
   const [timeLeft, setTimeLeft] = useState(DURATION_MS);
   const [isPaused, setIsPaused] = useState(false);
   const lastTickRef = useRef(Date.now());
@@ -81,60 +131,41 @@ function SingleToastItem({ alert, isAr, onDismiss, onNavigate }) {
   }, [isPaused, alert.id, onDismiss]);
 
   const progressPercent = Math.max(0, Math.min(100, (timeLeft / DURATION_MS) * 100));
-
-  const isAction = alert.kind === 'action_required';
-  const title = isAr ? (alert.title || alert.titleEn) : (alert.titleEn || alert.title);
-  const message = isAr ? (alert.message || alert.messageEn) : (alert.messageEn || alert.message);
+  const tone = getToastTone(alert);
+  const IconComp = tone.Icon;
+  const title = isAr ? alert.title || alert.titleEn : alert.titleEn || alert.title;
+  const message = isAr ? alert.message || alert.messageEn : alert.messageEn || alert.message;
 
   return (
     <div
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="pointer-events-auto relative overflow-hidden bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-slate-200/90 p-4 transition-all duration-300 animate-in slide-in-from-top-4 fade-in group"
-      style={{
-        boxShadow: isAction
-          ? '0 10px 25px -5px rgba(245, 158, 11, 0.25), 0 8px 10px -6px rgba(245, 158, 11, 0.2)'
-          : '0 10px 25px -5px rgba(16, 185, 129, 0.25), 0 8px 10px -6px rgba(16, 185, 129, 0.2)'
-      }}
+      className="pointer-events-auto erp-toast-enter relative overflow-hidden bg-white/96 backdrop-blur-md rounded-2xl border border-slate-200 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] p-3.5"
     >
       <div className="flex items-start gap-3">
-        {/* Icon */}
+        {/* Semantic Icon Box */}
         <div
-          className={`p-2.5 rounded-xl shrink-0 mt-0.5 ${
-            isAction
-              ? 'bg-amber-100 text-amber-700'
-              : 'bg-emerald-100 text-emerald-700'
-          }`}
+          className={`w-9 h-9 rounded-xl border shrink-0 flex items-center justify-center ${tone.iconWrapClass}`}
         >
-          {isAction ? (
-            <AlertCircle className="h-5 w-5 animate-pulse" />
-          ) : (
-            <Bell className="h-5 w-5" />
-          )}
+          <IconComp className="h-4 w-4" />
         </div>
 
         {/* Content */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2">
             <span
-              className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                isAction
-                  ? 'bg-amber-100/90 text-amber-800'
-                  : 'bg-emerald-100/90 text-emerald-800'
-              }`}
+              className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded-full border ${tone.badgeClass}`}
             >
-              {isAction
-                ? (isAr ? 'إجراء مطلوب منك' : 'Action Required')
-                : (isAr ? 'إشعار جديد' : 'New Notification')}
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tone.dotClass}`} />
+              {isAr ? tone.labelAr : tone.labelEn}
             </span>
-            <span className="text-[10px] font-bold text-slate-400">
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums font-bold text-slate-400">
+              {isPaused && <Pause className="w-2.5 h-2.5 text-slate-400" />}
               {Math.ceil(timeLeft / 1000)}s
             </span>
           </div>
 
-          <h4 className="text-xs font-black text-slate-900 mt-1 truncate">
-            {title}
-          </h4>
+          <h4 className="text-xs font-black text-slate-900 mt-1 truncate">{title}</h4>
 
           {message && (
             <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5 leading-relaxed font-medium">
@@ -151,47 +182,45 @@ function SingleToastItem({ alert, isAr, onDismiss, onNavigate }) {
                   onNavigate(alert);
                   onDismiss(alert.id);
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer ${
-                  isAction
-                    ? 'bg-amber-600 hover:bg-amber-700 text-white'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                }`}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition shadow-xs cursor-pointer ${tone.ctaClass}`}
               >
-                <span>{isAr ? 'معاينة واتخاذ إجراء' : 'View & Take Action'}</span>
-                {isAr ? <ChevronLeft className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                <span>{isAr ? 'معاينة واتخاذ إجراء' : 'View & Act'}</span>
+                {isAr ? (
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
               </button>
             )}
 
             <button
               type="button"
               onClick={() => onDismiss(alert.id)}
-              className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition cursor-pointer"
+              className="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition cursor-pointer"
             >
               {isAr ? 'تجاهل' : 'Dismiss'}
             </button>
           </div>
         </div>
 
-        {/* Dismiss Button */}
+        {/* Dismiss Icon Button */}
         <button
           type="button"
           onClick={() => onDismiss(alert.id)}
           className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition shrink-0 cursor-pointer"
           title={isAr ? 'إغلاق' : 'Close'}
         >
-          <X className="h-4 w-4" />
+          <X className="h-3.5 w-3.5" />
         </button>
       </div>
 
-      {/* 15-Second Progress Countdown Bar */}
-      <div className="absolute bottom-0 inset-x-0 h-1 bg-slate-100 overflow-hidden">
+      {/* Smooth 15-Second Auto-Dismiss Progress Bar */}
+      <div className="absolute bottom-0 inset-x-0 h-[3px] bg-slate-100 overflow-hidden">
         <div
-          className={`h-full transition-all ease-linear ${
-            isAction ? 'bg-amber-500' : 'bg-emerald-500'
-          }`}
+          className={`h-full transition-all ease-linear ${tone.barClass}`}
           style={{
             width: `${progressPercent}%`,
-            transitionDuration: '100ms'
+            transitionDuration: '100ms',
           }}
         />
       </div>

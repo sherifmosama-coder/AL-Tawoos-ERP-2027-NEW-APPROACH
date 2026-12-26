@@ -56,12 +56,12 @@ export default function FilterToggleButton({
       aria-label={resolvedTitle}
       aria-expanded={isOpen}
       data-filter-toggle="true"
-      className={`relative inline-flex items-center justify-center border transition cursor-pointer shrink-0 ${sizeClasses} ${toneClasses} ${className}`}
+      className={`relative inline-flex items-center justify-center border transition-all duration-150 ease-out active:scale-95 cursor-pointer shrink-0 ${sizeClasses} ${toneClasses} ${className}`}
     >
       <Filter className={`${iconClasses} ${iconToneClasses}`} />
       {hasActive && (
         <span
-          className={`absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-brand-600 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs ${badgeClassName}`}
+          className={`absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-brand-600 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs transition-transform duration-150 ${badgeClassName}`}
         >
           {numericBadge}
         </span>

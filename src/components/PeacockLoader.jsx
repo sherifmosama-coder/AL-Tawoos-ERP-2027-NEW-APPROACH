@@ -717,7 +717,7 @@ export default function PeacockLoader({
         : 'bg-white/95 border border-slate-200/80';
 
     const overlay = (
-      <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-[99999]">
+      <div role="dialog" aria-modal="true" data-modal-layout="centered" className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-[99999]">
         <div className={`${cardSurface} p-8 rounded-3xl shadow-2xl flex flex-col items-center`}>
           {loaderGraphic}
         </div>

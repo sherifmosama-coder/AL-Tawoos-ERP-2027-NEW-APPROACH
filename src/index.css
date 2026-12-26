@@ -223,3 +223,64 @@ dialog::backdrop {
     line-height: 1.25;
   }
 }
+
+/* FolderTabs flush-corner rule: removes top-start radius on panel directly below when 1st tab is active (LTR & RTL) */
+[role="tablist"][data-first-active="true"] + * {
+  border-start-start-radius: 0 !important;
+}
+
+/* Global mobile bottom-sheet adaptation for standard centered modals (< 640px) */
+@media screen and (max-width: 639px) {
+  .fixed.inset-0.flex.items-center.justify-center:not([aria-busy="true"]):not([data-modal-layout="centered"]):not([data-modal-layout="top"]):not(.no-bottom-sheet) {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+  .fixed.inset-0.flex.items-center.justify-center:not([aria-busy="true"]):not([data-modal-layout="centered"]):not([data-modal-layout="top"]):not(.no-bottom-sheet) > div:first-child {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+    border-top-left-radius: 1.5rem !important;
+    border-top-right-radius: 1.5rem !important;
+    max-height: 92dvh !important;
+    margin: 0 !important;
+  }
+}
+
+/* Smooth panel & toast entrance transitions (#8 / #9) */
+@keyframes erp-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes erp-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.erp-panel-enter {
+  animation: erp-panel-enter 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.erp-toast-enter {
+  animation: erp-toast-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .erp-panel-enter,
+  .erp-toast-enter {
+    animation: none;
+  }
+}

@@ -64,8 +64,8 @@ export default function FolderTabs({
         const Icon = tab.icon;
 
         const baseCls = isSmall
-          ? 'flex items-center gap-1.5 rounded-t-xl text-xs font-extrabold transition cursor-pointer relative select-none'
-          : 'flex items-center gap-2 rounded-t-2xl text-xs font-extrabold transition cursor-pointer relative select-none';
+          ? 'flex items-center gap-1.5 rounded-t-xl text-xs font-extrabold transition-all duration-150 ease-out cursor-pointer relative select-none'
+          : 'flex items-center gap-2 rounded-t-2xl text-xs font-extrabold transition-all duration-150 ease-out cursor-pointer relative select-none';
 
         const stateCls = isActive
           ? isSmall
