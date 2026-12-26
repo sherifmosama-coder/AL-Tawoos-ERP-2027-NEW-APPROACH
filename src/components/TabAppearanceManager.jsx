@@ -535,7 +535,7 @@ export default function TabAppearanceManager({
                   </span>
 
                   <div className="space-y-2">
-                    {/* 1. Header Banner Preview (matches TabPageHeaderBanner V07-D angled bookends style) */}
+                    {/* 1. Header Banner Preview (matches TabPageHeaderBanner V07-A bold layered bookends style) */}
                     {(() => {
                       const darkR = Math.round(r * 0.56);
                       const darkG = Math.round(g * 0.56);
@@ -543,9 +543,8 @@ export default function TabAppearanceManager({
                       const darkerFold = `rgb(${darkR}, ${darkG}, ${darkB})`;
                       return (
                         <div
-                          className="relative px-2.5 py-2 rounded-xl border overflow-hidden flex items-center justify-between gap-2"
+                          className="relative px-2.5 py-2 rounded-xl border bg-white overflow-hidden flex items-center justify-between gap-2"
                           style={{
-                            backgroundColor: `rgba(${r}, ${g}, ${b}, 0.04)`,
                             borderColor: `rgba(${r}, ${g}, ${b}, 0.24)`
                           }}
                         >
@@ -555,9 +554,10 @@ export default function TabAppearanceManager({
                             preserveAspectRatio="none"
                             className={`absolute inset-0 w-full h-full pointer-events-none select-none ${isAr ? 'scale-x-[-1]' : ''}`}
                           >
-                            <polygon points="0,0 135,0 90,64 0,64" fill={`rgba(${r}, ${g}, ${b}, 0.20)`} />
-                            <polygon points="1065,0 1200,0 1200,64 1110,64" fill={`rgba(${r}, ${g}, ${b}, 0.20)`} />
-                            <polygon points="1115,0 1200,0 1200,64 1150,64" fill={`rgba(${r}, ${g}, ${b}, 0.32)`} />
+                            <polygon points="0,0 155,0 100,64 0,64" fill={`rgba(${r}, ${g}, ${b}, 0.15)`} />
+                            <polygon points="0,0 92,0 44,64 0,64" fill={`rgba(${r}, ${g}, ${b}, 0.24)`} />
+                            <polygon points="1045,0 1200,0 1200,64 1100,64" fill={`rgba(${r}, ${g}, ${b}, 0.16)`} />
+                            <polygon points="1105,0 1200,0 1200,64 1152,64" fill={`rgba(${r}, ${g}, ${b}, 0.28)`} />
                           </svg>
                           <div className="absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 pointer-events-none select-none z-0 opacity-[0.16]">
                             <svg
