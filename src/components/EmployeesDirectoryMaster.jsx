@@ -197,7 +197,7 @@ export default function EmployeesDirectoryMaster({
         targetModule: 'hr',
         targetTab: 'employees',
         highlightId,
-        targetRoles: ['general_admin', 'hr_manager'],
+        targetRoles: ['general_admin'],
         includeGeneralAdmins: true,
         createdBy: currentUser?.id || 'system',
         createdByName: currentUser?.nameAr || currentUser?.name || 'System',

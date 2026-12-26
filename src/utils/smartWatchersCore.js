@@ -133,6 +133,65 @@ export const SMART_WATCHER_DEFINITIONS = [
       deliveryMode: 'summary',
     },
   },
+  {
+    key: 'hr_documents_expiring',
+    watcherType: 'hr_documents_expiring',
+    module: 'hr',
+    kind: 'action_required',
+    labelAr: 'مستندات موظفين منتهية أو قريبة الانتهاء',
+    labelEn: 'Employee Documents Expired / Expiring Soon',
+    targetModule: 'hr',
+    targetTab: 'employees',
+    subTab: '',
+    requiredPermission: { tabId: 'employees', actionKey: 'canCheckDocExpiry' },
+    defaultIncludeGeneralAdmins: true,
+    instantOnBankTx: false,
+    defaultParams: {
+      lookaheadDays: 30,
+      scheduleHour: 9,
+      scheduleDays: [0, 1, 2, 3, 4],
+      deliveryMode: 'summary',
+    },
+  },
+  {
+    key: 'hr_insurance_expiring',
+    watcherType: 'hr_insurance_expiring',
+    module: 'hr',
+    kind: 'action_required',
+    labelAr: 'تجديد التأمين الطبي للموظفين',
+    labelEn: 'Employee Medical Insurance Renewals',
+    targetModule: 'hr',
+    targetTab: 'hr_insurance',
+    subTab: 'medical',
+    requiredPermission: { tabId: 'hr_insurance', actionKey: null },
+    defaultIncludeGeneralAdmins: true,
+    instantOnBankTx: false,
+    defaultParams: {
+      lookaheadDays: 30,
+      scheduleHour: 9,
+      scheduleDays: [0, 1, 2, 3, 4],
+      deliveryMode: 'summary',
+    },
+  },
+  {
+    key: 'hr_pending_leaves',
+    watcherType: 'hr_pending_leaves',
+    module: 'hr',
+    kind: 'action_required',
+    labelAr: 'طلبات إجازات بانتظار الاعتماد',
+    labelEn: 'Pending Employee Leave Requests',
+    targetModule: 'hr',
+    targetTab: 'hr_attendance',
+    subTab: 'leaves',
+    requiredPermission: { tabId: 'hr_attendance', actionKey: 'canManageLeaves' },
+    defaultIncludeGeneralAdmins: true,
+    instantOnBankTx: false,
+    defaultParams: {
+      scheduleHour: 9,
+      scheduleDays: [0, 1, 2, 3, 4],
+      deliveryMode: 'summary',
+    },
+  },
 ];
 
 export const SMART_WATCHERS_BY_TYPE = Object.fromEntries(
@@ -501,5 +560,127 @@ export function computeStockApproachingMinAlerts({
     return ratioA - ratioB;
   });
 
+  return hits;
+}
+
+function diffIsoDays(targetIso, todayIso) {
+  const t = Date.parse(`${String(targetIso || '').slice(0, 10)}T00:00:00Z`);
+  const b = Date.parse(`${String(todayIso || '').slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(t) || Number.isNaN(b)) return null;
+  return Math.round((t - b) / 86400_000);
+}
+
+/**
+ * Pure HR Watcher: evaluates active employees' renewable documents expiring within `lookaheadDays` or already expired.
+ */
+export function computeHrDocumentExpiringAlerts({
+  employees = [],
+  lookaheadDays = 30,
+  todayStr = new Date().toISOString().slice(0, 10),
+} = {}) {
+  const windowDays = Math.max(1, Number(lookaheadDays) || 30);
+  const hits = [];
+
+  for (const emp of Array.isArray(employees) ? employees : []) {
+    if (!emp || emp.status === 'inactive' || emp.isActive === false) continue;
+    const docs = Array.isArray(emp?.hrProfile?.documents) ? emp.hrProfile.documents : [];
+    const empId = String(emp.id || emp.employeeCode || '');
+    for (const d of docs) {
+      if (!d || d.requiresRenewal === false) continue;
+      const expiryDate = String(d.expiryDate || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) continue;
+      const daysRemaining = diffIsoDays(expiryDate, todayStr);
+      if (daysRemaining === null) continue;
+      const itemWindow = Number(d.alertDaysBefore) > 0 ? Number(d.alertDaysBefore) : windowDays;
+      const effectiveWindow = Math.max(windowDays, itemWindow);
+      if (daysRemaining <= effectiveWindow) {
+        hits.push({
+          id: `hrdoc_${empId}_${d.id || d.type || expiryDate}`,
+          employeeId: empId,
+          employeeCode: String(emp.employeeCode || empId),
+          employeeNameAr: String(emp.nameAr || emp.nameEn || empId),
+          employeeNameEn: String(emp.nameEn || emp.nameAr || empId),
+          docType: String(d.type || 'other'),
+          docLabelAr: String(d.labelAr || d.type || 'مستند'),
+          docLabelEn: String(d.labelEn || d.type || 'Document'),
+          expiryDate,
+          daysRemaining,
+          status: daysRemaining < 0 ? 'expired' : 'expiring_soon',
+          targetModule: 'hr',
+          targetTab: 'employees',
+        });
+      }
+    }
+  }
+
+  hits.sort((a, b) => a.daysRemaining - b.daysRemaining);
+  return hits;
+}
+
+/**
+ * Pure HR Watcher: evaluates enrolled employees' medical insurance policies expiring within `lookaheadDays` or already expired.
+ */
+export function computeHrInsuranceExpiringAlerts({
+  employees = [],
+  lookaheadDays = 30,
+  todayStr = new Date().toISOString().slice(0, 10),
+} = {}) {
+  const windowDays = Math.max(1, Number(lookaheadDays) || 30);
+  const hits = [];
+
+  for (const emp of Array.isArray(employees) ? employees : []) {
+    if (!emp || emp.status === 'inactive' || emp.isActive === false) continue;
+    const med = emp?.hrProfile?.medicalInsurance;
+    if (!med || !med.enrolled) continue;
+    const expiryDate = String(med.expiryDate || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) continue;
+    const daysRemaining = diffIsoDays(expiryDate, todayStr);
+    if (daysRemaining === null || daysRemaining > windowDays) continue;
+
+    const empId = String(emp.id || emp.employeeCode || '');
+    hits.push({
+      id: `hrmed_${empId}_${expiryDate}`,
+      employeeId: empId,
+      employeeCode: String(emp.employeeCode || empId),
+      employeeNameAr: String(emp.nameAr || emp.nameEn || empId),
+      employeeNameEn: String(emp.nameEn || emp.nameAr || empId),
+      provider: String(med.provider || ''),
+      policyNumber: String(med.policyNumber || ''),
+      expiryDate,
+      daysRemaining,
+      status: daysRemaining < 0 ? 'expired' : 'expiring_soon',
+      targetModule: 'hr',
+      targetTab: 'hr_insurance',
+      subTab: 'medical',
+    });
+  }
+
+  hits.sort((a, b) => a.daysRemaining - b.daysRemaining);
+  return hits;
+}
+
+/**
+ * Pure HR Watcher: lists pending employee leave requests awaiting approval.
+ */
+export function computeHrPendingLeavesAlerts({ leaveRequests = [] } = {}) {
+  const hits = [];
+  for (const req of Array.isArray(leaveRequests) ? leaveRequests : []) {
+    if (!req || String(req.status || '').toLowerCase() !== 'pending') continue;
+    hits.push({
+      id: String(req.id || ''),
+      employeeId: String(req.employeeId || ''),
+      employeeCode: String(req.employeeCode || req.employeeId || ''),
+      employeeNameAr: String(req.employeeNameAr || req.employeeNameEn || req.employeeId || ''),
+      employeeNameEn: String(req.employeeNameEn || req.employeeNameAr || req.employeeId || ''),
+      leaveType: String(req.leaveType || 'annual'),
+      startDate: String(req.startDate || ''),
+      endDate: String(req.endDate || ''),
+      daysCount: Number(req.daysCount || 0),
+      targetModule: 'hr',
+      targetTab: 'hr_attendance',
+      subTab: 'leaves',
+    });
+  }
+  hits.sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
   return hits;
 }

@@ -1,0 +1,804 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { doc, collection, onSnapshot } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import {
+  Settings,
+  Shield,
+  Landmark,
+  Save,
+  Plus,
+  Trash2,
+  CalendarDays,
+  RotateCcw,
+} from 'lucide-react';
+import { db, functions } from '../../firebase';
+import { canAccessAction } from '../../config/appArchitecture';
+import { useNotification } from '../../context/NotificationContext';
+import FolderTabs from '../FolderTabs';
+import SearchableSelect from '../SearchableSelect';
+import CopyableCode from '../CopyableCode';
+import PeacockLoader from '../PeacockLoader';
+import {
+  DEFAULT_HR_CONFIG,
+  DEFAULT_SOCIAL_INSURANCE_RATES,
+  DEFAULT_OFFICIAL_HOLIDAYS_2026,
+  HR_WEEKDAYS,
+  normalizeHrConfig,
+} from '../../utils/hrDrop2And3Helpers';
+
+const GL_LINK_FIELDS = [
+  { key: 'factoryWagesAccountCode', labelAr: 'مصروف أجور المصنع', labelEn: 'Factory Wages Expense', hintAr: 'الحساب المدين لأجور ومرتبات التشغيل والإنتاج' },
+  { key: 'salesWagesAccountCode', labelAr: 'مصروف أجور المبيعات', labelEn: 'Sales Salaries Expense', hintAr: 'الحساب المدين لرواتب البيع والتسويق' },
+  { key: 'adminWagesAccountCode', labelAr: 'مصروف أجور الإدارة', labelEn: 'Admin Salaries Expense', hintAr: 'الحساب المدين للرواتب العمومية والإدارية' },
+  { key: 'accruedWagesAccountCode', labelAr: 'الأجور المستحقة', labelEn: 'Accrued Wages & Salaries', hintAr: 'حساب الالتزام الدائن لصافي الرواتب (2020301)' },
+  { key: 'socialInsurancePayableAccountCode', labelAr: 'هيئة التأمينات الاجتماعية', labelEn: 'Social Insurance Authority', hintAr: 'حساب حصة الشركة + الموظف المستحقة للهيئة (2020204)' },
+  { key: 'staffLoansAccountCode', labelAr: 'السلف', labelEn: 'Staff Loans', hintAr: 'حساب خصم أقساط السلف من الرواتب (1020402)' },
+  { key: 'employeeCustodiesAccountCode', labelAr: 'العهد', labelEn: 'Employee Custodies', hintAr: 'حساب العهد المرتبطة بالموظفين (1020401)' },
+  { key: 'medicalInsuranceExpenseAccountCode', labelAr: 'مصروف التأمين الطبي', labelEn: 'Medical Insurance Expense', hintAr: 'الحساب المدين لاشتراكات التأمين الطبي' },
+];
+
+function getInitialSubTab() {
+  if (typeof window === 'undefined') return 'policies';
+  const hash = window.location.hash || '';
+  const qIdx = hash.indexOf('?');
+  if (qIdx >= 0) {
+    const sp = new URLSearchParams(hash.slice(qIdx + 1));
+    const st = sp.get('subTab');
+    if (['policies', 'insurance_rates', 'gl_links'].includes(st)) return st;
+  }
+  return 'policies';
+}
+
+export default function HrConfigMaster({ currentUser, permissions }) {
+  const { i18n } = useTranslation();
+  const isAr = i18n.language === 'ar';
+  const { toast } = useNotification();
+
+  const canConfigure = canAccessAction(permissions, 'hr_config', 'canConfigureHr', currentUser);
+
+  const [subTab, setSubTab] = useState(getInitialSubTab);
+  const [config, setConfig] = useState(() => normalizeHrConfig(DEFAULT_HR_CONFIG));
+  const [accounts, setAccounts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const [newHoliday, setNewHoliday] = useState({ date: '', nameAr: '', nameEn: '', isPaid: true });
+  const [newRate, setNewRate] = useState({
+    labelAr: '',
+    labelEn: '',
+    effectiveFrom: '',
+    effectiveTo: '',
+    minInsurableWage: '2700',
+    maxInsurableWage: '16700',
+    companyRatePct: '18.75',
+    employeeRatePct: '11',
+  });
+
+  useEffect(() => {
+    const unsubCfg = onSnapshot(
+      doc(db, 'system_config', 'hr_config'),
+      (snap) => {
+        setConfig(normalizeHrConfig(snap.exists() ? snap.data() || {} : DEFAULT_HR_CONFIG));
+        setLoading(false);
+      },
+      () => setLoading(false)
+    );
+    const unsubCoa = onSnapshot(
+      collection(db, 'chart_of_accounts'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() || {}) }))
+          .filter((a) => !a.isDeleted && a.isActive !== false)
+          .sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)));
+        setAccounts(list);
+      },
+      () => {}
+    );
+    return () => {
+      unsubCfg();
+      unsubCoa();
+    };
+  }, []);
+
+  const accountOptions = useMemo(
+    () =>
+      accounts.map((a) => {
+        const code = String(a.code || a.accountCode || a.id);
+        return {
+          value: code,
+          label: `${code} — ${isAr ? a.nameAr || a.nameEn || code : a.nameEn || a.nameAr || code}`,
+          searchText: `${code} ${a.nameAr || ''} ${a.nameEn || ''}`,
+        };
+      }),
+    [accounts, isAr]
+  );
+
+  const updateWorkPolicy = (key, value) => {
+    setConfig((prev) => ({
+      ...prev,
+      workPolicies: { ...prev.workPolicies, [key]: value },
+    }));
+  };
+
+  const toggleOffDay = (day) => {
+    setConfig((prev) => {
+      const curr = new Set(prev.workPolicies.weeklyOffDays || []);
+      if (curr.has(day)) curr.delete(day);
+      else curr.add(day);
+      return {
+        ...prev,
+        workPolicies: {
+          ...prev.workPolicies,
+          weeklyOffDays: Array.from(curr).sort((a, b) => a - b),
+        },
+      };
+    });
+  };
+
+  const addHoliday = () => {
+    if (!newHoliday.date || (!newHoliday.nameAr.trim() && !newHoliday.nameEn.trim())) {
+      toast.error(isAr ? 'أدخل التاريخ واسم العطلة.' : 'Enter holiday date and name.');
+      return;
+    }
+    const item = {
+      id: `hol_${newHoliday.date}_${Date.now().toString(36)}`,
+      date: newHoliday.date,
+      nameAr: newHoliday.nameAr.trim() || newHoliday.nameEn.trim(),
+      nameEn: newHoliday.nameEn.trim() || newHoliday.nameAr.trim(),
+      isPaid: newHoliday.isPaid !== false,
+    };
+    setConfig((prev) => ({
+      ...prev,
+      workPolicies: {
+        ...prev.workPolicies,
+        officialHolidays: [...prev.workPolicies.officialHolidays, item].sort((a, b) =>
+          a.date.localeCompare(b.date)
+        ),
+      },
+    }));
+    setNewHoliday({ date: '', nameAr: '', nameEn: '', isPaid: true });
+  };
+
+  const removeHoliday = (id) => {
+    setConfig((prev) => ({
+      ...prev,
+      workPolicies: {
+        ...prev.workPolicies,
+        officialHolidays: prev.workPolicies.officialHolidays.filter((h) => h.id !== id),
+      },
+    }));
+  };
+
+  const seedEgyptianHolidays = () => {
+    setConfig((prev) => {
+      const existingDates = new Set(prev.workPolicies.officialHolidays.map((h) => h.date));
+      const merged = [
+        ...prev.workPolicies.officialHolidays,
+        ...DEFAULT_OFFICIAL_HOLIDAYS_2026.filter((h) => !existingDates.has(h.date)),
+      ].sort((a, b) => a.date.localeCompare(b.date));
+      return { ...prev, workPolicies: { ...prev.workPolicies, officialHolidays: merged } };
+    });
+    toast.info(isAr ? 'تمت إضافة عطلات 2026 الرسمية (اضغط حفظ للتأكيد).' : '2026 Egyptian holidays loaded (click Save).');
+  };
+
+  const updateRateField = (id, key, value) => {
+    setConfig((prev) => ({
+      ...prev,
+      socialInsuranceRates: prev.socialInsuranceRates.map((r) =>
+        r.id === id ? { ...r, [key]: value } : r
+      ),
+    }));
+  };
+
+  const addRatePeriod = () => {
+    if (!newRate.effectiveFrom) {
+      toast.error(isAr ? 'أدخل تاريخ بداية الفترة.' : 'Enter effective-from date.');
+      return;
+    }
+    const item = {
+      id: `law_${newRate.effectiveFrom}_${Date.now().toString(36)}`,
+      labelAr: newRate.labelAr.trim() || `فترة تأمينية (${newRate.effectiveFrom})`,
+      labelEn: newRate.labelEn.trim() || `Insurance Period (${newRate.effectiveFrom})`,
+      effectiveFrom: newRate.effectiveFrom,
+      effectiveTo: newRate.effectiveTo || '',
+      minInsurableWage: Number(newRate.minInsurableWage) || 0,
+      maxInsurableWage: Number(newRate.maxInsurableWage) || 0,
+      companyRatePct: Number(newRate.companyRatePct) || 0,
+      employeeRatePct: Number(newRate.employeeRatePct) || 0,
+    };
+    setConfig((prev) => ({
+      ...prev,
+      socialInsuranceRates: [...prev.socialInsuranceRates, item].sort((a, b) =>
+        a.effectiveFrom.localeCompare(b.effectiveFrom)
+      ),
+    }));
+    setNewRate({
+      labelAr: '',
+      labelEn: '',
+      effectiveFrom: '',
+      effectiveTo: '',
+      minInsurableWage: '2700',
+      maxInsurableWage: '16700',
+      companyRatePct: '18.75',
+      employeeRatePct: '11',
+    });
+  };
+
+  const removeRatePeriod = (id) => {
+    setConfig((prev) => ({
+      ...prev,
+      socialInsuranceRates: prev.socialInsuranceRates.filter((r) => r.id !== id),
+    }));
+  };
+
+  const seedLaw148Rates = () => {
+    setConfig((prev) => ({
+      ...prev,
+      socialInsuranceRates: DEFAULT_SOCIAL_INSURANCE_RATES.map((r) => ({ ...r })),
+    }));
+    toast.info(isAr ? 'تم تحميل شرائح قانون 148 (2025/2026) — اضغط حفظ.' : 'Law 148 (2025/2026) presets loaded — click Save.');
+  };
+
+  const handleSave = async () => {
+    if (!canConfigure) return;
+    setSaving(true);
+    try {
+      const saveFn = httpsCallable(functions, 'hrSaveConfig');
+      const res = await saveFn({ config, currentUser });
+      if (res?.data?.config) {
+        setConfig(normalizeHrConfig(res.data.config));
+      }
+      toast.success(isAr ? 'تم حفظ إعدادات الموارد البشرية.' : 'HR settings saved.');
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'فشل حفظ الإعدادات.' : 'Failed to save settings.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="p-10 flex justify-center">
+        <PeacockLoader size="md" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full p-4 sm:p-6 pb-24 md:pb-6 max-w-7xl mx-auto space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-black text-slate-900">
+            {isAr ? 'إعدادات الموارد البشرية' : 'HR Settings'}
+          </h2>
+          <p className="text-xs text-slate-500">
+            {isAr
+              ? 'سياسات الحضور والإجازات، شرائح قانون 148 للتأمينات، وربط الحسابات.'
+              : 'Work policies, official holidays, Law 148 insurance brackets, and GL links.'}
+          </p>
+        </div>
+        {canConfigure && (
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-xs transition disabled:opacity-60 cursor-pointer"
+          >
+            {saving ? <PeacockLoader size="xxs" inline /> : <Save className="w-4 h-4" />}
+            <span>{isAr ? 'حفظ الإعدادات' : 'Save Settings'}</span>
+          </button>
+        )}
+      </div>
+
+      {!canConfigure && (
+        <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+          {isAr
+            ? 'وضع القراءة فقط — يتطلب تعديل الإعدادات صلاحية hr_config.canConfigureHr.'
+            : 'Read-only mode — editing requires hr_config.canConfigureHr permission.'}
+        </div>
+      )}
+
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'أقسام إعدادات الموارد البشرية' : 'HR settings sections'}
+          activeId={subTab}
+          onChange={setSubTab}
+          tabs={[
+            { id: 'policies', icon: Settings, label: isAr ? 'سياسات العمل والعطلات' : 'Work Policies' },
+            { id: 'insurance_rates', icon: Shield, label: isAr ? 'نسب التأمينات' : 'Insurance Rates' },
+            { id: 'gl_links', icon: Landmark, label: isAr ? 'ربط الحسابات' : 'GL Links' },
+          ]}
+        />
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 relative z-10 space-y-5">
+          {/* POLICIES TAB */}
+          {subTab === 'policies' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <label className="space-y-1 text-xs font-bold text-slate-700">
+                  <span>{isAr ? 'ساعات العمل اليومية' : 'Hours / Day'}</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="24"
+                    step="0.5"
+                    disabled={!canConfigure}
+                    value={config.workPolicies.standardHoursPerDay}
+                    onChange={(e) => updateWorkPolicy('standardHoursPerDay', Number(e.target.value))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-bold text-slate-700">
+                  <span>{isAr ? 'أيام العمل شهرياً' : 'Work Days / Month'}</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="31"
+                    disabled={!canConfigure}
+                    value={config.workPolicies.standardWorkDaysPerMonth}
+                    onChange={(e) => updateWorkPolicy('standardWorkDaysPerMonth', Number(e.target.value))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-bold text-slate-700" title={isAr ? 'دقائق السماح قبل احتساب التأخير' : 'Grace minutes before counting lateness'}>
+                  <span>{isAr ? 'فترة السماح للتأخير (دقيقة)' : 'Late Grace (min)'}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="180"
+                    disabled={!canConfigure}
+                    value={config.workPolicies.graceMinutesLate}
+                    onChange={(e) => updateWorkPolicy('graceMinutesLate', Number(e.target.value))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-bold text-slate-700">
+                  <span>{isAr ? 'نمط خصم التأخير' : 'Late Penalty Mode'}</span>
+                  <select
+                    disabled={!canConfigure}
+                    value={config.workPolicies.latePenaltyMode}
+                    onChange={(e) => updateWorkPolicy('latePenaltyMode', e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white disabled:bg-slate-100"
+                  >
+                    <option value="pro_rata">{isAr ? 'تناسبي بالدقائق' : 'Pro-rata'}</option>
+                    <option value="tiered">{isAr ? 'شرائح متدرجة' : 'Tiered'}</option>
+                    <option value="none">{isAr ? 'بدون خصم' : 'None'}</option>
+                  </select>
+                </label>
+                <label className="space-y-1 text-xs font-bold text-slate-700">
+                  <span>{isAr ? 'معامل الإضافي (أيام العمل)' : 'OT Weekday Mult.'}</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="5"
+                    step="0.05"
+                    disabled={!canConfigure}
+                    value={config.workPolicies.overtimeWeekdayMultiplier}
+                    onChange={(e) => updateWorkPolicy('overtimeWeekdayMultiplier', Number(e.target.value))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-bold text-slate-700">
+                  <span>{isAr ? 'معامل الإضافي (إجازة أسبوعية)' : 'OT Weekend Mult.'}</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="5"
+                    step="0.05"
+                    disabled={!canConfigure}
+                    value={config.workPolicies.overtimeWeekendMultiplier}
+                    onChange={(e) => updateWorkPolicy('overtimeWeekendMultiplier', Number(e.target.value))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-bold text-slate-700">
+                  <span>{isAr ? 'معامل الإضافي (عطلة رسمية)' : 'OT Holiday Mult.'}</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="5"
+                    step="0.05"
+                    disabled={!canConfigure}
+                    value={config.workPolicies.overtimeHolidayMultiplier}
+                    onChange={(e) => updateWorkPolicy('overtimeHolidayMultiplier', Number(e.target.value))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
+                  />
+                </label>
+              </div>
+
+              {/* Weekly Off Days + Leave Entitlements */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
+                <div className="space-y-2">
+                  <div className="text-xs font-black text-slate-800">
+                    {isAr ? 'أيام الراحة الأسبوعية' : 'Weekly Off Days'}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {HR_WEEKDAYS.map((w) => {
+                      const active = (config.workPolicies.weeklyOffDays || []).includes(w.day);
+                      return (
+                        <button
+                          key={w.day}
+                          type="button"
+                          disabled={!canConfigure}
+                          onClick={() => toggleOffDay(w.day)}
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer disabled:opacity-60 ${
+                            active
+                              ? 'bg-brand-600 text-white border-brand-600'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {isAr ? w.labelAr : w.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="space-y-1 text-xs font-bold text-slate-700">
+                    <span>{isAr ? 'رصيد سنوي' : 'Annual (d)'}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="90"
+                      disabled={!canConfigure}
+                      value={config.workPolicies.defaultAnnualLeaveDays}
+                      onChange={(e) => updateWorkPolicy('defaultAnnualLeaveDays', Number(e.target.value))}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-bold text-slate-700">
+                    <span>{isAr ? 'رصيد عارضة' : 'Casual (d)'}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="30"
+                      disabled={!canConfigure}
+                      value={config.workPolicies.defaultCasualLeaveDays}
+                      onChange={(e) => updateWorkPolicy('defaultCasualLeaveDays', Number(e.target.value))}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-bold text-slate-700">
+                    <span>{isAr ? 'رصيد مرضي' : 'Sick (d)'}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="180"
+                      disabled={!canConfigure}
+                      value={config.workPolicies.defaultSickLeaveDays}
+                      onChange={(e) => updateWorkPolicy('defaultSickLeaveDays', Number(e.target.value))}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Official Egyptian Holidays */}
+              <div className="space-y-3 pt-4 border-t border-slate-100">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-black text-slate-900">
+                    <CalendarDays className="w-4 h-4 text-brand-600" />
+                    <span>{isAr ? `العطلات الرسمية (${config.workPolicies.officialHolidays.length})` : `Official Holidays (${config.workPolicies.officialHolidays.length})`}</span>
+                  </div>
+                  {canConfigure && (
+                    <button
+                      type="button"
+                      onClick={seedEgyptianHolidays}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'استيراد عطلات 2026' : 'Seed 2026 Holidays'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {canConfigure && (
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                    <input
+                      type="date"
+                      dir="ltr"
+                      value={newHoliday.date}
+                      onChange={(e) => setNewHoliday((p) => ({ ...p, date: e.target.value }))}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder={isAr ? 'اسم العطلة (عربي)' : 'Holiday Name (Ar)'}
+                      value={newHoliday.nameAr}
+                      onChange={(e) => setNewHoliday((p) => ({ ...p, nameAr: e.target.value }))}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder={isAr ? 'اسم العطلة (إنجليزي)' : 'Holiday Name (En)'}
+                      value={newHoliday.nameEn}
+                      onChange={(e) => setNewHoliday((p) => ({ ...p, nameEn: e.target.value }))}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={addHoliday}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'إضافة عطلة' : 'Add Holiday'}</span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-3 text-start">{isAr ? 'العطلة' : 'Holiday'}</th>
+                        <th className="py-2 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                        <th className="py-2 px-3 text-start">{isAr ? 'مدفوعة' : 'Paid'}</th>
+                        {canConfigure && <th className="py-2 px-3 text-end">{isAr ? 'إجراء' : 'Action'}</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {config.workPolicies.officialHolidays.map((h) => (
+                        <tr key={h.id} className="hover:bg-slate-50/70">
+                          <td className="py-2 px-3 font-bold text-slate-900">
+                            <div>{isAr ? h.nameAr : h.nameEn}</div>
+                            <div className="text-[10px] text-slate-400 font-normal">{isAr ? h.nameEn : h.nameAr}</div>
+                          </td>
+                          <td className="py-2 px-3 font-mono text-slate-700" dir="ltr">{h.date}</td>
+                          <td className="py-2 px-3">
+                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${h.isPaid ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                              {h.isPaid ? (isAr ? 'نعم' : 'Yes') : (isAr ? 'لا' : 'No')}
+                            </span>
+                          </td>
+                          {canConfigure && (
+                            <td className="py-2 px-3 text-end">
+                              <button
+                                type="button"
+                                onClick={() => removeHoliday(h.id)}
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                title={isAr ? 'حذف العطلة' : 'Delete holiday'}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SOCIAL INSURANCE RATES TAB */}
+          {subTab === 'insurance_rates' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-slate-600">
+                  {isAr
+                    ? 'فترات قانون التأمينات الاجتماعية 148/2019 (نسب الحصص وحدود الأجر التأميني).'
+                    : 'Statutory Law 148/2019 social insurance periods (rates & wage caps).'}
+                </div>
+                {canConfigure && (
+                  <button
+                    type="button"
+                    onClick={seedLaw148Rates}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'تحميل شرائح 2025/2026' : 'Seed 2025/2026 Presets'}</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 px-3 text-start">{isAr ? 'الفترة القانونية' : 'Law Period'}</th>
+                      <th className="py-2 px-3 text-start">{isAr ? 'من' : 'From'}</th>
+                      <th className="py-2 px-3 text-start">{isAr ? 'إلى' : 'To'}</th>
+                      <th className="py-2 px-3 text-start">{isAr ? 'الحد الأدنى' : 'Min Wage'}</th>
+                      <th className="py-2 px-3 text-start">{isAr ? 'الحد الأقصى' : 'Max Wage'}</th>
+                      <th className="py-2 px-3 text-start">{isAr ? 'الشركة %' : 'Company %'}</th>
+                      <th className="py-2 px-3 text-start">{isAr ? 'الموظف %' : 'Employee %'}</th>
+                      {canConfigure && <th className="py-2 px-3 text-end">{isAr ? 'حذف' : 'Del'}</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {config.socialInsuranceRates.map((r) => (
+                      <tr key={r.id} className="hover:bg-slate-50/70">
+                        <td className="py-2 px-3">
+                          <input
+                            type="text"
+                            disabled={!canConfigure}
+                            value={isAr ? r.labelAr : r.labelEn}
+                            onChange={(e) => updateRateField(r.id, isAr ? 'labelAr' : 'labelEn', e.target.value)}
+                            className="w-full min-w-[160px] px-2 py-1 border border-slate-200 rounded-lg font-bold disabled:bg-transparent disabled:border-transparent"
+                          />
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="date"
+                            dir="ltr"
+                            disabled={!canConfigure}
+                            value={r.effectiveFrom}
+                            onChange={(e) => updateRateField(r.id, 'effectiveFrom', e.target.value)}
+                            className="px-2 py-1 border border-slate-200 rounded-lg font-mono disabled:bg-transparent disabled:border-transparent"
+                          />
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="date"
+                            dir="ltr"
+                            disabled={!canConfigure}
+                            value={r.effectiveTo || ''}
+                            onChange={(e) => updateRateField(r.id, 'effectiveTo', e.target.value)}
+                            className="px-2 py-1 border border-slate-200 rounded-lg font-mono disabled:bg-transparent disabled:border-transparent"
+                          />
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="number"
+                            disabled={!canConfigure}
+                            value={r.minInsurableWage}
+                            onChange={(e) => updateRateField(r.id, 'minInsurableWage', Number(e.target.value))}
+                            className="w-24 px-2 py-1 border border-slate-200 rounded-lg font-mono disabled:bg-transparent disabled:border-transparent"
+                          />
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="number"
+                            disabled={!canConfigure}
+                            value={r.maxInsurableWage}
+                            onChange={(e) => updateRateField(r.id, 'maxInsurableWage', Number(e.target.value))}
+                            className="w-24 px-2 py-1 border border-slate-200 rounded-lg font-mono disabled:bg-transparent disabled:border-transparent"
+                          />
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="number"
+                            step="0.05"
+                            disabled={!canConfigure}
+                            value={r.companyRatePct}
+                            onChange={(e) => updateRateField(r.id, 'companyRatePct', Number(e.target.value))}
+                            className="w-20 px-2 py-1 border border-slate-200 rounded-lg font-mono disabled:bg-transparent disabled:border-transparent"
+                          />
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="number"
+                            step="0.05"
+                            disabled={!canConfigure}
+                            value={r.employeeRatePct}
+                            onChange={(e) => updateRateField(r.id, 'employeeRatePct', Number(e.target.value))}
+                            className="w-20 px-2 py-1 border border-slate-200 rounded-lg font-mono disabled:bg-transparent disabled:border-transparent"
+                          />
+                        </td>
+                        {canConfigure && (
+                          <td className="py-2 px-3 text-end">
+                            <button
+                              type="button"
+                              onClick={() => removeRatePeriod(r.id)}
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {canConfigure && (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                  <div className="text-[11px] font-black text-slate-700">
+                    {isAr ? 'إضافة فترة قانونية جديدة' : 'Add New Rate Period'}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                    <input
+                      type="text"
+                      placeholder={isAr ? 'اسم الفترة (عربي)' : 'Label (Ar)'}
+                      value={newRate.labelAr}
+                      onChange={(e) => setNewRate((p) => ({ ...p, labelAr: e.target.value }))}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <input
+                      type="date"
+                      dir="ltr"
+                      value={newRate.effectiveFrom}
+                      onChange={(e) => setNewRate((p) => ({ ...p, effectiveFrom: e.target.value }))}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                      title={isAr ? 'ساري من' : 'Effective from'}
+                    />
+                    <input
+                      type="date"
+                      dir="ltr"
+                      value={newRate.effectiveTo}
+                      onChange={(e) => setNewRate((p) => ({ ...p, effectiveTo: e.target.value }))}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                      title={isAr ? 'ساري حتى (اختياري)' : 'Effective to (optional)'}
+                    />
+                    <button
+                      type="button"
+                      onClick={addRatePeriod}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'إضافة فترة' : 'Add Period'}</span>
+                    </button>
+                    <input
+                      type="number"
+                      placeholder={isAr ? 'الحد الأدنى' : 'Min Wage'}
+                      value={newRate.minInsurableWage}
+                      onChange={(e) => setNewRate((p) => ({ ...p, minInsurableWage: e.target.value }))}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder={isAr ? 'الحد الأقصى' : 'Max Wage'}
+                      value={newRate.maxInsurableWage}
+                      onChange={(e) => setNewRate((p) => ({ ...p, maxInsurableWage: e.target.value }))}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                    />
+                    <input
+                      type="number"
+                      step="0.05"
+                      placeholder={isAr ? 'نسبة الشركة %' : 'Company %'}
+                      value={newRate.companyRatePct}
+                      onChange={(e) => setNewRate((p) => ({ ...p, companyRatePct: e.target.value }))}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                    />
+                    <input
+                      type="number"
+                      step="0.05"
+                      placeholder={isAr ? 'نسبة الموظف %' : 'Employee %'}
+                      value={newRate.employeeRatePct}
+                      onChange={(e) => setNewRate((p) => ({ ...p, employeeRatePct: e.target.value }))}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* GL LINKS TAB */}
+          {subTab === 'gl_links' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {GL_LINK_FIELDS.map((field) => (
+                <div key={field.key} className="border border-slate-200 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-slate-900" title={field.hintAr}>
+                      {isAr ? field.labelAr : field.labelEn}
+                    </span>
+                    <CopyableCode code={config.glLinks[field.key]} />
+                  </div>
+                  <SearchableSelect
+                    options={accountOptions}
+                    value={config.glLinks[field.key]}
+                    disabled={!canConfigure}
+                    isAr={isAr}
+                    allowWrap
+                    placeholder={isAr ? 'اختر الحساب...' : 'Select account...'}
+                    onChange={(val) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        glLinks: { ...prev.glLinks, [field.key]: val },
+                      }))
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

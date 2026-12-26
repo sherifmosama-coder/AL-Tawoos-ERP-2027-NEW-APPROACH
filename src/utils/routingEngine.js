@@ -261,6 +261,42 @@ export const WORKFLOW_EVENT_CATALOG = [
     requiredPermission: { tabId: 'employees', actionKey: 'canCheckDocExpiry' },
     defaultIncludeGeneralAdmins: true,
   },
+  {
+    key: 'hr_leave_pending_approval',
+    module: 'hr',
+    kind: 'action_required',
+    labelAr: 'طلب إجازة بانتظار الاعتماد',
+    labelEn: 'Leave Request Pending Approval',
+    requiredPermission: { tabId: 'hr_attendance', actionKey: 'canManageLeaves' },
+    defaultIncludeGeneralAdmins: true,
+  },
+  {
+    key: 'hr_leave_decision',
+    module: 'hr',
+    kind: 'notification',
+    labelAr: 'قرار اعتماد / رفض طلب إجازة',
+    labelEn: 'Leave Request Decision (Approved / Rejected)',
+    requiredPermission: null,
+    defaultIncludeGeneralAdmins: false,
+  },
+  {
+    key: 'hr_insurance_renewal_due',
+    module: 'hr',
+    kind: 'action_required',
+    labelAr: 'تجديد تأمين طبي لموظفين (قريب الانتهاء / منتهي)',
+    labelEn: 'Medical Insurance Renewal Due / Expired',
+    requiredPermission: { tabId: 'hr_insurance', actionKey: 'canManageMedicalInsurance' },
+    defaultIncludeGeneralAdmins: true,
+  },
+  {
+    key: 'hr_kpi_published',
+    module: 'hr',
+    kind: 'notification',
+    labelAr: 'نشر تقييم مؤشرات الأداء (KPIs)',
+    labelEn: 'KPI Scorecard Published',
+    requiredPermission: null,
+    defaultIncludeGeneralAdmins: false,
+  },
 
   // 5. Finance & Safes
   {

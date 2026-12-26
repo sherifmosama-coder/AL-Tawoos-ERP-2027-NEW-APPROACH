@@ -12,6 +12,7 @@ import {
   Radar,
   AlertTriangle,
   CheckCircle2,
+  Users,
 } from 'lucide-react';
 import { db } from '../firebase';
 import { refreshSmartWatchersViaServer } from '../utils/fcmPushEngine';
@@ -65,7 +66,12 @@ export default function LandingWatchersDashboard({
   const canSeeRawStock = isGeneralAdmin || modulesPerm.stock !== false;
   const canSeeFgStock = isGeneralAdmin || modulesPerm.fg_balances !== false;
   const canSeeAnyStock = canSeeRawStock || canSeeFgStock;
-  const hasAnyAccess = canSeeBanks || canSeeSupplierDues || canSeeClientDues || canSeeAnyStock;
+  const actionsPerm = effectivePermissions?.actions || {};
+  const canSeeHrDocs = isGeneralAdmin || (modulesPerm.employees !== false && actionsPerm['employees.canCheckDocExpiry'] === true);
+  const canSeeHrInsurance = isGeneralAdmin || modulesPerm.hr_insurance !== false;
+  const canSeeHrLeaves = isGeneralAdmin || (modulesPerm.hr_attendance !== false && actionsPerm['hr_attendance.canManageLeaves'] === true);
+  const canSeeAnyHr = canSeeHrDocs || canSeeHrInsurance || canSeeHrLeaves;
+  const hasAnyAccess = canSeeBanks || canSeeSupplierDues || canSeeClientDues || canSeeAnyStock || canSeeAnyHr;
 
   // Starts collapsed by default (slim bar with short summary cards)
   const [expanded, setExpanded] = useState(() => {
@@ -119,6 +125,17 @@ export default function LandingWatchersDashboard({
   const supOverdue = snapshot?.supplierOverdue || { count: 0, totalAmount: 0, hits: [] };
   const cliDueSoon = snapshot?.clientDueSoon || { count: 0, totalAmount: 0, hits: [] };
   const cliOverdue = snapshot?.clientOverdue || { count: 0, totalAmount: 0, hits: [] };
+  const hrDocsData = snapshot?.hrDocuments || { count: 0, criticalCount: 0, hits: [] };
+  const hrInsData = snapshot?.hrInsurance || { count: 0, criticalCount: 0, hits: [] };
+  const hrLeavesData = snapshot?.hrPendingLeaves || { count: 0, hits: [] };
+
+  const hrTotalCount =
+    (canSeeHrDocs ? hrDocsData.count || 0 : 0) +
+    (canSeeHrInsurance ? hrInsData.count || 0 : 0) +
+    (canSeeHrLeaves ? hrLeavesData.count || 0 : 0);
+  const hrExpiredCount =
+    (canSeeHrDocs ? hrDocsData.criticalCount || 0 : 0) +
+    (canSeeHrInsurance ? hrInsData.criticalCount || 0 : 0);
 
   const stockHits = useMemo(() => {
     const raw = Array.isArray(snapshot?.stockApproachingMin?.hits)
@@ -248,6 +265,45 @@ export default function LandingWatchersDashboard({
           canSeeRawStock ? 'purchases' : 'production',
           canSeeRawStock ? 'stock' : 'fg_balances'
         ),
+    },
+    canSeeAnyHr && {
+      id: 'hr',
+      label: isAr ? 'تنبيهات الموارد' : 'HR Alerts',
+      count: hrTotalCount,
+      sub:
+        hrExpiredCount > 0
+          ? isAr
+            ? `${hrExpiredCount} منتهي`
+            : `${hrExpiredCount} expired`
+          : hrTotalCount > 0
+          ? isAr
+            ? 'للمتابعة'
+            : 'Pending'
+          : isAr
+          ? 'سليم'
+          : 'Clear',
+      icon: Users,
+      tone:
+        hrExpiredCount > 0
+          ? 'bg-rose-50 border-rose-200 text-rose-800'
+          : hrTotalCount > 0
+          ? 'bg-indigo-50 border-indigo-200 text-indigo-800'
+          : 'bg-emerald-50/70 border-emerald-200/80 text-emerald-800',
+      iconCls:
+        hrExpiredCount > 0
+          ? 'text-rose-600'
+          : hrTotalCount > 0
+          ? 'text-indigo-600'
+          : 'text-emerald-600',
+      onClick: () => {
+        if (canSeeHrLeaves && (hrLeavesData.count || 0) > 0) {
+          navigateToTarget(onSelectModule, 'hr', 'hr_attendance', 'leaves');
+        } else if (canSeeHrInsurance && (hrInsData.count || 0) > 0) {
+          navigateToTarget(onSelectModule, 'hr', 'hr_insurance', 'medical');
+        } else {
+          navigateToTarget(onSelectModule, 'hr', 'employees');
+        }
+      },
     },
   ].filter(Boolean);
 
@@ -535,6 +591,100 @@ export default function LandingWatchersDashboard({
                 <p className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1.5 py-2">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>{isAr ? 'جميع أرصدة الخامات والمنتج التام فوق الحد الأدنى.' : 'All raw materials & FG levels are above minimum.'}</span>
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* HR Alerts Detail */}
+          {canSeeAnyHr && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2 md:col-span-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                  <Users className="h-4 w-4 text-indigo-600" />
+                  <span>{isAr ? 'تنبيهات الموارد البشرية (مستندات / تأمين طبي / إجازات)' : 'HR Alerts (Docs / Medical Insurance / Leaves)'}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigateToTarget(onSelectModule, 'hr', 'employees')}
+                  className="text-[10px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                >
+                  {isAr ? 'فتح الموارد البشرية' : 'Open HR'}
+                </button>
+              </div>
+              {hrTotalCount > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                  {canSeeHrDocs && (
+                    <div className="border border-slate-100 bg-slate-50/60 rounded-xl p-2 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => navigateToTarget(onSelectModule, 'hr', 'employees')}
+                        className="w-full flex items-center justify-between text-[11px] font-bold text-slate-800 hover:text-indigo-700 cursor-pointer"
+                      >
+                        <span>{isAr ? 'مستندات موظفين' : 'Employee Docs'}</span>
+                        <span className={`px-1.5 py-0.5 rounded font-mono text-[10px] ${hrDocsData.criticalCount > 0 ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>
+                          {hrDocsData.count || 0}
+                        </span>
+                      </button>
+                      {(hrDocsData.hits || []).slice(0, 3).map((h) => (
+                        <div key={h.id} className="text-[10px] text-slate-600 flex items-center justify-between gap-1 truncate">
+                          <span className="truncate">{isAr ? `${h.employeeNameAr} — ${h.docLabelAr}` : `${h.employeeNameEn} — ${h.docLabelEn}`}</span>
+                          <span className={h.daysRemaining < 0 ? 'text-rose-600 font-bold shrink-0' : 'text-amber-700 font-semibold shrink-0'}>
+                            {h.daysRemaining < 0 ? `${h.daysRemaining}d` : `+${h.daysRemaining}d`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {canSeeHrInsurance && (
+                    <div className="border border-slate-100 bg-slate-50/60 rounded-xl p-2 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => navigateToTarget(onSelectModule, 'hr', 'hr_insurance', 'medical')}
+                        className="w-full flex items-center justify-between text-[11px] font-bold text-slate-800 hover:text-indigo-700 cursor-pointer"
+                      >
+                        <span>{isAr ? 'تجديد التأمين الطبي' : 'Medical Renewals'}</span>
+                        <span className={`px-1.5 py-0.5 rounded font-mono text-[10px] ${hrInsData.criticalCount > 0 ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>
+                          {hrInsData.count || 0}
+                        </span>
+                      </button>
+                      {(hrInsData.hits || []).slice(0, 3).map((h) => (
+                        <div key={h.id} className="text-[10px] text-slate-600 flex items-center justify-between gap-1 truncate">
+                          <span className="truncate">{isAr ? h.employeeNameAr : h.employeeNameEn}</span>
+                          <span className={h.daysRemaining < 0 ? 'text-rose-600 font-bold shrink-0' : 'text-amber-700 font-semibold shrink-0'}>
+                            {h.expiryDate}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {canSeeHrLeaves && (
+                    <div className="border border-slate-100 bg-slate-50/60 rounded-xl p-2 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => navigateToTarget(onSelectModule, 'hr', 'hr_attendance', 'leaves')}
+                        className="w-full flex items-center justify-between text-[11px] font-bold text-slate-800 hover:text-indigo-700 cursor-pointer"
+                      >
+                        <span>{isAr ? 'إجازات معلقة' : 'Pending Leaves'}</span>
+                        <span className="px-1.5 py-0.5 rounded font-mono text-[10px] bg-indigo-100 text-indigo-800">
+                          {hrLeavesData.count || 0}
+                        </span>
+                      </button>
+                      {(hrLeavesData.hits || []).slice(0, 3).map((h) => (
+                        <div key={h.id} className="text-[10px] text-slate-600 flex items-center justify-between gap-1 truncate">
+                          <span className="truncate">{isAr ? h.employeeNameAr : h.employeeNameEn}</span>
+                          <span className="text-indigo-700 font-semibold shrink-0">
+                            {h.daysCount}{isAr ? 'ي' : 'd'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1.5 py-2">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'لا توجد مستندات منتهية أو تأمينات قريبة التجديد أو إجازات معلقة.' : 'No expiring docs, medical renewals, or pending leaves.'}</span>
                 </p>
               )}
             </div>

@@ -9,6 +9,9 @@ import {
   computeBankShortfallAlerts,
   computeDuesAlerts,
   computeStockApproachingMinAlerts,
+  computeHrDocumentExpiringAlerts,
+  computeHrInsuranceExpiringAlerts,
+  computeHrPendingLeavesAlerts,
 } from "./smartWatchersCore.js";
 
 const SNAPSHOT_DOC = ["system_config", "smart_watchers_snapshot"];
@@ -440,6 +443,59 @@ export async function evaluateSmartWatcher(
       hits.length > 0
         ? `${criticalCount} critical/out — ${hits.slice(0, 3).map((h) => h.nameEn).join(", ")}`
         : "All stock levels healthy";
+  } else if (watcherType === "hr_documents_expiring") {
+    const empsSnap = await db.collection("employees").limit(500).get();
+    const employees = empsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+    hits = computeHrDocumentExpiringAlerts({
+      employees,
+      lookaheadDays: cfg.lookaheadDays,
+      todayStr,
+    });
+    criticalCount = hits.filter((h) => h.status === "expired").length;
+    titleAr = `مستندات موظفين تحتاج تجديد (${hits.length})`;
+    titleEn = `Employee Documents Need Renewal (${hits.length})`;
+    summaryAr =
+      hits.length > 0
+        ? `${criticalCount} منتهي — ${hits.slice(0, 3).map((h) => `${h.employeeNameAr} (${h.docLabelAr})`).join("، ")}`
+        : "جميع مستندات الموظفين سارية";
+    summaryEn =
+      hits.length > 0
+        ? `${criticalCount} expired — ${hits.slice(0, 3).map((h) => `${h.employeeNameEn} (${h.docLabelEn})`).join(", ")}`
+        : "All employee documents are valid";
+  } else if (watcherType === "hr_insurance_expiring") {
+    const empsSnap = await db.collection("employees").limit(500).get();
+    const employees = empsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+    hits = computeHrInsuranceExpiringAlerts({
+      employees,
+      lookaheadDays: cfg.lookaheadDays,
+      todayStr,
+    });
+    criticalCount = hits.filter((h) => h.status === "expired").length;
+    titleAr = `تجديد التأمين الطبي للموظفين (${hits.length})`;
+    titleEn = `Medical Insurance Renewals (${hits.length})`;
+    summaryAr =
+      hits.length > 0
+        ? `${criticalCount} منتهي — ${hits.slice(0, 3).map((h) => h.employeeNameAr).join("، ")}`
+        : "جميع وثائق التأمين الطبي سارية";
+    summaryEn =
+      hits.length > 0
+        ? `${criticalCount} expired — ${hits.slice(0, 3).map((h) => h.employeeNameEn).join(", ")}`
+        : "All medical insurance policies are valid";
+  } else if (watcherType === "hr_pending_leaves") {
+    const leavesSnap = await db.collection("hr_leave_requests").where("status", "==", "pending").limit(200).get();
+    const leaveRequests = leavesSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+    hits = computeHrPendingLeavesAlerts({ leaveRequests });
+    criticalCount = hits.length;
+    titleAr = `طلبات إجازات بانتظار الاعتماد (${hits.length})`;
+    titleEn = `Pending Leave Requests (${hits.length})`;
+    summaryAr =
+      hits.length > 0
+        ? hits.slice(0, 3).map((h) => `${h.employeeNameAr} (${h.daysCount}ي)`).join("، ")
+        : "لا توجد طلبات إجازة معلقة";
+    summaryEn =
+      hits.length > 0
+        ? hits.slice(0, 3).map((h) => `${h.employeeNameEn} (${h.daysCount}d)`).join(", ")
+        : "No pending leave requests";
   }
 
   return {
@@ -465,6 +521,9 @@ const SNAPSHOT_KEY_MAP = {
   client_payment_due_soon: "clientDueSoon",
   client_payment_overdue: "clientOverdue",
   stock_approaching_minimum: "stockApproachingMin",
+  hr_documents_expiring: "hrDocuments",
+  hr_insurance_expiring: "hrInsurance",
+  hr_pending_leaves: "hrPendingLeaves",
 };
 
 /**

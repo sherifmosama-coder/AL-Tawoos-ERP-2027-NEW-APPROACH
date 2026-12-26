@@ -1466,8 +1466,8 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       hr_org: true,
       hr_insurance: true,
       hr_attendance: true,
-      hr_payroll: true,
-      hr_config: true,
+      hr_payroll: false,
+      hr_config: false,
       admin_panel: false
     },
     actions: {

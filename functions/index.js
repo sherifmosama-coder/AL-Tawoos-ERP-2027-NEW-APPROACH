@@ -115,6 +115,21 @@ import {
   hrDeleteEmployee,
 } from "./hr/hrEmployeeEngine.js";
 import {
+  hrSaveConfig,
+  hrUpsertSocialInsuranceRecord,
+  hrDeleteSocialInsuranceRecord,
+  hrUpdateMedicalInsurance,
+} from "./hr/hrConfigAndInsuranceEngine.js";
+import {
+  hrUpsertAttendanceLog,
+  hrDeleteAttendanceLog,
+  hrSubmitLeaveRequest,
+  hrDecideLeaveRequest,
+  hrDeleteLeaveRequest,
+  hrUpsertKpiRecord,
+  hrDeleteKpiRecord,
+} from "./hr/hrAttendanceAndKpisEngine.js";
+import {
   purchasingUpsertOrder,
 } from "./inventory/purchasingEngine.js";
 import {
@@ -285,6 +300,17 @@ export {
   hrUpsertEmployeeAndUser,
   hrUpdateOrgHierarchy,
   hrDeleteEmployee,
+  hrSaveConfig,
+  hrUpsertSocialInsuranceRecord,
+  hrDeleteSocialInsuranceRecord,
+  hrUpdateMedicalInsurance,
+  hrUpsertAttendanceLog,
+  hrDeleteAttendanceLog,
+  hrSubmitLeaveRequest,
+  hrDecideLeaveRequest,
+  hrDeleteLeaveRequest,
+  hrUpsertKpiRecord,
+  hrDeleteKpiRecord,
   purchasingUpsertOrder,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,

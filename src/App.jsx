@@ -100,6 +100,9 @@ import VehiclesMaster from './components/VehiclesMaster';
 import DepartmentsMaster from './components/DepartmentsMaster';
 import EmployeesDirectoryMaster from './components/EmployeesDirectoryMaster';
 import HrOrgAndUsersMaster from './components/hr/HrOrgAndUsersMaster';
+import HrConfigMaster from './components/hr/HrConfigMaster';
+import HrInsuranceMaster from './components/hr/HrInsuranceMaster';
+import HrAttendanceAndLeavesMaster from './components/hr/HrAttendanceAndLeavesMaster';
 import HrModuleStub from './components/hr/HrModuleStub';
 import SystemConfigMaster from './components/SystemConfigMaster';
 import LiquidTanksMaster from './components/LiquidTanksMaster';
@@ -2307,10 +2310,25 @@ export default function App() {
                 permissions={effectivePermissions}
               />
             )}
-            {(activeTab === 'hr_insurance' ||
-              activeTab === 'hr_attendance' ||
-              activeTab === 'hr_payroll' ||
-              activeTab === 'hr_config') && (
+            {activeTab === 'hr_insurance' && (
+              <HrInsuranceMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
+              />
+            )}
+            {activeTab === 'hr_attendance' && (
+              <HrAttendanceAndLeavesMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
+              />
+            )}
+            {activeTab === 'hr_config' && (
+              <HrConfigMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
+              />
+            )}
+            {activeTab === 'hr_payroll' && (
               <HrModuleStub tabId={activeTab} />
             )}
             {activeTab === 'system_config' && (

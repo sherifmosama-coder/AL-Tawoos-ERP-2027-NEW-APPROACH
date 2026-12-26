@@ -112,11 +112,12 @@ export const hrUpsertEmployeeAndUser = onCall(
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
       const prevEmp = empSnap.exists ? empSnap.data() || null : null;
 
-      // RBAC check
+      // RBAC check (tightened: non-system-user quick worker creation requires employees.canCreate or production_workers.canCreate)
       const isQuickWorkerCreate =
         isNew &&
         cleanEmp.isSystemUser !== true &&
-        !cleanUser;
+        !cleanUser &&
+        hasServerModuleAction(permsData, caller, "production_workers", ["canCreate"]);
       const requiredAction = isNew ? "canCreate" : "canEdit";
       const hasEmployeePerm =
         caller.isGeneralAdmin ||
