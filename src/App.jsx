@@ -55,6 +55,9 @@ import AuthLoginGate from './components/AuthLoginGate';
 import LandingPage from './components/LandingPage';
 import TopNavbar from './components/TopNavbar';
 import QrScannerModal from './components/QrScannerModal';
+import GlobalCommandPalette from './components/GlobalCommandPalette';
+import RecentTabsStrip from './components/RecentTabsStrip';
+import MobileBottomNavBar from './components/MobileBottomNavBar';
 import OpeningBalancesHub from './components/openingBalances/OpeningBalancesHub';
 import {
   canAccessOpeningBalancesModule,
@@ -67,6 +70,7 @@ import {
 import TabPageHeaderBanner from './components/TabPageHeaderBanner';
 import {
   getStoredTabConfigs,
+  getStoredModuleAppearance,
   initTabAppearanceLiveSync,
   getIconComponent,
   hexToRgb
@@ -1228,6 +1232,94 @@ export default function App() {
     targetKey: ''
   });
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [recentTabIds, setRecentTabIds] = useState(() => {
+    try {
+      const raw = localStorage.getItem('tawoos_recent_tabs_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.slice(0, 5) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Global ⌘K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const handleGlobalCmdKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalCmdKey);
+    return () => window.removeEventListener('keydown', handleGlobalCmdKey);
+  }, []);
+
+  // Track last 5 visited tabs (excluding landing & admin_panel)
+  useEffect(() => {
+    if (!activeTab || activeTab === 'landing' || activeTab === 'admin_panel') return;
+    setRecentTabIds((prev) => {
+      const next = [
+        { id: activeTab, module: activeModule },
+        ...prev.filter((item) => item?.id !== activeTab)
+      ].slice(0, 5);
+      try {
+        localStorage.setItem('tawoos_recent_tabs_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, [activeTab, activeModule]);
+
+  const moduleAppearanceMap = useMemo(() => getStoredModuleAppearance(), [tabAppearanceMap]);
+  const permittedCommandItems = useMemo(() => {
+    const isAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
+    const items = [];
+    Object.entries(MODULE_NAV_DEFINITIONS || {}).forEach(([modKey, navList]) => {
+      if (!Array.isArray(navList)) return;
+      if (modKey === 'opening_balances' && !isAdmin && !canSeeOpeningBalances) return;
+      const modApp = moduleAppearanceMap?.[modKey];
+      navList.forEach((nav) => {
+        if (
+          !isAdmin &&
+          modKey !== 'opening_balances' &&
+          effectivePermissions?.modules?.[nav.moduleKey] === false
+        ) {
+          return;
+        }
+        const custom = tabAppearanceMap?.[nav.id];
+        items.push({
+          id: nav.id,
+          module: modKey,
+          labelAr: custom?.labelAr || nav.labelAr,
+          labelEn: custom?.labelEn || nav.labelEn,
+          moduleLabelAr: modApp?.labelAr || modKey,
+          moduleLabelEn: modApp?.labelEn || modKey,
+          color: custom?.color || '#014EA8',
+          iconName: custom?.iconName || '',
+        });
+      });
+    });
+    return items;
+  }, [currentUser, effectivePermissions, canSeeOpeningBalances, tabAppearanceMap, moduleAppearanceMap]);
+
+  const enrichedRecentTabs = useMemo(() => {
+    const byId = new Map(permittedCommandItems.map((it) => [it.id, it]));
+    return recentTabIds
+      .map((entry) => {
+        const meta = byId.get(entry?.id);
+        if (!meta) return null;
+        return {
+          id: meta.id,
+          module: meta.module,
+          labelAr: meta.labelAr,
+          labelEn: meta.labelEn,
+          color: meta.color,
+        };
+      })
+      .filter(Boolean);
+  }, [permittedCommandItems, recentTabIds]);
 
   const handleOpenScopedMatrix = (scopeType, targetKey) => {
     setScopedMatrixModal({
@@ -1307,6 +1399,7 @@ export default function App() {
         headerAlerts={headerAlerts}
         canSeeOpeningBalances={canSeeOpeningBalances}
         assignedOpeningDomainIds={assignedOpeningDomainIds}
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
       />
 
       {canUsePersonaSwitcher && currentUser.id !== authenticatedErpUser.id && (
@@ -1889,7 +1982,7 @@ export default function App() {
         )}
 
         {/* Viewport */}
-        <main className="flex-1 p-0 overflow-x-clip min-w-0">
+        <main className="flex-1 p-0 pb-20 md:pb-0 overflow-x-clip min-w-0">
           <div className="bg-[#d0dbda] rounded-none border-0 p-2 sm:p-3 md:p-3.5 min-h-[calc(100vh-4rem)] flex flex-col justify-start relative overflow-hidden">
             {isBooting ? (
               <div className="relative flex-1 min-h-[460px] flex flex-col">
@@ -1901,16 +1994,20 @@ export default function App() {
                       size="xl"
                       text={isAr ? 'جاري تحميل بيئة العمل السحابية...' : 'Connecting to Cloud ERP...'}
                     />
-                    <div className="w-32 h-1 rounded-full bg-brand-100 overflow-hidden" aria-hidden="true">
-                      <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-[#014EA8] via-[#38BDF8] to-[#014EA8] tawoos-boot-slide" />
-                    </div>
                   </div>
                 </div>
               </div>
             ) : (
               <>
                 {activeTab !== 'landing' && activeTab !== 'admin_panel' && (
-                  <TabPageHeaderBanner
+                  <>
+                    <RecentTabsStrip
+                      recentTabs={enrichedRecentTabs}
+                      activeTab={activeTab}
+                      onSelectTab={(mod, tab) => handleSelectModule(mod, tab)}
+                      isAr={isAr}
+                    />
+                    <TabPageHeaderBanner
                     activeTab={activeTab}
                     currentUser={currentUser}
                     onOpenTabCustomizer={(tabId) => {
@@ -1931,6 +2028,7 @@ export default function App() {
                       handleOpenScopedMatrix('tab', item?.moduleKey || tabId);
                     }}
                   />
+                  </>
                 )}
 
                 {/* 1. Landing Hub View */}
@@ -2367,6 +2465,33 @@ export default function App() {
       <CommentContextMenu />
       <CommentThreadPopover />
       <GlobalCommentsDrawer />
+      <GlobalCommandPalette
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        items={permittedCommandItems}
+        onSelectTab={(mod, tab) => handleSelectModule(mod, tab)}
+        onToggleLanguage={toggleLanguage}
+        onOpenQrScanner={() => setIsQrScannerOpen(true)}
+        isAr={isAr}
+      />
+      <MobileBottomNavBar
+        activeTab={activeTab}
+        onGoHome={() => handleSelectModule('landing', 'landing')}
+        onOpenTabs={() => {
+          if (activeTab === 'landing' || activeTab === 'admin_panel') {
+            setIsCommandPaletteOpen(true);
+          } else {
+            setIsSidebarVisible((prev) => !prev);
+          }
+        }}
+        onOpenQrScanner={() => setIsQrScannerOpen(true)}
+        onOpenSearch={() => setIsCommandPaletteOpen(true)}
+        alertsCount={(headerAlerts?.actionsBadgeCount || 0) + (headerAlerts?.notificationsBadgeCount || 0)}
+        onOpenAlerts={() => {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        isAr={isAr}
+      />
       <QrScannerModal
         isOpen={isQrScannerOpen}
         onClose={() => setIsQrScannerOpen(false)}

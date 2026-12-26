@@ -54,6 +54,7 @@ import {
   Globe,
   ExternalLink,
   GitBranch,
+  Search,
 } from 'lucide-react';
 import { applyModuleFavicon, resetDefaultFavicon } from '../utils/dynamicFavicon';
 import { HeaderPresencePill } from './UIUXComponents';
@@ -97,6 +98,7 @@ export default function TopNavbar({
   headerAlerts = null,
   canSeeOpeningBalances = false,
   assignedOpeningDomainIds = [],
+  onOpenCommandPalette = null,
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -645,8 +647,37 @@ export default function TopNavbar({
           </button>
         </div>
 
+        {/* Center: Global Command Palette (⌘K) Search Trigger */}
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="hidden md:flex items-center gap-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 hover:border-brand-400 rounded-xl px-3 py-1.5 w-56 lg:w-72 text-xs text-slate-500 transition cursor-pointer shrink-0"
+            title={isAr ? 'البحث السريع (⌘K / Ctrl+K)' : 'Quick jump (⌘K / Ctrl+K)'}
+          >
+            <Search className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+            <span className="flex-1 text-start truncate font-semibold">
+              {isAr ? 'بحث سريع في الشاشات...' : 'Quick jump to screens...'}
+            </span>
+            <kbd className="font-mono text-[10px] font-bold bg-white border border-slate-200 rounded px-1.5 py-0.5 text-slate-500 shrink-0">
+              ⌘K
+            </kbd>
+          </button>
+        )}
+
         {/* Right Side: Universal Database Refresh, Actions Required, Notifications, & Online Teammates Header Presence Pill */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {onOpenCommandPalette && (
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              className="md:hidden p-2 rounded-xl transition cursor-pointer border flex items-center justify-center min-w-[38px] min-h-[38px] bg-slate-50 hover:bg-slate-100 border-slate-200 text-brand-600"
+              title={isAr ? 'بحث سريع' : 'Quick jump'}
+              aria-label={isAr ? 'بحث سريع' : 'Quick jump'}
+            >
+              <Search className="h-4.5 w-4.5" />
+            </button>
+          )}
           {/* 1. Actions Required Button & Popover */}
           <div className="relative">
             <button
