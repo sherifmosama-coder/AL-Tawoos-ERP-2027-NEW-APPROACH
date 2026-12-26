@@ -385,6 +385,15 @@ export async function testCustomEventViaServer({
 }
 
 /**
+ * Refreshes the single-document Landing Page Smart Watchers snapshot on demand.
+ */
+export async function refreshSmartWatchersViaServer({ force = false } = {}) {
+  const fn = httpsCallable(functions, 'systemRefreshSmartWatchers');
+  const result = await fn({ force: Boolean(force) });
+  return result?.data || null;
+}
+
+/**
  * Dispatches Web Push via the authenticated Cloud Function `systemSendPushNotification`.
  * Zero secret keys ever leave the server.
  */

@@ -72,6 +72,7 @@ import {
   hexToRgb
 } from '../utils/tabAppearanceConfig';
 import ModuleAppearanceModal from './ModuleAppearanceModal';
+import LandingWatchersDashboard from './LandingWatchersDashboard';
 
 export default function LandingPage({
   currentUser = {},
@@ -558,6 +559,13 @@ export default function LandingPage({
           </div>
         </div>
       )}
+
+      {/* Collapsible Smart ERP Watchers Dashboard (1-read snapshot, permission-gated) */}
+      <LandingWatchersDashboard
+        currentUser={currentUser}
+        effectivePermissions={effectivePermissions}
+        onSelectModule={onSelectModule}
+      />
 
       {/* 2. Module Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

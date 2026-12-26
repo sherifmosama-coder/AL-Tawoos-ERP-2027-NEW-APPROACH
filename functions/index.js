@@ -193,6 +193,7 @@ import {
   systemTestCustomEvent,
   scheduledEvaluateDailyCustomEvents,
 } from "./system/customEventsEngine.js";
+import { systemRefreshSmartWatchers } from "./system/smartWatchersEngine.js";
 import { systemExecuteFactoryReset } from "./system/factoryResetEngine.js";
 import {
   systemRestoreSaveConfig,
@@ -340,6 +341,7 @@ export {
   systemEvaluateCustomEventAudit,
   systemTestCustomEvent,
   scheduledEvaluateDailyCustomEvents,
+  systemRefreshSmartWatchers,
   systemExecuteFactoryReset,
   systemRestoreSaveConfig,
   systemRestoreCreatePoint,

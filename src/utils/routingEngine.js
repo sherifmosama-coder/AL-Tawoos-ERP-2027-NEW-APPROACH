@@ -16,6 +16,7 @@ import {
   getPermissionCellMeta,
 } from '../config/appArchitecture.js';
 import { getRecordDepartmentIds } from './personnelDirectory.js';
+import { SMART_WATCHER_DEFINITIONS } from './smartWatchersCore.js';
 
 export const WORKFLOW_MODULE_GROUPS = [
   { id: 'sales', labelAr: 'المبيعات وأوامر البيع', labelEn: 'Sales & Orders' },
@@ -300,6 +301,23 @@ export const WORKFLOW_EVENT_CATALOG = [
     requiredPermission: null,
     defaultIncludeGeneralAdmins: false,
   },
+  // 7. Built-In Smart ERP Business Watchers (cross-document live calculators)
+  ...SMART_WATCHER_DEFINITIONS.map((def) => ({
+    key: def.key,
+    module: def.module,
+    kind: def.kind,
+    labelAr: def.labelAr,
+    labelEn: def.labelEn,
+    requiredPermission: def.requiredPermission,
+    defaultIncludeGeneralAdmins: def.defaultIncludeGeneralAdmins,
+    isSmartWatcher: true,
+    watcherType: def.watcherType,
+    targetModule: def.targetModule,
+    targetTab: def.targetTab,
+    subTab: def.subTab || '',
+    instantOnBankTx: Boolean(def.instantOnBankTx),
+    defaultParams: { ...def.defaultParams },
+  })),
   {
     key: 'comment_task',
     module: 'collaboration',

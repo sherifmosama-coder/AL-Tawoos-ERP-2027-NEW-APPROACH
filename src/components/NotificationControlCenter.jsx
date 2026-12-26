@@ -42,6 +42,7 @@ import {
   Edit3,
   Play,
   Zap,
+  Radar,
 } from 'lucide-react';
 import {
   WORKFLOW_MODULE_GROUPS,
@@ -653,6 +654,30 @@ export default function NotificationControlCenter({ currentUser }) {
     setRoutingModuleFilter(normalizedEvent.module || routingModuleFilter);
     showAlert({
       message: isAr ? `تم حفظ الحدث المخصص: ${normalizedEvent.labelAr}` : `Custom event saved: ${normalizedEvent.labelEn}`,
+      variant: 'success',
+    });
+  };
+
+  const handleSaveSmartWatcherParams = async (eventKey, watcherParams) => {
+    const nextOverrides = {
+      ...eventRoutingOverrides,
+      [eventKey]: {
+        ...(eventRoutingOverrides[eventKey] || {}),
+        watcherParams,
+      },
+    };
+    setEventRoutingOverrides(nextOverrides);
+    await setDoc(
+      doc(db, 'system_config', 'notifications_config'),
+      {
+        eventRoutingOverrides: nextOverrides,
+        updatedAt: serverTimestamp(),
+        updatedBy: currentUser?.nameAr || currentUser?.name || currentUser?.id || 'admin',
+      },
+      { mergeFields: ['eventRoutingOverrides', 'updatedAt', 'updatedBy'] }
+    );
+    showAlert({
+      message: isAr ? 'تم حفظ إعدادات المراقب الذكي' : 'Smart Watcher settings saved',
       variant: 'success',
     });
   };
@@ -1440,6 +1465,12 @@ export default function NotificationControlCenter({ currentUser }) {
                               ? (isAr ? 'مهمة' : 'Action')
                               : (isAr ? 'إشعار' : 'Notification')}
                           </span>
+                          {ev.isSmartWatcher && !ev.isCustom && (
+                            <span className="px-2 py-0.5 rounded-lg text-[10px] font-black border bg-indigo-100 text-indigo-800 border-indigo-200 inline-flex items-center gap-1">
+                              <Radar className="h-3 w-3" />
+                              <span>{isAr ? 'مراقب ذكي' : 'Smart Watcher'}</span>
+                            </span>
+                          )}
                           {ev.isCustom && (
                             <span className="px-2 py-0.5 rounded-lg text-[10px] font-black border bg-violet-100 text-violet-800 border-violet-200">
                               {isAr ? 'مخصص' : 'Custom'}
@@ -1448,7 +1479,26 @@ export default function NotificationControlCenter({ currentUser }) {
                           <span className="text-xs font-black text-slate-900">
                             {isAr ? ev.labelAr : ev.labelEn}
                           </span>
-                          {ev.isCustom ? (
+                          {ev.isSmartWatcher ? (
+                            (() => {
+                              const wp = rule.watcherParams || ev.watcherParams || ev.defaultParams || {};
+                              const hStr = `${String(wp.scheduleHour ?? 9).padStart(2, '0')}:00`;
+                              const label =
+                                ev.watcherType === 'bank_insufficient_funds'
+                                  ? `${wp.lookaheadDays ?? 7}d waterfall + Instant • ${hStr}`
+                                  : ev.watcherType === 'stock_approaching_minimum'
+                                  ? `${wp.scope || 'all'} • +${wp.approachBufferPct ?? 15}% • ${hStr}`
+                                  : ev.watcherType?.includes('overdue')
+                                  ? `>=${wp.overdueDays ?? 1}d overdue • ${hStr}`
+                                  : `${wp.lookaheadDays ?? 5}d ahead • ${hStr}`;
+                              return (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-[10px] font-mono text-indigo-700">
+                                  {ev.instantOnBankTx ? <Zap className="h-3 w-3 text-emerald-500" /> : <Clock className="h-3 w-3 text-indigo-500" />}
+                                  <span>{label}</span>
+                                </span>
+                              );
+                            })()
+                          ) : ev.isCustom ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-mono text-slate-600">
                               {ev.triggerType === 'scheduled_condition' ? (
                                 <>
@@ -1472,16 +1522,19 @@ export default function NotificationControlCenter({ currentUser }) {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          {ev.isCustom && isGeneralAdmin && (
+                          {(ev.isCustom || ev.isSmartWatcher) && isGeneralAdmin && (
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setEditingCustomEvent(ev);
+                                  setEditingCustomEvent({
+                                    ...ev,
+                                    isBuiltInSmartWatcher: Boolean(ev.isSmartWatcher && !ev.isCustom),
+                                  });
                                   setBuilderAutoDryRun(true);
                                   setIsEventBuilderOpen(true);
                                 }}
-                                title={isAr ? 'معاينة واختبار الحدث' : 'Dry run / Test event'}
+                                title={isAr ? 'معاينة واختبار' : 'Dry run / Test'}
                                 className="p-1 rounded-lg bg-white hover:bg-emerald-50 text-emerald-700 border border-slate-200 cursor-pointer"
                               >
                                 <Play className="w-3 h-3" />
@@ -1489,23 +1542,29 @@ export default function NotificationControlCenter({ currentUser }) {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setEditingCustomEvent(ev);
+                                  setEditingCustomEvent({
+                                    ...ev,
+                                    isBuiltInSmartWatcher: Boolean(ev.isSmartWatcher && !ev.isCustom),
+                                  });
                                   setBuilderAutoDryRun(false);
                                   setIsEventBuilderOpen(true);
                                 }}
-                                title={isAr ? 'تعديل الحدث' : 'Edit event'}
-                                className="p-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-slate-200 cursor-pointer"
+                                title={isAr ? 'تعديل الإعدادات' : 'Configure parameters'}
+                                className="px-2 py-0.5 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-slate-200 cursor-pointer inline-flex items-center gap-1 text-[10px] font-bold"
                               >
                                 <Edit3 className="w-3 h-3" />
+                                {!ev.isCustom && <span>{isAr ? 'إعداد' : 'Configure'}</span>}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteCustomEvent(ev)}
-                                title={isAr ? 'حذف الحدث' : 'Delete event'}
-                                className="p-1 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
+                              {ev.isCustom && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCustomEvent(ev)}
+                                  title={isAr ? 'حذف الحدث' : 'Delete event'}
+                                  className="p-1 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
                             </div>
                           )}
                           <span
@@ -2101,6 +2160,7 @@ export default function NotificationControlCenter({ currentUser }) {
           setBuilderAutoDryRun(false);
         }}
         onSave={handleSaveCustomEvent}
+        onSaveSmartWatcherParams={handleSaveSmartWatcherParams}
         initialEvent={editingCustomEvent}
         routingOverride={editingCustomEvent?.key ? eventRoutingOverrides[editingCustomEvent.key] || {} : {}}
         isAr={isAr}

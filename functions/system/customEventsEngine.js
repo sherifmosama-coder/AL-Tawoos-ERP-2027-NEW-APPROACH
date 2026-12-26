@@ -10,6 +10,14 @@ import {
   renderEventTemplate,
   normalizeCustomEvent,
 } from "./customEventsCore.js";
+import {
+  SMART_WATCHER_DEFINITIONS,
+  getSmartWatcherDef,
+} from "./smartWatchersCore.js";
+import {
+  evaluateSmartWatcher,
+  refreshSmartWatchersSnapshot,
+} from "./smartWatchersEngine.js";
 
 function getCairoNowParts() {
   const now = new Date();
@@ -276,10 +284,6 @@ export async function evaluateAuditLogsForCustomEvents(db, { auditLogId = null }
     .filter((ev) => ev && ev.triggerType === "record_activity" && ev.enabled !== false)
     .filter((ev) => overrides[ev.key]?.enabled !== false);
 
-  if (activeRules.length === 0) {
-    return { evaluated: 0, fired: 0, activeRules: 0 };
-  }
-
   let logDocs = [];
   if (auditLogId) {
     const single = await db.collection("audit_logs").doc(String(auditLogId)).get();
@@ -296,6 +300,26 @@ export async function evaluateAuditLogsForCustomEvents(db, { auditLogId = null }
       .limit(30)
       .get();
     logDocs = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+  }
+
+  // Instant 1-2s Bank Shortfall re-check when a bank transaction/cheque is posted or edited
+  const touchedBanks = logDocs.some((entry) => entry.collection === "bank_transactions");
+  if (touchedBanks && overrides.bank_insufficient_funds?.enabled !== false) {
+    try {
+      await refreshSmartWatchersSnapshot(db, {
+        onlyTypes: ["bank_insufficient_funds"],
+        triggerAlerts: true,
+      });
+    } catch (err) {
+      console.error("[SmartWatchers] Instant bank shortfall check failed:", err?.message || err);
+    }
+  }
+
+  if (activeRules.length === 0) {
+    if (!auditLogId && touchedBanks) {
+      await cfgRef.set({ lastCustomEventAuditAt: FieldValue.serverTimestamp() }, { merge: true });
+    }
+    return { evaluated: logDocs.length, fired: 0, activeRules: 0, bankRechecked: touchedBanks };
   }
 
   let fired = 0;
@@ -507,9 +531,90 @@ export const systemTestCustomEvent = onCall(
     if (!rawDef || typeof rawDef !== "object") {
       throw new HttpsError("invalid-argument", "eventDef is required.");
     }
-    const rule = normalizeCustomEvent(rawDef);
     const routingOverride = request.data?.routingOverride || {};
     const mode = request.data?.mode === "live_test" ? "live_test" : "dry_run";
+
+    // Smart ERP Business Watcher (cross-document live calculator)
+    if (rawDef.triggerType === "smart_watcher" || rawDef.isSmartWatcher || rawDef.watcherType) {
+      const wType = String(rawDef.watcherType || rawDef.key || "");
+      const def = getSmartWatcherDef(wType);
+      if (!def) {
+        throw new HttpsError("invalid-argument", `Unknown smart watcher type: ${wType}`);
+      }
+      const res = await evaluateSmartWatcher(db, {
+        watcherType: wType,
+        params: rawDef.watcherParams || routingOverride.watcherParams || rawDef.defaultParams || {},
+      });
+      const fakeRule = {
+        ...def,
+        key: rawDef.key || def.key,
+        triggerType: "smart_watcher",
+        defaultIncludeGeneralAdmins:
+          rawDef.defaultIncludeGeneralAdmins !== undefined
+            ? rawDef.defaultIncludeGeneralAdmins
+            : def.defaultIncludeGeneralAdmins,
+      };
+      const audience = await resolveCustomEventAudience(db, fakeRule, routingOverride, "");
+
+      if (mode === "dry_run") {
+        return {
+          mode: "dry_run",
+          triggerType: "smart_watcher",
+          watcherType: wType,
+          scannedCount: res.count,
+          matchCount: res.count,
+          matched: res.count > 0,
+          totalAmount: res.totalAmount,
+          maxShortfall: res.maxShortfall,
+          criticalCount: res.criticalCount,
+          hits: res.hits,
+          sampleMatches: res.hits.slice(0, 5).map((h) => ({
+            docId: h.id,
+            docNumber: h.txNumber || h.docNumber || h.itemCode || h.id,
+            conditionResults: [],
+          })),
+          renderedTitleAr: res.titleAr,
+          renderedTitleEn: res.titleEn,
+          renderedMessageAr: res.summaryAr,
+          renderedMessageEn: res.summaryEn,
+          audienceCount: audience.targetUserIds.length,
+          audienceNames: audience.resolvedUsers.slice(0, 12).map((u) => u.nameAr || u.name || u.id),
+        };
+      }
+
+      const liveRes = await dispatchCustomEventHit(db, {
+        rule: fakeRule,
+        routingOverride,
+        docId: res.hits[0]?.id || `TEST-${Date.now().toString().slice(-4)}`,
+        docNumber: `${res.count} hit(s)`,
+        actorId: "system",
+        actorName: caller?.effectiveUserName || "Admin Test",
+        titleAr: `[TEST] ${res.titleAr}`,
+        titleEn: `[TEST] ${res.titleEn}`,
+        messageAr: res.summaryAr,
+        messageEn: res.summaryEn,
+        dedupeId: `smart_test_${fakeRule.key}_${Date.now()}`,
+        forceSend: true,
+        metadata: { isTest: true, watcherType: wType, count: res.count },
+      });
+
+      return {
+        mode: "live_test",
+        triggerType: "smart_watcher",
+        watcherType: wType,
+        matchCount: res.count,
+        matched: res.count > 0,
+        hits: res.hits,
+        renderedTitleAr: res.titleAr,
+        renderedTitleEn: res.titleEn,
+        renderedMessageAr: res.summaryAr,
+        renderedMessageEn: res.summaryEn,
+        audienceCount: audience.targetUserIds.length,
+        liveDispatch: liveRes,
+      };
+    }
+
+    const rule = normalizeCustomEvent(rawDef);
 
     if (rule.triggerType === "scheduled_condition") {
       if (mode === "dry_run") {
@@ -664,6 +769,29 @@ export const scheduledEvaluateDailyCustomEvents = onSchedule(
         });
       } catch (err) {
         console.error(`[CustomEvents] Scheduled rule ${rule.key} failed:`, err?.message || err);
+      }
+    }
+
+    // Run built-in Smart ERP Watchers matching current Cairo hour & weekday (and refresh snapshot)
+    const dueSmartTypes = SMART_WATCHER_DEFINITIONS.filter((def) => {
+      const ov = overrides[def.key] || {};
+      if (ov.enabled === false) return false;
+      const wp = ov.watcherParams || def.defaultParams || {};
+      const schedHour = Number.isFinite(Number(wp.scheduleHour)) ? Number(wp.scheduleHour) : def.defaultParams.scheduleHour;
+      const schedDays = Array.isArray(wp.scheduleDays) && wp.scheduleDays.length > 0
+        ? wp.scheduleDays.map(Number)
+        : def.defaultParams.scheduleDays;
+      return schedHour === hour && schedDays.includes(weekday);
+    }).map((d) => d.watcherType);
+
+    if (dueSmartTypes.length > 0) {
+      try {
+        await refreshSmartWatchersSnapshot(db, {
+          onlyTypes: dueSmartTypes,
+          triggerAlerts: true,
+        });
+      } catch (err) {
+        console.error("[SmartWatchers] Scheduled refresh failed:", err?.message || err);
       }
     }
   }

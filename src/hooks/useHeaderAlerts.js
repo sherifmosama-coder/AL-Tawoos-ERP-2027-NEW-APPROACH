@@ -65,17 +65,18 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
             ? d.eventRoutingOverrides
             : {};
           const colls = Array.from(
-            new Set(
-              rawCustom
+            new Set([
+              ...rawCustom
                 .filter((ev) => ev && ev.triggerType === 'record_activity' && ev.enabled !== false)
                 .filter((ev) => overrides[ev.key]?.enabled !== false)
                 .map((ev) => String(ev.collection || '').trim())
-                .filter(Boolean)
-            )
+                .filter(Boolean),
+              ...(overrides.bank_insufficient_funds?.enabled !== false ? ['bank_transactions'] : []),
+            ])
           ).sort();
           setActiveCustomCollectionsKey(colls.join(','));
         } else {
-          setActiveCustomCollectionsKey('');
+          setActiveCustomCollectionsKey('bank_transactions');
         }
       },
       () => {}
