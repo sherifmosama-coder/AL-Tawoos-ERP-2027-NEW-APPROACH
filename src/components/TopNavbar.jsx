@@ -34,6 +34,7 @@ import {
   Bell,
   CheckCheck,
   Clock,
+  History,
   Sparkles,
   Check,
   X,
@@ -99,12 +100,14 @@ export default function TopNavbar({
   canSeeOpeningBalances = false,
   assignedOpeningDomainIds = [],
   onOpenCommandPalette = null,
+  recentTabs = [],
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
 
   const [openDropdown, setOpenDropdown] = useState(null);
+  const [recentMenuOpen, setRecentMenuOpen] = useState(false);
   const [expandedModuleId, setExpandedModuleId] = useState(null);
   const [tabConfigs, setTabConfigs] = useState(() => getStoredTabConfigs());
   const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
@@ -114,6 +117,7 @@ export default function TopNavbar({
   const [isLinkingDevice, setIsLinkingDevice] = useState(false);
   const [deviceLinkFeedback, setDeviceLinkFeedback] = useState(null);
   const headerRef = useRef(null);
+  const recentMenuRef = useRef(null);
 
   // Collaborative Comments & Task Drawer Context
   let commentCtx = null;
@@ -138,6 +142,9 @@ export default function TopNavbar({
       if (!(e?.target instanceof Node)) return;
       if (headerRef.current && !headerRef.current.contains(e.target)) {
         setOpenDropdown(null);
+      }
+      if (recentMenuRef.current && !recentMenuRef.current.contains(e.target)) {
+        setRecentMenuOpen(false);
       }
     };
     const handleKeyDown = (e) => {
@@ -179,6 +186,7 @@ export default function TopNavbar({
 
   const closeAllMenus = () => {
     setOpenDropdown(null);
+    setRecentMenuOpen(false);
     setExpandedModuleId(null);
   };
 
@@ -1156,12 +1164,13 @@ export default function TopNavbar({
         </div>
       </div>
 
-      {/* Row 2: Main Module Navigation Bar (compact chip per module) */}
+      {/* Row 2: Main Module Navigation Bar (compact chip per module + far-end Recent Tabs popover) */}
       <nav
         aria-label={isAr ? 'وحدات النظام' : 'ERP Modules'}
         className="border-t border-slate-100 bg-slate-50/80"
       >
-        <ul className="px-2.5 sm:px-3 md:px-5 py-1.5 flex items-center gap-1.5 overflow-x-auto md:flex-wrap snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="px-2.5 sm:px-3 md:px-5 py-1.5 flex items-center justify-between gap-2">
+          <ul className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto md:flex-wrap snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {ERP_NAV_STRUCTURE.map((mod) => {
             const ModIcon = mod.icon || FileText;
             const isUpcoming = mod.status === 'upcoming';
@@ -1300,6 +1309,111 @@ export default function TopNavbar({
             );
           })}
         </ul>
+
+          {/* Far-end distinctive icon-only Recent Tabs button & popover */}
+          <div ref={recentMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setOpenDropdown(null);
+                setRecentMenuOpen((prev) => !prev);
+              }}
+              title={isAr ? 'التبويبات الأخيرة' : 'Recent tabs'}
+              aria-label={isAr ? 'التبويبات الأخيرة' : 'Recent tabs'}
+              aria-expanded={recentMenuOpen}
+              aria-haspopup="menu"
+              className={`relative inline-flex items-center justify-center h-8 w-8 rounded-xl border transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${
+                recentMenuOpen
+                  ? 'bg-[#014EA8] border-[#014EA8] text-white shadow-sm'
+                  : 'bg-white hover:bg-brand-50 border-slate-200/90 hover:border-brand-300 text-slate-600 hover:text-brand-700 shadow-2xs'
+              }`}
+            >
+              <History className="h-4 w-4 shrink-0" />
+              {Array.isArray(recentTabs) && recentTabs.length > 0 && !recentMenuOpen && (
+                <span className="absolute -top-1 -end-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-[#014EA8] text-white text-[9px] font-black leading-[15px] text-center ring-2 ring-white tabular-nums">
+                  {recentTabs.length > 9 ? '9+' : recentTabs.length}
+                </span>
+              )}
+            </button>
+
+            {recentMenuOpen && (
+              <div
+                role="menu"
+                aria-label={isAr ? 'التبويبات الأخيرة' : 'Recent tabs'}
+                className="absolute end-0 top-full mt-1.5 w-64 max-w-[85vw] rounded-2xl bg-white border border-slate-200/90 shadow-xl ring-1 ring-slate-900/5 py-1.5 z-50"
+              >
+                <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-700">
+                    <History className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                    <span>{isAr ? 'التبويبات الأخيرة' : 'Recent Tabs'}</span>
+                  </span>
+                  {Array.isArray(recentTabs) && recentTabs.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold tabular-nums">
+                      {recentTabs.length}
+                    </span>
+                  )}
+                </div>
+
+                {!Array.isArray(recentTabs) || recentTabs.length === 0 ? (
+                  <div className="px-3 py-4 text-center text-xs font-semibold text-slate-400">
+                    {isAr ? 'لا توجد تبويبات حديثة' : 'No recent tabs yet'}
+                  </div>
+                ) : (
+                  <div className="max-h-72 overflow-y-auto py-1 px-1.5 space-y-0.5">
+                    {recentTabs.map((item) => {
+                      const isActive = item.id === activeTab;
+                      const label = isAr
+                        ? item.labelAr || item.labelEn || item.id
+                        : item.labelEn || item.labelAr || item.id;
+                      const modObj = ERP_NAV_STRUCTURE.find((m) => m.id === item.module);
+                      const modLabel = modObj
+                        ? isAr
+                          ? modObj.labelAr
+                          : modObj.labelEn
+                        : isAr
+                        ? item.moduleLabelAr || item.module
+                        : item.moduleLabelEn || item.module;
+                      const dotColor = item.color || modObj?.color || '#014EA8';
+
+                      return (
+                        <button
+                          key={`${item.module}-${item.id}`}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            onSelectModule?.(item.module, item.id);
+                            setRecentMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-start transition cursor-pointer ${
+                            isActive
+                              ? 'bg-brand-50 text-brand-900 ring-1 ring-brand-200/80'
+                              : 'hover:bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: dotColor }}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className={`text-xs truncate ${isActive ? 'font-black' : 'font-bold'}`}>
+                              {label}
+                            </div>
+                            <div className="text-[10px] font-medium text-slate-400 truncate">
+                              {modLabel}
+                            </div>
+                          </div>
+                          {isActive && (
+                            <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-brand-600" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
       </nav>
 
       {/* Row 3: Expandable Tabs Strip for the clicked module chip */}

@@ -58,7 +58,6 @@ import LandingPage from './components/LandingPage';
 import TopNavbar from './components/TopNavbar';
 import QrScannerModal from './components/QrScannerModal';
 import GlobalCommandPalette from './components/GlobalCommandPalette';
-import RecentTabsStrip from './components/RecentTabsStrip';
 import MobileBottomNavBar from './components/MobileBottomNavBar';
 import { initMobileTableCardsObserver } from './utils/mobileTableEnhancer';
 import OpeningBalancesHub from './components/openingBalances/OpeningBalancesHub';
@@ -1345,11 +1344,25 @@ export default function App() {
           module: meta.module,
           labelAr: meta.labelAr,
           labelEn: meta.labelEn,
+          moduleLabelAr: meta.moduleLabelAr,
+          moduleLabelEn: meta.moduleLabelEn,
           color: meta.color,
         };
       })
       .filter(Boolean);
   }, [permittedCommandItems, recentTabIds]);
+
+  const workspaceBgColor = useMemo(() => {
+    const resolvedHex =
+      activeTab === 'landing' || activeTab === 'admin_panel'
+        ? '#64748b'
+        : tabAppearanceMap?.[activeTab]?.color ||
+          moduleAppearanceMap?.[activeModule]?.color ||
+          '#014EA8';
+    const { r, g, b } = hexToRgb(resolvedHex || '#014EA8');
+    const mix = (base, accent) => Math.round(base * 0.87 + accent * 0.13);
+    return `rgb(${mix(227, r)}, ${mix(231, g)}, ${mix(234, b)})`;
+  }, [activeTab, activeModule, tabAppearanceMap, moduleAppearanceMap]);
 
   const handleOpenScopedMatrix = (scopeType, targetKey) => {
     setScopedMatrixModal({
@@ -1430,6 +1443,7 @@ export default function App() {
         canSeeOpeningBalances={canSeeOpeningBalances}
         assignedOpeningDomainIds={assignedOpeningDomainIds}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        recentTabs={enrichedRecentTabs}
       />
 
       {canUsePersonaSwitcher && currentUser.id !== authenticatedErpUser.id && (
@@ -2098,7 +2112,10 @@ export default function App() {
 
         {/* Viewport */}
         <main ref={mainContentRef} className="flex-1 p-0 pb-20 md:pb-0 overflow-x-clip min-w-0">
-          <div className="bg-[#d0dbda] rounded-none border-0 p-2 sm:p-3 md:p-3.5 min-h-[calc(100vh-4rem)] flex flex-col justify-start relative overflow-hidden">
+          <div
+            className="rounded-none border-0 p-2 sm:p-3 md:p-3.5 min-h-[calc(100vh-4rem)] flex flex-col justify-start relative overflow-hidden transition-colors duration-300"
+            style={{ backgroundColor: workspaceBgColor }}
+          >
             {isBooting ? (
               <div className="relative flex-1 min-h-[460px] flex flex-col">
                 <ErpWorkspaceContentSkeleton />
@@ -2116,12 +2133,6 @@ export default function App() {
               <>
                 {activeTab !== 'landing' && activeTab !== 'admin_panel' && (
                   <>
-                    <RecentTabsStrip
-                      recentTabs={enrichedRecentTabs}
-                      activeTab={activeTab}
-                      onSelectTab={(mod, tab) => handleSelectModule(mod, tab)}
-                      isAr={isAr}
-                    />
                     <TabPageHeaderBanner
                     activeTab={activeTab}
                     currentUser={currentUser}
