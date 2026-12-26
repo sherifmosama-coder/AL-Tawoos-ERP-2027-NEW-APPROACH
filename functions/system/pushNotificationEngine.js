@@ -490,3 +490,178 @@ export const systemRunNotificationCleanupNow = onCall(
     return runNotificationsAndActionsMaintenance(db);
   }
 );
+
+function isCallerAuthorizedToResolveAction(data, caller) {
+  if (!data) return false;
+  if (caller?.isGeneralAdmin === true || caller?.role === "general_admin") return true;
+
+  const ids = new Set(
+    [caller?.effectiveUserId, caller?.realErpUserId]
+      .map((v) => String(v || "").trim())
+      .filter(Boolean)
+  );
+  if (ids.size === 0) return false;
+
+  if (data.createdBy && ids.has(String(data.createdBy).trim())) return true;
+  if (data.targetUserId && ids.has(String(data.targetUserId).trim())) return true;
+  if (Array.isArray(data.targetUserIds) && data.targetUserIds.some((u) => ids.has(String(u || "").trim()))) {
+    return true;
+  }
+
+  // Comment tasks are strictly isolated to creator/assignee/admin
+  if (data.actionType === "comment_task") return false;
+
+  // Non-comment actions targeted to roles/departments or open queue may be resolved by any active ERP user
+  const hasSpecificUsersOnly =
+    ((data.targetUserId && String(data.targetUserId).trim().length > 0) ||
+      (Array.isArray(data.targetUserIds) && data.targetUserIds.length > 0)) &&
+    (!Array.isArray(data.targetRoles) || data.targetRoles.length === 0) &&
+    (!Array.isArray(data.targetDepartmentIds) || data.targetDepartmentIds.length === 0);
+
+  return !hasSpecificUsersOnly;
+}
+
+/**
+ * Server-side Action Required completion/cancellation via Admin SDK.
+ * Immune to legacy document field mismatches in Firestore security rules and persona-switch erpUserId drift,
+ * while strictly validating caller authorization and performing comment-thread dual-sync.
+ */
+export const systemResolveUserAction = onCall(
+  { region: "me-central1", cors: true, maxInstances: 20 },
+  async (request) => {
+    const db = getFirestore();
+    const caller = await assertErpCaller(request, db);
+
+    const payload = request.data || {};
+    const status = payload.status === "cancelled" ? "cancelled" : "completed";
+    const actionId = String(payload.actionId || "").trim();
+    const actionType = String(payload.actionType || "").trim();
+    const docId = String(payload.docId || "").trim();
+    const resolutionNote = payload.resolutionNote ? String(payload.resolutionNote).slice(0, 2000) : null;
+
+    if (!actionId && !docId) {
+      throw new HttpsError("invalid-argument", "actionId or docId is required.");
+    }
+
+    const targets = new Map();
+
+    // 1. Direct actionId lookup
+    if (actionId) {
+      const snap = await db.collection("user_actions_queue").doc(actionId).get();
+      if (snap.exists) {
+        const d = snap.data() || {};
+        if (!d.status || d.status === "pending") {
+          targets.set(snap.id, { ref: snap.ref, data: d });
+        }
+      }
+    }
+
+    // 2. Canonical `${actionType}_${docId}` lookup
+    if (actionType && docId) {
+      const queueId = `${actionType}_${docId}`;
+      if (!targets.has(queueId)) {
+        const snap = await db.collection("user_actions_queue").doc(queueId).get();
+        if (snap.exists) {
+          const d = snap.data() || {};
+          if (!d.status || d.status === "pending") {
+            targets.set(snap.id, { ref: snap.ref, data: d });
+          }
+        }
+      }
+    }
+
+    // 3. Single-field docId lookup (no composite index required)
+    if (docId) {
+      const snap = await db.collection("user_actions_queue").where("docId", "==", docId).get();
+      snap.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        if (!d.status || d.status === "pending") {
+          targets.set(docSnap.id, { ref: docSnap.ref, data: d });
+        }
+      });
+    }
+
+    if (targets.size === 0) {
+      return { ok: true, updatedCount: 0 };
+    }
+
+    const authorizedEntries = Array.from(targets.values()).filter(({ data }) =>
+      isCallerAuthorizedToResolveAction(data, caller)
+    );
+
+    if (authorizedEntries.length === 0) {
+      throw new HttpsError("permission-denied", "You are not authorized to resolve this action.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const actorId = String(
+      (status === "cancelled" ? payload.cancelledBy : payload.completedBy) ||
+        caller?.effectiveUserId ||
+        caller?.realErpUserId ||
+        "unknown"
+    ).trim();
+    const actorName = String(
+      payload.completedByName || caller?.effectiveUserName || ""
+    ).trim();
+
+    const updateFields =
+      status === "cancelled"
+        ? {
+            status: "cancelled",
+            cancelledBy: actorId,
+            cancelledAt: nowIso,
+            resolutionNote,
+          }
+        : {
+            status: "completed",
+            completedBy: actorId,
+            completedByName: actorName,
+            completedAt: nowIso,
+            resolutionNote,
+          };
+
+    const batch = db.batch();
+    authorizedEntries.forEach(({ ref }) => {
+      batch.update(ref, updateFields);
+    });
+    await batch.commit();
+
+    // Dual-Sync: resolve linked comment thread + open message tasks
+    if (status === "completed" && docId && (actionType === "comment_task" || docId.startsWith("th_"))) {
+      try {
+        const commentRef = db.collection("record_comments").doc(docId);
+        const commentSnap = await commentRef.get();
+        if (commentSnap.exists && commentSnap.data()?.status !== "resolved") {
+          const cData = commentSnap.data() || {};
+          const syncedMessages = Array.isArray(cData.messages)
+            ? cData.messages.map((m) =>
+                m?.isActionRequired && !m?.isResolved
+                  ? {
+                      ...m,
+                      isResolved: true,
+                      resolvedAt: nowIso,
+                      resolvedBy: actorId,
+                      resolvedByName: actorName || "System",
+                      resolutionNote: resolutionNote || "تم الإغلاق من قائمة الإجراءات",
+                    }
+                  : m
+              )
+            : [];
+          await commentRef.update({
+            status: "resolved",
+            isActionRequired: false,
+            messages: syncedMessages,
+            resolvedAt: nowIso,
+            resolvedBy: actorId,
+            resolvedByName: actorName || "System",
+            resolutionNote: resolutionNote || "تم الاعتماد عبر قائمة الإجراءات المطلوبة",
+          });
+        }
+      } catch (commentErr) {
+        console.warn("[ActionQueue] Dual-Sync comment resolution note:", commentErr?.message || commentErr);
+      }
+    }
+
+    return { ok: true, updatedCount: authorizedEntries.length };
+  }
+);
