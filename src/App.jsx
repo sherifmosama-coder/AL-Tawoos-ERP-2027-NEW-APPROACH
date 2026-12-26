@@ -1233,6 +1233,25 @@ export default function App() {
   });
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [uiDensity, setUiDensity] = useState(() => {
+    try {
+      const saved = localStorage.getItem('tawoos_ui_density');
+      return saved === 'compact' ? 'compact' : 'comfortable';
+    } catch {
+      return 'comfortable';
+    }
+  });
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-ui-density', uiDensity);
+    }
+    try {
+      localStorage.setItem('tawoos_ui_density', uiDensity);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [uiDensity]);
   const [recentTabIds, setRecentTabIds] = useState(() => {
     try {
       const raw = localStorage.getItem('tawoos_recent_tabs_v1');
@@ -1400,6 +1419,8 @@ export default function App() {
         canSeeOpeningBalances={canSeeOpeningBalances}
         assignedOpeningDomainIds={assignedOpeningDomainIds}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        uiDensity={uiDensity}
+        onToggleDensity={() => setUiDensity((prev) => (prev === 'compact' ? 'comfortable' : 'compact'))}
       />
 
       {canUsePersonaSwitcher && currentUser.id !== authenticatedErpUser.id && (

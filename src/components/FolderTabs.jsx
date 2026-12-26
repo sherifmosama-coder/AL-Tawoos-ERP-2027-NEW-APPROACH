@@ -1,10 +1,40 @@
 import React from 'react';
 
+function FolderTabScoop({ side, size, borderColor }) {
+  const dim = size === 'sm' ? 10 : 12;
+  const vb = `0 0 ${dim} ${dim + 1}`;
+  const fillPath = `M 0 0 Q 0 ${dim} ${dim} ${dim} L ${dim} ${dim + 1} L 0 ${dim + 1} Z`;
+  const strokePath = `M 0.5 0 Q 0.5 ${dim - 0.5} ${dim} ${dim - 0.5}`;
+
+  const posCls =
+    side === 'start'
+      ? size === 'sm'
+        ? '-start-[10px] -scale-x-100 rtl:scale-x-100'
+        : '-start-[12px] -scale-x-100 rtl:scale-x-100'
+      : size === 'sm'
+      ? '-end-[10px] rtl:-scale-x-100'
+      : '-end-[12px] rtl:-scale-x-100';
+
+  return (
+    <svg
+      aria-hidden="true"
+      width={dim}
+      height={dim + 1}
+      viewBox={vb}
+      className={`pointer-events-none select-none absolute bottom-0 z-20 ${posCls}`}
+    >
+      <path d={fillPath} fill="#ffffff" />
+      <path d={strokePath} fill="none" stroke={borderColor} strokeWidth="1" />
+    </svg>
+  );
+}
+
 /**
  * Standard Al Tawoos ERP Folder-Style Tab Strip.
- * Active tab merges seamlessly into the white content panel below (`z-20`, `-mb-px`, bottom seam mask),
- * while inactive tabs sit behind on a subtly recessed back layer (`z-0`, `translate-y-[1px]`).
- *
+ * - First tab sits flush with the container's outer start edge (`ps-0`) so when active,
+ *   its outer wall drops straight into the panel side border.
+ * - Active tab uses smooth concave bottom fillets (`FolderTabScoop`) instead of sharp 90° angles
+ *   where its vertical walls meet the panel's top border line.
  * - `size="md"`: Level-1 workspace subtabs (over `#f8fafc` module background)
  * - `size="sm"`: Level-2 view switchers / sub-subtabs (inside workspace cards)
  */
@@ -18,15 +48,19 @@ export default function FolderTabs({
 }) {
   const isSmall = size === 'sm';
   const visibleTabs = (tabs || []).filter((t) => t && !t.hidden);
+  const firstTabActive = visibleTabs.length > 0 && visibleTabs[0].id === activeId;
+  const activeBorderHex = isSmall ? '#e2e8f0' : 'rgba(203, 213, 225, 0.9)';
 
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`flex flex-wrap items-end gap-1.5 px-3 sm:px-4 pt-1 ${className}`}
+      data-first-active={firstTabActive ? 'true' : undefined}
+      className={`flex flex-wrap items-end gap-2 ps-0 pe-3 sm:pe-4 pt-1 ${className}`}
     >
-      {visibleTabs.map((tab) => {
+      {visibleTabs.map((tab, idx) => {
         const isActive = tab.id === activeId;
+        const isFirst = idx === 0;
         const Icon = tab.icon;
 
         const baseCls = isSmall
@@ -57,6 +91,22 @@ export default function FolderTabs({
             title={tab.title}
             className={`${baseCls} ${stateCls}`}
           >
+            {/* Smooth concave bottom flares where active vertical walls meet panel border */}
+            {isActive && !isFirst && (
+              <FolderTabScoop
+                side="start"
+                size={size}
+                borderColor={activeBorderHex}
+              />
+            )}
+            {isActive && (
+              <FolderTabScoop
+                side="end"
+                size={size}
+                borderColor={activeBorderHex}
+              />
+            )}
+
             {tab.dotClass && (
               <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${tab.dotClass}`} />
             )}

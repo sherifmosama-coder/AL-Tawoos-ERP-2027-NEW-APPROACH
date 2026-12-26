@@ -213,3 +213,13 @@ dialog::backdrop {
   background-color: rgba(15, 23, 42, 0.55);
   backdrop-filter: blur(2px);
 }
+
+/* Global Density Mode (#6): Compact table spacing for desktop power users (never affects print) */
+@media screen {
+  html[data-ui-density="compact"] table:not(.no-density) th,
+  html[data-ui-density="compact"] table:not(.no-density) td {
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+    line-height: 1.25;
+  }
+}
