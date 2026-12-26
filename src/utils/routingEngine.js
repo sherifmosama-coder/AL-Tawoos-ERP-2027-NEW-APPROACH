@@ -297,6 +297,24 @@ export const WORKFLOW_EVENT_CATALOG = [
     requiredPermission: null,
     defaultIncludeGeneralAdmins: false,
   },
+  {
+    key: 'hr_payroll_pending_approval',
+    module: 'hr',
+    kind: 'action_required',
+    labelAr: 'مسير رواتب بانتظار الاعتماد والترحيل المحاسبي',
+    labelEn: 'Payroll Run Pending Approval & GL Posting',
+    requiredPermission: { tabId: 'hr_payroll', actionKey: 'canRunPayroll' },
+    defaultIncludeGeneralAdmins: true,
+  },
+  {
+    key: 'hr_payroll_approved',
+    module: 'hr',
+    kind: 'notification',
+    labelAr: 'اعتماد مسير الرواتب وترحيل قيد الاستحقاق',
+    labelEn: 'Payroll Run Approved & Accrued to GL',
+    requiredPermission: { tabId: 'hr_payroll', actionKey: 'canRunPayroll' },
+    defaultIncludeGeneralAdmins: false,
+  },
 
   // 5. Finance & Safes
   {

@@ -12,6 +12,7 @@ import {
   computeHrDocumentExpiringAlerts,
   computeHrInsuranceExpiringAlerts,
   computeHrPendingLeavesAlerts,
+  computeHrPayrollPendingAlerts,
 } from "./smartWatchersCore.js";
 
 const SNAPSHOT_DOC = ["system_config", "smart_watchers_snapshot"];
@@ -496,6 +497,22 @@ export async function evaluateSmartWatcher(
       hits.length > 0
         ? hits.slice(0, 3).map((h) => `${h.employeeNameEn} (${h.daysCount}d)`).join(", ")
         : "No pending leave requests";
+  } else if (watcherType === "hr_payroll_pending") {
+    const paySnap = await db.collection("hr_payroll_runs").limit(60).get();
+    const payrollRuns = paySnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+    hits = computeHrPayrollPendingAlerts({ payrollRuns });
+    totalAmount = round2(hits.reduce((s, h) => s + Number(h.totalNetPay || 0), 0));
+    criticalCount = hits.filter((h) => h.status === "draft").length;
+    titleAr = `مسيرات رواتب بانتظار الاعتماد أو الصرف (${hits.length})`;
+    titleEn = `Payroll Runs Pending Approval/Payment (${hits.length})`;
+    summaryAr =
+      hits.length > 0
+        ? hits.slice(0, 3).map((h) => `${h.monthKey} (${h.status})`).join("، ")
+        : "جميع مسيرات الرواتب مكتملة ومصروفة";
+    summaryEn =
+      hits.length > 0
+        ? hits.slice(0, 3).map((h) => `${h.monthKey} (${h.status})`).join(", ")
+        : "All payroll runs approved & disbursed";
   }
 
   return {
@@ -524,6 +541,7 @@ const SNAPSHOT_KEY_MAP = {
   hr_documents_expiring: "hrDocuments",
   hr_insurance_expiring: "hrInsurance",
   hr_pending_leaves: "hrPendingLeaves",
+  hr_payroll_pending: "hrPayrollPending",
 };
 
 /**

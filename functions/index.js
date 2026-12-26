@@ -130,6 +130,13 @@ import {
   hrDeleteKpiRecord,
 } from "./hr/hrAttendanceAndKpisEngine.js";
 import {
+  hrSaveSalaryStructure,
+  hrSavePayrollDraft,
+  hrApprovePayrollRun,
+  hrDisbursePayrollRun,
+  hrReversePayrollRun,
+} from "./hr/hrPayrollEngine.js";
+import {
   purchasingUpsertOrder,
 } from "./inventory/purchasingEngine.js";
 import {
@@ -311,6 +318,11 @@ export {
   hrDeleteLeaveRequest,
   hrUpsertKpiRecord,
   hrDeleteKpiRecord,
+  hrSaveSalaryStructure,
+  hrSavePayrollDraft,
+  hrApprovePayrollRun,
+  hrDisbursePayrollRun,
+  hrReversePayrollRun,
   purchasingUpsertOrder,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,

@@ -70,7 +70,8 @@ export default function LandingWatchersDashboard({
   const canSeeHrDocs = isGeneralAdmin || (modulesPerm.employees !== false && actionsPerm['employees.canCheckDocExpiry'] === true);
   const canSeeHrInsurance = isGeneralAdmin || modulesPerm.hr_insurance !== false;
   const canSeeHrLeaves = isGeneralAdmin || (modulesPerm.hr_attendance !== false && actionsPerm['hr_attendance.canManageLeaves'] === true);
-  const canSeeAnyHr = canSeeHrDocs || canSeeHrInsurance || canSeeHrLeaves;
+  const canSeeHrPayroll = isGeneralAdmin || (modulesPerm.hr_payroll !== false && actionsPerm['hr_payroll.canRunPayroll'] === true);
+  const canSeeAnyHr = canSeeHrDocs || canSeeHrInsurance || canSeeHrLeaves || canSeeHrPayroll;
   const hasAnyAccess = canSeeBanks || canSeeSupplierDues || canSeeClientDues || canSeeAnyStock || canSeeAnyHr;
 
   // Starts collapsed by default (slim bar with short summary cards)
@@ -128,11 +129,13 @@ export default function LandingWatchersDashboard({
   const hrDocsData = snapshot?.hrDocuments || { count: 0, criticalCount: 0, hits: [] };
   const hrInsData = snapshot?.hrInsurance || { count: 0, criticalCount: 0, hits: [] };
   const hrLeavesData = snapshot?.hrPendingLeaves || { count: 0, hits: [] };
+  const hrPayrollData = snapshot?.hrPayrollPending || { count: 0, totalAmount: 0, hits: [] };
 
   const hrTotalCount =
     (canSeeHrDocs ? hrDocsData.count || 0 : 0) +
     (canSeeHrInsurance ? hrInsData.count || 0 : 0) +
-    (canSeeHrLeaves ? hrLeavesData.count || 0 : 0);
+    (canSeeHrLeaves ? hrLeavesData.count || 0 : 0) +
+    (canSeeHrPayroll ? hrPayrollData.count || 0 : 0);
   const hrExpiredCount =
     (canSeeHrDocs ? hrDocsData.criticalCount || 0 : 0) +
     (canSeeHrInsurance ? hrInsData.criticalCount || 0 : 0);
@@ -296,7 +299,9 @@ export default function LandingWatchersDashboard({
           ? 'text-indigo-600'
           : 'text-emerald-600',
       onClick: () => {
-        if (canSeeHrLeaves && (hrLeavesData.count || 0) > 0) {
+        if (canSeeHrPayroll && (hrPayrollData.count || 0) > 0) {
+          navigateToTarget(onSelectModule, 'hr', 'hr_payroll', 'run');
+        } else if (canSeeHrLeaves && (hrLeavesData.count || 0) > 0) {
           navigateToTarget(onSelectModule, 'hr', 'hr_attendance', 'leaves');
         } else if (canSeeHrInsurance && (hrInsData.count || 0) > 0) {
           navigateToTarget(onSelectModule, 'hr', 'hr_insurance', 'medical');
@@ -613,7 +618,7 @@ export default function LandingWatchersDashboard({
                 </button>
               </div>
               {hrTotalCount > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
                   {canSeeHrDocs && (
                     <div className="border border-slate-100 bg-slate-50/60 rounded-xl p-2 space-y-1">
                       <button
@@ -675,6 +680,28 @@ export default function LandingWatchersDashboard({
                           <span className="truncate">{isAr ? h.employeeNameAr : h.employeeNameEn}</span>
                           <span className="text-indigo-700 font-semibold shrink-0">
                             {h.daysCount}{isAr ? 'ي' : 'd'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {canSeeHrPayroll && (
+                    <div className="border border-slate-100 bg-slate-50/60 rounded-xl p-2 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => navigateToTarget(onSelectModule, 'hr', 'hr_payroll', 'run')}
+                        className="w-full flex items-center justify-between text-[11px] font-bold text-slate-800 hover:text-indigo-700 cursor-pointer"
+                      >
+                        <span>{isAr ? 'مسيرات الرواتب' : 'Payroll Runs'}</span>
+                        <span className="px-1.5 py-0.5 rounded font-mono text-[10px] bg-emerald-100 text-emerald-800">
+                          {hrPayrollData.count || 0}
+                        </span>
+                      </button>
+                      {(hrPayrollData.hits || []).slice(0, 3).map((h) => (
+                        <div key={h.id} className="text-[10px] text-slate-600 flex items-center justify-between gap-1 truncate">
+                          <span className="font-mono">{h.monthKey}</span>
+                          <span className="text-amber-700 font-semibold shrink-0 uppercase">
+                            {h.status}
                           </span>
                         </div>
                       ))}

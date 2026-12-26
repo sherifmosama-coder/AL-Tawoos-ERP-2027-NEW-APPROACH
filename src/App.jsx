@@ -103,7 +103,7 @@ import HrOrgAndUsersMaster from './components/hr/HrOrgAndUsersMaster';
 import HrConfigMaster from './components/hr/HrConfigMaster';
 import HrInsuranceMaster from './components/hr/HrInsuranceMaster';
 import HrAttendanceAndLeavesMaster from './components/hr/HrAttendanceAndLeavesMaster';
-import HrModuleStub from './components/hr/HrModuleStub';
+import HrPayrollMaster from './components/hr/HrPayrollMaster';
 import SystemConfigMaster from './components/SystemConfigMaster';
 import LiquidTanksMaster from './components/LiquidTanksMaster';
 import FloorLiquidStorage from './components/FloorLiquidStorage';
@@ -2329,7 +2329,10 @@ export default function App() {
               />
             )}
             {activeTab === 'hr_payroll' && (
-              <HrModuleStub tabId={activeTab} />
+              <HrPayrollMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
+              />
             )}
             {activeTab === 'system_config' && (
               <SystemConfigMaster 

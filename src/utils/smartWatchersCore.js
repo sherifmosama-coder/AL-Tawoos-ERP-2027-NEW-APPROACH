@@ -192,6 +192,25 @@ export const SMART_WATCHER_DEFINITIONS = [
       deliveryMode: 'summary',
     },
   },
+  {
+    key: 'hr_payroll_pending',
+    watcherType: 'hr_payroll_pending',
+    module: 'hr',
+    kind: 'action_required',
+    labelAr: 'مسيرات رواتب مسودة أو معتمدة غير مصروفة',
+    labelEn: 'Draft or Approved-Unpaid Payroll Runs',
+    targetModule: 'hr',
+    targetTab: 'hr_payroll',
+    subTab: 'run',
+    requiredPermission: { tabId: 'hr_payroll', actionKey: 'canRunPayroll' },
+    defaultIncludeGeneralAdmins: true,
+    instantOnBankTx: false,
+    defaultParams: {
+      scheduleHour: 9,
+      scheduleDays: [0, 1, 2, 3, 4],
+      deliveryMode: 'summary',
+    },
+  },
 ];
 
 export const SMART_WATCHERS_BY_TYPE = Object.fromEntries(
@@ -682,5 +701,36 @@ export function computeHrPendingLeavesAlerts({ leaveRequests = [] } = {}) {
     });
   }
   hits.sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
+  return hits;
+}
+
+/**
+ * Pure HR Watcher: lists draft or approved-but-unpaid monthly payroll runs.
+ */
+export function computeHrPayrollPendingAlerts({ payrollRuns = [] } = {}) {
+  const hits = [];
+  for (const run of Array.isArray(payrollRuns) ? payrollRuns : []) {
+    if (!run) continue;
+    const st = String(run.status || '').toLowerCase();
+    if (st !== 'draft' && st !== 'approved') continue;
+    const totals = run.totals || {};
+    const cashLeft = !run.cashPaid && Number(totals.cashNetTotal || 0) > 0;
+    const bankLeft = !run.bankPaid && Number(totals.bankNetTotal || 0) > 0;
+    if (st === 'approved' && !cashLeft && !bankLeft) continue;
+
+    hits.push({
+      id: String(run.id || `PAY-${run.monthKey}`),
+      monthKey: String(run.monthKey || ''),
+      status: st,
+      employeeCount: Number(totals.employeeCount || (Array.isArray(run.lines) ? run.lines.length : 0)),
+      totalNetPay: Number(totals.totalNetPay || 0),
+      cashPending: cashLeft,
+      bankPending: bankLeft,
+      targetModule: 'hr',
+      targetTab: 'hr_payroll',
+      subTab: 'run',
+    });
+  }
+  hits.sort((a, b) => String(b.monthKey).localeCompare(String(a.monthKey)));
   return hits;
 }

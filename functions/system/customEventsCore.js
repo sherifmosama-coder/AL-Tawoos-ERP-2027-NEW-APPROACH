@@ -176,6 +176,15 @@ export const CUSTOM_EVENT_ENTITIES = [
     suggestedFields: ['status', 'scope', 'periodKey', 'employeeNameAr', 'departmentNameAr', 'overallScore', 'ratingTier', 'createdAt'],
   },
   {
+    collection: 'hr_payroll_runs',
+    module: 'hr',
+    defaultTab: 'hr_payroll',
+    labelAr: 'مسيرات الرواتب الشهرية',
+    labelEn: 'Monthly Payroll Runs',
+    docNumberField: 'id',
+    suggestedFields: ['status', 'monthKey', 'totals.employeeCount', 'totals.totalNetPay', 'totals.totalSiPayable', 'cashPaid', 'bankPaid', 'journalEntryId', 'createdAt'],
+  },
+  {
     collection: 'clients',
     module: 'sales',
     defaultTab: 'clients',
