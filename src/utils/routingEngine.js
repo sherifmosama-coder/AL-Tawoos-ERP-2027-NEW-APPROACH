@@ -315,6 +315,24 @@ export const WORKFLOW_EVENT_CATALOG = [
     requiredPermission: { tabId: 'hr_payroll', actionKey: 'canRunPayroll' },
     defaultIncludeGeneralAdmins: false,
   },
+  {
+    key: 'hr_adjustment_added',
+    module: 'hr',
+    kind: 'notification',
+    labelAr: 'إضافة خصم أو مكافأة على الراتب',
+    labelEn: 'Salary Deduction / Award Added',
+    requiredPermission: { tabId: 'hr_attendance', actionKey: 'canManageAdjustments' },
+    defaultIncludeGeneralAdmins: false,
+  },
+  {
+    key: 'hr_adjustment_rejected',
+    module: 'hr',
+    kind: 'notification',
+    labelAr: 'رفض خصم أو مكافأة من مدير أعلى',
+    labelEn: 'Salary Deduction / Award Rejected by Manager',
+    requiredPermission: null,
+    defaultIncludeGeneralAdmins: false,
+  },
 
   // 5. Finance & Safes
   {

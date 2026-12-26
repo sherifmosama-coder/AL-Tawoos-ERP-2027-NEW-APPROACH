@@ -11,10 +11,13 @@ import {
   Search,
   AlertTriangle,
   CheckCircle2,
+  Download,
+  Upload,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
 import { useNotification } from '../../context/NotificationContext';
+import { exportSheetsToXlsx, readXlsxBufferToRows } from '../../utils/excelWorkbook';
 import FolderTabs from '../FolderTabs';
 import SearchableSelect from '../SearchableSelect';
 import CopyableCode from '../CopyableCode';
@@ -78,6 +81,7 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
 
   const [socialModal, setSocialModal] = useState(null);
   const [medicalModal, setMedicalModal] = useState(null);
+  const [importModal, setImportModal] = useState(null); // { rows, errors }
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -271,6 +275,119 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
     }
   };
 
+  const handleDownloadInsuranceTemplate = async () => {
+    try {
+      const rows = records.map((r) => ({
+        id: r.id || '',
+        employeeId: r.employeeId || '',
+        employeeCode: r.employeeCode || '',
+        employeeNameAr: r.employeeNameAr || '',
+        insuranceNumber: r.insuranceNumber || '',
+        startDate: r.startDate || '',
+        endDate: r.endDate || '',
+        insurableWage: Number(r.insurableWage || 0),
+        status: r.status || 'active',
+        form1Submitted: Boolean(r.form1Submitted),
+        form6Submitted: Boolean(r.form6Submitted),
+        notes: r.notes || '',
+      }));
+      const empRefRows = employees.map((e) => ({
+        employeeId: e.id,
+        employeeCode: e.employeeCode || '',
+        nameAr: e.nameAr || '',
+        nameEn: e.nameEn || '',
+        status: e.status || 'active',
+      }));
+      await exportSheetsToXlsx({
+        fileName: `social_insurance_template_${monthKey}.xlsx`,
+        sheets: [
+          {
+            name: 'Social_Insurance',
+            rows: rows.length > 0 ? rows : [{ id: '', employeeId: '', employeeCode: '', employeeNameAr: '', insuranceNumber: '', startDate: `${monthKey}-01`, endDate: '', insurableWage: 0, status: 'active', form1Submitted: false, form6Submitted: false, notes: '' }],
+            rtl: isAr,
+          },
+          { name: 'Employees_Ref', rows: empRefRows, rtl: isAr },
+        ],
+      });
+      toast.success(isAr ? 'تم تنزيل قالب الإكسيل بجميع البيانات الحالية.' : 'Excel template downloaded with current data.');
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر تنزيل القالب.' : 'Failed to download template.'));
+    }
+  };
+
+  const handleUploadInsuranceFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const rawRows = await readXlsxBufferToRows(buf);
+      const validRows = rawRows.filter(
+        (r) => String(r.employeeId || r.employeeCode || '').trim() && String(r.startDate || '').trim()
+      );
+      const parsed = validRows.map((r, idx) => {
+        const key = String(r.employeeId || r.employeeCode || '').trim();
+        const emp = employees.find(
+          (em) => em.id === key || String(em.employeeCode || '').trim().toUpperCase() === key.toUpperCase()
+        );
+        const startDate = String(r.startDate || '').trim().slice(0, 10);
+        const endDate = String(r.endDate || '').trim().slice(0, 10);
+        const insurableWage = Number(r.insurableWage ?? 0);
+        let error = '';
+        if (!emp) error = isAr ? `موظف غير موجود (${key})` : `Employee not found (${key})`;
+        else if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) error = isAr ? 'تاريخ بداية غير صالح' : 'Invalid startDate';
+        else if (endDate && endDate < startDate) error = isAr ? 'تاريخ النهاية قبل البداية' : 'endDate < startDate';
+        else if (!Number.isFinite(insurableWage) || insurableWage < 0) error = isAr ? 'أجر غير صالح' : 'Invalid wage';
+        return {
+          idx: idx + 1,
+          id: String(r.id || '').trim(),
+          employeeId: emp?.id || key,
+          employeeCode: emp?.employeeCode || String(r.employeeCode || ''),
+          employeeNameAr: emp?.nameAr || String(r.employeeNameAr || key),
+          insuranceNumber: String(r.insuranceNumber || '').trim(),
+          startDate,
+          endDate,
+          insurableWage,
+          status: ['active', 'ended', 'cancelled'].includes(String(r.status || 'active').toLowerCase())
+            ? String(r.status || 'active').toLowerCase()
+            : 'active',
+          form1Submitted: r.form1Submitted === true || String(r.form1Submitted).toLowerCase() === 'true',
+          form6Submitted: r.form6Submitted === true || String(r.form6Submitted).toLowerCase() === 'true',
+          notes: String(r.notes || '').trim(),
+          error,
+        };
+      });
+      setImportModal({
+        rows: parsed,
+        errorCount: parsed.filter((r) => Boolean(r.error)).length,
+      });
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر قراءة ملف الإكسيل.' : 'Failed to parse Excel file.'));
+    }
+  };
+
+  const confirmInsuranceImport = async () => {
+    if (!importModal || importModal.errorCount > 0) return;
+    setSaving(true);
+    try {
+      const fn = httpsCallable(functions, 'hrImportSocialInsuranceBatch');
+      const res = await fn({
+        rows: importModal.rows,
+        currentUser,
+      });
+      toast.success(
+        isAr
+          ? `تم استبدال السجلات (${res?.data?.importedCount || 0} صف).`
+          : `Replaced records with ${res?.data?.importedCount || 0} Excel row(s).`
+      );
+      setImportModal(null);
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر استيراد الملف.' : 'Failed to import Excel.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveMedical = async () => {
     if (!medicalModal?.employeeId) return;
     setSaving(true);
@@ -336,14 +453,33 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
             />
           )}
           {subTab === 'social' && canManageSocial && (
-            <button
-              type="button"
-              onClick={openNewSocial}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isAr ? 'إضافة فترة تأمينية' : 'Add Period'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleDownloadInsuranceTemplate}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                title={isAr ? 'تنزيل قالب Excel بجميع البيانات الحالية' : 'Download Excel template with all current records'}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{isAr ? 'قالب Excel' : 'Excel Template'}</span>
+              </button>
+              <label
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                title={isAr ? 'رفع ملف Excel لاستبدال البيانات القديمة' : 'Upload Excel to replace existing records'}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{isAr ? 'استيراد Excel' : 'Import Excel'}</span>
+                <input type="file" accept=".xlsx" className="hidden" onChange={handleUploadInsuranceFile} />
+              </label>
+              <button
+                type="button"
+                onClick={openNewSocial}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isAr ? 'إضافة فترة تأمينية' : 'Add Period'}</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -452,10 +588,18 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
                             <div className="font-bold text-slate-900">{fmtMoney(r.calc.activeInMonth ? r.calc.clampedWage : r.insurableWage)}</div>
                             {r.calc.isClamped && (
                               <span
-                                className="text-[10px] text-amber-700 font-semibold"
+                                className="text-[10px] text-amber-700 font-semibold block"
                                 title={isAr ? `الأجر الأصلي ${fmtMoney(r.insurableWage)} تم ضبطه لحدود القانون` : `Raw ${fmtMoney(r.insurableWage)} clamped to Law 148 cap`}
                               >
                                 {r.calc.clampedReason === 'below_min' ? (isAr ? 'حد أدنى' : 'Min cap') : (isAr ? 'حد أقصى' : 'Max cap')}
+                              </span>
+                            )}
+                            {r.calc.usedFallbackLawPeriod && (
+                              <span
+                                className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px] font-bold"
+                                title={isAr ? 'التاريخ خارج الفترات القانونية المعرفة — تم استخدام أحدث فترة' : 'Outside configured law periods — using latest period'}
+                              >
+                                {isAr ? 'أحدث شريحة (تلقائي)' : 'Latest Law Fallback'}
                               </span>
                             )}
                           </td>
@@ -778,6 +922,74 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
                 className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold cursor-pointer disabled:opacity-60"
               >
                 {saving ? (isAr ? 'جارٍ الحفظ...' : 'Saving...') : (isAr ? 'حفظ' : 'Save')}
+              </button>
+            </div>
+          </div>
+        </ResponsiveModal>
+      )}
+
+      {/* EXCEL IMPORT PREVIEW MODAL */}
+      {importModal && (
+        <ResponsiveModal
+          isOpen
+          isAr={isAr}
+          onClose={() => setImportModal(null)}
+          title={isAr ? `معاينة استيراد التأمينات (استبدال كامل — ${importModal.rows.length} صف)` : `Preview Insurance Excel Import (Replace All — ${importModal.rows.length} rows)`}
+          maxWidthClass="sm:max-w-3xl"
+        >
+          <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-amber-900 font-semibold">
+              {isAr
+                ? 'تحذير: عند التأكيد سيتم استبدال جميع سجلات التأمينات الاجتماعية الحالية بالصفوف الموجودة في ملف الإكسيل.'
+                : 'Warning: Confirming will replace all existing social insurance records with the uploaded rows.'}
+            </div>
+            <div className="max-h-72 overflow-y-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-[11px]">
+                <thead className="bg-slate-50 font-bold border-b border-slate-200">
+                  <tr>
+                    <th className="py-2 px-2 text-start">#</th>
+                    <th className="py-2 px-2 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                    <th className="py-2 px-2 text-start">{isAr ? 'الفترة' : 'Period'}</th>
+                    <th className="py-2 px-2 text-start">{isAr ? 'الأجر' : 'Wage'}</th>
+                    <th className="py-2 px-2 text-start">{isAr ? 'الحالة' : 'Check'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {importModal.rows.map((r) => (
+                    <tr key={r.idx} className={r.error ? 'bg-rose-50/70' : ''}>
+                      <td className="py-1.5 px-2 font-mono">{r.idx}</td>
+                      <td className="py-1.5 px-2 font-bold">{r.employeeNameAr} ({r.employeeCode || r.employeeId})</td>
+                      <td className="py-1.5 px-2 font-mono" dir="ltr">{r.startDate} → {r.endDate || '∞'}</td>
+                      <td className="py-1.5 px-2 font-mono">{fmtMoney(r.insurableWage)}</td>
+                      <td className="py-1.5 px-2">
+                        {r.error ? (
+                          <span className="text-rose-700 font-bold">{r.error}</span>
+                        ) : (
+                          <span className="text-emerald-700 font-bold">OK</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setImportModal(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={saving || importModal.errorCount > 0}
+                onClick={confirmInsuranceImport}
+                className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                {saving
+                  ? (isAr ? 'جارٍ الاستبدال...' : 'Replacing...')
+                  : (isAr ? `استبدال الكل (${importModal.rows.length})` : `Replace All (${importModal.rows.length})`)}
               </button>
             </div>
           </div>

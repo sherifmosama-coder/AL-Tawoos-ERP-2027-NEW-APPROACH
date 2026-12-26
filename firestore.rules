@@ -161,10 +161,11 @@ rules_version = '2';
 //      metadata and chunked PDF blobs (<= 650 KB/chunk, up to 30 chunks), readable by
 //      active ERP users (`isSignedIn()`) and schema-validated on both `create` and `update`.
 //
-// 10. HR Module Collections (5 — Server-Write-Only)
+// 10. HR Module Collections (6 — Server-Write-Only)
 //    - `hr_insurance_records`, `hr_attendance_logs`, `hr_leave_requests`, `hr_kpi_records`,
-//      and `hr_payroll_runs`: readable by active ERP users (`isSignedIn()`); all client
-//      writes (`create`, `update`, `delete`) denied (`if false`) — Admin SDK / Cloud Functions only.
+//      `hr_payroll_runs`, and `hr_salary_adjustments`: readable by active ERP users
+//      (`isSignedIn()`); all client writes (`create`, `update`, `delete`) denied (`if false`) —
+//      Admin SDK / Cloud Functions only.
 //
 // ===============================================================
 
@@ -1436,7 +1437,7 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 8. HR Module Collections (5 — Server-Write-Only)
+    // 8. HR Module Collections (6 — Server-Write-Only)
     // ===============================================================
 
     match /hr_insurance_records/{docId} {
@@ -1456,6 +1457,10 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /hr_payroll_runs/{docId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false;
+    }
+    match /hr_salary_adjustments/{docId} {
       allow read: if isSignedIn();
       allow create, update, delete: if false;
     }

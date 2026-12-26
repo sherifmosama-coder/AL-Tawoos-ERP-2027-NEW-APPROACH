@@ -25,6 +25,7 @@ import {
   DEFAULT_OFFICIAL_HOLIDAYS_2026,
   HR_WEEKDAYS,
   normalizeHrConfig,
+  validateSocialInsuranceLawPeriods,
 } from '../../utils/hrDrop2And3Helpers';
 
 const GL_LINK_FIELDS = [
@@ -240,8 +241,18 @@ export default function HrConfigMaster({ currentUser, permissions }) {
     toast.info(isAr ? 'تم تحميل شرائح قانون 148 (2025/2026) — اضغط حفظ.' : 'Law 148 (2025/2026) presets loaded — click Save.');
   };
 
+  const rateValidation = useMemo(
+    () => validateSocialInsuranceLawPeriods(config.socialInsuranceRates),
+    [config.socialInsuranceRates]
+  );
+
   const handleSave = async () => {
     if (!canConfigure) return;
+    if (!rateValidation.valid) {
+      toast.error(rateValidation.errors[0]);
+      setSubTab('insurance_rates');
+      return;
+    }
     setSaving(true);
     try {
       const saveFn = httpsCallable(functions, 'hrSaveConfig');
@@ -576,6 +587,20 @@ export default function HrConfigMaster({ currentUser, permissions }) {
           {/* SOCIAL INSURANCE RATES TAB */}
           {subTab === 'insurance_rates' && (
             <div className="space-y-4">
+              {!rateValidation.valid && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 space-y-1">
+                  <div className="font-black">
+                    {isAr
+                      ? 'تعارض في فترات قانون التأمينات (يجب أن تبدأ في أول الشهر وتنتهي في آخره دون فجوات أو تداخل):'
+                      : 'Law period errors (must start on 1st of month, end on last day, no overlaps or gaps):'}
+                  </div>
+                  <ul className="list-disc ps-5 space-y-0.5">
+                    {rateValidation.errors.map((err, i) => (
+                      <li key={i}>{err}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs text-slate-600">
                   {isAr

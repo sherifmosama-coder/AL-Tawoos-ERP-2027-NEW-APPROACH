@@ -405,3 +405,86 @@ export function deriveEmploymentStatus({
   }
   return { status: 'active', source: 'auto' };
 }
+
+/**
+ * Returns all subordinate employee IDs (direct + indirect reports) strictly below
+ * `managerEmpId` in the `#hr_org` reporting hierarchy. Cycle-safe BFS.
+ */
+export function getSubordinateEmployeeIds(managerEmpId, employees = []) {
+  const root = String(managerEmpId || '').trim();
+  if (!root) return [];
+  const childrenMap = new Map();
+  for (const emp of Array.isArray(employees) ? employees : []) {
+    if (!emp || !emp.id) continue;
+    const mgrs = getEmployeeManagerIds(emp);
+    for (const m of mgrs) {
+      if (!childrenMap.has(m)) childrenMap.set(m, []);
+      childrenMap.get(m).push(String(emp.id));
+    }
+  }
+  const visited = new Set([root]);
+  const result = [];
+  const queue = [...(childrenMap.get(root) || [])];
+  while (queue.length > 0) {
+    const curr = queue.shift();
+    if (!curr || visited.has(curr)) continue;
+    visited.add(curr);
+    result.push(curr);
+    const kids = childrenMap.get(curr) || [];
+    for (const k of kids) {
+      if (!visited.has(k)) queue.push(k);
+    }
+  }
+  return result;
+}
+
+/**
+ * Returns ordered ancestor managers up the `#hr_org` reporting chain for `empId`.
+ * Cycle-safe BFS returning `[{ employeeId, linkedUserId, level }]`.
+ */
+export function getAncestorManagerIds(empId, employees = []) {
+  const start = String(empId || '').trim();
+  if (!start) return [];
+  const byId = new Map();
+  for (const emp of Array.isArray(employees) ? employees : []) {
+    if (emp?.id) byId.set(String(emp.id), emp);
+  }
+  const visited = new Set([start]);
+  const result = [];
+  const queue = [];
+  const startEmp = byId.get(start);
+  if (startEmp) {
+    for (const m of getEmployeeManagerIds(startEmp)) {
+      queue.push({ id: m, level: 1 });
+    }
+  }
+  while (queue.length > 0) {
+    const { id, level } = queue.shift();
+    if (!id || visited.has(id)) continue;
+    visited.add(id);
+    const emp = byId.get(id);
+    result.push({
+      employeeId: id,
+      linkedUserId: String(emp?.linkedUserId || ''),
+      level,
+    });
+    if (emp) {
+      for (const nextMgr of getEmployeeManagerIds(emp)) {
+        if (!visited.has(nextMgr)) queue.push({ id: nextMgr, level: level + 1 });
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Returns true if `targetEmpId` falls under `actorEmpId`'s `#hr_org` umbrella
+ * (or if `isGeneralAdmin` is true).
+ */
+export function isEmployeeUnderUmbrella(actorEmpId, targetEmpId, employees = [], isGeneralAdmin = false) {
+  if (isGeneralAdmin) return true;
+  const actor = String(actorEmpId || '').trim();
+  const target = String(targetEmpId || '').trim();
+  if (!actor || !target || actor === target) return false;
+  return getSubordinateEmployeeIds(actor, employees).includes(target);
+}

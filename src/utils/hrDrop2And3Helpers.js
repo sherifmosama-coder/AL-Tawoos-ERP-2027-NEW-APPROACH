@@ -102,6 +102,7 @@ export const HR_ATTENDANCE_TYPES = [
   { value: 'late', labelAr: 'تأخير', labelEn: 'Late Arrival', badgeCls: 'bg-amber-50 text-amber-800 border-amber-200' },
   { value: 'overtime', labelAr: 'عمل إضافي', labelEn: 'Overtime', badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
   { value: 'half_day', labelAr: 'نصف يوم', labelEn: 'Half Day', badgeCls: 'bg-orange-50 text-orange-800 border-orange-200' },
+  { value: 'day_off', labelAr: 'يوم راحة / تعويضي', labelEn: 'Day Off', badgeCls: 'bg-teal-50 text-teal-700 border-teal-200' },
   { value: 'mission', labelAr: 'مأمورية عمل', labelEn: 'Work Mission', badgeCls: 'bg-sky-50 text-sky-700 border-sky-200' },
   { value: 'holiday_work', labelAr: 'عمل بعطلة رسمية', labelEn: 'Holiday Work', badgeCls: 'bg-violet-50 text-violet-700 border-violet-200' },
 ];
@@ -261,10 +262,89 @@ export function normalizeHrConfig(raw = {}) {
 // =========================================================================
 
 /**
- * Finds the applicable statutory law period for a target ISO date.
- * Falls back to the latest period sorted by effectiveFrom if no exact bracket matches.
+ * Returns true if `isoDate` (YYYY-MM-DD) is the 1st day of its month.
  */
-export function findInsuranceLawPeriodForDate(rates = [], isoDate = '') {
+function isFirstDayOfMonth(isoDate) {
+  const s = toIsoDateStr(isoDate);
+  return /^\d{4}-\d{2}-01$/.test(s);
+}
+
+/**
+ * Returns true if `isoDate` (YYYY-MM-DD) is the last day of its month.
+ */
+function isLastDayOfMonth(isoDate) {
+  const s = toIsoDateStr(isoDate);
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const { monthEnd } = getMonthBounds(`${m[1]}-${m[2]}`);
+  return s === monthEnd;
+}
+
+function addDaysUtc(isoDate, deltaDays) {
+  const ms = Date.parse(`${toIsoDateStr(isoDate)}T00:00:00Z`);
+  if (Number.isNaN(ms)) return '';
+  return new Date(ms + deltaDays * 86400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Strictly validates statutory Social Insurance law periods:
+ * - Every `effectiveFrom` must be the 1st of a month (`YYYY-MM-01`).
+ * - Every closed `effectiveTo` must be the last day of a month (`YYYY-MM-<lastDay>`).
+ * - Only the final period may have an empty/open `effectiveTo`.
+ * - Consecutive periods must have zero overlaps and zero gaps.
+ */
+export function validateSocialInsuranceLawPeriods(rates = []) {
+  const errors = [];
+  if (!Array.isArray(rates) || rates.length === 0) {
+    return { valid: false, errors: ['At least one social insurance law period is required.'] };
+  }
+
+  const sorted = rates
+    .slice()
+    .sort((a, b) => toIsoDateStr(a?.effectiveFrom).localeCompare(toIsoDateStr(b?.effectiveFrom)));
+
+  for (let i = 0; i < sorted.length; i += 1) {
+    const p = sorted[i] || {};
+    const label = String(p.labelEn || p.labelAr || p.id || `Period ${i + 1}`);
+    const from = toIsoDateStr(p.effectiveFrom);
+    const to = toIsoDateStr(p.effectiveTo);
+
+    if (!from || !isFirstDayOfMonth(from)) {
+      errors.push(`${label}: Start date (${from || 'empty'}) must be the 1st day of a month (YYYY-MM-01).`);
+    }
+    if (to) {
+      if (!isLastDayOfMonth(to)) {
+        errors.push(`${label}: End date (${to}) must be the last day of a month.`);
+      }
+      if (from && to < from) {
+        errors.push(`${label}: End date (${to}) cannot be earlier than start date (${from}).`);
+      }
+    } else if (i < sorted.length - 1) {
+      errors.push(`${label}: Only the latest law period may leave the end date open.`);
+    }
+
+    if (i > 0) {
+      const prev = sorted[i - 1] || {};
+      const prevTo = toIsoDateStr(prev.effectiveTo);
+      if (prevTo && from) {
+        const expectedNextFrom = addDaysUtc(prevTo, 1);
+        if (from < expectedNextFrom) {
+          errors.push(`${label}: Overlaps with previous period ending ${prevTo}.`);
+        } else if (from > expectedNextFrom) {
+          errors.push(`${label}: Gap detected between ${prevTo} and ${from} (expected ${expectedNextFrom}).`);
+        }
+      }
+    }
+  }
+
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Resolves the applicable statutory law period and reports whether it fell back
+ * to the latest configured period because `isoDate` fell outside all brackets.
+ */
+export function resolveInsuranceLawPeriodForDate(rates = [], isoDate = '') {
   const list = (Array.isArray(rates) && rates.length > 0 ? rates : DEFAULT_SOCIAL_INSURANCE_RATES)
     .slice()
     .sort((a, b) => String(a.effectiveFrom || '').localeCompare(String(b.effectiveFrom || '')));
@@ -275,11 +355,17 @@ export function findInsuranceLawPeriodForDate(rates = [], isoDate = '') {
     const to = toIsoDateStr(p.effectiveTo);
     return (!from || from <= target) && (!to || target <= to);
   });
-  if (exact) return exact;
+  if (exact) return { period: exact, usedFallbackLawPeriod: false };
 
-  // Fallback to the latest period starting on or before target, otherwise last period
-  const prior = list.filter((p) => toIsoDateStr(p.effectiveFrom) <= target);
-  return prior.length > 0 ? prior[prior.length - 1] : list[list.length - 1];
+  return { period: list[list.length - 1], usedFallbackLawPeriod: true };
+}
+
+/**
+ * Finds the applicable statutory law period for a target ISO date.
+ * Falls back to the latest period sorted by effectiveFrom if no exact bracket matches.
+ */
+export function findInsuranceLawPeriodForDate(rates = [], isoDate = '') {
+  return resolveInsuranceLawPeriodForDate(rates, isoDate).period;
 }
 
 /**
@@ -297,7 +383,7 @@ export function computeSocialInsuranceContribution(record = {}, hrConfig = {}, t
     (!startDate || startDate <= monthEnd) &&
     (!endDate || endDate >= monthStart);
 
-  const period = findInsuranceLawPeriodForDate(cfg.socialInsuranceRates, monthEnd);
+  const { period, usedFallbackLawPeriod } = resolveInsuranceLawPeriodForDate(cfg.socialInsuranceRates, monthEnd);
   const rawWage = Math.max(0, round2(record?.insurableWage ?? 0));
   const minW = Math.max(0, round2(period?.minInsurableWage ?? 0));
   const maxW = Math.max(minW, round2(period?.maxInsurableWage ?? rawWage));
@@ -331,6 +417,7 @@ export function computeSocialInsuranceContribution(record = {}, hrConfig = {}, t
     companyShare,
     employeeShare,
     totalDue,
+    usedFallbackLawPeriod,
     lawPeriodId: String(period?.id || ''),
     lawPeriodLabelAr: String(period?.labelAr || ''),
     lawPeriodLabelEn: String(period?.labelEn || ''),
@@ -633,4 +720,142 @@ export function getKpiRatingTier(score = 0) {
   if (n >= 95) return HR_KPI_RATING_TIERS[1];
   if (n >= 80) return HR_KPI_RATING_TIERS[2];
   return HR_KPI_RATING_TIERS[3];
+}
+
+// =========================================================================
+// ORG UMBRELLA, HIERARCHY LEAVE VETO & SALARY ADJUSTMENTS (SHARED)
+// =========================================================================
+
+function getEmpManagersPure(emp = {}) {
+  if (!emp) return [];
+  const raw = Array.isArray(emp.managerIds) ? emp.managerIds : [];
+  return Array.from(
+    new Set(
+      [...raw, ...(emp.managerId ? [emp.managerId] : [])]
+        .map((id) => String(id || '').trim())
+        .filter((id) => id && id !== emp.id)
+    )
+  );
+}
+
+export function getSubordinateEmployeeIds(managerEmpId, employees = []) {
+  const root = String(managerEmpId || '').trim();
+  if (!root) return [];
+  const childrenMap = new Map();
+  for (const emp of Array.isArray(employees) ? employees : []) {
+    if (!emp?.id) continue;
+    for (const m of getEmpManagersPure(emp)) {
+      if (!childrenMap.has(m)) childrenMap.set(m, []);
+      childrenMap.get(m).push(String(emp.id));
+    }
+  }
+  const visited = new Set([root]);
+  const result = [];
+  const queue = [...(childrenMap.get(root) || [])];
+  while (queue.length > 0) {
+    const curr = queue.shift();
+    if (!curr || visited.has(curr)) continue;
+    visited.add(curr);
+    result.push(curr);
+    for (const k of childrenMap.get(curr) || []) {
+      if (!visited.has(k)) queue.push(k);
+    }
+  }
+  return result;
+}
+
+export function getAncestorManagerIds(empId, employees = []) {
+  const start = String(empId || '').trim();
+  if (!start) return [];
+  const byId = new Map();
+  for (const emp of Array.isArray(employees) ? employees : []) {
+    if (emp?.id) byId.set(String(emp.id), emp);
+  }
+  const visited = new Set([start]);
+  const result = [];
+  const queue = [];
+  const startEmp = byId.get(start);
+  if (startEmp) {
+    for (const m of getEmpManagersPure(startEmp)) {
+      queue.push({ id: m, level: 1 });
+    }
+  }
+  while (queue.length > 0) {
+    const { id, level } = queue.shift();
+    if (!id || visited.has(id)) continue;
+    visited.add(id);
+    const emp = byId.get(id);
+    result.push({
+      employeeId: id,
+      linkedUserId: String(emp?.linkedUserId || ''),
+      level,
+    });
+    if (emp) {
+      for (const nextMgr of getEmpManagersPure(emp)) {
+        if (!visited.has(nextMgr)) queue.push({ id: nextMgr, level: level + 1 });
+      }
+    }
+  }
+  return result;
+}
+
+export function isEmployeeUnderUmbrella(actorEmpId, targetEmpId, employees = [], isGeneralAdmin = false) {
+  if (isGeneralAdmin) return true;
+  const actor = String(actorEmpId || '').trim();
+  const target = String(targetEmpId || '').trim();
+  if (!actor || !target || actor === target) return false;
+  return getSubordinateEmployeeIds(actor, employees).includes(target);
+}
+
+/**
+ * Resolves final leave request status from `managerDecisions`:
+ * - ANY `'rejected'` decision vetoes all approvals → `'rejected'`.
+ * - Else if at least one `'approved'` decision exists (unanswered managers ignored) → `'approved'`.
+ * - Else → `'pending'`.
+ */
+export function resolveLeaveHierarchyStatus(managerDecisions = {}) {
+  const values = Object.values(managerDecisions && typeof managerDecisions === 'object' ? managerDecisions : {})
+    .map((entry) => String(typeof entry === 'string' ? entry : entry?.decision || '').toLowerCase());
+  if (values.includes('rejected')) return 'rejected';
+  if (values.includes('approved')) return 'approved';
+  return 'pending';
+}
+
+/**
+ * Evaluates a single salary deduction/award record in EGP (`fixed_egp` or `days`).
+ */
+export function computeSalaryAdjustmentValue(adj = {}, dailyRate = 0) {
+  const val = Math.max(0, Number(adj?.value || 0));
+  if (String(adj?.valueMode || 'fixed_egp').toLowerCase() === 'days') {
+    return round2(val * Math.max(0, Number(dailyRate || 0)));
+  }
+  return round2(val);
+}
+
+/**
+ * Sums active (non-rejected) salary awards & deductions for an employee in `monthKey`.
+ */
+export function summarizeEmployeeMonthlyAdjustments(adjustments = [], employeeId = '', monthKey = '', dailyRate = 0) {
+  const targetEmp = String(employeeId || '').trim();
+  const targetMonth = String(monthKey || '').trim().slice(0, 7);
+  let awardsTotal = 0;
+  let deductionsTotal = 0;
+  const activeItems = [];
+
+  for (const adj of Array.isArray(adjustments) ? adjustments : []) {
+    if (!adj || String(adj.employeeId) !== targetEmp) continue;
+    if (String(adj.monthKey || '').slice(0, 7) !== targetMonth) continue;
+    if (String(adj.status || 'active').toLowerCase() !== 'active') continue;
+    const amt = computeSalaryAdjustmentValue(adj, dailyRate);
+    if (amt <= 0) continue;
+    if (adj.kind === 'award') awardsTotal += amt;
+    else deductionsTotal += amt;
+    activeItems.push({ ...adj, computedAmount: amt });
+  }
+
+  return {
+    awardsTotal: round2(awardsTotal),
+    deductionsTotal: round2(deductionsTotal),
+    activeItems,
+  };
 }

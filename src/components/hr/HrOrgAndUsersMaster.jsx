@@ -13,8 +13,13 @@ import {
   Layers,
   Copy,
   ClipboardPaste,
+  KeyRound,
+  Pencil,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
-import { db, functions } from '../../firebase';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth, db, functions } from '../../firebase';
 import { httpsCallable } from 'firebase/functions';
 import { useNotification } from '../../context/NotificationContext';
 import FolderTabs from '../FolderTabs';
@@ -22,9 +27,12 @@ import FilterToggleButton from '../FilterToggleButton';
 import SearchableSelect from '../SearchableSelect';
 import ScopedPermissionMatrixModal from '../ScopedPermissionMatrixModal';
 import SmartOrgChartModal from './SmartOrgChartModal';
+import ResponsiveModal from '../ResponsiveModal';
+import MultiLoginEmailsEditor from './MultiLoginEmailsEditor';
 import CopyableCode from '../CopyableCode';
 import { getRecordDepartmentIds, DEPARTMENT_COLOR_MAP } from '../../utils/personnelDirectory';
 import { getEmployeeManagerIds } from '../../utils/hrHelpers';
+import { isGoogleEmailAddress } from '../../schemas/personnelSchema';
 
 export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
@@ -46,6 +54,9 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
   const [isMatrixOpen, setIsMatrixOpen] = useState(false);
   const [isChartOpen, setIsChartOpen] = useState(false);
   const [copiedManagers, setCopiedManagers] = useState(null); // { sourceEmpId, sourceName, managerIds: string[] }
+  const [emailsModal, setEmailsModal] = useState(null); // { emp, emails: string[] }
+  const [pwdModal, setPwdModal] = useState(null); // { emp, email, password, showPwd, mode }
+  const [busyUser, setBusyUser] = useState(false);
 
   useEffect(() => {
     const unsubEmp = onSnapshot(collection(db, 'employees'), (snap) => {
@@ -107,18 +118,162 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
 
   const systemUsersList = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return activeEmployees.filter((emp) => {
-      if (!emp.isSystemUser) return false;
+    return employees.filter((emp) => {
+      if (!emp.isSystemUser && !emp.linkedUserId) return false;
       const empDeptIds = getRecordDepartmentIds(emp, departments);
       const matchesDept = deptFilter === 'all' || empDeptIds.includes(deptFilter);
       const matchesQ =
         !q ||
         (emp.nameAr || '').toLowerCase().includes(q) ||
         (emp.nameEn || '').toLowerCase().includes(q) ||
-        (emp.email || '').toLowerCase().includes(q);
+        (emp.email || '').toLowerCase().includes(q) ||
+        (emp.employeeCode || '').toLowerCase().includes(q);
       return matchesDept && matchesQ;
     });
-  }, [activeEmployees, departments, deptFilter, searchTerm]);
+  }, [employees, departments, deptFilter, searchTerm]);
+
+  const canManageAppUsers =
+    isGeneralAdmin || permissions?.actions?.['hr_org.canManageAppUsers'] === true;
+
+  const syncSystemUserFields = async (emp, empPatch = {}, userPatch = {}) => {
+    try {
+      const fn = httpsCallable(functions, 'hrUpsertEmployeeAndUser');
+      const linkedUserId = String(emp.linkedUserId || emp.id);
+      const empPayload = {
+        ...emp,
+        ...empPatch,
+      };
+      const existingUser = users.find((u) => u.id === linkedUserId) || {};
+      const userPayload = {
+        ...existingUser,
+        id: linkedUserId,
+        name: emp.nameEn || emp.nameAr || linkedUserId,
+        nameAr: emp.nameAr || emp.nameEn || linkedUserId,
+        email: empPayload.email || emp.email || '',
+        secondaryEmail: empPayload.secondaryEmail || emp.secondaryEmail || '',
+        loginEmails: empPayload.loginEmails || emp.loginEmails || [],
+        role: empPayload.role || emp.role || 'standard',
+        isGeneralAdmin: Boolean(empPayload.isGeneralAdmin ?? (empPayload.role === 'general_admin')),
+        isActive: empPayload.isActive !== false && empPayload.status !== 'inactive',
+        status: empPayload.status || (empPayload.isActive === false ? 'inactive' : 'active'),
+        ...userPatch,
+      };
+      await fn({
+        empId: emp.id,
+        isNew: false,
+        empPayload,
+        userPayload,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
+      toast.success(isAr ? 'تم تحديث بيانات المستخدم بنجاح' : 'System user updated');
+    } catch (err) {
+      showAlert({
+        variant: 'error',
+        message: err?.message || (isAr ? 'تعذر تحديث بيانات المستخدم.' : 'Failed to update system user.'),
+      });
+    }
+  };
+
+  const handleToggleUserActive = (emp) => {
+    const currentlyActive = emp.isActive !== false && emp.status !== 'inactive';
+    const nextActive = !currentlyActive;
+    syncSystemUserFields(
+      emp,
+      { isActive: nextActive, status: nextActive ? 'active' : 'inactive' },
+      { isActive: nextActive, status: nextActive ? 'active' : 'inactive' }
+    );
+  };
+
+  const handleChangeUserRole = (emp, nextRole) => {
+    if (!isGeneralAdmin) return;
+    const isAdmin = nextRole === 'general_admin';
+    syncSystemUserFields(
+      emp,
+      { role: nextRole, isGeneralAdmin: isAdmin },
+      { role: nextRole, isGeneralAdmin: isAdmin }
+    );
+  };
+
+  const handleSaveEmailsModal = async () => {
+    if (!emailsModal?.emp) return;
+    const clean = Array.from(
+      new Set((emailsModal.emails || []).map((e) => String(e || '').trim().toLowerCase()).filter(Boolean))
+    );
+    if (clean.length === 0) {
+      toast.error(isAr ? 'يجب إدخال بريد إلكتروني واحد على الأقل.' : 'At least one login email is required.');
+      return;
+    }
+    setBusyUser(true);
+    try {
+      await syncSystemUserFields(
+        emailsModal.emp,
+        {
+          loginEmails: clean,
+          email: clean[0],
+          secondaryEmail: clean[1] || '',
+        },
+        {
+          loginEmails: clean,
+          email: clean[0],
+          secondaryEmail: clean[1] || '',
+        }
+      );
+      setEmailsModal(null);
+    } finally {
+      setBusyUser(false);
+    }
+  };
+
+  const handleDirectPasswordReset = async () => {
+    if (!isGeneralAdmin || !pwdModal?.emp || !pwdModal.email) return;
+    if (!pwdModal.password || pwdModal.password.length < 6) {
+      toast.error(isAr ? 'كلمة المرور يجب أن لا تقل عن 6 أحرف.' : 'Password must be at least 6 characters.');
+      return;
+    }
+    setBusyUser(true);
+    try {
+      const fn = httpsCallable(functions, 'createEmployeeAuthAccount');
+      await fn({
+        userId: String(pwdModal.emp.linkedUserId || pwdModal.emp.id),
+        email: pwdModal.email,
+        password: pwdModal.password,
+      });
+      toast.success(isAr ? 'تم تعيين كلمة المرور الجديدة بنجاح.' : 'Password reset successfully.');
+      setPwdModal(null);
+    } catch (err) {
+      showAlert({
+        variant: 'error',
+        message: err?.message || (isAr ? 'تعذر إعادة تعيين كلمة المرور.' : 'Failed to reset password.'),
+      });
+    } finally {
+      setBusyUser(false);
+    }
+  };
+
+  const handleSendResetEmail = async () => {
+    if (!isGeneralAdmin || !pwdModal?.email) return;
+    setBusyUser(true);
+    try {
+      const fn = httpsCallable(functions, 'prepareErpPasswordReset');
+      const res = await fn({
+        email: pwdModal.email,
+        isAr,
+        origin: window.location.origin,
+      });
+      if (res?.data?.delivery === 'firebase_default_fallback') {
+        await sendPasswordResetEmail(auth, pwdModal.email, { url: window.location.origin });
+      }
+      toast.success(isAr ? `تم إرسال رابط إعادة التعيين إلى ${pwdModal.email}` : `Reset link sent to ${pwdModal.email}`);
+      setPwdModal(null);
+    } catch (err) {
+      showAlert({
+        variant: 'error',
+        message: err?.message || (isAr ? 'تعذر إرسال رابط إعادة التعيين.' : 'Failed to send reset link.'),
+      });
+    } finally {
+      setBusyUser(false);
+    }
+  };
 
   const persistManagerIds = async (empId, nextManagerIds) => {
     if (!canManageHierarchy) return;
@@ -452,19 +607,31 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-extrabold">
                   <tr>
                     <th className="py-2.5 px-4 text-start">{isAr ? 'المستخدم' : 'User'}</th>
-                    <th className="py-2.5 px-3 text-start" title={isAr ? 'البريد الإلكتروني لتسجيل الدخول' : 'Login email address'}>{isAr ? 'البريد' : 'Email'}</th>
+                    <th className="py-2.5 px-3 text-start" title={isAr ? 'البريد الإلكتروني لتسجيل الدخول' : 'Login email address'}>{isAr ? 'البريد' : 'Emails'}</th>
                     <th className="py-2.5 px-3 text-start">{isAr ? 'الأقسام' : 'Departments'}</th>
                     <th className="py-2.5 px-3 text-center">{isAr ? 'الدور' : 'Role'}</th>
+                    <th className="py-2.5 px-3 text-center">{isAr ? 'الحالة' : 'Status'}</th>
+                    {(canManageAppUsers || isGeneralAdmin) && (
+                      <th className="py-2.5 px-3 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {systemUsersList.map((emp) => {
                     const isAdmin = emp.isGeneralAdmin || emp.role === 'general_admin';
+                    const isActive = emp.isActive !== false && emp.status !== 'inactive';
                     const empDepts = getRecordDepartmentIds(emp, departments)
                       .map((id) => deptById[id])
                       .filter(Boolean);
+                    const allEmails = Array.from(
+                      new Set([
+                        ...(Array.isArray(emp.loginEmails) ? emp.loginEmails : []),
+                        emp.email,
+                        emp.secondaryEmail,
+                      ].map((e) => String(e || '').trim().toLowerCase()).filter(Boolean))
+                    );
                     return (
-                      <tr key={emp.id} className="hover:bg-slate-50/70">
+                      <tr key={emp.id} className={`hover:bg-slate-50/70 ${!isActive ? 'opacity-65 bg-slate-50/40' : ''}`}>
                         <td className="py-2.5 px-4">
                           <div className="font-black text-slate-900">
                             {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
@@ -474,19 +641,30 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                           </div>
                         </td>
                         <td className="py-2.5 px-3">
-                          <div className="inline-flex items-center gap-1" dir="ltr">
-                            <Mail className="w-3 h-3 text-slate-400 shrink-0" />
-                            {emp.email ? (
-                              <CopyableCode code={emp.email} className="text-[11px] text-slate-700" />
-                            ) : (
-                              <span className="font-mono text-[11px] text-slate-400">—</span>
+                          <div className="flex items-start gap-1.5" dir="ltr">
+                            <div className="space-y-0.5">
+                              {allEmails.length > 0 ? (
+                                allEmails.map((em) => (
+                                  <div key={em} className="inline-flex items-center gap-1 me-2">
+                                    <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                                    <CopyableCode code={em} className="text-[11px] text-slate-700" />
+                                  </div>
+                                ))
+                              ) : (
+                                <span className="font-mono text-[11px] text-slate-400">—</span>
+                              )}
+                            </div>
+                            {canManageAppUsers && (
+                              <button
+                                type="button"
+                                onClick={() => setEmailsModal({ emp, emails: allEmails })}
+                                title={isAr ? 'تعديل حسابات البريد' : 'Edit login emails'}
+                                className="p-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
                             )}
                           </div>
-                          {emp.secondaryEmail && (
-                            <div className="mt-0.5" dir="ltr">
-                              <CopyableCode code={emp.secondaryEmail} />
-                            </div>
-                          )}
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="flex flex-wrap gap-1">
@@ -504,23 +682,88 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                           </div>
                         </td>
                         <td className="py-2.5 px-3 text-center">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
-                              isAdmin
-                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                : 'bg-slate-100 text-slate-700 border-slate-200'
-                            }`}
-                          >
-                            {isAdmin ? (isAr ? 'مدير عام' : 'General Admin') : (isAr ? 'مستخدم' : 'Standard')}
-                          </span>
+                          {isGeneralAdmin ? (
+                            <select
+                              value={isAdmin ? 'general_admin' : 'standard'}
+                              onChange={(e) => handleChangeUserRole(emp, e.target.value)}
+                              className={`px-2 py-1 rounded-lg text-[10px] font-extrabold border cursor-pointer ${
+                                isAdmin
+                                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              <option value="standard">{isAr ? 'مستخدم' : 'Standard'}</option>
+                              <option value="general_admin">{isAr ? 'مدير عام' : 'General Admin'}</option>
+                            </select>
+                          ) : (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                                isAdmin
+                                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              {isAdmin ? (isAr ? 'مدير عام' : 'General Admin') : (isAr ? 'مستخدم' : 'Standard')}
+                            </span>
+                          )}
                         </td>
+                        <td className="py-2.5 px-3 text-center">
+                          {canManageAppUsers ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleUserActive(emp)}
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border cursor-pointer transition ${
+                                isActive
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                              }`}
+                              title={isAr ? 'انقر لتفعيل أو إيقاف الحساب' : 'Click to toggle active status'}
+                            >
+                              {isActive ? (isAr ? 'نشط' : 'Active') : (isAr ? 'موقوف' : 'Inactive')}
+                            </button>
+                          ) : (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                                isActive
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                              }`}
+                            >
+                              {isActive ? (isAr ? 'نشط' : 'Active') : (isAr ? 'موقوف' : 'Inactive')}
+                            </span>
+                          )}
+                        </td>
+                        {(canManageAppUsers || isGeneralAdmin) && (
+                          <td className="py-2.5 px-3 text-end">
+                            {isGeneralAdmin && allEmails.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nonGoogle = allEmails.find((em) => !isGoogleEmailAddress(em)) || allEmails[0];
+                                  setPwdModal({
+                                    emp,
+                                    emails: allEmails,
+                                    email: nonGoogle,
+                                    password: '',
+                                    showPwd: false,
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-extrabold cursor-pointer"
+                                title={isAr ? 'إعادة تعيين كلمة المرور' : 'Reset Password'}
+                              >
+                                <KeyRound className="w-3 h-3" />
+                                <span>{isAr ? 'كلمة المرور' : 'Reset Password'}</span>
+                              </button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
                   {systemUsersList.length === 0 && (
                     <tr>
                       <td
-                        colSpan={4}
+                        colSpan={6}
                         className="py-8 text-center text-slate-400 font-bold"
                         title={isAr ? 'لا يوجد مستخدمو نظام مسجلون' : 'No app users found'}
                       >
@@ -552,6 +795,109 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
           departments={departments}
           currentUser={currentUser}
         />
+      )}
+
+      {emailsModal && (
+        <ResponsiveModal
+          isOpen
+          isAr={isAr}
+          onClose={() => setEmailsModal(null)}
+          title={`${isAr ? 'تعديل بريد الدخول — ' : 'Edit Login Emails — '}${isAr ? emailsModal.emp.nameAr || emailsModal.emp.nameEn : emailsModal.emp.nameEn || emailsModal.emp.nameAr}`}
+          maxWidthClass="sm:max-w-lg"
+        >
+          <div className="space-y-4 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            <MultiLoginEmailsEditor
+              emails={emailsModal.emails}
+              onChange={(nextList) => setEmailsModal((p) => ({ ...p, emails: nextList }))}
+              isAr={isAr}
+            />
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEmailsModal(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={busyUser}
+                onClick={handleSaveEmailsModal}
+                className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60"
+              >
+                {isAr ? 'حفظ' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </ResponsiveModal>
+      )}
+
+      {pwdModal && isGeneralAdmin && (
+        <ResponsiveModal
+          isOpen
+          isAr={isAr}
+          onClose={() => setPwdModal(null)}
+          title={`${isAr ? 'إعادة تعيين كلمة المرور — ' : 'Reset Password — '}${isAr ? pwdModal.emp.nameAr || pwdModal.emp.nameEn : pwdModal.emp.nameEn || pwdModal.emp.nameAr}`}
+          maxWidthClass="sm:max-w-md"
+        >
+          <div className="space-y-4 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            <label className="block space-y-1 font-bold text-slate-700">
+              <span>{isAr ? 'البريد الإلكتروني' : 'Target Email'}</span>
+              <select
+                dir="ltr"
+                value={pwdModal.email}
+                onChange={(e) => setPwdModal((p) => ({ ...p, email: e.target.value }))}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono bg-white"
+              >
+                {pwdModal.emails.map((em) => (
+                  <option key={em} value={em}>{em}</option>
+                ))}
+              </select>
+            </label>
+
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2">
+              <div className="font-bold text-amber-900">
+                {isAr ? 'تعيين كلمة مرور جديدة مباشرة' : 'Set New Password Directly'}
+              </div>
+              <div className="relative">
+                <input
+                  type={pwdModal.showPwd ? 'text' : 'password'}
+                  dir="ltr"
+                  value={pwdModal.password}
+                  onChange={(e) => setPwdModal((p) => ({ ...p, password: e.target.value }))}
+                  placeholder="••••••••"
+                  className="w-full ps-3 pe-9 py-2 bg-white border border-amber-300 rounded-xl font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPwdModal((p) => ({ ...p, showPwd: !p.showPwd }))}
+                  className="p-1 text-slate-400 hover:text-slate-700 absolute end-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                >
+                  {pwdModal.showPwd ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={busyUser || !pwdModal.password}
+                onClick={handleDirectPasswordReset}
+                className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                {isAr ? 'حفظ كلمة المرور الجديدة' : 'Apply New Password'}
+              </button>
+            </div>
+
+            <div className="border-t border-slate-200 pt-3 space-y-2">
+              <button
+                type="button"
+                disabled={busyUser}
+                onClick={handleSendResetEmail}
+                className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                {isAr ? 'إرسال رابط إعادة التعيين عبر البريد' : 'Send Branded Reset Email'}
+              </button>
+            </div>
+          </div>
+        </ResponsiveModal>
       )}
     </div>
   );

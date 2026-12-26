@@ -16,7 +16,10 @@ import {
   hasServerModuleAction,
   writeAuditLogInTx,
 } from "../shared/serverAuthAndAudit.js";
-import { normalizeHrConfig } from "./hrDrop2And3Helpers.js";
+import {
+  normalizeHrConfig,
+  validateSocialInsuranceLawPeriods,
+} from "./hrDrop2And3Helpers.js";
 
 function toIsoDate(val) {
   return String(val || "").trim().slice(0, 10);
@@ -46,6 +49,13 @@ export const hrSaveConfig = onCall(
       throw new HttpsError("invalid-argument", "config object is required.");
     }
     const normalized = normalizeHrConfig(rawConfig);
+    const rateCheck = validateSocialInsuranceLawPeriods(normalized.socialInsuranceRates);
+    if (!rateCheck.valid) {
+      throw new HttpsError(
+        "invalid-argument",
+        `Invalid social insurance law periods: ${rateCheck.errors.join(" | ")}`
+      );
+    }
     const nowIso = new Date().toISOString();
 
     await db.runTransaction(async (tx) => {
@@ -398,5 +408,193 @@ export const hrUpdateMedicalInsurance = onCall(
     });
 
     return { success: true, employeeId, medicalInsurance: cleanMed };
+  }
+);
+
+/**
+ * Full-replace Excel import for `hr_insurance_records`.
+ * Validates every row (valid employee, non-negative wage, no overlapping active periods),
+ * deletes existing records, writes all uploaded rows, and syncs employee summaries.
+ */
+export const hrImportSocialInsuranceBatch = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const rawRows = Array.isArray(data.rows) ? data.rows : null;
+    if (!rawRows) {
+      throw new HttpsError("invalid-argument", "rows array is required.");
+    }
+    if (rawRows.length > 500) {
+      throw new HttpsError("invalid-argument", "Maximum 500 rows per import batch.");
+    }
+    const nowIso = new Date().toISOString();
+
+    let importedCount = 0;
+    let deletedCount = 0;
+
+    await db.runTransaction(async (tx) => {
+      const [permsSnap, empsSnap, oldRecsSnap] = await Promise.all([
+        tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("employees")),
+        tx.get(db.collection("hr_insurance_records")),
+      ]);
+
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const canManage =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_insurance", ["canManageSocialInsurance"]);
+      if (!canManage) {
+        throw new HttpsError(
+          "permission-denied",
+          "Missing hr_insurance.canManageSocialInsurance permission."
+        );
+      }
+
+      const empById = new Map();
+      const empByCode = new Map();
+      empsSnap.docs.forEach((d) => {
+        const e = { id: d.id, ...(d.data() || {}) };
+        empById.set(d.id, e);
+        if (e.employeeCode) {
+          empByCode.set(String(e.employeeCode).trim().toUpperCase(), e);
+        }
+      });
+
+      const prepared = [];
+      const activeByEmp = new Map();
+
+      for (let i = 0; i < rawRows.length; i += 1) {
+        const r = rawRows[i] || {};
+        const rawEmpKey = String(r.employeeId || r.employeeCode || "").trim();
+        const emp =
+          empById.get(rawEmpKey) ||
+          empByCode.get(rawEmpKey.toUpperCase()) ||
+          null;
+        if (!emp) {
+          throw new HttpsError("invalid-argument", `Row ${i + 1}: Employee "${rawEmpKey}" not found.`);
+        }
+        const startDate = toIsoDate(r.startDate);
+        const endDate = toIsoDate(r.endDate);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+          throw new HttpsError("invalid-argument", `Row ${i + 1}: Valid startDate (YYYY-MM-DD) is required.`);
+        }
+        if (endDate && (!/^\d{4}-\d{2}-\d{2}$/.test(endDate) || endDate < startDate)) {
+          throw new HttpsError("invalid-argument", `Row ${i + 1}: Invalid endDate (${endDate}).`);
+        }
+        const insurableWage = Number(r.insurableWage);
+        if (!Number.isFinite(insurableWage) || insurableWage < 0) {
+          throw new HttpsError("invalid-argument", `Row ${i + 1}: insurableWage must be >= 0.`);
+        }
+        const status = ["active", "ended", "cancelled"].includes(String(r.status || "active").toLowerCase())
+          ? String(r.status || "active").toLowerCase()
+          : "active";
+
+        if (status === "active") {
+          const list = activeByEmp.get(emp.id) || [];
+          for (const prev of list) {
+            if (periodsOverlap(startDate, endDate, prev.startDate, prev.endDate)) {
+              throw new HttpsError(
+                "failed-precondition",
+                `Row ${i + 1}: Overlapping active period for ${emp.employeeCode || emp.id} (${startDate} ↔ ${prev.startDate}).`
+              );
+            }
+          }
+          list.push({ startDate, endDate });
+          activeByEmp.set(emp.id, list);
+        }
+
+        const recordId = String(
+          r.id || `SI-${emp.id}-${startDate}-${i + 1}`
+        ).replace(/[^a-zA-Z0-9_-]/g, "_");
+
+        prepared.push({
+          id: recordId,
+          employeeId: emp.id,
+          employeeCode: String(emp.employeeCode || emp.id),
+          employeeNameAr: String(emp.nameAr || emp.nameEn || emp.id),
+          employeeNameEn: String(emp.nameEn || emp.nameAr || emp.id),
+          departmentId: String(
+            emp.departmentId || (Array.isArray(emp.departmentIds) ? emp.departmentIds[0] : "") || ""
+          ),
+          insuranceNumber: String(r.insuranceNumber || "").trim(),
+          startDate,
+          endDate,
+          insurableWage: Math.round(insurableWage * 100) / 100,
+          status,
+          form1Submitted: Boolean(r.form1Submitted),
+          form1Date: toIsoDate(r.form1Date),
+          form6Submitted: Boolean(r.form6Submitted),
+          form6Date: toIsoDate(r.form6Date),
+          notes: String(r.notes || "").trim(),
+          createdAt: nowIso,
+          createdBy: actor.effectiveUserId,
+          updatedAt: nowIso,
+          updatedBy: actor.effectiveUserId,
+          updatedByName: actor.effectiveUserName,
+        });
+      }
+
+      // Delete old records (replace-all mode)
+      const affectedEmpIds = new Set();
+      oldRecsSnap.docs.forEach((d) => {
+        const prev = d.data() || {};
+        if (prev.employeeId) affectedEmpIds.add(String(prev.employeeId));
+        tx.delete(d.ref);
+        deletedCount += 1;
+      });
+
+      // Write new records
+      const activeSummaryByEmp = new Map();
+      prepared.forEach((rec) => {
+        affectedEmpIds.add(rec.employeeId);
+        tx.set(db.collection("hr_insurance_records").doc(rec.id), rec);
+        importedCount += 1;
+        if (rec.status === "active") {
+          activeSummaryByEmp.set(rec.employeeId, {
+            insuranceNumber: rec.insuranceNumber,
+            status: "active",
+            activeRecordId: rec.id,
+            insurableWage: rec.insurableWage,
+            startDate: rec.startDate,
+            endDate: rec.endDate,
+          });
+        }
+      });
+
+      // Sync employee summaries
+      for (const empId of affectedEmpIds) {
+        if (!empById.has(empId)) continue;
+        const summary = activeSummaryByEmp.get(empId) || {
+          insuranceNumber: "",
+          status: "none",
+          activeRecordId: "",
+          insurableWage: 0,
+          startDate: "",
+          endDate: "",
+        };
+        tx.set(
+          db.collection("employees").doc(empId),
+          { hrProfile: { socialInsurance: summary }, updatedAt: nowIso },
+          { merge: true }
+        );
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: "hr_social_insurance_excel_replaced",
+        module: "hr",
+        collectionName: "hr_insurance_records",
+        docId: "BATCH_IMPORT",
+        actor,
+        summary: `Replaced ${deletedCount} social insurance record(s) with ${importedCount} Excel row(s)`,
+        before: { count: deletedCount },
+        after: { count: importedCount },
+      });
+    });
+
+    return { success: true, deletedCount, importedCount };
   }
 );

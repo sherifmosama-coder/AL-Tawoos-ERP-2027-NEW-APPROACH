@@ -10,6 +10,7 @@ import {
   computeSocialInsuranceContribution,
   summarizeEmployeeMonthlyAttendance,
   countWorkingDaysBetween,
+  summarizeEmployeeMonthlyAdjustments,
 } from './hrDrop2And3Helpers.js';
 
 export const HR_EXPENSE_BUCKETS = [
@@ -82,6 +83,7 @@ export function computeEmployeePayrollLine({
   socialInsuranceRecords = [],
   attendanceLogs = [],
   leaveRequests = [],
+  salaryAdjustments = [],
   custodyLedgerDoc = null,
   monthKey = '',
   overrides = {},
@@ -156,6 +158,11 @@ export function computeEmployeePayrollLine({
     round2(Number(custodyLedgerDoc?.currentAdvanceBalance || 0))
   );
 
+  // Active (non-rejected) Salary Deductions & Awards for this employee/month
+  const adjSummary = summarizeEmployeeMonthlyAdjustments(salaryAdjustments, empId, cleanMonth, dailyRate);
+  const awardsPay = adjSummary.awardsTotal;
+  const disciplinaryDeductions = adjSummary.deductionsTotal;
+
   // Manual overrides (draft adjustments)
   const bonusAdjustment = round2(Number(overrides?.bonusAdjustment ?? 0));
   const otherDeductions = Math.max(0, round2(Number(overrides?.otherDeductions ?? 0)));
@@ -170,11 +177,12 @@ export function computeEmployeePayrollLine({
       struct.incentives +
       struct.bonuses +
       struct.allowances +
+      awardsPay +
       bonusAdjustment +
       overtimePay
   );
   const attendanceAndLeaveDeductions = round2(
-    absenceDeduction + lateDeduction + unpaidLeaveDeduction + otherDeductions
+    absenceDeduction + lateDeduction + unpaidLeaveDeduction + disciplinaryDeductions + otherDeductions
   );
   const netEarnings = round2(Math.max(0, grossBeforeDeductions - attendanceAndLeaveDeductions));
   const netPay = round2(Math.max(0, netEarnings - employeeSiShare - loanDeduction));
@@ -201,6 +209,7 @@ export function computeEmployeePayrollLine({
     incentives: struct.incentives,
     bonuses: struct.bonuses,
     allowances: struct.allowances,
+    awardsPay,
     bonusAdjustment,
     overtimeHours: att.effectiveOvertimeHours,
     overtimePay,
@@ -210,6 +219,7 @@ export function computeEmployeePayrollLine({
     lateDeduction,
     unpaidLeaveDays,
     unpaidLeaveDeduction,
+    disciplinaryDeductions,
     otherDeductions,
     grossBeforeDeductions,
     attendanceAndLeaveDeductions,

@@ -84,6 +84,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const [insuranceRecords, setInsuranceRecords] = useState([]);
   const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [leaveRequests, setLeaveRequests] = useState([]);
+  const [salaryAdjustments, setSalaryAdjustments] = useState([]);
   const [custodyLedgers, setCustodyLedgers] = useState({});
   const [payrollRuns, setPayrollRuns] = useState([]);
   const [cashSafes, setCashSafes] = useState([]);
@@ -123,6 +124,9 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     const uLv = onSnapshot(collection(db, 'hr_leave_requests'), (s) => {
       setLeaveRequests(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
     }, () => {});
+    const uAdj = onSnapshot(collection(db, 'hr_salary_adjustments'), (s) => {
+      setSalaryAdjustments(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
+    }, () => {});
     const uCust = onSnapshot(collection(db, 'custody_ledger'), (s) => {
       const map = {};
       s.docs.forEach((d) => {
@@ -141,7 +145,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     }, () => {});
 
     return () => {
-      uCfg(); uEmp(); uIns(); uAtt(); uLv(); uCust(); uPay(); uSafe(); uBank();
+      uCfg(); uEmp(); uIns(); uAtt(); uLv(); uAdj(); uCust(); uPay(); uSafe(); uBank();
     };
   }, []);
 
@@ -187,6 +191,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           socialInsuranceRecords: insuranceRecords,
           attendanceLogs,
           leaveRequests,
+          salaryAdjustments,
           custodyLedgerDoc: custodyLedgers[`CUST-${emp.id}`] || null,
           monthKey,
           overrides: draftOverrides[emp.id] || {},
@@ -215,6 +220,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
       socialInsuranceRecords: insuranceRecords,
       attendanceLogs,
       leaveRequests,
+      salaryAdjustments,
       custodyLedgerDoc: custodyLedgers[`CUST-${empId}`] || null,
       monthKey,
       overrides: nextOv,

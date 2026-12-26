@@ -1,8 +1,6 @@
 /**
- * Server-Side Atomic HR Attendance, Leaves & KPIs Engine (Drop 3)
- * - `hrUpsertAttendanceLog` / `hrDeleteAttendanceLog`: `hr_attendance_logs/{logId}`
- * - `hrSubmitLeaveRequest` / `hrDecideLeaveRequest` / `hrDeleteLeaveRequest`: `hr_leave_requests/{reqId}`
- * - `hrUpsertKpiRecord` / `hrDeleteKpiRecord`: `hr_kpi_records/{kpiId}`
+ * Server-Side Atomic HR Attendance, Batch Attendance, Leaves (Hierarchy Veto),
+ * KPIs (Umbrella-Scoped), and Salary Deductions & Awards Engine.
  */
 
 import { onCall, HttpsError } from "firebase-functions/v2/https";
@@ -18,22 +16,49 @@ import {
   computeAttendanceEntryMetrics,
   countWorkingDaysBetween,
   computeKpiWeightedScore,
+  getAncestorManagerIds,
+  isEmployeeUnderUmbrella,
+  resolveLeaveHierarchyStatus,
 } from "./hrDrop2And3Helpers.js";
 
 function toIsoDate(val) {
   return String(val || "").trim().slice(0, 10);
 }
 
-function getEmployeeManagers(empData = {}) {
-  const list = Array.isArray(empData.managerIds) ? empData.managerIds : [];
-  const merged = [...list, ...(empData.managerId ? [empData.managerId] : [])]
-    .map((m) => String(m || "").trim())
-    .filter(Boolean);
-  return Array.from(new Set(merged));
+function getCairoTodayIso() {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Cairo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
 }
 
+function resolveCallerEmployee(caller, allEmps = []) {
+  const uid = String(caller?.erpUserId || "").trim();
+  if (!uid) return null;
+  return (
+    allEmps.find((e) => e.id === uid || String(e.linkedUserId || "") === uid) || null
+  );
+}
+
+const ALLOWED_ATT_TYPES = [
+  "present",
+  "absent",
+  "late",
+  "overtime",
+  "half_day",
+  "day_off",
+  "mission",
+  "holiday_work",
+];
+
 // =========================================================================
-// ATTENDANCE LOGS
+// ATTENDANCE LOGS (NO FUTURE DATES + #hr_org UMBRELLA)
 // =========================================================================
 
 export const hrUpsertAttendanceLog = onCall(
@@ -53,37 +78,64 @@ export const hrUpsertAttendanceLog = onCall(
     if (!employeeId || !date) {
       throw new HttpsError("invalid-argument", "employeeId and date are required.");
     }
+    if (date > getCairoTodayIso()) {
+      throw new HttpsError("invalid-argument", "Cannot log attendance for future dates.");
+    }
 
-    const allowedTypes = ["present", "absent", "late", "overtime", "half_day", "mission", "holiday_work"];
-    const type = allowedTypes.includes(String(payload.type || "present").toLowerCase())
+    const type = ALLOWED_ATT_TYPES.includes(String(payload.type || "present").toLowerCase())
       ? String(payload.type || "present").toLowerCase()
       : "present";
 
     const logId = String(
-      data.logId || payload.id || `ATT-${employeeId}-${date}-${Date.now().toString(36)}`
+      data.logId || payload.id || `ATT-${employeeId}-${date}`
     ).replace(/[^a-zA-Z0-9_-]/g, "_");
     const nowIso = new Date().toISOString();
 
     let savedRecord = null;
     await db.runTransaction(async (tx) => {
-      const [permsSnap, cfgSnap, empSnap, logSnap] = await Promise.all([
+      const [permsSnap, cfgSnap, allEmpsSnap, logSnap, leavesSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("permissions")),
         tx.get(db.collection("system_config").doc("hr_config")),
-        tx.get(db.collection("employees").doc(employeeId)),
+        tx.get(db.collection("employees")),
         tx.get(db.collection("hr_attendance_logs").doc(logId)),
+        tx.get(
+          db.collection("hr_leave_requests")
+            .where("employeeId", "==", employeeId)
+            .where("status", "==", "approved")
+        ),
       ]);
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const allEmps = allEmpsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const callerEmp = resolveCallerEmployee(caller, allEmps);
+      const empData = allEmps.find((e) => e.id === employeeId);
+      if (!empData) {
+        throw new HttpsError("not-found", `Employee ${employeeId} not found.`);
+      }
+
       const canManage =
         caller.isGeneralAdmin ||
         hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageAttendance"]);
       if (!canManage) {
         throw new HttpsError("permission-denied", "Missing hr_attendance.canManageAttendance permission.");
       }
-
-      if (!empSnap.exists) {
-        throw new HttpsError("not-found", `Employee ${employeeId} not found.`);
+      if (!isEmployeeUnderUmbrella(callerEmp?.id, employeeId, allEmps, caller.isGeneralAdmin)) {
+        throw new HttpsError(
+          "permission-denied",
+          "Employee is not under your #hr_org reporting umbrella."
+        );
       }
-      const empData = empSnap.data() || {};
+
+      const onApprovedLeave = leavesSnap.docs.some((d) => {
+        const l = d.data() || {};
+        return toIsoDate(l.startDate) <= date && date <= toIsoDate(l.endDate || l.startDate);
+      });
+      if (onApprovedLeave) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Employee ${empData.employeeCode || employeeId} has an approved leave on ${date}.`
+        );
+      }
+
       const hrCfg = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
       const metrics = computeAttendanceEntryMetrics(
         {
@@ -141,6 +193,135 @@ export const hrUpsertAttendanceLog = onCall(
   }
 );
 
+/**
+ * Batch upsert attendance entries for a single date (`<= today`) across subordinate employees.
+ * Skips employees on approved leave on that date and returns `{ savedCount, skippedLeaveIds }`.
+ */
+export const hrBatchUpsertAttendanceLogs = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const date = toIsoDate(data.date);
+    const entries = Array.isArray(data.entries) ? data.entries : [];
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new HttpsError("invalid-argument", "Valid date (YYYY-MM-DD) is required.");
+    }
+    if (date > getCairoTodayIso()) {
+      throw new HttpsError("invalid-argument", "Cannot log attendance for future dates.");
+    }
+    if (entries.length === 0) {
+      throw new HttpsError("invalid-argument", "At least one attendance entry is required.");
+    }
+
+    const nowIso = new Date().toISOString();
+    let savedCount = 0;
+    const skippedLeaveIds = [];
+
+    await db.runTransaction(async (tx) => {
+      const [permsSnap, cfgSnap, allEmpsSnap, approvedLeavesSnap] = await Promise.all([
+        tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("system_config").doc("hr_config")),
+        tx.get(db.collection("employees")),
+        tx.get(db.collection("hr_leave_requests").where("status", "==", "approved")),
+      ]);
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const canManage =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageAttendance"]);
+      if (!canManage) {
+        throw new HttpsError("permission-denied", "Missing hr_attendance.canManageAttendance permission.");
+      }
+
+      const allEmps = allEmpsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const empById = new Map(allEmps.map((e) => [e.id, e]));
+      const callerEmp = resolveCallerEmployee(caller, allEmps);
+      const hrCfg = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
+
+      const leaveEmpIdsOnDate = new Set();
+      approvedLeavesSnap.docs.forEach((d) => {
+        const l = d.data() || {};
+        if (toIsoDate(l.startDate) <= date && date <= toIsoDate(l.endDate || l.startDate)) {
+          leaveEmpIdsOnDate.add(String(l.employeeId || ""));
+        }
+      });
+
+      for (const item of entries) {
+        const employeeId = String(item?.employeeId || "").trim();
+        const empData = empById.get(employeeId);
+        if (!empData) continue;
+        if (!isEmployeeUnderUmbrella(callerEmp?.id, employeeId, allEmps, caller.isGeneralAdmin)) {
+          throw new HttpsError(
+            "permission-denied",
+            `Employee ${empData.employeeCode || employeeId} is not under your #hr_org umbrella.`
+          );
+        }
+        if (leaveEmpIdsOnDate.has(employeeId)) {
+          skippedLeaveIds.push(employeeId);
+          continue;
+        }
+        const type = ALLOWED_ATT_TYPES.includes(String(item.type || "present").toLowerCase())
+          ? String(item.type || "present").toLowerCase()
+          : "present";
+        const logId = `ATT-${employeeId}-${date}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+        const metrics = computeAttendanceEntryMetrics(
+          {
+            date,
+            type,
+            lateMinutes: item.lateMinutes,
+            overtimeHours: item.overtimeHours,
+          },
+          hrCfg.workPolicies
+        );
+
+        const rec = {
+          id: logId,
+          employeeId,
+          employeeCode: String(empData.employeeCode || employeeId),
+          employeeNameAr: String(empData.nameAr || empData.nameEn || employeeId),
+          employeeNameEn: String(empData.nameEn || empData.nameAr || employeeId),
+          departmentId: String(
+            empData.departmentId || (Array.isArray(empData.departmentIds) ? empData.departmentIds[0] : "") || ""
+          ),
+          date,
+          monthKey: date.slice(0, 7),
+          type,
+          checkIn: String(item.checkIn || "").trim(),
+          checkOut: String(item.checkOut || "").trim(),
+          lateMinutes: metrics.rawLateMinutes,
+          lateMinutesNet: metrics.lateMinutesNet,
+          overtimeHours: metrics.overtimeHours,
+          overtimeMultiplier: metrics.overtimeMultiplier,
+          effectiveOvertimeHours: metrics.effectiveOvertimeHours,
+          unpaidAbsenceDays: metrics.unpaidAbsenceDays,
+          notes: String(item.notes || "").trim(),
+          updatedAt: nowIso,
+          updatedBy: actor.effectiveUserId,
+          updatedByName: actor.effectiveUserName,
+        };
+        tx.set(db.collection("hr_attendance_logs").doc(logId), rec, { merge: true });
+        savedCount += 1;
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: "hr_attendance_batch_logged",
+        module: "hr",
+        collectionName: "hr_attendance_logs",
+        docId: `BATCH-${date}`,
+        actor,
+        summary: `Batch logged ${savedCount} attendance entries for ${date} (skipped ${skippedLeaveIds.length} on leave)`,
+        before: null,
+        after: { date, savedCount, skippedLeaveCount: skippedLeaveIds.length },
+      });
+    });
+
+    return { success: true, date, savedCount, skippedLeaveIds };
+  }
+);
+
 export const hrDeleteAttendanceLog = onCall(
   { region: "me-central1" },
   async (request) => {
@@ -155,8 +336,9 @@ export const hrDeleteAttendanceLog = onCall(
     }
 
     await db.runTransaction(async (tx) => {
-      const [permsSnap, logSnap] = await Promise.all([
+      const [permsSnap, allEmpsSnap, logSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("employees")),
         tx.get(db.collection("hr_attendance_logs").doc(logId)),
       ]);
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
@@ -168,6 +350,12 @@ export const hrDeleteAttendanceLog = onCall(
       }
       if (!logSnap.exists) return;
       const prev = logSnap.data() || {};
+      const allEmps = allEmpsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const callerEmp = resolveCallerEmployee(caller, allEmps);
+      if (!isEmployeeUnderUmbrella(callerEmp?.id, prev.employeeId, allEmps, caller.isGeneralAdmin)) {
+        throw new HttpsError("permission-denied", "Employee is not under your #hr_org umbrella.");
+      }
+
       tx.delete(db.collection("hr_attendance_logs").doc(logId));
 
       writeAuditLogInTx(tx, db, {
@@ -187,7 +375,7 @@ export const hrDeleteAttendanceLog = onCall(
 );
 
 // =========================================================================
-// LEAVE REQUESTS
+// LEAVE REQUESTS (UP-THE-HIERARCHY + HIGHER-MANAGER VETO)
 // =========================================================================
 
 export const hrSubmitLeaveRequest = onCall(
@@ -224,28 +412,33 @@ export const hrSubmitLeaveRequest = onCall(
 
     let savedRequest = null;
     await db.runTransaction(async (tx) => {
-      const [permsSnap, cfgSnap, empSnap] = await Promise.all([
+      const [permsSnap, cfgSnap, allEmpsSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("permissions")),
         tx.get(db.collection("system_config").doc("hr_config")),
-        tx.get(db.collection("employees").doc(employeeId)),
+        tx.get(db.collection("employees")),
       ]);
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
-      if (!empSnap.exists) {
+      const allEmps = allEmpsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const empData = allEmps.find((e) => e.id === employeeId);
+      if (!empData) {
         throw new HttpsError("not-found", `Employee ${employeeId} not found.`);
       }
-      const empData = empSnap.data() || {};
+      const callerEmp = resolveCallerEmployee(caller, allEmps);
 
-      const canManageLeaves =
-        caller.isGeneralAdmin ||
-        hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageLeaves"]);
       const isSelf =
         employeeId === caller.erpUserId ||
         String(empData.linkedUserId || "") === caller.erpUserId;
+      const underUmbrella = isEmployeeUnderUmbrella(
+        callerEmp?.id,
+        employeeId,
+        allEmps,
+        caller.isGeneralAdmin
+      );
 
-      if (!canManageLeaves && !isSelf) {
+      if (!caller.isGeneralAdmin && !isSelf && !underUmbrella) {
         throw new HttpsError(
           "permission-denied",
-          "You can only submit leave requests for yourself unless granted hr_attendance.canManageLeaves."
+          "You can only submit leave requests for yourself or subordinates under your #hr_org umbrella."
         );
       }
 
@@ -258,7 +451,24 @@ export const hrSubmitLeaveRequest = onCall(
         );
       }
 
-      const status = payload.autoApprove === true && canManageLeaves ? "approved" : "pending";
+      const approverChain = getAncestorManagerIds(employeeId, allEmps);
+      const canAutoApprove =
+        payload.autoApprove === true &&
+        (caller.isGeneralAdmin ||
+          hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageLeaves"]));
+      const managerDecisions = canAutoApprove
+        ? {
+            [callerEmp?.id || actor.effectiveUserId]: {
+              decision: "approved",
+              byName: actor.effectiveUserName,
+              at: nowIso,
+              note: String(payload.decisionNote || "Auto-approved by HR").trim(),
+              level: 0,
+            },
+          }
+        : {};
+      const status = resolveLeaveHierarchyStatus(managerDecisions);
+
       savedRequest = {
         id: reqId,
         employeeId,
@@ -266,20 +476,24 @@ export const hrSubmitLeaveRequest = onCall(
         employeeNameAr: String(empData.nameAr || empData.nameEn || employeeId),
         employeeNameEn: String(empData.nameEn || empData.nameAr || employeeId),
         linkedUserId: String(empData.linkedUserId || ""),
-        departmentId: String(empData.departmentId || (Array.isArray(empData.departmentIds) ? empData.departmentIds[0] : "") || ""),
+        departmentId: String(
+          empData.departmentId || (Array.isArray(empData.departmentIds) ? empData.departmentIds[0] : "") || ""
+        ),
         leaveType,
         startDate,
         endDate,
         year: Number(startDate.slice(0, 4)),
         daysCount,
         reason: String(payload.reason || "").trim(),
+        approverChain,
+        managerDecisions,
         status,
         requestedBy: actor.effectiveUserId,
         requestedByName: actor.effectiveUserName,
         decidedBy: status === "approved" ? actor.effectiveUserId : null,
         decidedByName: status === "approved" ? actor.effectiveUserName : null,
         decidedAt: status === "approved" ? nowIso : null,
-        decisionNote: status === "approved" ? String(payload.decisionNote || "Auto-approved by HR").trim() : "",
+        decisionNote: status === "approved" ? String(payload.decisionNote || "").trim() : "",
         createdAt: nowIso,
         updatedAt: nowIso,
       };
@@ -294,7 +508,7 @@ export const hrSubmitLeaveRequest = onCall(
         actor,
         summary: `Submitted ${leaveType} leave request (${daysCount}d: ${startDate} → ${endDate}) for ${employeeId}`,
         before: null,
-        after: { leaveType, daysCount, status },
+        after: { leaveType, daysCount, status, approverCount: approverChain.length },
       });
     });
 
@@ -320,47 +534,71 @@ export const hrDecideLeaveRequest = onCall(
 
     let updated = null;
     await db.runTransaction(async (tx) => {
-      const [permsSnap, reqSnap] = await Promise.all([
-        tx.get(db.collection("system_config").doc("permissions")),
+      const [allEmpsSnap, reqSnap] = await Promise.all([
+        tx.get(db.collection("employees")),
         tx.get(db.collection("hr_leave_requests").doc(requestId)),
       ]);
-      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
       if (!reqSnap.exists) {
         throw new HttpsError("not-found", `Leave request ${requestId} not found.`);
       }
       const prev = reqSnap.data() || {};
-      const empId = String(prev.employeeId || "").trim();
-      const empSnap = empId ? await tx.get(db.collection("employees").doc(empId)) : null;
-      const empData = empSnap?.exists ? empSnap.data() || {} : {};
-      const managers = getEmployeeManagers(empData);
-
-      const canManageLeaves =
-        caller.isGeneralAdmin ||
-        hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageLeaves"]);
-      const isDirectManager =
-        managers.includes(caller.erpUserId) ||
-        (empData.linkedUserId && managers.includes(String(empData.linkedUserId)));
+      const allEmps = allEmpsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const callerEmp = resolveCallerEmployee(caller, allEmps);
+      const chain = getAncestorManagerIds(prev.employeeId, allEmps);
+      const chainMatch = callerEmp
+        ? chain.find((c) => c.employeeId === callerEmp.id)
+        : null;
+      const isUmbrellaManager = Boolean(chainMatch);
       const isRequesterCancel =
         decision === "cancelled" &&
         prev.status === "pending" &&
         (prev.requestedBy === caller.erpUserId || prev.employeeId === caller.erpUserId || prev.linkedUserId === caller.erpUserId);
 
-      if (!canManageLeaves && !isDirectManager && !isRequesterCancel) {
+      if (!caller.isGeneralAdmin && !isUmbrellaManager && !isRequesterCancel) {
         throw new HttpsError(
           "permission-denied",
-          "Missing hr_attendance.canManageLeaves or direct-manager authority to decide this leave request."
+          "Only managers above this employee in #hr_org or General Admin can decide this leave request."
         );
       }
 
-      updated = {
-        ...prev,
-        status: decision,
-        decidedBy: actor.effectiveUserId,
-        decidedByName: actor.effectiveUserName,
-        decidedAt: nowIso,
-        decisionNote,
-        updatedAt: nowIso,
-      };
+      if (decision === "cancelled") {
+        updated = {
+          ...prev,
+          status: "cancelled",
+          decidedBy: actor.effectiveUserId,
+          decidedByName: actor.effectiveUserName,
+          decidedAt: nowIso,
+          decisionNote,
+          updatedAt: nowIso,
+        };
+      } else {
+        const actorKey = callerEmp?.id || actor.effectiveUserId;
+        const nextDecisions = {
+          ...(prev.managerDecisions && typeof prev.managerDecisions === "object"
+            ? prev.managerDecisions
+            : {}),
+          [actorKey]: {
+            decision,
+            byName: actor.effectiveUserName,
+            at: nowIso,
+            note: decisionNote,
+            level: caller.isGeneralAdmin && !chainMatch ? 99 : chainMatch?.level || 1,
+          },
+        };
+        const resolvedStatus = resolveLeaveHierarchyStatus(nextDecisions);
+        updated = {
+          ...prev,
+          approverChain: chain,
+          managerDecisions: nextDecisions,
+          status: resolvedStatus,
+          decidedBy: actor.effectiveUserId,
+          decidedByName: actor.effectiveUserName,
+          decidedAt: nowIso,
+          decisionNote,
+          updatedAt: nowIso,
+        };
+      }
+
       tx.set(db.collection("hr_leave_requests").doc(requestId), updated, { merge: true });
 
       writeAuditLogInTx(tx, db, {
@@ -369,9 +607,9 @@ export const hrDecideLeaveRequest = onCall(
         collectionName: "hr_leave_requests",
         docId: requestId,
         actor,
-        summary: `Marked leave request ${requestId} as ${decision}`,
+        summary: `Recorded ${decision} on leave ${requestId} → final status: ${updated.status}`,
         before: { status: prev.status },
-        after: { status: decision, decisionNote },
+        after: { status: updated.status, decisionNote },
       });
     });
 
@@ -431,7 +669,7 @@ export const hrDeleteLeaveRequest = onCall(
 );
 
 // =========================================================================
-// KPI SCORECARDS
+// KPI SCORECARDS (UMBRELLA-SCOPED)
 // =========================================================================
 
 export const hrUpsertKpiRecord = onCall(
@@ -482,10 +720,10 @@ export const hrUpsertKpiRecord = onCall(
 
     let savedRecord = null;
     await db.runTransaction(async (tx) => {
-      const [permsSnap, kpiSnap, targetEmpSnap, targetDeptSnap] = await Promise.all([
+      const [permsSnap, kpiSnap, allEmpsSnap, targetDeptSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("permissions")),
         tx.get(db.collection("hr_kpi_records").doc(kpiId)),
-        employeeId ? tx.get(db.collection("employees").doc(employeeId)) : Promise.resolve(null),
+        tx.get(db.collection("employees")),
         departmentId ? tx.get(db.collection("departments").doc(departmentId)) : Promise.resolve(null),
       ]);
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
@@ -496,7 +734,13 @@ export const hrUpsertKpiRecord = onCall(
         throw new HttpsError("permission-denied", "Missing hr_attendance.canManageKpis permission.");
       }
 
-      const empData = targetEmpSnap?.exists ? targetEmpSnap.data() || {} : {};
+      const allEmps = allEmpsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const callerEmp = resolveCallerEmployee(caller, allEmps);
+      if (scope === "employee" && !isEmployeeUnderUmbrella(callerEmp?.id, employeeId, allEmps, caller.isGeneralAdmin)) {
+        throw new HttpsError("permission-denied", "Employee is not under your #hr_org umbrella.");
+      }
+
+      const empData = employeeId ? allEmps.find((e) => e.id === employeeId) || {} : {};
       const deptData = targetDeptSnap?.exists ? targetDeptSnap.data() || {} : {};
 
       savedRecord = {
@@ -558,8 +802,9 @@ export const hrDeleteKpiRecord = onCall(
     }
 
     await db.runTransaction(async (tx) => {
-      const [permsSnap, kpiSnap] = await Promise.all([
+      const [permsSnap, allEmpsSnap, kpiSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("employees")),
         tx.get(db.collection("hr_kpi_records").doc(kpiId)),
       ]);
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
@@ -570,6 +815,13 @@ export const hrDeleteKpiRecord = onCall(
         throw new HttpsError("permission-denied", "Missing hr_attendance.canManageKpis permission.");
       }
       if (!kpiSnap.exists) return;
+      const prev = kpiSnap.data() || {};
+      const allEmps = allEmpsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const callerEmp = resolveCallerEmployee(caller, allEmps);
+      if (prev.scope === "employee" && !isEmployeeUnderUmbrella(callerEmp?.id, prev.employeeId, allEmps, caller.isGeneralAdmin)) {
+        throw new HttpsError("permission-denied", "Employee is not under your #hr_org umbrella.");
+      }
+
       tx.delete(db.collection("hr_kpi_records").doc(kpiId));
 
       writeAuditLogInTx(tx, db, {
@@ -579,11 +831,247 @@ export const hrDeleteKpiRecord = onCall(
         docId: kpiId,
         actor,
         summary: `Deleted KPI scorecard ${kpiId}`,
-        before: { periodKey: kpiSnap.data()?.periodKey, overallScore: kpiSnap.data()?.overallScore },
+        before: { periodKey: prev.periodKey, overallScore: prev.overallScore },
         after: null,
       });
     });
 
     return { success: true, kpiId };
+  }
+);
+
+// =========================================================================
+// SALARY DEDUCTIONS & AWARDS (MULTI-EMPLOYEE + HIGHER-MANAGER VETO)
+// =========================================================================
+
+export const hrBatchCreateSalaryAdjustments = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const employeeIds = Array.from(
+      new Set((Array.isArray(data.employeeIds) ? data.employeeIds : []).map((id) => String(id || "").trim()).filter(Boolean))
+    );
+    const kind = data.kind === "award" ? "award" : "deduction";
+    const valueMode = data.valueMode === "days" ? "days" : "fixed_egp";
+    const value = Number(data.value);
+    const monthKey = String(data.monthKey || "").trim().slice(0, 7);
+    const effectiveDate = toIsoDate(data.effectiveDate) || getCairoTodayIso();
+    const reason = String(data.reason || "").trim();
+    const notes = String(data.notes || "").trim();
+
+    if (employeeIds.length === 0) {
+      throw new HttpsError("invalid-argument", "At least one employee must be selected.");
+    }
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new HttpsError("invalid-argument", "Value must be greater than zero.");
+    }
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+      throw new HttpsError("invalid-argument", "Valid monthKey (YYYY-MM) is required.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const createdIds = [];
+
+    await db.runTransaction(async (tx) => {
+      const [permsSnap, allEmpsSnap] = await Promise.all([
+        tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("employees")),
+      ]);
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const canManage =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_attendance", [
+          "canManageAdjustments",
+          "canManageAttendance",
+        ]);
+      if (!canManage) {
+        throw new HttpsError(
+          "permission-denied",
+          "Missing hr_attendance.canManageAdjustments permission."
+        );
+      }
+
+      const allEmps = allEmpsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const empById = new Map(allEmps.map((e) => [e.id, e]));
+      const callerEmp = resolveCallerEmployee(caller, allEmps);
+      const creatorAncestors = callerEmp
+        ? getAncestorManagerIds(callerEmp.id, allEmps).map((c) => c.employeeId)
+        : [];
+
+      for (const empId of employeeIds) {
+        const empData = empById.get(empId);
+        if (!empData) continue;
+        if (!isEmployeeUnderUmbrella(callerEmp?.id, empId, allEmps, caller.isGeneralAdmin)) {
+          throw new HttpsError(
+            "permission-denied",
+            `Employee ${empData.employeeCode || empId} is not under your #hr_org umbrella.`
+          );
+        }
+
+        const empAncestors = getAncestorManagerIds(empId, allEmps).map((c) => c.employeeId);
+        const approverChain = Array.from(new Set([...creatorAncestors, ...empAncestors])).filter(
+          (id) => id && id !== callerEmp?.id
+        );
+        const adjId = `ADJ-${monthKey.replace("-", "")}-${Date.now().toString(36).toUpperCase()}-${createdIds.length + 1}`;
+        const rec = {
+          id: adjId,
+          employeeId: empId,
+          employeeCode: String(empData.employeeCode || empId),
+          employeeNameAr: String(empData.nameAr || empData.nameEn || empId),
+          employeeNameEn: String(empData.nameEn || empData.nameAr || empId),
+          departmentId: String(
+            empData.departmentId || (Array.isArray(empData.departmentIds) ? empData.departmentIds[0] : "") || ""
+          ),
+          kind,
+          valueMode,
+          value: Math.round(value * 100) / 100,
+          monthKey,
+          effectiveDate,
+          reason,
+          notes,
+          status: "active",
+          approverChain,
+          createdByEmpId: String(callerEmp?.id || ""),
+          createdBy: actor.effectiveUserId,
+          createdByName: actor.effectiveUserName,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        tx.set(db.collection("hr_salary_adjustments").doc(adjId), rec);
+        createdIds.push(adjId);
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: "hr_adjustments_batch_created",
+        module: "hr",
+        collectionName: "hr_salary_adjustments",
+        docId: `BATCH-${monthKey}`,
+        actor,
+        summary: `Created ${createdIds.length} ${kind} (${value} ${valueMode}) for ${monthKey}`,
+        before: null,
+        after: { count: createdIds.length, kind, valueMode, value, monthKey, reason },
+      });
+    });
+
+    return { success: true, createdIds, count: createdIds.length };
+  }
+);
+
+export const hrRejectSalaryAdjustment = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const adjustmentId = String(data.adjustmentId || "").trim();
+    const rejectionNote = String(data.rejectionNote || "").trim();
+    if (!adjustmentId) {
+      throw new HttpsError("invalid-argument", "adjustmentId is required.");
+    }
+    const nowIso = new Date().toISOString();
+
+    await db.runTransaction(async (tx) => {
+      const [allEmpsSnap, adjSnap] = await Promise.all([
+        tx.get(db.collection("employees")),
+        tx.get(db.collection("hr_salary_adjustments").doc(adjustmentId)),
+      ]);
+      if (!adjSnap.exists) {
+        throw new HttpsError("not-found", `Adjustment ${adjustmentId} not found.`);
+      }
+      const prev = adjSnap.data() || {};
+      const allEmps = allEmpsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const callerEmp = resolveCallerEmployee(caller, allEmps);
+
+      // Must be General Admin OR a higher manager above the creator or employee
+      const creatorAncestors = prev.createdByEmpId
+        ? getAncestorManagerIds(prev.createdByEmpId, allEmps).map((c) => c.employeeId)
+        : [];
+      const empAncestors = getAncestorManagerIds(prev.employeeId, allEmps).map((c) => c.employeeId);
+      const isHigherManager =
+        Boolean(callerEmp?.id) &&
+        callerEmp.id !== prev.createdByEmpId &&
+        (creatorAncestors.includes(callerEmp.id) ||
+          (Array.isArray(prev.approverChain) && prev.approverChain.includes(callerEmp.id)) ||
+          empAncestors.includes(callerEmp.id));
+
+      if (!caller.isGeneralAdmin && !isHigherManager) {
+        throw new HttpsError(
+          "permission-denied",
+          "Only a higher manager in #hr_org or General Admin can reject this entry."
+        );
+      }
+
+      tx.set(
+        db.collection("hr_salary_adjustments").doc(adjustmentId),
+        {
+          status: "rejected",
+          rejectedBy: actor.effectiveUserId,
+          rejectedByName: actor.effectiveUserName,
+          rejectedAt: nowIso,
+          rejectionNote,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      writeAuditLogInTx(tx, db, {
+        action: "hr_adjustment_rejected",
+        module: "hr",
+        collectionName: "hr_salary_adjustments",
+        docId: adjustmentId,
+        actor,
+        summary: `Rejected salary ${prev.kind} ${adjustmentId} for ${prev.employeeId}`,
+        before: { status: prev.status },
+        after: { status: "rejected", rejectionNote },
+      });
+    });
+
+    return { success: true, adjustmentId };
+  }
+);
+
+export const hrDeleteSalaryAdjustment = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const adjustmentId = String(data.adjustmentId || "").trim();
+    if (!adjustmentId) {
+      throw new HttpsError("invalid-argument", "adjustmentId is required.");
+    }
+
+    await db.runTransaction(async (tx) => {
+      const adjSnap = await tx.get(db.collection("hr_salary_adjustments").doc(adjustmentId));
+      if (!adjSnap.exists) return;
+      const prev = adjSnap.data() || {};
+      const isCreator = prev.createdBy === caller.erpUserId && prev.status === "active";
+      if (!caller.isGeneralAdmin && !isCreator) {
+        throw new HttpsError("permission-denied", "Only General Admin or the creator (while active) can delete.");
+      }
+
+      tx.delete(db.collection("hr_salary_adjustments").doc(adjustmentId));
+
+      writeAuditLogInTx(tx, db, {
+        action: "hr_adjustment_deleted",
+        module: "hr",
+        collectionName: "hr_salary_adjustments",
+        docId: adjustmentId,
+        actor,
+        summary: `Deleted salary ${prev.kind} ${adjustmentId}`,
+        before: { employeeId: prev.employeeId, kind: prev.kind, value: prev.value },
+        after: null,
+      });
+    });
+
+    return { success: true, adjustmentId };
   }
 );

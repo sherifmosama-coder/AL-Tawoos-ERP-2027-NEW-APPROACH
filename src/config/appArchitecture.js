@@ -1212,6 +1212,7 @@ export const APP_ARCHITECTURE = {
             { key: "canManageAttendance", labelAr: "إدارة الحضور والغياب والإضافي", labelEn: "Manage Attendance & Overtime" },
             { key: "canManageLeaves", labelAr: "إدارة الإجازات والعطلات الرسمية", labelEn: "Manage Leaves & Holidays" },
             { key: "canManageKpis", labelAr: "إدارة مؤشرات الأداء (KPIs)", labelEn: "Manage KPIs" },
+            { key: "canManageAdjustments", labelAr: "إدارة الخصومات والمكافآت", labelEn: "Manage Salary Deductions & Awards" },
           ],
           fields: {}
         },

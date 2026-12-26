@@ -185,6 +185,15 @@ export const CUSTOM_EVENT_ENTITIES = [
     suggestedFields: ['status', 'monthKey', 'totals.employeeCount', 'totals.totalNetPay', 'totals.totalSiPayable', 'cashPaid', 'bankPaid', 'journalEntryId', 'createdAt'],
   },
   {
+    collection: 'hr_salary_adjustments',
+    module: 'hr',
+    defaultTab: 'hr_attendance',
+    labelAr: 'الخصومات والمكافآت',
+    labelEn: 'Salary Deductions & Awards',
+    docNumberField: 'id',
+    suggestedFields: ['status', 'kind', 'valueMode', 'value', 'monthKey', 'employeeNameAr', 'reason', 'createdByName', 'createdAt'],
+  },
+  {
     collection: 'clients',
     module: 'sales',
     defaultTab: 'clients',

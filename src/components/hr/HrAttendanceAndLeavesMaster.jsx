@@ -5,13 +5,17 @@ import { httpsCallable } from 'firebase/functions';
 import {
   Clock,
   Calendar,
+  CalendarDays,
   BarChart3,
+  Award,
   Plus,
   Trash2,
   Check,
   X,
   Pencil,
-  CalendarDays,
+  Users,
+  Lock,
+  Ban,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -33,15 +37,21 @@ import {
   HR_ATTENDANCE_TYPES_MAP,
   HR_LEAVE_TYPES,
   HR_LEAVE_TYPES_MAP,
+  HR_WEEKDAYS,
   normalizeHrConfig,
+  getMonthBounds,
   computeAttendanceEntryMetrics,
   summarizeEmployeeMonthlyAttendance,
   countWorkingDaysBetween,
   computeEmployeeLeaveBalances,
   computeKpiWeightedScore,
   getKpiRatingTier,
+  getSubordinateEmployeeIds,
+  getAncestorManagerIds,
+  computeSalaryAdjustmentValue,
 } from '../../utils/hrDrop2And3Helpers';
-import { getTodayIsoDate, getEmployeeManagerIds } from '../../utils/hrHelpers';
+import { normalizeSalaryStructure } from '../../utils/hrPayrollHelpers';
+import { getTodayIsoDate } from '../../utils/hrHelpers';
 
 function getInitialSubTab() {
   if (typeof window === 'undefined') return 'attendance';
@@ -50,27 +60,43 @@ function getInitialSubTab() {
   if (qIdx >= 0) {
     const sp = new URLSearchParams(hash.slice(qIdx + 1));
     const st = sp.get('subTab');
-    if (['attendance', 'leaves', 'kpis'].includes(st)) return st;
+    if (['attendance', 'calendar', 'leaves', 'kpis', 'adjustments'].includes(st)) return st;
   }
   return 'attendance';
+}
+
+const BATCH_EVENT_OPTIONS = ['late', 'overtime', 'absent', 'day_off', 'half_day'];
+
+function fmtMoney(n) {
+  return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const { toast, showConfirm } = useNotification();
+  const isGeneralAdmin = Boolean(
+    currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin'
+  );
 
   const canManageAttendance = canAccessAction(permissions, 'hr_attendance', 'canManageAttendance', currentUser);
   const canManageLeaves = canAccessAction(permissions, 'hr_attendance', 'canManageLeaves', currentUser);
   const canManageKpis = canAccessAction(permissions, 'hr_attendance', 'canManageKpis', currentUser);
+  const canManageAdjustments =
+    isGeneralAdmin ||
+    canAccessAction(permissions, 'hr_attendance', 'canManageAdjustments', currentUser) ||
+    canManageAttendance;
+
+  const todayIso = getTodayIsoDate();
 
   const [subTab, setSubTab] = useState(getInitialSubTab);
-  const [monthKey, setMonthKey] = useState(() => getTodayIsoDate().slice(0, 7));
-  const [year, setYear] = useState(() => Number(getTodayIsoDate().slice(0, 4)));
-  const [leaveView, setLeaveView] = useState('pending'); // 'pending' | 'all' | 'balances'
+  const [monthKey, setMonthKey] = useState(() => todayIso.slice(0, 7));
+  const [year, setYear] = useState(() => Number(todayIso.slice(0, 4)));
+  const [leaveView, setLeaveView] = useState('pending');
   const [kpiScopeFilter, setKpiScopeFilter] = useState('all');
   const [kpiPeriodFilter, setKpiPeriodFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('all');
+  const [calendarEmpId, setCalendarEmpId] = useState('');
 
   const [hrConfig, setHrConfig] = useState(() => normalizeHrConfig(DEFAULT_HR_CONFIG));
   const [employees, setEmployees] = useState([]);
@@ -78,12 +104,16 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [kpiRecords, setKpiRecords] = useState([]);
+  const [adjustments, setAdjustments] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [attModal, setAttModal] = useState(null);
+  const [batchModal, setBatchModal] = useState(null); // { date, bulkType, bulkLate, bulkOt, bulkNotes, rows: [...] }
   const [leaveModal, setLeaveModal] = useState(null);
   const [leaveDecisionModal, setLeaveDecisionModal] = useState(null);
   const [kpiModal, setKpiModal] = useState(null);
+  const [adjModal, setAdjModal] = useState(null);
+  const [adjRejectModal, setAdjRejectModal] = useState(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -126,25 +156,69 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       (snap) => setKpiRecords(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
       () => {}
     );
+    const uAdj = onSnapshot(
+      collection(db, 'hr_salary_adjustments'),
+      (snap) => setAdjustments(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => {}
+    );
     return () => {
-      uCfg();
-      uEmp();
-      uDept();
-      uAtt();
-      uLv();
-      uKpi();
+      uCfg(); uEmp(); uDept(); uAtt(); uLv(); uKpi(); uAdj();
     };
   }, []);
 
-  const employeeOptions = useMemo(
+  const activeEmployees = useMemo(
+    () => employees.filter((e) => e.status !== 'inactive' && e.isActive !== false),
+    [employees]
+  );
+
+  const myEmployee = useMemo(
     () =>
-      employees.map((e) => ({
+      employees.find(
+        (e) => e.id === currentUser?.id || String(e.linkedUserId || '') === String(currentUser?.id || '')
+      ) || null,
+    [employees, currentUser]
+  );
+
+  // Strict #hr_org umbrella resolution
+  const subordinateIds = useMemo(() => {
+    if (isGeneralAdmin) return activeEmployees.map((e) => e.id);
+    if (!myEmployee?.id) return [];
+    return getSubordinateEmployeeIds(myEmployee.id, employees);
+  }, [isGeneralAdmin, activeEmployees, myEmployee, employees]);
+
+  const umbrellaIdSet = useMemo(() => new Set(subordinateIds), [subordinateIds]);
+
+  const umbrellaEmployees = useMemo(
+    () => activeEmployees.filter((e) => umbrellaIdSet.has(e.id)),
+    [activeEmployees, umbrellaIdSet]
+  );
+
+  const umbrellaEmpOptions = useMemo(
+    () =>
+      umbrellaEmployees.map((e) => ({
         value: e.id,
         label: `${isAr ? e.nameAr || e.nameEn : e.nameEn || e.nameAr} (${e.employeeCode || e.id})`,
         searchText: `${e.nameAr || ''} ${e.nameEn || ''} ${e.employeeCode || ''} ${e.id}`,
       })),
-    [employees, isAr]
+    [umbrellaEmployees, isAr]
   );
+
+  const leaveSubmitOptions = useMemo(() => {
+    const map = new Map();
+    if (myEmployee) map.set(myEmployee.id, myEmployee);
+    umbrellaEmployees.forEach((e) => map.set(e.id, e));
+    return Array.from(map.values()).map((e) => ({
+      value: e.id,
+      label: `${isAr ? e.nameAr || e.nameEn : e.nameEn || e.nameAr} (${e.employeeCode || e.id})`,
+      searchText: `${e.nameAr || ''} ${e.nameEn || ''} ${e.employeeCode || ''} ${e.id}`,
+    }));
+  }, [myEmployee, umbrellaEmployees, isAr]);
+
+  useEffect(() => {
+    if (!calendarEmpId && umbrellaEmployees.length > 0) {
+      setCalendarEmpId(umbrellaEmployees[0].id);
+    }
+  }, [calendarEmpId, umbrellaEmployees]);
 
   const deptOptions = useMemo(
     () =>
@@ -156,13 +230,16 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     [departments, isAr]
   );
 
-  const myEmployee = useMemo(
-    () =>
-      employees.find(
-        (e) => e.id === currentUser?.id || String(e.linkedUserId || '') === String(currentUser?.id || '')
-      ) || null,
-    [employees, currentUser]
-  );
+  const approvedLeavesOnDateSet = (targetDate) => {
+    const set = new Set();
+    for (const req of leaveRequests) {
+      if (req.status !== 'approved') continue;
+      if (String(req.startDate || '') <= targetDate && targetDate <= String(req.endDate || req.startDate || '')) {
+        set.add(req.employeeId);
+      }
+    }
+    return set;
+  };
 
   // ---------- ATTENDANCE ----------
   const monthLogs = useMemo(
@@ -170,11 +247,12 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       attendanceLogs
         .filter((l) => {
           if (String(l.date || '').slice(0, 7) !== monthKey) return false;
+          if (!isGeneralAdmin && !umbrellaIdSet.has(l.employeeId)) return false;
           if (deptFilter !== 'all' && l.departmentId !== deptFilter) return false;
           return true;
         })
         .sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))),
-    [attendanceLogs, monthKey, deptFilter]
+    [attendanceLogs, monthKey, isGeneralAdmin, umbrellaIdSet, deptFilter]
   );
 
   const attSummary = useMemo(
@@ -190,6 +268,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   const saveAttendance = async () => {
     if (!attModal?.employeeId || !attModal?.date) {
       toast.error(isAr ? 'اختر الموظف والتاريخ.' : 'Select employee and date.');
+      return;
+    }
+    if (attModal.date > todayIso) {
+      toast.error(isAr ? 'لا يمكن تسجيل حضور لتاريخ مستقبلي.' : 'Cannot log future dates.');
       return;
     }
     setSaving(true);
@@ -222,21 +304,175 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     }
   };
 
+  // ---------- BATCH ATTENDANCE MODAL ----------
+  const buildBatchRowsForDate = (targetDate) => {
+    const leaveSet = approvedLeavesOnDateSet(targetDate);
+    return umbrellaEmployees.map((emp) => {
+      const existing = attendanceLogs.find(
+        (l) => l.employeeId === emp.id && l.date === targetDate
+      );
+      const onLeave = leaveSet.has(emp.id);
+      return {
+        employeeId: emp.id,
+        employeeCode: emp.employeeCode || emp.id,
+        employeeNameAr: emp.nameAr || emp.nameEn || emp.id,
+        employeeNameEn: emp.nameEn || emp.nameAr || emp.id,
+        onApprovedLeave: onLeave,
+        selected: !onLeave && Boolean(existing),
+        type: existing?.type || 'late',
+        lateMinutes: Number(existing?.lateMinutes || 0),
+        overtimeHours: Number(existing?.overtimeHours || 0),
+        notes: existing?.notes || '',
+      };
+    });
+  };
+
+  const openBatchModal = () => {
+    setBatchModal({
+      date: todayIso,
+      bulkType: 'late',
+      bulkLate: 30,
+      bulkOt: 0,
+      bulkNotes: '',
+      rows: buildBatchRowsForDate(todayIso),
+    });
+  };
+
+  const handleBatchDateChange = (nextDate) => {
+    if (nextDate > todayIso) {
+      toast.error(isAr ? 'لا يمكن اختيار تاريخ في المستقبل.' : 'Future dates are not allowed.');
+      return;
+    }
+    setBatchModal((prev) => ({
+      ...prev,
+      date: nextDate,
+      rows: buildBatchRowsForDate(nextDate),
+    }));
+  };
+
+  const applyBulkToSelected = () => {
+    if (!batchModal) return;
+    setBatchModal((prev) => ({
+      ...prev,
+      rows: prev.rows.map((r) =>
+        r.onApprovedLeave || !r.selected
+          ? r
+          : {
+              ...r,
+              type: prev.bulkType,
+              lateMinutes: prev.bulkType === 'late' ? Number(prev.bulkLate || 0) : 0,
+              overtimeHours: prev.bulkType === 'overtime' ? Number(prev.bulkOt || 0) : 0,
+              notes: prev.bulkNotes || r.notes,
+            }
+      ),
+    }));
+  };
+
+  const saveBatchAttendance = async () => {
+    if (!batchModal) return;
+    if (batchModal.date > todayIso) {
+      toast.error(isAr ? 'لا يمكن تسجيل تواريخ مستقبلية.' : 'Future dates are not allowed.');
+      return;
+    }
+    const entries = batchModal.rows
+      .filter((r) => !r.onApprovedLeave && r.selected)
+      .map((r) => ({
+        employeeId: r.employeeId,
+        type: r.type,
+        lateMinutes: Number(r.lateMinutes || 0),
+        overtimeHours: Number(r.overtimeHours || 0),
+        notes: r.notes || '',
+      }));
+    if (entries.length === 0) {
+      toast.error(isAr ? 'حدد موظفاً واحداً على الأقل.' : 'Select at least one employee.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const fn = httpsCallable(functions, 'hrBatchUpsertAttendanceLogs');
+      const res = await fn({ date: batchModal.date, entries, currentUser });
+      toast.success(
+        isAr
+          ? `تم حفظ ${res?.data?.savedCount || 0} سجل (${batchModal.date}).`
+          : `Saved ${res?.data?.savedCount || 0} entries for ${batchModal.date}.`
+      );
+      setBatchModal(null);
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر حفظ الدفعة.' : 'Batch save failed.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // ---------- VISUAL CALENDAR ----------
+  const calendarData = useMemo(() => {
+    const { monthStart, lastDay } = getMonthBounds(monthKey);
+    const firstDow = new Date(`${monthStart}T00:00:00Z`).getUTCDay();
+    const offDays = new Set(hrConfig.workPolicies.weeklyOffDays || [5]);
+    const holidayMap = new Map(
+      (hrConfig.workPolicies.officialHolidays || []).map((h) => [h.date, h])
+    );
+
+    const empLogsByDate = new Map();
+    attendanceLogs.forEach((l) => {
+      if (l.employeeId === calendarEmpId && String(l.date || '').slice(0, 7) === monthKey) {
+        empLogsByDate.set(l.date, l);
+      }
+    });
+
+    const empLeaves = leaveRequests.filter(
+      (r) => r.employeeId === calendarEmpId && r.status === 'approved'
+    );
+
+    const cells = [];
+    for (let i = 0; i < firstDow; i += 1) cells.push(null);
+    for (let d = 1; d <= lastDay; d += 1) {
+      const iso = `${monthKey}-${String(d).padStart(2, '0')}`;
+      const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
+      const holiday = holidayMap.get(iso) || null;
+      const isWeekend = offDays.has(dow);
+      const leave = empLeaves.find((l) => l.startDate <= iso && iso <= (l.endDate || l.startDate)) || null;
+      const log = empLogsByDate.get(iso) || null;
+      const isFuture = iso > todayIso;
+
+      let state = 'present_default';
+      if (holiday) state = 'holiday';
+      else if (leave) state = 'leave';
+      else if (log) state = log.type;
+      else if (isWeekend) state = 'weekend';
+      else if (isFuture) state = 'future';
+
+      cells.push({ day: d, iso, holiday, isWeekend, leave, log, isFuture, state });
+    }
+    return cells;
+  }, [monthKey, calendarEmpId, attendanceLogs, leaveRequests, hrConfig.workPolicies, todayIso]);
+
   // ---------- LEAVES ----------
+  const visibleLeaves = useMemo(
+    () =>
+      leaveRequests.filter((r) => {
+        if (isGeneralAdmin) return true;
+        if (myEmployee && r.employeeId === myEmployee.id) return true;
+        if (umbrellaIdSet.has(r.employeeId)) return true;
+        return false;
+      }),
+    [leaveRequests, isGeneralAdmin, myEmployee, umbrellaIdSet]
+  );
+
   const pendingLeaves = useMemo(
     () =>
-      leaveRequests
+      visibleLeaves
         .filter((r) => r.status === 'pending')
         .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || ''))),
-    [leaveRequests]
+    [visibleLeaves]
   );
 
   const yearLeaves = useMemo(
     () =>
-      leaveRequests
+      visibleLeaves
         .filter((r) => String(r.startDate || '').slice(0, 4) === String(year))
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))),
-    [leaveRequests, year]
+    [visibleLeaves, year]
   );
 
   const leaveDaysPreview = useMemo(() => {
@@ -269,6 +505,9 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       const res = await fn({ request: leaveModal, currentUser });
       const created = res?.data?.request;
       if (created && created.status === 'pending') {
+        const approverUserIds = (created.approverChain || [])
+          .map((c) => c.linkedUserId)
+          .filter(Boolean);
         await createActionRequired({
           actionType: 'hr_leave_pending_approval',
           docId: created.id,
@@ -281,6 +520,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
           targetTab: 'hr_attendance',
           subTab: 'leaves',
           highlightId: created.id,
+          targetUserIds: approverUserIds,
           targetRoles: ['general_admin'],
           includeGeneralAdmins: true,
           createdBy: currentUser?.id || 'system',
@@ -296,8 +536,11 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     }
   };
 
-  const decideLeave = (req, decision) => {
-    setLeaveDecisionModal({ req, decision, decisionNote: '' });
+  const canDecideReq = (req) => {
+    if (isGeneralAdmin) return true;
+    if (!myEmployee?.id) return false;
+    const chain = getAncestorManagerIds(req.employeeId, employees);
+    return chain.some((c) => c.employeeId === myEmployee.id);
   };
 
   const confirmLeaveDecision = async () => {
@@ -307,21 +550,24 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     setSaving(true);
     try {
       const fn = httpsCallable(functions, 'hrDecideLeaveRequest');
-      await fn({ requestId: req.id, decision, decisionNote: trimmedNote, currentUser });
-      await completeActionRequired({
-        actionType: 'hr_leave_pending_approval',
-        docId: req.id,
-        completedBy: currentUser?.id || 'system',
-        completedByName: currentUser?.nameAr || currentUser?.name || 'System',
-        resolutionNote: `${decision}${trimmedNote ? `: ${trimmedNote}` : ''}`,
-      }).catch(() => {});
+      const res = await fn({ requestId: req.id, decision, decisionNote: trimmedNote, currentUser });
+      const finalStatus = res?.data?.request?.status || decision;
+      if (finalStatus === 'rejected' || finalStatus === 'approved') {
+        await completeActionRequired({
+          actionType: 'hr_leave_pending_approval',
+          docId: req.id,
+          completedBy: currentUser?.id || 'system',
+          completedByName: currentUser?.nameAr || currentUser?.name || 'System',
+          resolutionNote: `${finalStatus}${trimmedNote ? `: ${trimmedNote}` : ''}`,
+        }).catch(() => {});
+      }
       if (req.linkedUserId) {
         await dispatchWorkflowEvent({
           eventKey: 'hr_leave_decision',
           docId: req.id,
           docNumber: req.id,
-          titleAr: `تم ${decision === 'approved' ? 'اعتماد' : 'رفض'} طلب إجازتك`,
-          titleEn: `Your leave request was ${decision}`,
+          titleAr: `تحديث حالة طلب إجازتك: ${finalStatus === 'approved' ? 'معتمد' : 'مرفوض'}`,
+          titleEn: `Leave request updated: ${finalStatus}`,
           messageAr: `${req.startDate} → ${req.endDate}${trimmedNote ? ` (${trimmedNote})` : ''}`,
           messageEn: `${req.startDate} → ${req.endDate}${trimmedNote ? ` (${trimmedNote})` : ''}`,
           targetModule: 'hr',
@@ -340,22 +586,13 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     }
   };
 
-  const canDecideReq = (req) => {
-    if (canManageLeaves) return true;
-    const emp = employees.find((e) => e.id === req.employeeId);
-    const mgrs = emp ? getEmployeeManagerIds(emp) : [];
-    return mgrs.includes(currentUser?.id);
-  };
-
   const balanceRows = useMemo(
     () =>
-      employees
-        .filter((e) => e.status !== 'inactive' && e.isActive !== false)
-        .map((e) => ({
-          emp: e,
-          balances: computeEmployeeLeaveBalances(e.id, leaveRequests, hrConfig.workPolicies, year),
-        })),
-    [employees, leaveRequests, hrConfig.workPolicies, year]
+      umbrellaEmployees.map((e) => ({
+        emp: e,
+        balances: computeEmployeeLeaveBalances(e.id, leaveRequests, hrConfig.workPolicies, year),
+      })),
+    [umbrellaEmployees, leaveRequests, hrConfig.workPolicies, year]
   );
 
   // ---------- KPIs ----------
@@ -365,10 +602,11 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
         .filter((k) => {
           if (kpiScopeFilter !== 'all' && k.scope !== kpiScopeFilter) return false;
           if (kpiPeriodFilter && !String(k.periodKey || '').includes(kpiPeriodFilter.trim())) return false;
+          if (!isGeneralAdmin && k.scope === 'employee' && !umbrellaIdSet.has(k.employeeId)) return false;
           return true;
         })
         .sort((a, b) => String(b.periodKey || '').localeCompare(String(a.periodKey || ''))),
-    [kpiRecords, kpiScopeFilter, kpiPeriodFilter]
+    [kpiRecords, kpiScopeFilter, kpiPeriodFilter, isGeneralAdmin, umbrellaIdSet]
   );
 
   const kpiModalScore = useMemo(() => {
@@ -444,6 +682,109 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     }
   };
 
+  // ---------- DEDUCTIONS & AWARDS ----------
+  const monthAdjustments = useMemo(
+    () =>
+      adjustments
+        .filter((a) => {
+          if (String(a.monthKey || '').slice(0, 7) !== monthKey) return false;
+          if (!isGeneralAdmin && !umbrellaIdSet.has(a.employeeId) && a.createdBy !== currentUser?.id) return false;
+          return true;
+        })
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))),
+    [adjustments, monthKey, isGeneralAdmin, umbrellaIdSet, currentUser]
+  );
+
+  const adjTotals = useMemo(() => {
+    const stdDays = Math.max(1, Number(hrConfig.workPolicies.standardWorkDaysPerMonth || 26));
+    let awards = 0;
+    let deductions = 0;
+    let rejectedCount = 0;
+    monthAdjustments.forEach((a) => {
+      if (a.status === 'rejected') {
+        rejectedCount += 1;
+        return;
+      }
+      const emp = employees.find((e) => e.id === a.employeeId);
+      const base = normalizeSalaryStructure(emp?.hrProfile?.salaryStructure).baseSalary;
+      const amt = computeSalaryAdjustmentValue(a, base / stdDays);
+      if (a.kind === 'award') awards += amt;
+      else deductions += amt;
+    });
+    return { awards, deductions, rejectedCount };
+  }, [monthAdjustments, employees, hrConfig.workPolicies]);
+
+  const canRejectAdj = (adj) => {
+    if (adj.status !== 'active') return false;
+    if (isGeneralAdmin) return true;
+    if (!myEmployee?.id || myEmployee.id === adj.createdByEmpId) return false;
+    const creatorAncestors = adj.createdByEmpId
+      ? getAncestorManagerIds(adj.createdByEmpId, employees).map((c) => c.employeeId)
+      : [];
+    return (
+      creatorAncestors.includes(myEmployee.id) ||
+      (Array.isArray(adj.approverChain) && adj.approverChain.includes(myEmployee.id))
+    );
+  };
+
+  const openAdjModal = () => {
+    setAdjModal({
+      employeeIds: [],
+      kind: 'deduction',
+      valueMode: 'days',
+      value: 1,
+      monthKey,
+      effectiveDate: todayIso,
+      reason: '',
+      notes: '',
+    });
+  };
+
+  const saveBatchAdjustments = async () => {
+    if (!adjModal || adjModal.employeeIds.length === 0) {
+      toast.error(isAr ? 'اختر موظفاً واحداً على الأقل.' : 'Select at least one employee.');
+      return;
+    }
+    if (!Number(adjModal.value) || Number(adjModal.value) <= 0) {
+      toast.error(isAr ? 'أدخل قيمة أكبر من الصفر.' : 'Enter a value greater than zero.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const fn = httpsCallable(functions, 'hrBatchCreateSalaryAdjustments');
+      const res = await fn({ ...adjModal, value: Number(adjModal.value), currentUser });
+      toast.success(
+        isAr
+          ? `تم إضافة ${res?.data?.count || 0} بند (${adjModal.monthKey}).`
+          : `Added ${res?.data?.count || 0} adjustment(s).`
+      );
+      setAdjModal(null);
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر الحفظ.' : 'Failed to save adjustments.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmRejectAdj = async () => {
+    if (!adjRejectModal?.adj) return;
+    setSaving(true);
+    try {
+      const fn = httpsCallable(functions, 'hrRejectSalaryAdjustment');
+      await fn({
+        adjustmentId: adjRejectModal.adj.id,
+        rejectionNote: adjRejectModal.note,
+        currentUser,
+      });
+      toast.success(isAr ? 'تم رفض البند وإلغاء أثره.' : 'Entry rejected.');
+      setAdjRejectModal(null);
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر الرفض.' : 'Reject failed.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="p-10 flex justify-center">
@@ -457,46 +798,55 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-black text-slate-900">
-            {isAr ? 'الحضور والإجازات والأداء' : 'Attendance, Leaves & KPIs'}
+            {isAr ? 'الحضور والإجازات والأداء والمكافآت' : 'Attendance, Leaves, KPIs & Adjustments'}
           </h2>
           <p className="text-xs text-slate-500">
-            {isAr
-              ? 'تسجيل الغياب والإضافي، اعتماد الإجازات، ومؤشرات الأداء.'
-              : 'Attendance & overtime logs, leave approvals, and performance KPIs.'}
+            {isGeneralAdmin
+              ? (isAr ? 'عرض الإدارة العامة — جميع الموظفين.' : 'General Admin view — all employees.')
+              : (isAr
+                ? `نطاق المظلة الإدارية (#hr_org): ${umbrellaEmployees.length} موظف تحت إدارتك.`
+                : `#hr_org umbrella scope: ${umbrellaEmployees.length} subordinate employee(s).`)}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {subTab === 'attendance' && (
+
+        <div className="flex flex-wrap items-center gap-2">
+          {(subTab === 'attendance' || subTab === 'calendar' || subTab === 'adjustments') && (
+            <input
+              type="month"
+              dir="ltr"
+              value={monthKey}
+              onChange={(e) => setMonthKey(e.target.value)}
+              className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-mono bg-white"
+            />
+          )}
+          {subTab === 'attendance' && canManageAttendance && (
             <>
-              <input
-                type="month"
-                dir="ltr"
-                value={monthKey}
-                onChange={(e) => setMonthKey(e.target.value)}
-                className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-mono bg-white"
-              />
-              {canManageAttendance && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setAttModal({
-                      id: '',
-                      employeeId: '',
-                      date: getTodayIsoDate(),
-                      type: 'present',
-                      checkIn: '',
-                      checkOut: '',
-                      lateMinutes: 0,
-                      overtimeHours: 0,
-                      notes: '',
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{isAr ? 'تسجيل حضور' : 'Log Entry'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={openBatchModal}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+              >
+                <Users className="w-4 h-4" />
+                <span>{isAr ? 'إدخال جماعي' : 'Batch Entry'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setAttModal({
+                    id: '',
+                    employeeId: '',
+                    date: todayIso,
+                    type: 'late',
+                    lateMinutes: 30,
+                    overtimeHours: 0,
+                    notes: '',
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isAr ? 'تسجيل فردي' : 'Log Entry'}</span>
+              </button>
             </>
           )}
           {subTab === 'leaves' && (
@@ -511,10 +861,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 type="button"
                 onClick={() =>
                   setLeaveModal({
-                    employeeId: canManageLeaves ? '' : myEmployee?.id || currentUser?.id || '',
+                    employeeId: myEmployee?.id || umbrellaEmployees[0]?.id || '',
                     leaveType: 'annual',
-                    startDate: getTodayIsoDate(),
-                    endDate: getTodayIsoDate(),
+                    startDate: todayIso,
+                    endDate: todayIso,
                     reason: '',
                     autoApprove: false,
                   })
@@ -536,29 +886,47 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               <span>{isAr ? 'تقييم جديد' : 'New Scorecard'}</span>
             </button>
           )}
+          {subTab === 'adjustments' && canManageAdjustments && (
+            <button
+              type="button"
+              onClick={openAdjModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{isAr ? 'إضافة خصم / مكافأة' : 'Add Deduction / Award'}</span>
+            </button>
+          )}
         </div>
       </div>
 
       <div>
         <FolderTabs
           size="md"
-          ariaLabel={isAr ? 'أقسام الحضور والإجازات والأداء' : 'Attendance, leaves and KPIs'}
+          ariaLabel={isAr ? 'أقسام الحضور والإجازات والأداء' : 'Attendance, calendar, leaves, KPIs and adjustments'}
           activeId={subTab}
           onChange={setSubTab}
           tabs={[
             { id: 'attendance', icon: Clock, label: isAr ? 'الحضور والإضافي' : 'Attendance' },
+            { id: 'calendar', icon: CalendarDays, label: isAr ? 'التقويم' : 'Calendar' },
             { id: 'leaves', icon: Calendar, label: isAr ? `الإجازات${pendingLeaves.length ? ` (${pendingLeaves.length})` : ''}` : `Leaves${pendingLeaves.length ? ` (${pendingLeaves.length})` : ''}` },
             { id: 'kpis', icon: BarChart3, label: isAr ? 'مؤشرات الأداء' : 'KPIs' },
+            { id: 'adjustments', icon: Award, label: isAr ? 'الخصومات والمكافآت' : 'Deductions & Awards' },
           ]}
         />
 
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 relative z-10 space-y-4">
-          {/* ATTENDANCE TAB */}
+          {/* 1. ATTENDANCE TAB */}
           {subTab === 'attendance' && (
             <>
+              <div className="px-3.5 py-2 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-xs font-semibold">
+                {isAr
+                  ? 'الافتراضي: جميع الموظفين النشطين بدون إجازة معتمدة يُعتبرون حاضرين في الموعد — سجّل الاستثناءات فقط (حتى اليوم، لا يُسمح بتواريخ مستقبلية).'
+                  : 'Default rule: Active employees with no approved leave are assumed Present On-Time unless logged otherwise (today or past dates only).'}
+              </div>
+
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="text-[11px] font-bold text-slate-500">{isAr ? 'السجلات' : 'Entries'}</div>
+                  <div className="text-[11px] font-bold text-slate-500">{isAr ? 'الاستثناءات المسجلة' : 'Logged Exceptions'}</div>
                   <div className="text-xl font-black font-mono text-slate-900 mt-0.5">{attSummary.totals.logsCount}</div>
                 </div>
                 <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3">
@@ -591,7 +959,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               {monthLogs.length === 0 ? (
                 <HairlineEmptyState
                   isAr={isAr}
-                  title={isAr ? 'لا توجد سجلات حضور لهذا الشهر' : 'No attendance entries for this month'}
+                  title={isAr ? 'لا توجد استثناءات حضور مسجلة لهذا الشهر' : 'No attendance exceptions logged for this month'}
+                  subtitle={isAr ? 'الجميع يُحتسبون حاضرين في الموعد افتراضياً.' : 'Everyone defaults to Present On-Time.'}
                 />
               ) : (
                 <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -646,30 +1015,117 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             </>
           )}
 
-          {/* LEAVES TAB */}
+          {/* 2. VISUAL CALENDAR TAB */}
+          {subTab === 'calendar' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="w-full sm:w-80">
+                  <SearchableSelect
+                    options={umbrellaEmpOptions}
+                    value={calendarEmpId}
+                    isAr={isAr}
+                    onChange={setCalendarEmpId}
+                    placeholder={isAr ? 'اختر الموظف...' : 'Select employee...'}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2 text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">{isAr ? 'حضور افتراضي' : 'Present'}</span>
+                  <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">{isAr ? 'إجازة معتمدة' : 'Leave'}</span>
+                  <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">{isAr ? 'تأخير' : 'Late'}</span>
+                  <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">{isAr ? 'إضافي' : 'Overtime'}</span>
+                  <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">{isAr ? 'غياب' : 'Absent'}</span>
+                  <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200">{isAr ? 'راحة' : 'Day Off'}</span>
+                  <span className="px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200">{isAr ? 'عطلة رسمية' : 'Holiday'}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-black text-slate-500">
+                {HR_WEEKDAYS.map((w) => (
+                  <div key={w.day} className="py-1">{isAr ? w.shortAr : w.shortEn}</div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-1.5">
+                {calendarData.map((cell, idx) => {
+                  if (!cell) return <div key={`empty_${idx}`} className="h-20 rounded-xl bg-slate-50/40" />;
+                  const toneMap = {
+                    holiday: 'bg-violet-50 border-violet-200 text-violet-900',
+                    leave: 'bg-sky-50 border-sky-200 text-sky-900',
+                    weekend: 'bg-slate-100 border-slate-200 text-slate-500',
+                    future: 'bg-white border-dashed border-slate-200 text-slate-300',
+                    present_default: 'bg-emerald-50/60 border-emerald-200/80 text-emerald-900',
+                    present: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+                    absent: 'bg-rose-50 border-rose-200 text-rose-900',
+                    late: 'bg-amber-50 border-amber-200 text-amber-900',
+                    overtime: 'bg-indigo-50 border-indigo-200 text-indigo-900',
+                    half_day: 'bg-orange-50 border-orange-200 text-orange-900',
+                    day_off: 'bg-teal-50 border-teal-200 text-teal-900',
+                    mission: 'bg-sky-50 border-sky-200 text-sky-900',
+                    holiday_work: 'bg-violet-100 border-violet-300 text-violet-900',
+                  };
+                  const canClick = canManageAttendance && !cell.isFuture && !cell.leave && Boolean(calendarEmpId);
+                  return (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      disabled={!canClick}
+                      onClick={() =>
+                        setAttModal({
+                          id: cell.log?.id || '',
+                          employeeId: calendarEmpId,
+                          date: cell.iso,
+                          type: cell.log?.type || 'late',
+                          lateMinutes: Number(cell.log?.lateMinutes || 0),
+                          overtimeHours: Number(cell.log?.overtimeHours || 0),
+                          notes: cell.log?.notes || '',
+                        })
+                      }
+                      className={`h-20 p-1.5 rounded-xl border text-start flex flex-col justify-between transition ${
+                        toneMap[cell.state] || toneMap.present_default
+                      } ${canClick ? 'hover:shadow-xs cursor-pointer' : 'cursor-default'}`}
+                    >
+                      <div className="font-mono text-[11px] font-black">{cell.day}</div>
+                      <div className="text-[10px] font-bold leading-tight truncate">
+                        {cell.holiday
+                          ? (isAr ? cell.holiday.nameAr : cell.holiday.nameEn)
+                          : cell.leave
+                          ? (isAr ? `إجازة (${HR_LEAVE_TYPES_MAP[cell.leave.leaveType]?.labelAr || ''})` : `Leave (${cell.leave.leaveType})`)
+                          : cell.log
+                          ? (isAr ? HR_ATTENDANCE_TYPES_MAP[cell.log.type]?.labelAr : HR_ATTENDANCE_TYPES_MAP[cell.log.type]?.labelEn)
+                          : cell.isWeekend
+                          ? (isAr ? 'راحة' : 'Off')
+                          : cell.isFuture
+                          ? '—'
+                          : (isAr ? 'حاضر' : 'OK')}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 3. LEAVES TAB */}
           {subTab === 'leaves' && (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  {[
-                    { id: 'pending', label: isAr ? `معلقة (${pendingLeaves.length})` : `Pending (${pendingLeaves.length})` },
-                    { id: 'all', label: isAr ? `كل الطلبات (${yearLeaves.length})` : `All (${yearLeaves.length})` },
-                    { id: 'balances', label: isAr ? 'أرصدة الموظفين' : 'Balances' },
-                  ].map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => setLeaveView(b.id)}
-                      className={`px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                        leaveView === b.id
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {b.label}
-                    </button>
-                  ))}
-                </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 'pending', label: isAr ? `معلقة (${pendingLeaves.length})` : `Pending (${pendingLeaves.length})` },
+                  { id: 'all', label: isAr ? `كل الطلبات (${yearLeaves.length})` : `All (${yearLeaves.length})` },
+                  { id: 'balances', label: isAr ? 'أرصدة الموظفين' : 'Balances' },
+                ].map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setLeaveView(b.id)}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                      leaveView === b.id
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                ))}
               </div>
 
               {(leaveView === 'pending' || leaveView === 'all') && (
@@ -692,7 +1148,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                             <th className="py-2.5 px-3 text-start">{isAr ? 'النوع' : 'Type'}</th>
                             <th className="py-2.5 px-3 text-start">{isAr ? 'الفترة' : 'Dates'}</th>
                             <th className="py-2.5 px-3 text-start">{isAr ? 'أيام العمل' : 'Days'}</th>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
+                            <th className="py-2.5 px-3 text-start">{isAr ? 'الحالة وقرارات الإدارة' : 'Status / Hierarchy'}</th>
                             <th className="py-2.5 px-3 text-end">{isAr ? 'إجراء' : 'Actions'}</th>
                           </tr>
                         </thead>
@@ -707,6 +1163,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                 : r.status === 'cancelled'
                                 ? 'bg-slate-100 text-slate-500 border-slate-200'
                                 : 'bg-amber-50 text-amber-800 border-amber-200';
+                            const decisions = Object.entries(r.managerDecisions || {});
                             return (
                               <tr key={r.id} className="hover:bg-slate-50/70">
                                 <td className="py-2.5 px-3">
@@ -722,26 +1179,43 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                   {r.startDate} → {r.endDate}
                                 </td>
                                 <td className="py-2.5 px-3 font-mono font-bold">{r.daysCount}</td>
-                                <td className="py-2.5 px-3">
-                                  <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${stCls}`}>
+                                <td className="py-2.5 px-3 space-y-1">
+                                  <span className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-bold ${stCls}`}>
                                     {r.status}
                                   </span>
+                                  {decisions.length > 0 && (
+                                    <div className="flex flex-wrap gap-1">
+                                      {decisions.map(([mid, d]) => (
+                                        <span
+                                          key={mid}
+                                          className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${
+                                            d.decision === 'rejected' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'
+                                          }`}
+                                          title={d.note || ''}
+                                        >
+                                          {d.byName}: {d.decision}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="py-2.5 px-3 text-end">
-                                  {r.status === 'pending' && canDecideReq(r) && (
+                                  {canDecideReq(r) && r.status !== 'cancelled' && r.status !== 'rejected' && (
                                     <div className="inline-flex items-center gap-1">
+                                      {r.status === 'pending' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setLeaveDecisionModal({ req: r, decision: 'approved', decisionNote: '' })}
+                                          title={isAr ? 'اعتماد' : 'Approve'}
+                                          className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                        >
+                                          <Check className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
-                                        onClick={() => decideLeave(r, 'approved')}
-                                        title={isAr ? 'اعتماد' : 'Approve'}
-                                        className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
-                                      >
-                                        <Check className="w-3.5 h-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => decideLeave(r, 'rejected')}
-                                        title={isAr ? 'رفض' : 'Reject'}
+                                        onClick={() => setLeaveDecisionModal({ req: r, decision: 'rejected', decisionNote: '' })}
+                                        title={isAr ? 'رفض (فيتو أعلى يعلو على الموافقات)' : 'Reject (Veto overrides approvals)'}
                                         className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
                                       >
                                         <X className="w-3.5 h-3.5" />
@@ -765,10 +1239,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                     <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                       <tr>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                        <th className="py-2.5 px-3 text-start">{isAr ? 'سنوية (متبقي/إجمالي)' : 'Annual (rem/tot)'}</th>
-                        <th className="py-2.5 px-3 text-start">{isAr ? 'عارضة (متبقي/إجمالي)' : 'Casual (rem/tot)'}</th>
-                        <th className="py-2.5 px-3 text-start">{isAr ? 'مرضية (متبقي/إجمالي)' : 'Sick (rem/tot)'}</th>
-                        <th className="py-2.5 px-3 text-start">{isAr ? 'بدون أجر' : 'Unpaid Used'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'سنوية (متبقي/إجمالي)' : 'Annual'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'عارضة (متبقي/إجمالي)' : 'Casual'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'مرضية (متبقي/إجمالي)' : 'Sick'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'بدون أجر' : 'Unpaid'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -778,15 +1252,9 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                             <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
                             <CopyableCode code={emp.employeeCode || emp.id} />
                           </td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-sky-700">
-                            {balances.annual.remainingDays} / {balances.annual.entitlement}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-indigo-700">
-                            {balances.casual.remainingDays} / {balances.casual.entitlement}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-amber-700">
-                            {balances.sick.remainingDays} / {balances.sick.entitlement}
-                          </td>
+                          <td className="py-2.5 px-3 font-mono font-bold text-sky-700">{balances.annual.remainingDays} / {balances.annual.entitlement}</td>
+                          <td className="py-2.5 px-3 font-mono font-bold text-indigo-700">{balances.casual.remainingDays} / {balances.casual.entitlement}</td>
+                          <td className="py-2.5 px-3 font-mono font-bold text-amber-700">{balances.sick.remainingDays} / {balances.sick.entitlement}</td>
                           <td className="py-2.5 px-3 font-mono text-rose-700">{balances.unpaid.approvedDays}</td>
                         </tr>
                       ))}
@@ -794,29 +1262,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                   </table>
                 </div>
               )}
-
-              {/* Official Holidays Strip */}
-              <div className="pt-3 border-t border-slate-100 space-y-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-black text-slate-700">
-                  <CalendarDays className="w-3.5 h-3.5 text-brand-600" />
-                  <span>{isAr ? 'العطلات الرسمية القادمة' : 'Configured Official Holidays'}</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {hrConfig.workPolicies.officialHolidays.slice(0, 8).map((h) => (
-                    <span
-                      key={h.id}
-                      className="px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-semibold text-slate-700"
-                    >
-                      <span className="font-mono text-slate-500 me-1" dir="ltr">{h.date}</span>
-                      {isAr ? h.nameAr : h.nameEn}
-                    </span>
-                  ))}
-                </div>
-              </div>
             </>
           )}
 
-          {/* KPIs TAB */}
+          {/* 4. KPIs TAB */}
           {subTab === 'kpis' && (
             <>
               <div className="flex flex-wrap gap-2">
@@ -833,7 +1282,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                   type="text"
                   value={kpiPeriodFilter}
                   onChange={(e) => setKpiPeriodFilter(e.target.value)}
-                  placeholder={isAr ? 'تصفية الفترة (مثال: 2026-Q4)...' : 'Filter period (e.g. 2026-Q4)...'}
+                  placeholder={isAr ? 'تصفية الفترة (2026-Q4)...' : 'Filter period (2026-Q4)...'}
                   className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
                 />
               </div>
@@ -841,7 +1290,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               {filteredKpis.length === 0 ? (
                 <HairlineEmptyState
                   isAr={isAr}
-                  title={isAr ? 'لا توجد تقييمات أداء بعد' : 'No KPI scorecards yet'}
+                  title={isAr ? 'لا توجد تقييمات أداء ضمن نطاقك' : 'No KPI scorecards under your umbrella'}
                   actionLabel={canManageKpis ? (isAr ? 'تقييم جديد' : 'New Scorecard') : ''}
                   onAction={canManageKpis ? openNewKpi : null}
                 />
@@ -854,9 +1303,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="font-black text-sm text-slate-900 truncate">
-                              {k.scope === 'department'
-                                ? (isAr ? k.departmentNameAr : k.departmentNameEn)
-                                : (isAr ? k.employeeNameAr : k.employeeNameEn)}
+                              {k.scope === 'department' ? (isAr ? k.departmentNameAr : k.departmentNameEn) : (isAr ? k.employeeNameAr : k.employeeNameEn)}
                             </div>
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold font-mono">{k.periodKey}</span>
@@ -868,27 +1315,16 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                           </span>
                         </div>
                         <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all ${tier.barCls}`}
-                            style={{ width: `${Math.min(100, Math.max(0, k.overallScore))}%` }}
-                          />
+                          <div className={`h-full rounded-full ${tier.barCls}`} style={{ width: `${Math.min(100, Math.max(0, k.overallScore))}%` }} />
                         </div>
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="font-bold text-slate-600">{isAr ? tier.labelAr : tier.labelEn}</span>
                           {canManageKpis && (
                             <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => setKpiModal({ ...k, items: Array.isArray(k.items) ? k.items : [] })}
-                                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
-                              >
+                              <button type="button" onClick={() => setKpiModal({ ...k, items: Array.isArray(k.items) ? k.items : [] })} className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer">
                                 <Pencil className="w-3.5 h-3.5" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => deleteKpi(k.id)}
-                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                              >
+                              <button type="button" onClick={() => deleteKpi(k.id)} className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer">
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
@@ -901,22 +1337,115 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               )}
             </>
           )}
+
+          {/* 5. SALARY DEDUCTIONS & AWARDS TAB */}
+          {subTab === 'adjustments' && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                  <div className="text-[11px] font-bold text-emerald-700">{isAr ? 'إجمالي المكافآت الفعالة' : 'Active Awards'}</div>
+                  <div className="text-xl font-black font-mono text-emerald-900 mt-0.5">{fmtMoney(adjTotals.awards)} EGP</div>
+                </div>
+                <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3">
+                  <div className="text-[11px] font-bold text-rose-700">{isAr ? 'إجمالي الخصومات الفعالة' : 'Active Deductions'}</div>
+                  <div className="text-xl font-black font-mono text-rose-900 mt-0.5">{fmtMoney(adjTotals.deductions)} EGP</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-[11px] font-bold text-slate-500">{isAr ? 'بنود مرفوضة (فيتو)' : 'Rejected Entries'}</div>
+                  <div className="text-xl font-black font-mono text-slate-800 mt-0.5">{adjTotals.rejectedCount}</div>
+                </div>
+              </div>
+
+              {monthAdjustments.length === 0 ? (
+                <HairlineEmptyState
+                  isAr={isAr}
+                  title={isAr ? 'لا توجد خصومات أو مكافآت لهذا الشهر' : 'No salary deductions or awards for this month'}
+                  actionLabel={canManageAdjustments ? (isAr ? 'إضافة خصم / مكافأة' : 'Add Entry') : ''}
+                  onAction={canManageAdjustments ? openAdjModal : null}
+                />
+              ) : (
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'النوع' : 'Kind'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'القيمة' : 'Value'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'السبب' : 'Reason'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
+                        <th className="py-2.5 px-3 text-end">{isAr ? 'إجراء' : 'Action'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {monthAdjustments.map((a) => (
+                        <tr key={a.id} className={a.status === 'rejected' ? 'opacity-60 bg-slate-50/40' : 'hover:bg-slate-50/70'}>
+                          <td className="py-2.5 px-3">
+                            <div className="font-bold text-slate-900">{isAr ? a.employeeNameAr : a.employeeNameEn}</div>
+                            <CopyableCode code={a.employeeCode || a.employeeId} />
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
+                              a.kind === 'award'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                            }`}>
+                              {a.kind === 'award' ? (isAr ? 'مكافأة' : 'Award') : (isAr ? 'خصم' : 'Deduction')}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-bold">
+                            {a.value} {a.valueMode === 'days' ? (isAr ? 'يوم' : 'day(s)') : 'EGP'}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600">{a.reason || '—'}</td>
+                          <td className="py-2.5 px-3">
+                            <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
+                              a.status === 'rejected'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }`}>
+                              {a.status}
+                            </span>
+                            {a.status === 'rejected' && a.rejectionNote && (
+                              <div className="text-[10px] text-rose-600 mt-0.5">{a.rejectionNote}</div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-end">
+                            {canRejectAdj(a) && (
+                              <button
+                                type="button"
+                                onClick={() => setAdjRejectModal({ adj: a, note: '' })}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer"
+                                title={isAr ? 'رفض البند (سلطة المدير الأعلى)' : 'Reject entry (higher manager veto)'}
+                              >
+                                <Ban className="w-3 h-3" />
+                                <span>{isAr ? 'رفض' : 'Reject'}</span>
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
 
-      {/* ATTENDANCE MODAL */}
+      {/* SINGLE ATTENDANCE MODAL */}
       {attModal && (
         <ResponsiveModal
           isOpen
+          isAr={isAr}
           onClose={() => setAttModal(null)}
-          title={isAr ? 'تسجيل حضور / إضافي' : 'Log Attendance / Overtime'}
-          maxWidthClass="max-w-lg"
+          title={isAr ? 'تسجيل استثناء حضور / إضافي' : 'Log Attendance / Overtime'}
+          maxWidthClass="sm:max-w-lg"
         >
           <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
             <div className="space-y-1">
               <label className="font-bold text-slate-700">{isAr ? 'الموظف' : 'Employee'}</label>
               <SearchableSelect
-                options={employeeOptions}
+                options={umbrellaEmpOptions}
                 value={attModal.employeeId}
                 isAr={isAr}
                 onChange={(val) => setAttModal((p) => ({ ...p, employeeId: val }))}
@@ -928,6 +1457,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 <input
                   type="date"
                   dir="ltr"
+                  max={todayIso}
                   value={attModal.date}
                   onChange={(e) => setAttModal((p) => ({ ...p, date: e.target.value }))}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
@@ -993,21 +1523,187 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
         </ResponsiveModal>
       )}
 
+      {/* BATCH ATTENDANCE MODAL */}
+      {batchModal && (
+        <ResponsiveModal
+          isOpen
+          isAr={isAr}
+          onClose={() => setBatchModal(null)}
+          title={isAr ? 'تسجيل حضور جماعي (يوم واحد — غير مسموح بالمستقبل)' : 'Batch Attendance Modal (Single Date ≤ Today)'}
+          maxWidthClass="sm:max-w-4xl"
+        >
+          <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="grid grid-cols-1 sm:grid-cols-6 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5 items-end">
+              <label className="space-y-1 font-bold text-slate-700 sm:col-span-1">
+                <span>{isAr ? 'التاريخ' : 'Date'}</span>
+                <input type="date" dir="ltr" max={todayIso} value={batchModal.date} onChange={(e) => handleBatchDateChange(e.target.value)} className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+              </label>
+              <label className="space-y-1 font-bold text-slate-700 sm:col-span-1">
+                <span>{isAr ? 'الحدث' : 'Bulk Event'}</span>
+                <select value={batchModal.bulkType} onChange={(e) => setBatchModal((p) => ({ ...p, bulkType: e.target.value }))} className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white">
+                  {BATCH_EVENT_OPTIONS.map((v) => (
+                    <option key={v} value={v}>{isAr ? HR_ATTENDANCE_TYPES_MAP[v]?.labelAr : HR_ATTENDANCE_TYPES_MAP[v]?.labelEn}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 font-bold text-slate-700 sm:col-span-1">
+                <span>{isAr ? 'دقائق تأخير' : 'Late (min)'}</span>
+                <input type="number" min="0" value={batchModal.bulkLate} onChange={(e) => setBatchModal((p) => ({ ...p, bulkLate: Number(e.target.value) }))} className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+              </label>
+              <label className="space-y-1 font-bold text-slate-700 sm:col-span-1">
+                <span>{isAr ? 'ساعات إضافي' : 'OT (hrs)'}</span>
+                <input type="number" min="0" step="0.5" value={batchModal.bulkOt} onChange={(e) => setBatchModal((p) => ({ ...p, bulkOt: Number(e.target.value) }))} className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+              </label>
+              <input type="text" placeholder={isAr ? 'ملاحظة جماعية' : 'Bulk note'} value={batchModal.bulkNotes} onChange={(e) => setBatchModal((p) => ({ ...p, bulkNotes: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white sm:col-span-1" />
+              <button type="button" onClick={applyBulkToSelected} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold cursor-pointer">
+                {isAr ? 'تطبيق على المحدد' : 'Apply Selected'}
+              </button>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-[11px]">
+                <thead className="bg-slate-50 font-bold border-b border-slate-200 sticky top-0">
+                  <tr>
+                    <th className="py-2 px-2">
+                      <input
+                        type="checkbox"
+                        checked={batchModal.rows.filter((r) => !r.onApprovedLeave).every((r) => r.selected)}
+                        onChange={(e) => {
+                          const ck = e.target.checked;
+                          setBatchModal((p) => ({ ...p, rows: p.rows.map((r) => (r.onApprovedLeave ? r : { ...r, selected: ck })) }));
+                        }}
+                      />
+                    </th>
+                    <th className="py-2 px-2 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                    <th className="py-2 px-2 text-start">{isAr ? 'الحدث' : 'Type'}</th>
+                    <th className="py-2 px-2 text-start">{isAr ? 'تأخير (د)' : 'Late'}</th>
+                    <th className="py-2 px-2 text-start">{isAr ? 'إضافي (س)' : 'OT'}</th>
+                    <th className="py-2 px-2 text-start">{isAr ? 'ملاحظة' : 'Note'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {batchModal.rows.map((r, idx) => (
+                    <tr key={r.employeeId} className={r.onApprovedLeave ? 'bg-sky-50/70' : ''}>
+                      <td className="py-1.5 px-2 text-center">
+                        {r.onApprovedLeave ? (
+                          <Lock className="w-3.5 h-3.5 text-sky-600 mx-auto" />
+                        ) : (
+                          <input
+                            type="checkbox"
+                            checked={r.selected}
+                            onChange={(e) =>
+                              setBatchModal((p) => ({
+                                ...p,
+                                rows: p.rows.map((x, i) => (i === idx ? { ...x, selected: e.target.checked } : x)),
+                              }))
+                            }
+                          />
+                        )}
+                      </td>
+                      <td className="py-1.5 px-2 font-bold">
+                        {isAr ? r.employeeNameAr : r.employeeNameEn}
+                        <span className="text-slate-400 font-mono ms-1">{r.employeeCode}</span>
+                      </td>
+                      <td className="py-1.5 px-2">
+                        {r.onApprovedLeave ? (
+                          <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-bold">
+                            {isAr ? 'إجازة معتمدة (للقراءة فقط)' : 'Approved Leave (locked)'}
+                          </span>
+                        ) : (
+                          <select
+                            value={r.type}
+                            onChange={(e) =>
+                              setBatchModal((p) => ({
+                                ...p,
+                                rows: p.rows.map((x, i) => (i === idx ? { ...x, type: e.target.value, selected: true } : x)),
+                              }))
+                            }
+                            className="px-2 py-1 border border-slate-200 rounded bg-white"
+                          >
+                            {BATCH_EVENT_OPTIONS.map((v) => (
+                              <option key={v} value={v}>{isAr ? HR_ATTENDANCE_TYPES_MAP[v]?.labelAr : HR_ATTENDANCE_TYPES_MAP[v]?.labelEn}</option>
+                            ))}
+                          </select>
+                        )}
+                      </td>
+                      <td className="py-1.5 px-2">
+                        <input
+                          type="number"
+                          min="0"
+                          disabled={r.onApprovedLeave}
+                          value={r.lateMinutes}
+                          onChange={(e) =>
+                            setBatchModal((p) => ({
+                              ...p,
+                              rows: p.rows.map((x, i) => (i === idx ? { ...x, lateMinutes: Number(e.target.value), selected: true } : x)),
+                            }))
+                          }
+                          className="w-16 px-1.5 py-1 border border-slate-200 rounded font-mono disabled:bg-slate-100"
+                        />
+                      </td>
+                      <td className="py-1.5 px-2">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          disabled={r.onApprovedLeave}
+                          value={r.overtimeHours}
+                          onChange={(e) =>
+                            setBatchModal((p) => ({
+                              ...p,
+                              rows: p.rows.map((x, i) => (i === idx ? { ...x, overtimeHours: Number(e.target.value), selected: true } : x)),
+                            }))
+                          }
+                          className="w-16 px-1.5 py-1 border border-slate-200 rounded font-mono disabled:bg-slate-100"
+                        />
+                      </td>
+                      <td className="py-1.5 px-2">
+                        <input
+                          type="text"
+                          disabled={r.onApprovedLeave}
+                          value={r.notes}
+                          onChange={(e) =>
+                            setBatchModal((p) => ({
+                              ...p,
+                              rows: p.rows.map((x, i) => (i === idx ? { ...x, notes: e.target.value, selected: true } : x)),
+                            }))
+                          }
+                          className="w-full px-1.5 py-1 border border-slate-200 rounded disabled:bg-slate-100"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setBatchModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button type="button" disabled={saving} onClick={saveBatchAttendance} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">
+                {isAr ? 'حفظ الدفعة' : 'Save Batch'}
+              </button>
+            </div>
+          </div>
+        </ResponsiveModal>
+      )}
+
       {/* LEAVE REQUEST MODAL */}
       {leaveModal && (
         <ResponsiveModal
           isOpen
+          isAr={isAr}
           onClose={() => setLeaveModal(null)}
           title={isAr ? 'طلب إجازة جديد' : 'New Leave Request'}
-          maxWidthClass="max-w-lg"
+          maxWidthClass="sm:max-w-lg"
         >
           <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
             <div className="space-y-1">
               <label className="font-bold text-slate-700">{isAr ? 'الموظف' : 'Employee'}</label>
               <SearchableSelect
-                options={employeeOptions}
+                options={leaveSubmitOptions}
                 value={leaveModal.employeeId}
-                disabled={!canManageLeaves}
                 isAr={isAr}
                 onChange={(val) => setLeaveModal((p) => ({ ...p, employeeId: val }))}
               />
@@ -1015,11 +1711,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'نوع الإجازة' : 'Leave Type'}</span>
-                <select
-                  value={leaveModal.leaveType}
-                  onChange={(e) => setLeaveModal((p) => ({ ...p, leaveType: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
-                >
+                <select value={leaveModal.leaveType} onChange={(e) => setLeaveModal((p) => ({ ...p, leaveType: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
                   {HR_LEAVE_TYPES.map((t) => (
                     <option key={t.value} value={t.value}>{isAr ? t.labelAr : t.labelEn}</option>
                   ))}
@@ -1027,58 +1719,29 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               </label>
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'من' : 'Start'}</span>
-                <input
-                  type="date"
-                  dir="ltr"
-                  value={leaveModal.startDate}
-                  onChange={(e) => setLeaveModal((p) => ({ ...p, startDate: e.target.value, endDate: p.endDate < e.target.value ? e.target.value : p.endDate }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                />
+                <input type="date" dir="ltr" value={leaveModal.startDate} onChange={(e) => setLeaveModal((p) => ({ ...p, startDate: e.target.value, endDate: p.endDate < e.target.value ? e.target.value : p.endDate }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
               </label>
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'إلى' : 'End'}</span>
-                <input
-                  type="date"
-                  dir="ltr"
-                  value={leaveModal.endDate}
-                  onChange={(e) => setLeaveModal((p) => ({ ...p, endDate: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                />
+                <input type="date" dir="ltr" value={leaveModal.endDate} onChange={(e) => setLeaveModal((p) => ({ ...p, endDate: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
               </label>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 flex flex-wrap justify-between gap-2 text-[11px]">
               <span>{isAr ? 'أيام العمل الفعلية:' : 'Working days:'} <strong className="font-mono text-brand-700">{leaveDaysPreview}</strong></span>
               {modalEmpBalance && modalEmpBalance[leaveModal.leaveType] && ['annual', 'casual', 'sick'].includes(leaveModal.leaveType) && (
-                <span>
-                  {isAr ? 'الرصيد المتبقي:' : 'Remaining:'}{' '}
-                  <strong className="font-mono text-emerald-700">{modalEmpBalance[leaveModal.leaveType].remainingDays}d</strong>
-                </span>
+                <span>{isAr ? 'الرصيد المتبقي:' : 'Remaining:'} <strong className="font-mono text-emerald-700">{modalEmpBalance[leaveModal.leaveType].remainingDays}d</strong></span>
               )}
             </div>
-            {canManageLeaves && (
+            {(isGeneralAdmin || canManageLeaves) && (
               <label className="flex items-center gap-2 font-bold text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={leaveModal.autoApprove}
-                  onChange={(e) => setLeaveModal((p) => ({ ...p, autoApprove: e.target.checked }))}
-                />
+                <input type="checkbox" checked={leaveModal.autoApprove} onChange={(e) => setLeaveModal((p) => ({ ...p, autoApprove: e.target.checked }))} />
                 <span>{isAr ? 'اعتماد فوري بواسطة الموارد البشرية' : 'Auto-approve immediately'}</span>
               </label>
             )}
-            <textarea
-              rows={2}
-              placeholder={isAr ? 'السبب / ملاحظات...' : 'Reason / notes...'}
-              value={leaveModal.reason}
-              onChange={(e) => setLeaveModal((p) => ({ ...p, reason: e.target.value }))}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-            />
+            <textarea rows={2} placeholder={isAr ? 'السبب / ملاحظات...' : 'Reason / notes...'} value={leaveModal.reason} onChange={(e) => setLeaveModal((p) => ({ ...p, reason: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button type="button" onClick={() => setLeaveModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button type="button" disabled={saving} onClick={submitLeave} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">
-                {isAr ? 'إرسال الطلب' : 'Submit'}
-              </button>
+              <button type="button" onClick={() => setLeaveModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
+              <button type="button" disabled={saving} onClick={submitLeave} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">{isAr ? 'إرسال الطلب' : 'Submit'}</button>
             </div>
           </div>
         </ResponsiveModal>
@@ -1090,209 +1753,82 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
           isOpen
           isAr={isAr}
           onClose={() => setLeaveDecisionModal(null)}
-          title={
-            leaveDecisionModal.decision === 'approved'
-              ? (isAr ? 'اعتماد طلب الإجازة' : 'Approve Leave Request')
-              : (isAr ? 'رفض طلب الإجازة' : 'Reject Leave Request')
-          }
+          title={leaveDecisionModal.decision === 'approved' ? (isAr ? 'اعتماد طلب الإجازة' : 'Approve Leave Request') : (isAr ? 'رفض طلب الإجازة (فيتو)' : 'Reject Leave Request (Veto)')}
           maxWidthClass="sm:max-w-md"
         >
           <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
-              <div className="font-bold text-slate-900">
-                {isAr ? leaveDecisionModal.req.employeeNameAr : leaveDecisionModal.req.employeeNameEn}
-              </div>
-              <div className="font-mono text-[11px] text-slate-600" dir="ltr">
-                {leaveDecisionModal.req.startDate} → {leaveDecisionModal.req.endDate} ({leaveDecisionModal.req.daysCount}d)
-              </div>
+              <div className="font-bold text-slate-900">{isAr ? leaveDecisionModal.req.employeeNameAr : leaveDecisionModal.req.employeeNameEn}</div>
+              <div className="font-mono text-[11px] text-slate-600" dir="ltr">{leaveDecisionModal.req.startDate} → {leaveDecisionModal.req.endDate} ({leaveDecisionModal.req.daysCount}d)</div>
             </div>
             <label className="block space-y-1 font-bold text-slate-700">
               <span>{isAr ? 'ملاحظة القرار (اختياري)' : 'Decision Note (optional)'}</span>
-              <textarea
-                rows={3}
-                value={leaveDecisionModal.decisionNote}
-                onChange={(e) => setLeaveDecisionModal((p) => ({ ...p, decisionNote: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-normal"
-              />
+              <textarea rows={3} value={leaveDecisionModal.decisionNote} onChange={(e) => setLeaveDecisionModal((p) => ({ ...p, decisionNote: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-normal" />
             </label>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button type="button" onClick={() => setLeaveDecisionModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={confirmLeaveDecision}
-                className={`px-4 py-2 rounded-xl text-white font-bold cursor-pointer disabled:opacity-60 ${
-                  leaveDecisionModal.decision === 'approved' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
-                }`}
-              >
-                {leaveDecisionModal.decision === 'approved' ? (isAr ? 'اعتماد' : 'Approve') : (isAr ? 'رفض' : 'Reject')}
+              <button type="button" onClick={() => setLeaveDecisionModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
+              <button type="button" disabled={saving} onClick={confirmLeaveDecision} className={`px-4 py-2 rounded-xl text-white font-bold cursor-pointer disabled:opacity-60 ${leaveDecisionModal.decision === 'approved' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}>
+                {leaveDecisionModal.decision === 'approved' ? (isAr ? 'اعتماد' : 'Approve') : (isAr ? 'تأكيد الرفض' : 'Confirm Reject')}
               </button>
             </div>
           </div>
         </ResponsiveModal>
       )}
 
-      {/* KPI SCORECARD MODAL */}
+      {/* KPI MODAL */}
       {kpiModal && (
         <ResponsiveModal
           isOpen
+          isAr={isAr}
           onClose={() => setKpiModal(null)}
           title={isAr ? 'تقييم مؤشرات الأداء (KPI)' : 'KPI Scorecard'}
-          maxWidthClass="max-w-2xl"
+          maxWidthClass="sm:max-w-2xl"
         >
           <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'النطاق' : 'Scope'}</span>
-                <select
-                  value={kpiModal.scope}
-                  onChange={(e) => setKpiModal((p) => ({ ...p, scope: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
-                >
+                <select value={kpiModal.scope} onChange={(e) => setKpiModal((p) => ({ ...p, scope: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
                   <option value="employee">{isAr ? 'موظف' : 'Employee'}</option>
                   <option value="department">{isAr ? 'قسم' : 'Department'}</option>
                 </select>
               </label>
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'الفترة' : 'Period'}</span>
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={kpiModal.periodKey}
-                  onChange={(e) => setKpiModal((p) => ({ ...p, periodKey: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                />
+                <input type="text" dir="ltr" value={kpiModal.periodKey} onChange={(e) => setKpiModal((p) => ({ ...p, periodKey: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
               </label>
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'الحالة' : 'Status'}</span>
-                <select
-                  value={kpiModal.status}
-                  onChange={(e) => setKpiModal((p) => ({ ...p, status: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
-                >
+                <select value={kpiModal.status} onChange={(e) => setKpiModal((p) => ({ ...p, status: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
                   <option value="draft">{isAr ? 'مسودة' : 'Draft'}</option>
                   <option value="published">{isAr ? 'منشور' : 'Published'}</option>
                   <option value="acknowledged">{isAr ? 'تم الاطلاع' : 'Acknowledged'}</option>
                 </select>
               </label>
             </div>
-
             {kpiModal.scope === 'employee' ? (
-              <SearchableSelect
-                options={employeeOptions}
-                value={kpiModal.employeeId}
-                isAr={isAr}
-                onChange={(val) => setKpiModal((p) => ({ ...p, employeeId: val }))}
-                placeholder={isAr ? 'اختر الموظف...' : 'Select employee...'}
-              />
+              <SearchableSelect options={umbrellaEmpOptions} value={kpiModal.employeeId} isAr={isAr} onChange={(val) => setKpiModal((p) => ({ ...p, employeeId: val }))} />
             ) : (
-              <SearchableSelect
-                options={deptOptions}
-                value={kpiModal.departmentId}
-                isAr={isAr}
-                onChange={(val) => setKpiModal((p) => ({ ...p, departmentId: val }))}
-                placeholder={isAr ? 'اختر القسم...' : 'Select department...'}
-              />
+              <SearchableSelect options={deptOptions} value={kpiModal.departmentId} isAr={isAr} onChange={(val) => setKpiModal((p) => ({ ...p, departmentId: val }))} />
             )}
-
             <div className="space-y-2 border border-slate-200 rounded-xl p-3 bg-slate-50/50">
               <div className="flex items-center justify-between">
                 <span className="font-black text-slate-800">{isAr ? 'بنود التقييم' : 'KPI Items'}</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setKpiModal((p) => ({
-                      ...p,
-                      items: [
-                        ...(p.items || []),
-                        { id: `item_${Date.now().toString(36)}`, titleAr: '', titleEn: '', target: 100, actual: 0, weight: 20, unit: '%', direction: 'higher_better' },
-                      ],
-                    }))
-                  }
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold cursor-pointer"
-                >
+                <button type="button" onClick={() => setKpiModal((p) => ({ ...p, items: [...(p.items || []), { id: `item_${Date.now().toString(36)}`, titleAr: '', titleEn: '', target: 100, actual: 0, weight: 20, unit: '%', direction: 'higher_better' }] }))} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold cursor-pointer">
                   <Plus className="w-3 h-3" /> {isAr ? 'إضافة بند' : 'Add Item'}
                 </button>
               </div>
               {(kpiModal.items || []).map((it, idx) => (
                 <div key={it.id || idx} className="grid grid-cols-12 gap-1.5 items-center">
-                  <input
-                    type="text"
-                    placeholder={isAr ? 'المؤشر' : 'Metric'}
-                    value={isAr ? it.titleAr : it.titleEn}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setKpiModal((p) => ({
-                        ...p,
-                        items: p.items.map((x, i) => (i === idx ? { ...x, titleAr: val, titleEn: val } : x)),
-                      }));
-                    }}
-                    className="col-span-4 px-2 py-1.5 border border-slate-300 rounded-lg bg-white"
-                  />
-                  <input
-                    type="number"
-                    placeholder={isAr ? 'الهدف' : 'Target'}
-                    value={it.target}
-                    onChange={(e) =>
-                      setKpiModal((p) => ({
-                        ...p,
-                        items: p.items.map((x, i) => (i === idx ? { ...x, target: Number(e.target.value) } : x)),
-                      }))
-                    }
-                    className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
-                  />
-                  <input
-                    type="number"
-                    placeholder={isAr ? 'الفعلي' : 'Actual'}
-                    value={it.actual}
-                    onChange={(e) =>
-                      setKpiModal((p) => ({
-                        ...p,
-                        items: p.items.map((x, i) => (i === idx ? { ...x, actual: Number(e.target.value) } : x)),
-                      }))
-                    }
-                    className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
-                  />
-                  <input
-                    type="number"
-                    placeholder={isAr ? 'الوزن' : 'Wt'}
-                    value={it.weight}
-                    onChange={(e) =>
-                      setKpiModal((p) => ({
-                        ...p,
-                        items: p.items.map((x, i) => (i === idx ? { ...x, weight: Number(e.target.value) } : x)),
-                      }))
-                    }
-                    className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
-                  />
-                  <select
-                    value={it.direction}
-                    onChange={(e) =>
-                      setKpiModal((p) => ({
-                        ...p,
-                        items: p.items.map((x, i) => (i === idx ? { ...x, direction: e.target.value } : x)),
-                      }))
-                    }
-                    className="col-span-1 px-1 py-1.5 border border-slate-300 rounded-lg bg-white text-[10px]"
-                    title={isAr ? 'الاتجاه' : 'Direction'}
-                  >
+                  <input type="text" placeholder={isAr ? 'المؤشر' : 'Metric'} value={isAr ? it.titleAr : it.titleEn} onChange={(e) => { const v = e.target.value; setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, titleAr: v, titleEn: v } : x)) })); }} className="col-span-4 px-2 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                  <input type="number" placeholder="Target" value={it.target} onChange={(e) => setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, target: Number(e.target.value) } : x)) }))} className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                  <input type="number" placeholder="Actual" value={it.actual} onChange={(e) => setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, actual: Number(e.target.value) } : x)) }))} className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                  <input type="number" placeholder="Wt" value={it.weight} onChange={(e) => setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, weight: Number(e.target.value) } : x)) }))} className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                  <select value={it.direction} onChange={(e) => setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, direction: e.target.value } : x)) }))} className="col-span-1 px-1 py-1.5 border border-slate-300 rounded-lg bg-white text-[10px]">
                     <option value="higher_better">↑</option>
                     <option value="lower_better">↓</option>
                   </select>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setKpiModal((p) => ({
-                        ...p,
-                        items: p.items.filter((_, i) => i !== idx),
-                      }))
-                    }
-                    className="col-span-1 p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <button type="button" onClick={() => setKpiModal((p) => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))} className="col-span-1 p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
                 </div>
               ))}
               {kpiModalScore && (
@@ -1302,14 +1838,118 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 </div>
               )}
             </div>
-
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button type="button" onClick={() => setKpiModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button type="button" disabled={saving} onClick={saveKpi} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">
-                {isAr ? 'حفظ' : 'Save'}
-              </button>
+              <button type="button" onClick={() => setKpiModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
+              <button type="button" disabled={saving} onClick={saveKpi} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">{isAr ? 'حفظ' : 'Save'}</button>
+            </div>
+          </div>
+        </ResponsiveModal>
+      )}
+
+      {/* BATCH DEDUCTIONS & AWARDS MODAL */}
+      {adjModal && (
+        <ResponsiveModal
+          isOpen
+          isAr={isAr}
+          onClose={() => setAdjModal(null)}
+          title={isAr ? 'إضافة خصومات / مكافآت (متعدد الموظفين)' : 'Add Salary Deductions / Awards (Multi-Select)'}
+          maxWidthClass="sm:max-w-xl"
+        >
+          <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="font-bold text-slate-700">{isAr ? 'الموظفون (متعدد)' : 'Employees (multi-select)'}</label>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setAdjModal((p) => ({ ...p, employeeIds: umbrellaEmployees.map((e) => e.id) }))} className="text-[10px] font-bold text-indigo-600 hover:underline cursor-pointer">
+                    {isAr ? 'تحديد الكل' : 'Select All'}
+                  </button>
+                  <button type="button" onClick={() => setAdjModal((p) => ({ ...p, employeeIds: [] }))} className="text-[10px] font-bold text-slate-500 hover:underline cursor-pointer">
+                    {isAr ? 'مسح' : 'Clear'}
+                  </button>
+                </div>
+              </div>
+              <SearchableSelect
+                options={umbrellaEmpOptions.filter((o) => !adjModal.employeeIds.includes(o.value))}
+                value=""
+                isAr={isAr}
+                allowWrap
+                placeholder={isAr ? 'ابحث وأضف موظفاً...' : 'Search & add employee...'}
+                onChange={(val) => {
+                  if (!val) return;
+                  setAdjModal((p) => ({
+                    ...p,
+                    employeeIds: p.employeeIds.includes(val) ? p.employeeIds : [...p.employeeIds, val],
+                  }));
+                }}
+              />
+              {adjModal.employeeIds.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {adjModal.employeeIds.map((id) => {
+                    const e = employees.find((x) => x.id === id);
+                    return (
+                      <span key={id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">
+                        <span>{isAr ? e?.nameAr || e?.nameEn || id : e?.nameEn || e?.nameAr || id}</span>
+                        <button type="button" onClick={() => setAdjModal((p) => ({ ...p, employeeIds: p.employeeIds.filter((x) => x !== id) }))} className="cursor-pointer">
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <label className="space-y-1 font-bold text-slate-700">
+                <span>{isAr ? 'النوع' : 'Kind'}</span>
+                <select value={adjModal.kind} onChange={(e) => setAdjModal((p) => ({ ...p, kind: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white">
+                  <option value="deduction">{isAr ? 'خصم' : 'Deduction'}</option>
+                  <option value="award">{isAr ? 'مكافأة' : 'Award'}</option>
+                </select>
+              </label>
+              <label className="space-y-1 font-bold text-slate-700">
+                <span>{isAr ? 'الوحدة' : 'Mode'}</span>
+                <select value={adjModal.valueMode} onChange={(e) => setAdjModal((p) => ({ ...p, valueMode: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white">
+                  <option value="days">{isAr ? 'أيام' : 'Days'}</option>
+                  <option value="fixed_egp">{isAr ? 'مبلغ (EGP)' : 'Fixed EGP'}</option>
+                </select>
+              </label>
+              <label className="space-y-1 font-bold text-slate-700">
+                <span>{isAr ? 'القيمة' : 'Value'}</span>
+                <input type="number" min="0.25" step="0.25" value={adjModal.value} onChange={(e) => setAdjModal((p) => ({ ...p, value: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono" />
+              </label>
+              <label className="space-y-1 font-bold text-slate-700">
+                <span>{isAr ? 'شهر الراتب' : 'Payroll Month'}</span>
+                <input type="month" dir="ltr" value={adjModal.monthKey} onChange={(e) => setAdjModal((p) => ({ ...p, monthKey: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono" />
+              </label>
+            </div>
+
+            <input type="text" placeholder={isAr ? 'السبب (مثال: تأخير متكرر / تميز بالإنتاج)' : 'Reason...'} value={adjModal.reason} onChange={(e) => setAdjModal((p) => ({ ...p, reason: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setAdjModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
+              <button type="button" disabled={saving} onClick={saveBatchAdjustments} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">{isAr ? 'حفظ' : 'Save'}</button>
+            </div>
+          </div>
+        </ResponsiveModal>
+      )}
+
+      {/* REJECT ADJUSTMENT MODAL */}
+      {adjRejectModal && (
+        <ResponsiveModal
+          isOpen
+          isAr={isAr}
+          onClose={() => setAdjRejectModal(null)}
+          title={isAr ? 'رفض الخصم / المكافأة (سلطة المدير الأعلى)' : 'Reject Adjustment (Higher Manager Veto)'}
+          maxWidthClass="sm:max-w-md"
+        >
+          <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 font-bold">
+              {isAr ? adjRejectModal.adj.employeeNameAr : adjRejectModal.adj.employeeNameEn} — {adjRejectModal.adj.value} {adjRejectModal.adj.valueMode === 'days' ? (isAr ? 'يوم' : 'd') : 'EGP'} ({adjRejectModal.adj.kind})
+            </div>
+            <textarea rows={3} placeholder={isAr ? 'سبب الرفض...' : 'Rejection reason...'} value={adjRejectModal.note} onChange={(e) => setAdjRejectModal((p) => ({ ...p, note: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setAdjRejectModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
+              <button type="button" disabled={saving} onClick={confirmRejectAdj} className="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold cursor-pointer disabled:opacity-60">{isAr ? 'تأكيد الرفض' : 'Confirm Reject'}</button>
             </div>
           </div>
         </ResponsiveModal>

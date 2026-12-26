@@ -884,31 +884,14 @@ export default function EmployeeFullEditor({
                         <option value="general_admin">{isAr ? 'مدير عام' : 'General Admin'}</option>
                       </select>
                     </div>
-                    {isGeneralAdmin && detectedNonGoogleEmails.length > 0 && (
-                      <div className="relative w-64">
-                        <label
-                          className="block font-bold text-amber-900 mb-1 inline-flex items-center gap-1"
-                          title={isAr ? 'اختياري — لإعادة تعيين كلمة المرور' : 'Optional — reset login password'}
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          {isAr ? 'كلمة مرور جديدة' : 'New Password'}
-                        </label>
-                        <input
-                          type={showPwd ? 'text' : 'password'}
-                          dir="ltr"
-                          value={form.initialPassword}
-                          onChange={(e) => setForm({ ...form, initialPassword: e.target.value })}
-                          placeholder="••••••••"
-                          className="w-full ps-3 pe-8 py-2 bg-white border border-amber-300 rounded-xl font-mono"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPwd((v) => !v)}
-                          title={showPwd ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'إظهار' : 'Show')}
-                          className="p-1 text-slate-400 hover:text-slate-700 absolute end-1.5 bottom-1.5 cursor-pointer"
-                        >
-                          {showPwd ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        </button>
+                    {isGeneralAdmin && (
+                      <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 inline-flex items-center gap-1.5 font-semibold">
+                        <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {isAr
+                            ? 'تم نقل إعادة تعيين كلمة المرور إلى تبويب: الهيكل والمستخدمون ← مستخدمو النظام.'
+                            : 'Password resets are now managed from Org & Users → System Users.'}
+                        </span>
                       </div>
                     )}
                   </div>
