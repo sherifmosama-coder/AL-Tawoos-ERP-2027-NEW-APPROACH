@@ -22,14 +22,99 @@ function buildPushUrl({ url, targetModule, targetTab, subTab, highlightId, comme
 }
 
 /**
+ * Pure helper resolving final FCM recipient user IDs across explicit user IDs,
+ * departments, roles, and General Admin inclusion — always excluding `excludeUserId`
+ * and inactive users.
+ */
+export function resolveFcmAudienceUserIds(
+  usersDocs = [],
+  {
+    targetUserIds = [],
+    targetRoles = [],
+    targetDepartmentIds = [],
+    includeGeneralAdmins = false,
+    excludeUserId = "",
+  } = {}
+) {
+  const cleanExplicitIds = (Array.isArray(targetUserIds) ? targetUserIds : [])
+    .map((id) => String(id || "").trim())
+    .filter(Boolean);
+  const cleanRoles = (Array.isArray(targetRoles) ? targetRoles : [])
+    .map((r) => String(r || "").trim())
+    .filter(Boolean);
+  const cleanDepts = (Array.isArray(targetDepartmentIds) ? targetDepartmentIds : [])
+    .map((d) => String(d || "").trim())
+    .filter(Boolean);
+  const exclude = String(excludeUserId || "").trim();
+
+  const resolved = new Set(cleanExplicitIds);
+  const hasExplicitUsers = cleanExplicitIds.length > 0;
+  const hasDeptTargets = cleanDepts.length > 0;
+  const hasRoleTargets = cleanRoles.length > 0;
+  const includeAllRoles = cleanRoles.includes("all");
+
+  for (const raw of Array.isArray(usersDocs) ? usersDocs : []) {
+    if (!raw) continue;
+    const uid = String(raw.id || "").trim();
+    if (!uid) continue;
+    if (raw.status === "inactive" || raw.isActive === false) continue;
+
+    // 1. Department targeting (single departmentId or array departmentIds)
+    if (hasDeptTargets) {
+      const userDepts = new Set();
+      if (raw.departmentId) userDepts.add(String(raw.departmentId).trim());
+      if (Array.isArray(raw.departmentIds)) {
+        raw.departmentIds.forEach((d) => {
+          if (d) userDepts.add(String(d).trim());
+        });
+      }
+      if (cleanDepts.some((d) => userDepts.has(d))) {
+        resolved.add(uid);
+      }
+    }
+
+    // 2. General Admin inclusion
+    if (
+      includeGeneralAdmins === true &&
+      (raw.isGeneralAdmin === true || raw.role === "general_admin")
+    ) {
+      resolved.add(uid);
+    }
+
+    // 3. Role targeting (applies on "all", or as fallback when no explicit user/dept targets)
+    if (hasRoleTargets && (includeAllRoles || (!hasExplicitUsers && !hasDeptTargets))) {
+      if (includeAllRoles) {
+        resolved.add(uid);
+      } else if (raw.role && cleanRoles.includes(String(raw.role).trim())) {
+        resolved.add(uid);
+      } else if (raw.isPurchasingAdmin === true && cleanRoles.includes("purchasing_manager")) {
+        resolved.add(uid);
+      }
+    }
+  }
+
+  // Always suppress self-notification for the initiator/author
+  if (exclude) {
+    resolved.delete(exclude);
+  }
+
+  return Array.from(resolved).slice(0, 100);
+}
+
+/**
  * Shared server-side FCM multicast push dispatcher.
  * Checks `system_config/notifications_config.pushGatewayActive`, resolves all registered
- * multi-device tokens for target users, sends multicast push, and automatically prunes dead tokens.
+ * multi-device tokens for target users (by explicit IDs, departments, roles, and/or General Admins),
+ * sends multicast push, and automatically prunes dead tokens.
  */
 export async function sendFcmPushToUsers(
   db,
   {
     targetUserIds = [],
+    targetRoles = [],
+    targetDepartmentIds = [],
+    includeGeneralAdmins = false,
+    excludeUserId = "",
     title = "",
     body = "",
     url = "",
@@ -44,12 +129,20 @@ export async function sendFcmPushToUsers(
   } = {}
 ) {
   const cleanTitle = String(title || "").trim();
-  const cleanBody = String(body || "").trim();
-  const cleanIds = Array.from(
+  const cleanExplicitIds = Array.from(
     new Set((Array.isArray(targetUserIds) ? targetUserIds : []).map((id) => String(id || "").trim()).filter(Boolean))
-  ).slice(0, 100);
+  );
+  const cleanRoles = Array.from(
+    new Set((Array.isArray(targetRoles) ? targetRoles : []).map((r) => String(r || "").trim()).filter(Boolean))
+  );
+  const cleanDepts = Array.from(
+    new Set((Array.isArray(targetDepartmentIds) ? targetDepartmentIds : []).map((d) => String(d || "").trim()).filter(Boolean))
+  );
+  const cleanBody = String(body || "").trim();
+  const wantsDynamicAudience =
+    cleanRoles.length > 0 || cleanDepts.length > 0 || includeGeneralAdmins === true;
 
-  if (!cleanTitle || cleanIds.length === 0) {
+  if (!cleanTitle || (cleanExplicitIds.length === 0 && !wantsDynamicAudience)) {
     return { sentCount: 0, failedCount: 0, prunedCount: 0, skipped: true };
   }
 
@@ -61,14 +154,37 @@ export async function sendFcmPushToUsers(
     }
   } catch (_) {}
 
-  // Gather unique FCM tokens per user across fcmTokens[] and fcmDevices[].token
-  const tokenToUsers = new Map();
-  const userRefs = cleanIds.map((uid) => db.collection("users").doc(uid));
-  const userSnaps = await db.getAll(...userRefs);
+  // Load user docs (full scan only when role/department/admin resolution is requested)
+  let userDocs = [];
+  if (wantsDynamicAudience) {
+    const allSnap = await db.collection("users").get();
+    userDocs = allSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+  } else {
+    const userRefs = cleanExplicitIds.slice(0, 100).map((uid) => db.collection("users").doc(uid));
+    const snaps = await db.getAll(...userRefs);
+    userDocs = snaps
+      .filter((s) => s.exists)
+      .map((s) => ({ id: s.id, ...(s.data() || {}) }));
+  }
 
-  for (const snap of userSnaps) {
-    if (!snap.exists) continue;
-    const data = snap.data() || {};
+  const finalUserIds = resolveFcmAudienceUserIds(userDocs, {
+    targetUserIds: cleanExplicitIds,
+    targetRoles: cleanRoles,
+    targetDepartmentIds: cleanDepts,
+    includeGeneralAdmins: includeGeneralAdmins === true,
+    excludeUserId,
+  });
+
+  if (finalUserIds.length === 0) {
+    return { sentCount: 0, failedCount: 0, prunedCount: 0, skipped: true };
+  }
+
+  const finalIdSet = new Set(finalUserIds);
+
+  // Gather unique FCM tokens per resolved active user across fcmTokens[] and fcmDevices[].token
+  const tokenToUsers = new Map();
+  for (const data of userDocs) {
+    if (!finalIdSet.has(data.id)) continue;
     if (data.status === "inactive" || data.isActive === false) continue;
 
     const userTokens = new Set();
@@ -85,7 +201,7 @@ export async function sendFcmPushToUsers(
 
     for (const token of userTokens) {
       if (!tokenToUsers.has(token)) tokenToUsers.set(token, new Set());
-      tokenToUsers.get(token).add(snap.id);
+      tokenToUsers.get(token).add(data.id);
     }
   }
 
@@ -198,13 +314,30 @@ export const systemSendPushNotification = onCall(
 
     const data = request.data || {};
     const targetUserIds = Array.isArray(data.targetUserIds) ? data.targetUserIds : [];
+    const targetRoles = Array.isArray(data.targetRoles) ? data.targetRoles : [];
+    const targetDepartmentIds = Array.isArray(data.targetDepartmentIds) ? data.targetDepartmentIds : [];
+    const includeGeneralAdmins = data.includeGeneralAdmins === true;
+    const excludeUserId = String(data.excludeUserId || "").trim();
     const title = String(data.title || "").trim();
-    if (!title || targetUserIds.length === 0) {
-      throw new HttpsError("invalid-argument", "title and non-empty targetUserIds are required.");
+    if (
+      !title ||
+      (targetUserIds.length === 0 &&
+        targetRoles.length === 0 &&
+        targetDepartmentIds.length === 0 &&
+        !includeGeneralAdmins)
+    ) {
+      throw new HttpsError(
+        "invalid-argument",
+        "title and at least one target (targetUserIds, targetRoles, targetDepartmentIds, or includeGeneralAdmins) are required."
+      );
     }
 
     return sendFcmPushToUsers(db, {
       targetUserIds,
+      targetRoles,
+      targetDepartmentIds,
+      includeGeneralAdmins,
+      excludeUserId,
       title,
       body: String(data.body || ""),
       url: String(data.url || ""),

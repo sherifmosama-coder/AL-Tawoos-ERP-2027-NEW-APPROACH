@@ -296,6 +296,7 @@ export async function createCommentThread({
       createdBy: currentUser.id,
       createdByName: currentUser.name || 'User',
       targetUserIds: assignedUserIds,
+      includeGeneralAdmins: false,
       metadata: {
         threadId,
         targetFieldKey,
@@ -362,6 +363,7 @@ export async function createCommentThread({
         createdBy: currentUser.id,
         createdByName: currentUser.name || 'User',
         targetUserIds: targetNotificationUserIds,
+        includeGeneralAdmins: false,
         metadata: {
           threadId,
           targetDocId,
@@ -509,6 +511,7 @@ export async function addThreadReply({
       createdBy: currentUser.id,
       createdByName: currentUser.name || 'User',
       targetUserIds: newlyAssignedIds,
+      includeGeneralAdmins: false,
       metadata: {
         threadId,
         targetFieldKey: threadData.targetFieldKey,
@@ -588,6 +591,7 @@ export async function addThreadReply({
         createdBy: currentUser.id,
         createdByName: currentUser.name || 'User',
         targetUserIds: targetNotificationUserIds,
+        includeGeneralAdmins: false,
         metadata: {
           threadId,
           targetDocId: threadData.targetDocId,
@@ -859,7 +863,8 @@ export async function reopenMessageTask({
       highlightId: thread.targetDocId,
       createdBy: currentUser.id,
       createdByName: currentUser.name || 'User',
-      targetUserIds: targetMsg.assignedUserIds
+      targetUserIds: targetMsg.assignedUserIds,
+      includeGeneralAdmins: false
     });
   }
 
@@ -995,7 +1000,8 @@ export async function reopenCommentThread({
       highlightId: thread.targetDocId,
       createdBy: currentUser.id,
       createdByName: currentUser.name || 'User',
-      targetUserIds: thread.assignedUserIds
+      targetUserIds: thread.assignedUserIds,
+      includeGeneralAdmins: false
     });
   }
 }

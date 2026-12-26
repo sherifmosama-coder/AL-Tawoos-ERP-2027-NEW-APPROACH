@@ -634,6 +634,8 @@ export async function createActionRequired({
       if (newlyAddedUserIds.length > 0) {
         sendFcmPushViaServer({
           targetUserIds: newlyAddedUserIds,
+          includeGeneralAdmins: false,
+          excludeUserId: createdBy || '',
           title: title || existingData.title || 'إجراء واعتماد مطلوب',
           body: message || existingData.message || `مطلوب اعتماد مستند: ${docNumber || docId}`,
           url: pushUrl,
@@ -686,6 +688,10 @@ export async function createActionRequired({
     // Dispatch native FCM Web Push via authenticated Cloud Function
     sendFcmPushViaServer({
       targetUserIds: resolvedIncomingUserIds,
+      targetRoles,
+      targetDepartmentIds,
+      includeGeneralAdmins: actionType === 'comment_task' ? false : (includeGeneralAdmins !== false),
+      excludeUserId: createdBy || '',
       title: title || 'إجراء واعتماد مطلوب',
       body: message || `مطلوب اعتماد مستند: ${docNumber || docId}`,
       url: pushUrl,
@@ -915,6 +921,10 @@ export async function createNotification({
     // Dispatch native FCM Web Push via authenticated Cloud Function
     sendFcmPushViaServer({
       targetUserIds: resolvedUserIds,
+      targetRoles,
+      targetDepartmentIds,
+      includeGeneralAdmins: includeGeneralAdmins !== false,
+      excludeUserId: createdBy || '',
       title: title || 'إشعار جديد | New Notification',
       body: message || '',
       url: pushUrl,

@@ -362,6 +362,10 @@ export async function runNotificationCleanupViaServer() {
  */
 export async function sendFcmPushViaServer({
   targetUserIds = [],
+  targetRoles = [],
+  targetDepartmentIds = [],
+  includeGeneralAdmins = false,
+  excludeUserId = '',
   title = '',
   body = '',
   url = '',
@@ -377,7 +381,16 @@ export async function sendFcmPushViaServer({
   const cleanIds = Array.from(
     new Set((Array.isArray(targetUserIds) ? targetUserIds : []).map((id) => String(id || '').trim()).filter(Boolean))
   );
-  if (cleanIds.length === 0 || !String(title || '').trim()) {
+  const cleanRoles = Array.from(
+    new Set((Array.isArray(targetRoles) ? targetRoles : []).map((r) => String(r || '').trim()).filter(Boolean))
+  );
+  const cleanDepts = Array.from(
+    new Set((Array.isArray(targetDepartmentIds) ? targetDepartmentIds : []).map((d) => String(d || '').trim()).filter(Boolean))
+  );
+  const wantsDynamicAudience =
+    cleanRoles.length > 0 || cleanDepts.length > 0 || includeGeneralAdmins === true;
+
+  if ((cleanIds.length === 0 && !wantsDynamicAudience) || !String(title || '').trim()) {
     return { sentCount: 0, failedCount: 0, prunedCount: 0, skipped: true };
   }
 
@@ -385,6 +398,10 @@ export async function sendFcmPushViaServer({
     const fn = httpsCallable(functions, 'systemSendPushNotification');
     const result = await fn({
       targetUserIds: cleanIds.slice(0, 100),
+      targetRoles: cleanRoles,
+      targetDepartmentIds: cleanDepts,
+      includeGeneralAdmins: includeGeneralAdmins === true,
+      excludeUserId: String(excludeUserId || '').trim(),
       title: String(title).trim(),
       body: String(body || '').trim(),
       url: String(url || '').trim(),

@@ -775,7 +775,7 @@ export default function NotificationControlCenter({ currentUser }) {
         ariaLabel={isAr ? 'أقسام مركز الإشعارات' : 'Notification Control Center tabs'}
       />
 
-      <div className="bg-white border border-slate-200 rounded-b-2xl rounded-te-2xl p-4 sm:p-5 shadow-xs space-y-5">
+      <div className="bg-white border border-slate-200 rounded-b-2xl rounded-te-2xl p-4 sm:p-5 pb-24 md:pb-5 shadow-xs space-y-5">
         {/* ================================================================= */}
         {/* TAB 1: DEVICES & HEALTH                                           */}
         {/* ================================================================= */}
