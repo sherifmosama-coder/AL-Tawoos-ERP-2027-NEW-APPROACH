@@ -11,8 +11,8 @@
  */
 
 export const APP_ARCHITECTURE = {
-  version: "4.2.0",
-  lastUpdated: "2026-12-21",
+  version: "4.3.0",
+  lastUpdated: "2026-12-26",
   
   modules: {
     master_data: {
@@ -2215,5 +2215,47 @@ export const BANKS_AND_TREASURY_CONFIG_ARCHITECTURE = {
     threeDateAndFeeRulesEngine: 'bankEngine.js models 3 transaction dates (postingDate, expectedValueDate, valueDate), resolves fee formulas (none, fixed, percent with min/max cap, fixed_plus_percent) and clearing timeframes (Egypt Sun-Thu working days vs calendar days) across Transaction > Account Override > Counterparty Override > Bank Rule precedence.',
     brandingAndCustomizableSeed: 'system_config/bank_configuration stores per-group logoDataUrl (compressed PNG/SVG <=160px) and coordinated color schemes (bankBrands), Cheque Book Serial Ranges (chequeBookRanges with overlap detection), and Counterparty Banks Directory. BankSeedImportModal supports customizable import of the 25 BANKS 25-26 accounts, 19 counterparties, 5 cheque books, and baseline bank rules.',
     bankTransactionsJournalAndClearing: 'bank_transactions is strictly server-owned via me-central1 transactional callables (financePostBankTransaction, financeUpdateBankTransaction, financeToggleBankTxRevised, financeReverseBankTransaction). Only Done (valueDate confirmed) transactions mutate corporate_banks.currentBalance and post Cash-at-Bank / Facility GL (journal_entries/JE-BNK-*). Server automatically routes external cheques (cheque_in/cheque_out) entering Not Yet through 1020302/2020103 Notes Transit JE (without manual UI checkbox), while Expected acts strictly as a Non-Binding Forecast (0 GL, 0 actual balance impact, visible in Projected/Waterfall/Pending views). Fees > 0 auto-sync linked .2 Bank Charges rows (3020301); Own-Account transfers auto-sync mirrored .3 sibling rows; Cash Deposit/Withdrawal supports optional cash_safes sync without GL double-posting; Revised toggles edit locks with full before/after field diffs in auditTrail[] and audit_logs.'
+  }
+};
+
+/**
+ * Native FCM Web Push, Refactored Notification Control Center, Custom Events & Smart ERP Business Watchers
+ */
+export const FCM_NOTIFICATIONS_AND_SMART_WATCHERS_ARCHITECTURE = {
+  version: '4.3-native-fcm-and-smart-watchers',
+  configDocs: [
+    'system_config/notifications_config',
+    'system_config/smart_watchers_snapshot',
+  ],
+  cloudFunctions: [
+    'systemSendPushNotification',
+    'scheduledCleanupNotificationsAndActions',
+    'systemRunNotificationCleanupNow',
+    'systemEvaluateCustomEventAudit',
+    'systemTestCustomEvent',
+    'scheduledEvaluateDailyCustomEvents',
+    'systemRefreshSmartWatchers',
+  ],
+  rules: {
+    nativeFcmOnly: 'Replaces legacy OneSignal SDK/REST keys with native Firebase Cloud Messaging (public VAPID key + unified public/firebase-messaging-sw.js at scope / + server-side Firebase Admin SDK in functions/system/pushNotificationEngine.js). Supports multi-device fcmDevices (up to 5/user) with automatic dead-token pruning, self-unlink, and General Admin per-device revoke.',
+    universalAudienceResolution: 'resolveFcmAudienceUserIds resolves explicit targetUserIds, targetDepartmentIds (single or array), targetRoles (incl. purchasing_manager + isPurchasingAdmin and "all"), includeGeneralAdmins, inactive-user skipping, and excludeUserId self-suppression across Notifications, Actions, and Comments (comment_task & comment threads explicitly isolate General Admins via includeGeneralAdmins: false).',
+    policyEnforcementAndMaintenance: 'useHeaderAlerts enforces soundEnabled, vibrationEnabled, and overdue action highlighting via actionAutoExpireHours. Daily scheduledCleanupNotificationsAndActions (03:00 Africa/Cairo) and on-demand systemRunNotificationCleanupNow delete expired system_notifications (notificationRetentionDays) and mark aged pending user_actions_queue entries isOverdue: true.',
+    notificationControlCenterTabs: 'NotificationControlCenter.jsx (#admin_panel?subTab=notifications) is organized into 4 FolderTabs: Devices & Health (live SW/VAPID/permission/iOS-PWA probe + searchable User Devices table), Routing Matrix (36 events incl. 6 built-in Smart Watchers + custom rules + Syntax Guide + + Add Event), Policies (all 5 enforced controls + Scheduled Maintenance strip), and Test Console (canonical deep-link dispatcher + dynamic roles + FCM Live Console).',
+    customEventsEngine: 'Supports 3 trigger modes via CustomEventBuilderModal.jsx + customEventsCore.js + customEventsEngine.js: smart_watcher (recommended), record_activity (instant 1-2s via lightweight limit(3) audit_logs tail bridge in useHeaderAlerts.js + hourly safety sweep), and scheduled_condition (hourly Africa/Cairo scheduler with 1 idle read). Features 17 operators, ALL/ANY compound logic, nested dot paths, {{placeholder}} templates, and live Dry Run / Live Test Push.',
+    smartBusinessWatchersAndDashboard: '6 built-in cross-document Smart Watchers configurable directly in the Routing Matrix (supplier_payment_due_soon, supplier_payment_overdue, bank_insufficient_funds with instant 1-2s bank_transactions re-check, client_payment_due_soon, client_payment_overdue, stock_approaching_minimum across raw & FG). Cached into 1-read system_config/smart_watchers_snapshot powering LandingWatchersDashboard.jsx (default collapsed slim summary bar, expandable detailed cards, strict 3-layer permission gating).'
+  }
+};
+
+/**
+ * Standardized Concise ERP UI, CopyableCode, Navigation & Dynamic Workspace Tinting Architecture
+ */
+export const ERP_UI_STANDARDIZATION_ARCHITECTURE = {
+  version: '4.3-concise-erp-ui-and-navigation',
+  components: ['src/components/CopyableCode.jsx', 'src/components/FolderTabs.jsx', 'src/components/PeacockLoader.jsx', 'src/components/TopNavbar.jsx', 'src/components/LandingWatchersDashboard.jsx'],
+  rules: {
+    conciseLabelsAndTooltips: 'All modules enforce concise bilingual AR/EN labels, table headers, and button captions with verbose explanations moved into hover title tooltips and zero decorative emojis inside <option> elements or Notification Center buttons/headers.',
+    copyableCodeAndFirstColumnHierarchy: 'Shared <CopyableCode /> renders subtle, small, click-to-copy IDs/serials/LOTs/tokens with a copy icon. Primary first columns prioritize key human data (Date / Name / Supplier / Client / Item) on top with the subtle CopyableCode secondary below.',
+    recentTabsAndWorkspaceTinting: 'Recent tabs live inside a far-end icon-only History popover button in TopNavbar.jsx Row 2 to reclaim vertical space. Workspace background in App.jsx dynamically blends a 13% tint of the active tab color over #e3e7ea.',
+    liquidEmblemLoaderAndFolderTabs: 'PeacockLoader renders the 7.2s bottom-to-top liquid-fill Al-Tawoos emblem (85% opacity, water reflections). FolderTabs renders flush start-aligned active tabs with smooth concave bottom SVG fillets.'
   }
 };

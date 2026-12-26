@@ -1,8 +1,8 @@
 # 🦚 Al-Tawoos FMCG ERP — System Architecture & Technical Master Snapshot
 
-> **Release Version**: `v4.2.0` (`appArchitecture.js` SSOT)  
-> **Release Date**: `2026-12-21`  
-> **System Architecture**: React 19 (Vite 8) + Tailwind CSS v4 + Firebase Auth (Custom Claims) + Cloud Functions (`me-central1` / Node 24) + Cloud Firestore (Multi-Tab IndexedDB Cache) + OneSignal Web Push SDK v16 + i18next (RTL/LTR)  
+> **Release Version**: `v4.3.0` (`appArchitecture.js` SSOT)  
+> **Release Date**: `2026-12-26`  
+> **System Architecture**: React 19 (Vite 8) + Tailwind CSS v4 + Firebase Auth (Custom Claims) + Cloud Functions (`me-central1` / Node 24) + Cloud Firestore (Multi-Tab IndexedDB Cache) + Native Firebase Cloud Messaging (FCM) Web Push + i18next (RTL/LTR)  
 > **Target Environment**: Food Manufacturing & Bottling (Vinegar, Tahina, Packaging Lines, Outer Cartons, Rice)  
 > **Single Source of Truth (SSOT)**: `src/config/appArchitecture.js`  
 
@@ -49,11 +49,11 @@
    * 16.1 Actions Required vs. Notifications Hub
    * 16.2 Static Triggering Time Guarantee
    * 16.3 Material Transfers Custody Verification Rule
-17. [OneSignal Universal Web Push Gateway & Apple iOS PWA Architecture](#17-onesignal-universal-web-push-gateway--apple-ios-pwa-architecture)
+17. [Native Firebase Cloud Messaging (FCM) Web Push & Apple iOS PWA Architecture](#17-native-firebase-cloud-messaging-fcm-web-push--apple-ios-pwa-architecture)
    * 17.1 Apple iOS 16.4+ Web Push & PWA Standalone Mandate
-   * 17.2 OneSignal Web SDK v16 Integration & Dual Admin Token Synchronization
-   * 17.3 Free-Tier Cloud Push Dispatcher (Zero Cloud Functions / Spark & Blaze Compatible)
-   * 17.4 Universal Push Dispatcher & Admin Notification Control Center
+   * 17.2 Multi-Device FCM Registration, Self-Unlink & Admin Revoke
+   * 17.3 Server-Side Admin SDK Multicast Dispatcher & Universal Audience Resolution
+   * 17.4 Refactored Notification Control Center (4 `FolderTabs`), Custom Events & Smart Watchers
 18. [Firestore Performance Engineering, Quota Guardrails & Offline Cache](#18-firestore-performance-engineering-quota-guardrails--offline-cache)
    * 18.1 Write-Loop Prevention & `isAlreadySynced` Guardrails
    * 18.2 Persistent Multi-Tab IndexedDB Local Cache (`persistentLocalCache`)
@@ -125,6 +125,8 @@
 54. [Sequential ID Architecture, Mobile Upload QR & System Hardening (2026-12-21)](#54-sequential-id-architecture-mobile-upload-qr--system-hardening-2026-12-21)
 55. [Batch Minimum Stock Thresholds, Multi-Level Low-Stock Alerts & Warehouse Exclusion (2026-12-21)](#55-batch-minimum-stock-thresholds-multi-level-low-stock-alerts--warehouse-exclusion-2026-12-21)
 56. [HR Module Activation (Phase 1): SSOT Employees, Full Profiles, Document Renewals & Confidential Bank RBAC (2026-12-22)](#56-hr-module-activation-phase-1-ssot-employees-full-profiles-document-renewals--confidential-bank-rbac-2026-12-22)
+57. [ERP UI Standardization: Concise Labels, `<CopyableCode />`, Recent Tabs Popover & Dynamic Workspace Tinting (2026-12-26)](#57-erp-ui-standardization-concise-labels-copyablecode-recent-tabs-popover--dynamic-workspace-tinting-2026-12-26)
+58. [Native FCM Migration, Refactored Notification Control Center, Custom Events Engine & Smart ERP Business Watchers (2026-12-26)](#58-native-fcm-migration-refactored-notification-control-center-custom-events-engine--smart-erp-business-watchers-2026-12-26)
 
 ---
 
@@ -199,7 +201,10 @@ fmcg-erp/
 │   │   ├── UsersMaster.jsx                  # User Accounts, Roles, Module Permissions & Profile Settings
 │   │   ├── SystemConfigMaster.jsx           # System Setup, Corporate Statutory Records & Custom Appearance
 │   │   ├── AdminControlPanel.jsx            # User Accounts, Hierarchical Permissions with Cascade Rule, DB Inspector & ERD
-│   │   ├── NotificationControlCenter.jsx    # Universal Push Dispatcher, OneSignal Cloud Sync & Live Notification Policy Hub
+│   │   ├── NotificationControlCenter.jsx    # 4-Tab FCM Hub: Devices & Health, Routing Matrix (36 events + Custom/Smart Watchers), Policies & Test Console
+│   │   ├── CustomEventBuilderModal.jsx      # Smart ERP Watcher + Instant/Scheduled Raw Event Builder with Syntax Guide & Dry Run
+│   │   ├── LandingWatchersDashboard.jsx     # Slim Default-Collapsed Permission-Gated Watchers Dashboard (1-Read Snapshot)
+│   │   ├── CopyableCode.jsx                 # Standardized Subtle Click-to-Copy Code / ID / Serial / Token Component
 │   │   ├── InAppAlertToast.jsx              # 15-Second Auto-Dismissing In-App Alert Toast with Hover-Pause & Deep Link
 │   │   ├── BatchRangeDisplay.jsx            # Dynamic Cartons Inkjet Range Preview & First/Last Carton Sequence Visualizer
 │   │   ├── SearchableSelect.jsx             # High-Performance Searchable Select Component with Keyboard Nav & Inline Adding
@@ -218,7 +223,9 @@ fmcg-erp/
 │   │   ├── dualLedgerEngine.js              # Dual-Ledger State Controller, Mode Subscriptions & Administrative Security Pin Sync
 │   │   ├── cashLedgerEngine.js              # SSOT Cash Transaction Ledger, Automated Double-Entry Generator & Reversal Engine
 │   │   ├── notificationEngine.js            # SSOT Action Queue, Notifications Ledger, Sound Chimes & Custody Rules
-│   │   ├── oneSignalEngine.js               # OneSignal Web SDK v16 Integration, Dual Admin Sync & Cloud Push Dispatcher
+│   │   ├── fcmPushEngine.js                 # Native FCM Web Push Registration, Multi-Device Sync, Token Revoke & Callable Bridge
+│   │   ├── customEventsCore.js              # Pure Shared 17-Operator Condition & Template Engine (18 ERP Entities)
+│   │   ├── smartWatchersCore.js             # Pure Cross-Document Smart Watcher Calculators (Dues, Bank Waterfall, Raw/FG Stock)
 │   │   ├── inkjetBatchTranslator.js         # Production Date/Time Inkjet Batch Code Formatter (DDMMHHMM)
 │   │   ├── warehouseClassifier.js           # Universal Dynamic Warehouse Resolver (No Static ID Hardcoding)
 │   │   ├── stockResolver.jsx                # Decoupled Multi-Warehouse SSOT Stock Engine (9-Stream Balance Equation)
@@ -682,72 +689,59 @@ Component: `src/components/AdminControlPanel.jsx`
 
 ---
 
-## 17. OneSignal Universal Web Push Gateway & Apple iOS PWA Architecture
+## 17. Native Firebase Cloud Messaging (FCM) Web Push & Apple iOS PWA Architecture
 
-Component: `src/components/NotificationControlCenter.jsx`  
-Core Engine: `src/utils/oneSignalEngine.js`  
-Service Worker: `public/OneSignalSDKWorker.js`
+Components: `src/components/NotificationControlCenter.jsx`, `src/components/CustomEventBuilderModal.jsx`, `src/components/LandingWatchersDashboard.jsx`  
+Client Engine: `src/utils/fcmPushEngine.js`  
+Server Engine: `functions/system/pushNotificationEngine.js` (`me-central1` / Node 24)  
+Service Worker: `public/firebase-messaging-sw.js` (single unified SW at scope `/`)
 
 ### 17.1 Apple iOS 16.4+ Web Push & PWA Standalone Mandate
 Apple iOS enforces a strict security sandbox on Web Push notifications:
-* **Standalone PWA Requirement**: On iOS (iPhone & iPad), Safari disables the Web Push API, Background Service Workers, and `Notification.requestPermission()` in standard browser tabs. Push notifications can ONLY be enabled when the ERP is added to the user's Home Screen via Safari (**Share $\rightarrow$ Add to Home Screen**) and opened as a standalone PWA (`window.navigator.standalone === true` or `matchMedia('(display-mode: standalone)').matches`).
+* **Standalone PWA Requirement**: On iOS (iPhone & iPad), Safari disables the Web Push API, Background Service Workers, and `Notification.requestPermission()` in standard browser tabs. Push notifications can ONLY be enabled when the ERP is added to the user's Home Screen via Safari (**Share → Add to Home Screen**) and opened as a standalone PWA (`window.navigator.standalone === true` or `matchMedia('(display-mode: standalone)').matches`).
 * **HTTPS Strict Origin**: Apple requires full HTTPS encryption; notification permissions cannot be requested over plain HTTP origins.
-* **Visual Add-to-Home-Screen Guidance**: `NotificationControlCenter.jsx` automatically detects if the current device is an iOS browser running outside standalone mode and displays step-by-step installation instructions.
+* **Live Client Diagnostics**: `getFcmClientDiagnostics()` inspects `/firebase-messaging-sw.js` registration state (`active` / `waiting` / `installing` / `unregistered` / `unsupported`), browser permission (`granted` / `default` / `denied` / `unsupported`), VAPID configuration, and automatically displays an inline warning banner when opened inside non-PWA `iOS Safari`.
 
-### 17.2 OneSignal Web SDK v16 Integration & Dual Admin Token Synchronization
-* **Lifecycle Initialization**: The application embeds the OneSignal Web SDK v16 asynchronously using `window.OneSignalDeferred`.
-* **Persona & Tag Binding**: Upon user selection, `syncOneSignalUser(currentUser)` calls `OneSignal.login(currentUser.id)` and sets semantic tags (`role: currentUser.role`, `name: currentUser.name || currentUser.nameAr`).
-* **Automatic Push Opt-In**: If browser notification permission is already granted, `OneSignal.User.pushSubscription.optIn()` triggers automatically in the background without prompting the user repeatedly.
-* **Multi-Persona Dual Admin Linking**:
-  * In the ERP, the primary test persona (`usr_662444` / "Sherif Osama") and the system admin account (`usr_general_admin` / "Sherif (General Admin)") are mapped bidirectionally.
-  * When either admin persona opts in or syncs a device token, the Subscription ID and push status are mirrored to both user documents in Firestore.
-  * Target push dispatches directed to either admin ID automatically deliver to both personas, ensuring seamless testing and alerts across devices.
+### 17.2 Multi-Device FCM Registration, Self-Unlink & Admin Revoke
+* **Zero Client Secrets**: Replaces legacy OneSignal SDK/REST keys completely with the public Web Push VAPID key (`VITE_FIREBASE_VAPID_KEY`) and server-side Firebase Admin SDK (`getMessaging()`).
+* **Multi-Device Registry**: `syncFcmUserDevice(currentUser)` stores up to **5 active devices per user** in `users/{uid}.fcmDevices[]` (alongside `fcmTokens[]`), recording `deviceType`, `browser`, and `lastActive`.
+* **Token Lifecycle Controls**: Users can unlink their current browser (`unlinkCurrentFcmDevice`), General Admins can revoke any stale device token (`revokeUserFcmToken`), and the server automatically prunes `registration-token-not-registered` / `invalid-registration-token` errors during multicast delivery.
+* **Legacy SW Cleanup**: `registerFcmServiceWorker()` automatically unregisters conflicting legacy service workers (`OneSignalSDKWorker.js`, `OneSignalSDK.sw.js`, `/service-worker.js`).
 
-### 17.3 Free-Tier Cloud Push Dispatcher (Zero Cloud Functions / Spark & Blaze Compatible)
-* **Direct HTTPS REST API Gateway**: Dispatches push notifications via direct HTTPS `POST https://api.onesignal.com/notifications` with `Authorization: Key {ONESIGNAL_REST_API_KEY}`.
-* **Zero Backend Costs**: By calling OneSignal's REST API directly from the client, the application operates 100% on the free Firebase Spark or Blaze plans without requiring Node.js servers or paid Google Cloud Functions.
-* **4-Way Targeting Strategy**:
-  1. **Direct Subscription IDs** (`include_subscription_ids: [subId]`)
-  2. **User Persona External IDs** (`include_aliases: { external_id: [userId] }` with `target_channel: 'push'`)
-  3. **Role Tags** (`filters: [{ field: 'tag', key: 'role', relation: '=', value: role }]`)
-  4. **Broadcast All** (`included_segments: ['Subscribed Users']`)
-* **Deep Linking**: Push payloads deliver direct action URLs (`/#tab={targetTab}&highlight={docId}`) that navigate and highlight the exact transaction row upon click.
+### 17.3 Server-Side Admin SDK Multicast Dispatcher & Universal Audience Resolution
+All push dispatches flow through `sendFcmPushToUsers` (exported via `systemSendPushNotification` callable in `me-central1`):
+* **Policy Gate**: Respects `system_config/notifications_config.pushGatewayActive` server-side.
+* **Universal Audience Resolution (`resolveFcmAudienceUserIds`)**: Resolves explicit `targetUserIds`, `targetDepartmentIds` (`departmentId` & `departmentIds[]`), `targetRoles` (including `purchasing_manager` + `isPurchasingAdmin`, and `"all"`), `includeGeneralAdmins`, inactive-user exclusion, and `excludeUserId` self-suppression so authors/initiators never push-notify themselves.
+* **Comment Isolation**: `commentEngine.js` and `comment_task` explicitly pass `includeGeneralAdmins: false` so unassigned or unpermitted General Admins are never spammed.
+* **Canonical Deep Linking**: `buildPushUrl` produces `/#${targetTab}?module=${targetModule}&subTab=...&highlight=...&commentThread=...` URLs honored by `App.jsx` and `highlightTargetRow`.
 
-### 17.4 Universal Push Dispatcher & Admin Notification Control Center
-Located inside `AdminControlPanel.jsx` $\rightarrow$ **Notification Control Center**:
-* **Live Cloud Player Reconciliation**: Manual 1-click sync fetches all registered device tokens directly from OneSignal Cloud into Firestore.
-* **Device Registry & Platform Classifier**: Automatically categorizes connected devices (`iPhone (PWA Standalone)`, `MacBook / Mac OS`, `Windows PC`, `Android Mobile`).
-* **Interactive Dispatch Tester**: Test push notifications instantly with custom Arabic/English titles, body text, preset action templates, and target user selectors.
-* **Audio-Visual Feedback**: Synthesizes a high-clarity notification chime via HTML5 Audio and triggers native device vibration patterns (`navigator.vibrate([150, 100, 200])`).
+### 17.4 Refactored Notification Control Center (4 `FolderTabs`), Custom Events & Smart Watchers
+Located at `AdminControlPanel.jsx` → **Notifications & Devices** (`#admin_panel?subTab=notifications`):
+* **`Devices & Health`**: Live FCM Gateway card (VAPID + policy + SW state), This Device card (`Link` / `Test Ring` / `Refresh` / `Unlink`), Registry Summary card (`Reconcile Actions`), and searchable/filterable User Devices table with per-device revoke (`X`).
+* **`Routing Matrix`**: **36** built-in events (`30` workflow + `6` Smart ERP Business Watchers) plus any admin-added custom events, with search, module pills, `Auto (3-Layer)` / `Custom Dept` overrides, `General Admins` toggle, live recipient preview, **`Syntax Guide`**, and **`+ Add Event`**.
+* **`Policies`**: 5 actively enforced controls (`pushGatewayActive`, `soundEnabled`, `vibrationEnabled`, `actionAutoExpireHours`, `notificationRetentionDays`) plus Scheduled Maintenance stats and **`Run Cleanup Now`** (`systemRunNotificationCleanupNow`).
+* **`Test Console`**: Dynamic roles from `users`, expanded ERP tab targets, canonical deep-link dispatch, and dark FCM Live Console (`sent`, `failed`, `pruned`, `disabledByPolicy`, `noTokens`).
 
 ---
 
 ## 18. Firestore Performance Engineering, Quota Guardrails & Offline Cache
 
 Configuration: `src/firebase.js`  
-Engine: `src/utils/oneSignalEngine.js` & `src/hooks/useHeaderAlerts.js`
+Engine: `src/utils/fcmPushEngine.js` & `src/hooks/useHeaderAlerts.js`
 
-### 18.1 Write-Loop Prevention & `isAlreadySynced` Guardrails
-In reactive Firestore applications, combining real-time listeners (`onSnapshot('users')`) with state-dependent writes (`setDoc`) can generate catastrophic recursive write loops.
+### 18.1 Write-Loop Prevention & Scoped Listener Guardrails
+In reactive Firestore applications, combining real-time listeners (`onSnapshot('users')`) with state-dependent writes (`setDoc`/`updateDoc`) can generate recursive write loops.
 
 ```text
 [onSnapshot('users')] ──> [usersList update] ──> [currentUser recomputed]
          ▲                                                │
          │                                                ▼
-  [Cloud Write] ◄── [setDoc(userRef)] ◄── [syncOneSignalUser(currentUser)]
+  [Cloud Write] ◄── [updateDoc(userRef)] ◄── [syncFcmUserDevice(currentUser)]
 ```
 
-* **Root Cause Elimination**: Removed dynamic timestamps (`deviceLastActive: new Date().toISOString()`) from routine user sync operations.
-* **Deep Equality Check (`isAlreadySynced`)**:
-  ```javascript
-  const isAlreadySynced =
-    currentUser.onesignalSubscriptionId === subId &&
-    currentUser.pushEnabled === Boolean(permission && optedIn) &&
-    currentUser.deviceType === detectDeviceName();
-
-  if (isAlreadySynced) return; // Completely skips Firestore write
-  ```
-* **Scoped Effect Dependencies**: In `App.jsx`, effects depend strictly on primitive IDs (`[currentUser?.id]`) rather than object references, preventing spurious re-renders from triggering cloud writes.
+* **Scoped Effect Dependencies**: In `useHeaderAlerts.js` and `App.jsx`, FCM token sync depends strictly on primitive IDs (`[currentUser?.id]`) rather than full object references, preventing spurious re-renders from triggering repeated cloud writes.
+* **Lightweight Audit Tail**: Instant custom event detection watches only `limit(3)` on `audit_logs` for active collections (and stays unattached when no instant rules are active).
+* **1-Read Dashboard Snapshot**: `LandingWatchersDashboard.jsx` reads only `system_config/smart_watchers_snapshot` instead of querying 10+ operational collections on every Landing Page visit.
 
 ### 18.2 Persistent Multi-Tab IndexedDB Local Cache (`persistentLocalCache`)
 Firestore is initialized in `src/firebase.js` with multi-tab persistent local cache enabled:
@@ -763,9 +757,8 @@ export const db = initializeFirestore(app, {
 * **Offline & Quota Exhaustion Immunity**: If network connectivity drops or Cloud Firestore quotas are temporarily exceeded, the ERP continues to load and display data seamlessly from local IndexedDB.
 
 ### 18.3 Decoupled Boot Migrations & On-Demand Maintenance
-* **Decoupled Backfills**: Removed `backfillPendingActions()` from root mount `useEffect`.
-* **Decoupled Cloud Reconciliations**: Removed `syncOneSignalDevicesWithFirestore()` from Notification Center mount.
-* **Administrative Isolation**: Heavy data scans and migrations are relegated strictly to deliberate manual button triggers in the Admin Control Panel.
+* **Decoupled Backfills**: Heavy reconciliation (`reconcilePendingActions()`), retention cleanup (`systemRunNotificationCleanupNow`), and manual watcher refresh (`systemRefreshSmartWatchers`, 20s cooldown) run strictly on deliberate button clicks or scheduled `Africa/Cairo` jobs.
+* **Administrative Isolation**: Heavy data scans and migrations remain isolated inside the Admin Control Panel.
 
 ### 18.4 Quota Thresholds, Daily Resets & Zero-Cost Blaze Architecture
 * **Spark (Free) Daily Limits**: 50,000 document reads/day, 20,000 document writes/day, 20,000 document deletes/day.
@@ -2073,3 +2066,41 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
   - **Documents & Periodic Renewals**: Seeded default document types (`national_id`, `driving_license`, `health_certificate`, `work_contract`, `criminal_record`, `military_status`, `other`) with `SplitUploadQrButton` mobile QR capture, `requiresRenewal` toggle, configurable `alertDaysBefore`, inline status badges, and manual **"Check Docs"** trigger firing `hr_document_expiring` via `WORKFLOW_EVENT_CATALOG` (`NotificationControlCenter`).
   - **Payment Method & Confidential Bank Account**: `cash` / `bank_transfer` plus `bankName`, `branch`, `accountNumber`, `iban`, `accountHolderName`, `customerId`, strictly gated by `employees.canViewBankDetails` / `employees.canEditBankDetails` and sensitive field flags.
   - **Medical Insurance (Basic Stub)**: Enrolled toggle, `provider`, `policyNumber`, `cardNumber`, `expiryDate`, and `notes`, gated by `employees.canViewMedicalInsurance` / `employees.canEditMedicalInsurance`.
+
+---
+
+## 57. ERP UI Standardization: Concise Labels, `<CopyableCode />`, Recent Tabs Popover & Dynamic Workspace Tinting (2026-12-26)
+
+- **App-Wide Concise Labels & Tooltips (`5cc007e`, `a599a63`)**:
+  - Standardized bilingual AR/EN labels, table headers, and button captions across all 6 ERP modules (77 files updated), moving verbose descriptions into hover `title` tooltips and eliminating decorative emojis from `<option>` elements.
+- **Shared `<CopyableCode />` & First-Column Hierarchy (`src/components/CopyableCode.jsx`)**:
+  - Standardized record IDs, serials, LOTs, and tokens into a subtle, small click-to-copy badge rendered *below* the primary human data (Date, Item, Supplier, Client) in first columns across 68 files.
+- **Recent Tabs Popover & Dynamic Active-Tab Workspace Tint (`c25f5d8`)**:
+  - Moved Recent Tabs out of the horizontal bar into a compact far-end icon-only `History` popover button in `TopNavbar.jsx` Row 2 to reclaim vertical workspace height.
+  - Replaced the static workspace background in `App.jsx` with a dynamic 13% tint of the active tab's color blended over `#e3e7ea`.
+- **Additional UI Upgrades**:
+  - `FolderTabs.jsx` renders flush start-aligned active tabs with smooth concave bottom SVG fillets.
+  - `PeacockLoader.jsx` renders the 7.2s bottom-to-top liquid-fill Al-Tawoos emblem (85% opacity with water light reflections).
+  - Density toggle moved to the bottom of the sidebar and kept visible on mobile screens.
+
+---
+
+## 58. Native FCM Migration, Refactored Notification Control Center, Custom Events Engine & Smart ERP Business Watchers (2026-12-26)
+
+- **Native FCM Migration & Security Hardening (`e3c37a8`, `53e1c9a`)**:
+  - Removed OneSignal completely (`oneSignalEngine.js`, `OneSignalSDKWorker.js`, `OneSignalSDK.sw.js`, `service-worker.js`) and migrated to native FCM (`fcmPushEngine.js`, unified `public/firebase-messaging-sw.js` at scope `/`, `functions/system/pushNotificationEngine.js`).
+  - Added universal server-side audience resolution (`resolveFcmAudienceUserIds`) covering explicit `targetUserIds`, `targetDepartmentIds`, `targetRoles` (incl. `purchasing_manager` + `isPurchasingAdmin` & `"all"`), `includeGeneralAdmins`, inactive-user exclusion, and `excludeUserId` self-suppression, with explicit `includeGeneralAdmins: false` isolation on comments and `comment_task`.
+  - Unified Comments ↔ Actions ↔ Notifications and upgraded deep-linking (`?highlight=` & `?commentThread=`).
+  - Fixed `firestore.rules` via `firestore-rules-author` for multi-device FCM updates, self-only `readBy`, and `user_actions_queue` transitions.
+- **FCM-First Notification Control Center & Enforced Policies (`e6dcdae`)**:
+  - Refactored `NotificationControlCenter.jsx` (`#admin_panel?subTab=notifications`) into 4 `FolderTabs`: **`Devices & Health`**, **`Routing Matrix`**, **`Policies`**, and **`Test Console`** with mobile bottom padding (`pb-24 md:pb-5`).
+  - Enforced `actionAutoExpireHours` (live rose `Overdue` / `متأخر` badge in `TopNavbar.jsx` + server-side `isOverdue: true` marking) and `notificationRetentionDays` (daily deletion via `scheduledCleanupNotificationsAndActions` at `03:00 Africa/Cairo` + on-demand `systemRunNotificationCleanupNow`).
+- **Custom Events Builder & Instant/Scheduled Condition Engine (`6c632ed`)**:
+  - Added pure shared `customEventsCore.js` (client + Functions) covering 18 ERP entities, 7 operations, 17 condition operators, nested dot paths, `ALL`/`ANY` groups, and `{{placeholder}}` templates.
+  - Added `functions/system/customEventsEngine.js` (`systemEvaluateCustomEventAudit`, `systemTestCustomEvent`, `scheduledEvaluateDailyCustomEvents`) + lightweight `limit(3)` `audit_logs` tail bridge in `useHeaderAlerts.js` for 1–2s instant pushes.
+  - Built `CustomEventBuilderModal.jsx` with recipes, interactive bilingual **Syntax Guide**, **Dry Run**, and **Live Test Push**.
+- **Smart ERP Business Watchers & Slim Collapsible Landing Dashboard (`b8daa33`)**:
+  - Added pure shared `smartWatchersCore.js` (client + Functions) and `functions/system/smartWatchersEngine.js` (`systemRefreshSmartWatchers` + `system_config/smart_watchers_snapshot` 1-read cache).
+  - Registered 6 built-in Smart Watchers directly in the **Routing Matrix** (total `36` events): `supplier_payment_due_soon`, `supplier_payment_overdue`, `bank_insufficient_funds` (chronological bank waterfall with optional overdraft headroom + instant 1–2s `bank_transactions` re-check), `client_payment_due_soon`, `client_payment_overdue`, and `stock_approaching_minimum` (Raw + FG with `approachBufferPct`).
+  - Built `LandingWatchersDashboard.jsx` on `LandingPage.jsx`: starts **collapsed as a slim bar with compact summary mini-cards**, expands to detailed clickable cards deep-linking to `#banks`, `#dues_tracking?subTab=suppliers|clients`, `#stock`, and `#fg_balances`, and is strictly gated by 3-layer permissions.
+- **Test Suite Status**: **236 / 236** Node unit tests passing (including `tests/fcmPushAudienceResolution.test.mjs`, `tests/customEventsCore.test.mjs`, and `tests/smartWatchersCore.test.mjs`).
