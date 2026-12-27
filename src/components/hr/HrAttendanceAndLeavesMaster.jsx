@@ -153,13 +153,13 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     try {
       const q = query(
         collection(db, 'audit_logs'),
-        where('collectionName', '==', collectionName),
+        where('collection', '==', collectionName),
         where('docId', '==', docId)
       );
       const snap = await getDocs(q);
       const entries = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() || {}) }))
-        .sort((a, b) => String(b.timestamp || b.createdAt || '').localeCompare(String(a.timestamp || a.createdAt || '')));
+        .sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')));
       setAuditModal({ collectionName, docId, title, loading: false, entries });
     } catch {
       setAuditModal((prev) => (prev ? { ...prev, loading: false, entries: [] } : null));
@@ -748,23 +748,74 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     [approvedYearLeaves]
   );
 
-  const readFileAsDataUrl = (file) =>
-    new Promise((resolve, reject) => {
-      if (!file) return reject(new Error('No file'));
-      if (file.size > 750 * 1024) {
-        return reject(
-          new Error(
-            isAr
-              ? 'حجم الملف يتجاوز 750 كيلوبايت. يرجى ضغط الملف أو الصورة.'
-              : 'File exceeds 750 KB limit. Please compress the file or image.'
-          )
-        );
-      }
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Failed to read file'));
-      reader.readAsDataURL(file);
+  const readFileAsDataUrl = async (file) => {
+    if (!file) throw new Error('No file');
+    const MAX_BYTES = 750 * 1024;
+    const MAX_DATAURL_LEN = 980 * 1024; // ~735 KB binary in base64
+
+    const readRaw = (f) =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read file'));
+        reader.readAsDataURL(f);
+      });
+
+    if (file.size <= MAX_BYTES) {
+      return readRaw(file);
+    }
+
+    if (!String(file.type || '').startsWith('image/')) {
+      throw new Error(
+        isAr
+          ? 'ملف PDF يتجاوز 750 كيلوبايت ولا يمكن ضغطه تلقائياً. يرجى اختيار ملف أصغر أو رفعه كصورة.'
+          : 'PDF exceeds 750 KB and cannot be auto-compressed. Please upload a smaller PDF or an image.'
+      );
+    }
+
+    const rawUrl = await readRaw(file);
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Failed to load image for compression'));
+      el.src = rawUrl;
     });
+
+    const attempts = [
+      { maxDim: 1600, q: 0.8 },
+      { maxDim: 1280, q: 0.72 },
+      { maxDim: 1024, q: 0.62 },
+      { maxDim: 800, q: 0.5 },
+      { maxDim: 640, q: 0.42 },
+    ];
+    for (const { maxDim, q } of attempts) {
+      const ratio = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * ratio));
+      const h = Math.max(1, Math.round(img.height * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      const out = canvas.toDataURL('image/jpeg', q);
+      if (out.length <= MAX_DATAURL_LEN) {
+        const origKb = Math.round(file.size / 1024);
+        const newKb = Math.round((out.length * 0.75) / 1024);
+        toast.info(
+          isAr
+            ? `تم ضغط الصورة تلقائياً (${origKb} KB ← ${newKb} KB)`
+            : `Image auto-compressed (${origKb} KB → ${newKb} KB)`
+        );
+        return out;
+      }
+    }
+
+    throw new Error(
+      isAr
+        ? 'تعذر ضغط الصورة تحت الحد المسموح (750 كيلوبايت). يرجى اختيار صورة أصغر.'
+        : 'Could not compress image under 750 KB. Please choose a smaller image.'
+    );
+  };
 
   const handleLeaveModalFilePick = async (e) => {
     const files = Array.from(e.target.files || []);
@@ -3173,21 +3224,63 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <label className="space-y-1 font-bold text-slate-700">
-                <span>{isAr ? 'النوع' : 'Kind'}</span>
-                <select value={adjModal.kind} onChange={(e) => setAdjModal((p) => ({ ...p, kind: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white">
-                  <option value="deduction">{isAr ? 'خصم' : 'Deduction'}</option>
-                  <option value="award">{isAr ? 'مكافأة' : 'Award'}</option>
-                </select>
-              </label>
-              <label className="space-y-1 font-bold text-slate-700">
-                <span>{isAr ? 'الوحدة' : 'Mode'}</span>
-                <select value={adjModal.valueMode} onChange={(e) => setAdjModal((p) => ({ ...p, valueMode: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white">
-                  <option value="days">{isAr ? 'أيام' : 'Days'}</option>
-                  <option value="fixed_egp">{isAr ? 'مبلغ (EGP)' : 'Fixed EGP'}</option>
-                </select>
-              </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">{isAr ? 'النوع' : 'Kind'}</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { value: 'deduction', labelAr: 'خصم', labelEn: 'Deduction', dot: 'bg-rose-600', ring: 'border-rose-600 bg-rose-50/70 text-rose-900' },
+                    { value: 'award', labelAr: 'مكافأة', labelEn: 'Award', dot: 'bg-emerald-600', ring: 'border-emerald-600 bg-emerald-50/70 text-emerald-900' },
+                  ].map((opt) => {
+                    const active = adjModal.kind === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setAdjModal((p) => ({ ...p, kind: opt.value }))}
+                        className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                          active ? `${opt.ring} ring-1 ring-inset shadow-xs` : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${active ? `${opt.dot} text-white` : 'border-2 border-slate-300 bg-white'}`}>
+                          {active && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
+                        </span>
+                        <span>{isAr ? opt.labelAr : opt.labelEn}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">{isAr ? 'الوحدة' : 'Mode'}</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { value: 'days', labelAr: 'أيام', labelEn: 'Days', dot: 'bg-indigo-600', ring: 'border-indigo-600 bg-indigo-50/70 text-indigo-900' },
+                    { value: 'fixed_egp', labelAr: 'مبلغ (EGP)', labelEn: 'Fixed EGP', dot: 'bg-sky-600', ring: 'border-sky-600 bg-sky-50/70 text-sky-900' },
+                  ].map((opt) => {
+                    const active = adjModal.valueMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setAdjModal((p) => ({ ...p, valueMode: opt.value }))}
+                        className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                          active ? `${opt.ring} ring-1 ring-inset shadow-xs` : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${active ? `${opt.dot} text-white` : 'border-2 border-slate-300 bg-white'}`}>
+                          {active && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
+                        </span>
+                        <span>{isAr ? opt.labelAr : opt.labelEn}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'القيمة' : 'Value'}</span>
                 <input type="number" min="0.25" step="0.25" value={adjModal.value} onChange={(e) => setAdjModal((p) => ({ ...p, value: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono" />
@@ -3284,23 +3377,55 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 font-bold text-slate-900">
               {adjEditModal.employeeName} — {adjEditModal.monthKey}
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={adjEditModal.kind}
-                onChange={(e) => setAdjEditModal((p) => ({ ...p, kind: e.target.value }))}
-                className="px-3 py-2 border border-slate-300 rounded-xl bg-white"
-              >
-                <option value="deduction">{isAr ? 'خصم' : 'Deduction'}</option>
-                <option value="award">{isAr ? 'مكافأة' : 'Award'}</option>
-              </select>
-              <select
-                value={adjEditModal.valueMode}
-                onChange={(e) => setAdjEditModal((p) => ({ ...p, valueMode: e.target.value }))}
-                className="px-3 py-2 border border-slate-300 rounded-xl bg-white"
-              >
-                <option value="days">{isAr ? 'أيام' : 'Days'}</option>
-                <option value="fixed_egp">{isAr ? 'مبلغ ثابت (ج.م)' : 'Fixed EGP'}</option>
-              </select>
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { value: 'deduction', labelAr: 'خصم', labelEn: 'Deduction', dot: 'bg-rose-600', ring: 'border-rose-600 bg-rose-50/70 text-rose-900' },
+                  { value: 'award', labelAr: 'مكافأة', labelEn: 'Award', dot: 'bg-emerald-600', ring: 'border-emerald-600 bg-emerald-50/70 text-emerald-900' },
+                ].map((opt) => {
+                  const active = adjEditModal.kind === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setAdjEditModal((p) => ({ ...p, kind: opt.value }))}
+                      className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                        active ? `${opt.ring} ring-1 ring-inset shadow-xs` : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${active ? `${opt.dot} text-white` : 'border-2 border-slate-300 bg-white'}`}>
+                        {active && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
+                      </span>
+                      <span>{isAr ? opt.labelAr : opt.labelEn}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { value: 'days', labelAr: 'أيام', labelEn: 'Days', dot: 'bg-indigo-600', ring: 'border-indigo-600 bg-indigo-50/70 text-indigo-900' },
+                  { value: 'fixed_egp', labelAr: 'مبلغ (EGP)', labelEn: 'Fixed EGP', dot: 'bg-sky-600', ring: 'border-sky-600 bg-sky-50/70 text-sky-900' },
+                ].map((opt) => {
+                  const active = adjEditModal.valueMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setAdjEditModal((p) => ({ ...p, valueMode: opt.value }))}
+                      className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                        active ? `${opt.ring} ring-1 ring-inset shadow-xs` : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${active ? `${opt.dot} text-white` : 'border-2 border-slate-300 bg-white'}`}>
+                        {active && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
+                      </span>
+                      <span>{isAr ? opt.labelAr : opt.labelEn}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <input
               type="number"
@@ -3418,7 +3543,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                         {ev.summary && <div className="font-bold text-slate-800">{ev.summary}</div>}
                         <div className="text-[10px] text-slate-500">
                           {isAr ? 'بواسطة:' : 'By:'}{' '}
-                          <span className="font-bold text-slate-700">{ev.actorName || ev.actorId || 'System'}</span>
+                          <span className="font-bold text-slate-700">{ev.effectiveUserName || ev.actorName || ev.actorEmail || ev.effectiveUserId || ev.actorId || 'System'}</span>
                         </div>
                         {diffKeys.length > 0 && (
                           <div className="pt-1.5 border-t border-slate-100 flex flex-wrap gap-1.5">
