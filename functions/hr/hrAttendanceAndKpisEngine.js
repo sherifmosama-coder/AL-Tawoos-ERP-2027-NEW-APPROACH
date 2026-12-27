@@ -564,8 +564,22 @@ export const hrSubmitLeaveRequest = onCall(
       const approverChain = getAncestorManagerIds(employeeId, allEmps);
       const canAutoApprove =
         payload.autoApprove === true &&
+        !(isSelf && !caller.isGeneralAdmin) &&
         (caller.isGeneralAdmin ||
           hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageLeaves"]));
+      const cleanAttachments = Array.isArray(payload.attachments)
+        ? payload.attachments
+            .filter((a) => a && typeof a === "object" && String(a.dataUrl || "").trim())
+            .slice(0, 5)
+            .map((a, idx) => ({
+              id: String(a.id || `ATT_${Date.now().toString(36)}_${idx}`),
+              name: String(a.name || `attachment_${idx + 1}`).slice(0, 120),
+              mimeType: String(a.mimeType || "application/octet-stream").slice(0, 80),
+              dataUrl: String(a.dataUrl || ""),
+              uploadedAt: nowIso,
+              uploadedByName: actor.effectiveUserName,
+            }))
+        : [];
       const managerDecisions = canAutoApprove
         ? {
             [callerEmp?.id || actor.effectiveUserId]: {
@@ -595,6 +609,8 @@ export const hrSubmitLeaveRequest = onCall(
         year: Number(startDate.slice(0, 4)),
         daysCount,
         reason: String(payload.reason || "").trim(),
+        attachments: cleanAttachments,
+        signedApproval: null,
         approverChain,
         managerDecisions,
         status,
@@ -663,6 +679,17 @@ export const hrDecideLeaveRequest = onCall(
         decision === "cancelled" &&
         prev.status === "pending" &&
         (prev.requestedBy === caller.erpUserId || prev.employeeId === caller.erpUserId || prev.linkedUserId === caller.erpUserId);
+
+      const isSelf =
+        prev.employeeId === caller.erpUserId ||
+        String(prev.linkedUserId || "") === caller.erpUserId ||
+        (callerEmp && callerEmp.id === prev.employeeId);
+      if (decision === "approved" && isSelf && !caller.isGeneralAdmin) {
+        throw new HttpsError(
+          "permission-denied",
+          "You cannot approve your own leave request. Manager approval is required."
+        );
+      }
 
       if (!caller.isGeneralAdmin && !isUmbrellaManager && !isRequesterCancel) {
         throw new HttpsError(
@@ -771,6 +798,105 @@ export const hrDeleteLeaveRequest = onCall(
         summary: `Deleted leave request ${requestId}`,
         before: { employeeId: prev.employeeId, status: prev.status, daysCount: prev.daysCount },
         after: null,
+      });
+    });
+
+    return { success: true, requestId };
+  }
+);
+
+export const hrUpdateLeaveAttachments = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const requestId = String(data.requestId || "").trim();
+    if (!requestId) {
+      throw new HttpsError("invalid-argument", "requestId is required.");
+    }
+    const nowIso = new Date().toISOString();
+
+    await db.runTransaction(async (tx) => {
+      const [permsSnap, reqSnap] = await Promise.all([
+        tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("hr_leave_requests").doc(requestId)),
+      ]);
+      if (!reqSnap.exists) {
+        throw new HttpsError("not-found", `Leave request ${requestId} not found.`);
+      }
+      const prev = reqSnap.data() || {};
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const canManageLeaves =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageLeaves"]);
+      if (!canManageLeaves) {
+        throw new HttpsError("permission-denied", "Missing hr_attendance.canManageLeaves permission.");
+      }
+
+      const patch = { updatedAt: nowIso };
+      let summary = `Updated attachments on leave ${requestId}`;
+      let action = "hr_leave_attachments_updated";
+
+      if (Array.isArray(data.attachments)) {
+        patch.attachments = data.attachments
+          .filter((a) => a && typeof a === "object" && String(a.dataUrl || "").trim())
+          .slice(0, 5)
+          .map((a, idx) => ({
+            id: String(a.id || `ATT_${Date.now().toString(36)}_${idx}`),
+            name: String(a.name || `attachment_${idx + 1}`).slice(0, 120),
+            mimeType: String(a.mimeType || "application/octet-stream").slice(0, 80),
+            dataUrl: String(a.dataUrl || ""),
+            uploadedAt: a.uploadedAt || nowIso,
+            uploadedByName: a.uploadedByName || actor.effectiveUserName,
+          }));
+      }
+
+      if (data.signedApproval === null) {
+        patch.signedApproval = null;
+        summary = `Removed signed approval from leave ${requestId}`;
+      } else if (data.signedApproval && typeof data.signedApproval === "object" && String(data.signedApproval.dataUrl || "").trim()) {
+        if (prev.status !== "approved") {
+          throw new HttpsError("failed-precondition", "Signed approval can only be attached to approved leaves.");
+        }
+        patch.signedApproval = {
+          name: String(data.signedApproval.name || "signed_leave_approval").slice(0, 120),
+          mimeType: String(data.signedApproval.mimeType || "application/octet-stream").slice(0, 80),
+          dataUrl: String(data.signedApproval.dataUrl || ""),
+          uploadedAt: nowIso,
+          uploadedBy: actor.effectiveUserId,
+          uploadedByName: actor.effectiveUserName,
+        };
+        action = "hr_leave_signed_uploaded";
+        summary = `Uploaded signed approval (${patch.signedApproval.name}) for leave ${requestId}`;
+      }
+
+      tx.set(db.collection("hr_leave_requests").doc(requestId), patch, { merge: true });
+
+      writeAuditLogInTx(tx, db, {
+        action,
+        module: "hr",
+        collectionName: "hr_leave_requests",
+        docId: requestId,
+        actor,
+        summary,
+        before: {
+          attachmentsCount: Array.isArray(prev.attachments) ? prev.attachments.length : 0,
+          hasSignedApproval: Boolean(prev.signedApproval?.dataUrl),
+        },
+        after: {
+          attachmentsCount: Array.isArray(patch.attachments)
+            ? patch.attachments.length
+            : Array.isArray(prev.attachments)
+            ? prev.attachments.length
+            : 0,
+          hasSignedApproval:
+            patch.signedApproval !== undefined
+              ? Boolean(patch.signedApproval?.dataUrl)
+              : Boolean(prev.signedApproval?.dataUrl),
+        },
       });
     });
 

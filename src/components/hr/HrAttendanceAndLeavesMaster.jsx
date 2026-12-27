@@ -17,6 +17,10 @@ import {
   Lock,
   Ban,
   History,
+  Printer,
+  Paperclip,
+  FileCheck2,
+  Upload,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -674,9 +678,166 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
 
   const canDecideReq = (req) => {
     if (isGeneralAdmin) return true;
+    const isSelf =
+      req.employeeId === currentUser?.id ||
+      String(req.linkedUserId || '') === String(currentUser?.id || '') ||
+      (myEmployee?.id && req.employeeId === myEmployee.id);
+    if (isSelf) return false;
     if (!myEmployee?.id) return false;
     const chain = getAncestorManagerIds(req.employeeId, employees);
     return chain.some((c) => c.employeeId === myEmployee.id);
+  };
+
+  const approvedYearLeaves = useMemo(
+    () => yearLeaves.filter((r) => r.status === 'approved'),
+    [yearLeaves]
+  );
+  const signedApprovedLeaves = useMemo(
+    () => approvedYearLeaves.filter((r) => Boolean(r.signedApproval?.dataUrl)),
+    [approvedYearLeaves]
+  );
+  const awaitingSignatureLeaves = useMemo(
+    () => approvedYearLeaves.filter((r) => !r.signedApproval?.dataUrl),
+    [approvedYearLeaves]
+  );
+
+  const readFileAsDataUrl = (file) =>
+    new Promise((resolve, reject) => {
+      if (!file) return reject(new Error('No file'));
+      if (file.size > 750 * 1024) {
+        return reject(
+          new Error(
+            isAr
+              ? 'حجم الملف يتجاوز 750 كيلوبايت. يرجى ضغط الملف أو الصورة.'
+              : 'File exceeds 750 KB limit. Please compress the file or image.'
+          )
+        );
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.readAsDataURL(file);
+    });
+
+  const handleLeaveModalFilePick = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    try {
+      const added = [];
+      for (const f of files.slice(0, 5)) {
+        const dataUrl = await readFileAsDataUrl(f);
+        added.push({
+          id: `ATT_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          name: f.name || 'attachment',
+          mimeType: f.type || 'application/octet-stream',
+          dataUrl,
+        });
+      }
+      setLeaveModal((prev) =>
+        prev
+          ? { ...prev, attachments: [...(prev.attachments || []), ...added].slice(0, 5) }
+          : prev
+      );
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر إرفاق الملف.' : 'Failed to attach file.'));
+    }
+  };
+
+  const handleUploadSignedApproval = async (req, file) => {
+    if (!file || !req?.id) return;
+    setSaving(true);
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const fn = httpsCallable(functions, 'hrUpdateLeaveAttachments');
+      await fn({
+        requestId: req.id,
+        signedApproval: {
+          name: file.name || 'signed_approval',
+          mimeType: file.type || 'application/octet-stream',
+          dataUrl,
+        },
+        currentUser,
+      });
+      toast.success(isAr ? 'تم رفع نموذج الإجازة الموقّع.' : 'Signed approval uploaded.');
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر رفع النموذج الموقّع.' : 'Failed to upload signed approval.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const printLeaveApproval = (req) => {
+    if (!req) return;
+    const lt = HR_LEAVE_TYPES_MAP[req.leaveType] || HR_LEAVE_TYPES_MAP.annual;
+    const emp = employees.find((e) => e.id === req.employeeId);
+    const dept = departments.find((d) => d.id === req.departmentId);
+    const empName = isAr ? req.employeeNameAr || req.employeeNameEn : req.employeeNameEn || req.employeeNameAr;
+    const deptName = dept ? (isAr ? dept.nameAr || dept.nameEn : dept.nameEn || dept.nameAr) : '—';
+    const typeLabel = isAr ? lt.labelAr : lt.labelEn;
+    const dir = isAr ? 'rtl' : 'ltr';
+    const decisions = Object.values(req.managerDecisions || {})
+      .map((d) => `${d.byName} (${d.decision}) — ${String(d.at || '').slice(0, 10)}`)
+      .join('<br/>');
+    const win = window.open('', '_blank', 'width=820,height=700');
+    if (!win) {
+      toast.error(isAr ? 'يرجى السماح بالنوافذ المنبثقة للطباعة.' : 'Please allow pop-ups to print.');
+      return;
+    }
+    win.document.write(`<!doctype html>
+<html dir="${dir}">
+<head>
+<meta charset="utf-8" />
+<title>${isAr ? 'إقرار اعتماد إجازة' : 'Leave Approval Slip'} — ${req.id}</title>
+<style>
+  body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; margin: 28px; color: #0f172a; }
+  .card { border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 24px; max-width: 720px; margin: 0 auto; }
+  .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 18px; }
+  .hdr h1 { margin: 0; font-size: 20px; }
+  .meta { font-family: monospace; font-size: 12px; color: #475569; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px; }
+  th, td { border: 1px solid #cbd5e1; padding: 9px 12px; text-align: ${isAr ? 'right' : 'left'}; }
+  th { background: #f8fafc; width: 32%; color: #334155; }
+  .ack { background: #f8fafc; border: 1px dashed #64748b; border-radius: 8px; padding: 12px 14px; font-size: 12px; line-height: 1.7; margin-bottom: 28px; }
+  .sigs { display: flex; justify-content: space-between; gap: 36px; margin-top: 32px; }
+  .sig-box { flex: 1; text-align: center; font-size: 12px; }
+  .sig-line { border-top: 1px solid #0f172a; margin-top: 48px; padding-top: 6px; font-weight: 700; }
+  @media print { body { margin: 12px; } }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="hdr">
+      <div>
+        <h1>${isAr ? 'الطاووس — نموذج اعتماد إجازة' : 'Al-Tawoos — Leave Approval Form'}</h1>
+        <div class="meta">${req.id}</div>
+      </div>
+      <div class="meta">${new Date().toISOString().slice(0, 10)}</div>
+    </div>
+    <table>
+      <tr><th>${isAr ? 'اسم الموظف' : 'Employee Name'}</th><td><strong>${empName}</strong></td></tr>
+      <tr><th>${isAr ? 'كود الموظف' : 'Employee Code'}</th><td style="font-family:monospace">${req.employeeCode || emp?.employeeCode || req.employeeId}</td></tr>
+      <tr><th>${isAr ? 'القسم' : 'Department'}</th><td>${deptName}</td></tr>
+      <tr><th>${isAr ? 'نوع الإجازة' : 'Leave Type'}</th><td>${typeLabel}</td></tr>
+      <tr><th>${isAr ? 'الفترة' : 'Period'}</th><td style="font-family:monospace" dir="ltr">${req.startDate} → ${req.endDate}</td></tr>
+      <tr><th>${isAr ? 'عدد أيام العمل' : 'Working Days'}</th><td><strong>${req.daysCount}</strong></td></tr>
+      <tr><th>${isAr ? 'السبب / ملاحظات' : 'Reason / Notes'}</th><td>${req.reason || '—'}</td></tr>
+      <tr><th>${isAr ? 'اعتمادات الإدارة' : 'Manager Approvals'}</th><td>${decisions || (isAr ? 'معتمد' : 'Approved')}</td></tr>
+    </table>
+    <div class="ack">
+      ${isAr
+        ? `أقرّ أنا الموظف المذكور أعلاه (<strong>${empName}</strong>) باستلام الموافقة على الإجازة الموضحة بعاليه، وبالموافقة على خصم عدد (<strong>${req.daysCount}</strong>) يوم عمل من رصيد إجازاتي المستحق.`
+        : `I, the undersigned employee (<strong>${empName}</strong>), acknowledge claiming the approved leave stated above and consent to deducting <strong>${req.daysCount}</strong> working day(s) from my leave balance.`}
+    </div>
+    <div class="sigs">
+      <div class="sig-box"><div class="sig-line">${isAr ? 'توقيع الموظف وتاريخه' : 'Employee Signature & Date'}</div></div>
+      <div class="sig-box"><div class="sig-line">${isAr ? 'اعتماد الموارد البشرية / المدير' : 'HR / Manager Signature'}</div></div>
+    </div>
+  </div>
+  <script>window.onload = function(){ window.print(); };</script>
+</body>
+</html>`);
+    win.document.close();
   };
 
   const confirmLeaveDecision = async () => {
@@ -1138,12 +1299,14 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                 const emp = employees.find((e) => e.id === l.employeeId);
                                 const m = computeAttendanceEntryMetrics(l, hrConfig.workPolicies, resolveEmployeeCategory(emp));
                                 return (
-                                  <span>
-                                    {m.lateMinutesNet} {isAr ? 'د' : 'm'}
+                                  <div className="leading-tight">
+                                    <div>{m.lateMinutesNet} {isAr ? 'د' : 'm'}</div>
                                     {m.lateDayEquivalent > 0 && (
-                                      <span className="ms-1 text-[10px] font-bold text-amber-700">({m.lateDayEquivalent}d)</span>
+                                      <div className="text-[10px] font-bold text-amber-700 mt-0.5">
+                                        {Number(m.lateDayEquivalent.toFixed(2))}d
+                                      </div>
                                     )}
-                                  </span>
+                                  </div>
                                 );
                               })()}
                             </td>
@@ -1152,12 +1315,14 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                 const emp = employees.find((e) => e.id === l.employeeId);
                                 const m = computeAttendanceEntryMetrics(l, hrConfig.workPolicies, resolveEmployeeCategory(emp));
                                 return (
-                                  <span>
-                                    {m.overtimeMinutes}m
+                                  <div className="leading-tight">
+                                    <div>{m.overtimeMinutes}m</div>
                                     {m.overtimeDayEquivalent > 0 && (
-                                      <span className="ms-1 text-[10px] font-bold text-indigo-700">({m.overtimeDayEquivalent}d)</span>
+                                      <div className="text-[10px] font-bold text-indigo-700 mt-0.5">
+                                        {Number(m.overtimeDayEquivalent.toFixed(2))}d
+                                      </div>
                                     )}
-                                  </span>
+                                  </div>
                                 );
                               })()}
                             </td>
@@ -1392,9 +1557,29 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
           {/* 3. LEAVES TAB */}
           {subTab === 'leaves' && (
             <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+                  <div className="text-[11px] font-bold text-amber-700">{isAr ? 'طلبات معلقة' : 'Pending Approval'}</div>
+                  <div className="text-xl font-black font-mono text-amber-900 mt-0.5">{pendingLeaves.length}</div>
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                  <div className="text-[11px] font-bold text-emerald-700">{isAr ? 'إجازات معتمدة' : 'Approved'}</div>
+                  <div className="text-xl font-black font-mono text-emerald-900 mt-0.5">{approvedYearLeaves.length}</div>
+                </div>
+                <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3">
+                  <div className="text-[11px] font-bold text-sky-700">{isAr ? 'تم توقيعها وإرفاقها' : 'Signed & Filed'}</div>
+                  <div className="text-xl font-black font-mono text-sky-900 mt-0.5">{signedApprovedLeaves.length}</div>
+                </div>
+                <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3">
+                  <div className="text-[11px] font-bold text-rose-700">{isAr ? 'بانتظار توقيع الموظف' : 'Awaiting Signature'}</div>
+                  <div className="text-xl font-black font-mono text-rose-900 mt-0.5">{awaitingSignatureLeaves.length}</div>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
                   { id: 'pending', label: isAr ? `معلقة (${pendingLeaves.length})` : `Pending (${pendingLeaves.length})` },
+                  { id: 'awaiting_signature', label: isAr ? `بانتظار التوقيع (${awaitingSignatureLeaves.length})` : `Awaiting Sign (${awaitingSignatureLeaves.length})` },
                   { id: 'all', label: isAr ? `كل الطلبات (${yearLeaves.length})` : `All (${yearLeaves.length})` },
                   { id: 'balances', label: isAr ? 'أرصدة الموظفين' : 'Balances' },
                 ].map((b) => (
@@ -1413,14 +1598,25 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 ))}
               </div>
 
-              {(leaveView === 'pending' || leaveView === 'all') && (
+              {(leaveView === 'pending' || leaveView === 'awaiting_signature' || leaveView === 'all') && (
                 (() => {
-                  const list = leaveView === 'pending' ? pendingLeaves : yearLeaves;
+                  const list =
+                    leaveView === 'pending'
+                      ? pendingLeaves
+                      : leaveView === 'awaiting_signature'
+                      ? awaitingSignatureLeaves
+                      : yearLeaves;
                   if (list.length === 0) {
                     return (
                       <HairlineEmptyState
                         isAr={isAr}
-                        title={leaveView === 'pending' ? (isAr ? 'لا توجد طلبات معلقة' : 'No pending leave requests') : (isAr ? 'لا توجد طلبات إجازة' : 'No leave requests')}
+                        title={
+                          leaveView === 'pending'
+                            ? (isAr ? 'لا توجد طلبات معلقة' : 'No pending leave requests')
+                            : leaveView === 'awaiting_signature'
+                            ? (isAr ? 'جميع الإجازات المعتمدة موقعة ومرفقة ✓' : 'All approved leaves are signed & filed')
+                            : (isAr ? 'لا توجد طلبات إجازة' : 'No leave requests')
+                        }
                       />
                     );
                   }
@@ -1465,9 +1661,47 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                 </td>
                                 <td className="py-2.5 px-3 font-mono font-bold">{r.daysCount}</td>
                                 <td className="py-2.5 px-3 space-y-1">
-                                  <span className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-bold ${stCls}`}>
-                                    {r.status}
-                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-bold ${stCls}`}>
+                                      {r.status}
+                                    </span>
+                                    {r.status === 'approved' && (
+                                      r.signedApproval?.dataUrl ? (
+                                        <a
+                                          href={r.signedApproval.dataUrl}
+                                          download={r.signedApproval.name || 'signed_approval'}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200 text-[9px] font-bold hover:bg-sky-100"
+                                          title={r.signedApproval.name}
+                                        >
+                                          <FileCheck2 className="w-2.5 h-2.5" />
+                                          {isAr ? 'موقّع' : 'Signed'}
+                                        </a>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-bold">
+                                          {isAr ? 'بانتظار التوقيع' : 'Awaiting Sign'}
+                                        </span>
+                                      )
+                                    )}
+                                  </div>
+                                  {Array.isArray(r.attachments) && r.attachments.length > 0 && (
+                                    <div className="flex flex-wrap gap-1">
+                                      {r.attachments.map((att) => (
+                                        <a
+                                          key={att.id || att.name}
+                                          href={att.dataUrl}
+                                          download={att.name}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[9px] font-bold hover:bg-slate-200"
+                                        >
+                                          <Paperclip className="w-2.5 h-2.5" />
+                                          <span className="max-w-[90px] truncate">{att.name}</span>
+                                        </a>
+                                      ))}
+                                    </div>
+                                  )}
                                   {decisions.length > 0 && (
                                     <div className="flex flex-wrap gap-1">
                                       {decisions.map(([mid, d]) => (
@@ -1486,6 +1720,44 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                 </td>
                                 <td className="py-2.5 px-3 text-end">
                                   <div className="inline-flex items-center gap-1">
+                                    {r.status === 'approved' && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => printLeaveApproval(r)}
+                                          title={isAr ? 'طباعة نموذج اعتماد الإجازة للتوقيع' : 'Print leave approval slip for signature'}
+                                          className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+                                        >
+                                          <Printer className="w-3.5 h-3.5" />
+                                        </button>
+                                        {(isGeneralAdmin || canManageLeaves) && (
+                                          <label
+                                            title={
+                                              r.signedApproval?.dataUrl
+                                                ? (isAr ? 'استبدال النموذج الموقّع' : 'Replace signed approval')
+                                                : (isAr ? 'رفع النموذج الموقّع من الموظف' : 'Upload employee-signed approval')
+                                            }
+                                            className={`p-1.5 rounded-lg cursor-pointer ${
+                                              r.signedApproval?.dataUrl
+                                                ? 'bg-sky-50 text-sky-700 hover:bg-sky-100'
+                                                : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                                            }`}
+                                          >
+                                            <Upload className="w-3.5 h-3.5" />
+                                            <input
+                                              type="file"
+                                              accept="image/*,application/pdf"
+                                              className="hidden"
+                                              onChange={(e) => {
+                                                const f = e.target.files?.[0];
+                                                e.target.value = '';
+                                                if (f) handleUploadSignedApproval(r, f);
+                                              }}
+                                            />
+                                          </label>
+                                        )}
+                                      </>
+                                    )}
                                     <button
                                       type="button"
                                       onClick={() =>
@@ -2204,12 +2476,44 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 <span>{isAr ? 'الرصيد المتبقي:' : 'Remaining:'} <strong className="font-mono text-emerald-700">{modalEmpBalance[leaveModal.leaveType].remainingDays}d</strong></span>
               )}
             </div>
-            {(isGeneralAdmin || canManageLeaves) && (
+            {(isGeneralAdmin || (canManageLeaves && leaveModal.employeeId !== myEmployee?.id && leaveModal.employeeId !== currentUser?.id)) && (
               <label className="flex items-center gap-2 font-bold text-slate-700">
                 <input type="checkbox" checked={leaveModal.autoApprove} onChange={(e) => setLeaveModal((p) => ({ ...p, autoApprove: e.target.checked }))} />
                 <span>{isAr ? 'اعتماد فوري بواسطة الموارد البشرية' : 'Auto-approve immediately'}</span>
               </label>
             )}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-700">{isAr ? 'مرفقات (اختياري — حتى 750 كيلوبايت)' : 'Attachments (optional — max 750 KB)'}</span>
+                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer">
+                  <Paperclip className="w-3 h-3" />
+                  <span>{isAr ? 'إرفاق ملف' : 'Attach File'}</span>
+                  <input type="file" multiple accept="image/*,application/pdf" className="hidden" onChange={handleLeaveModalFilePick} />
+                </label>
+              </div>
+              {Array.isArray(leaveModal.attachments) && leaveModal.attachments.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {leaveModal.attachments.map((att) => (
+                    <span key={att.id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-bold">
+                      <Paperclip className="w-3 h-3 text-slate-400" />
+                      <span className="max-w-[140px] truncate">{att.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLeaveModal((p) => ({
+                            ...p,
+                            attachments: (p.attachments || []).filter((x) => x.id !== att.id),
+                          }))
+                        }
+                        className="text-rose-500 hover:text-rose-700 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
             <textarea rows={2} placeholder={isAr ? 'السبب / ملاحظات...' : 'Reason / notes...'} value={leaveModal.reason} onChange={(e) => setLeaveModal((p) => ({ ...p, reason: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button type="button" onClick={() => setLeaveModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
