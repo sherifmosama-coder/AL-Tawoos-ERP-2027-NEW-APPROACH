@@ -117,6 +117,7 @@ import {
 import {
   hrSaveConfig,
   hrUpsertSocialInsuranceRecord,
+  hrBatchUpdateEmployeePolicies,
   hrDeleteSocialInsuranceRecord,
   hrUpdateMedicalInsurance,
   hrImportSocialInsuranceBatch,
@@ -315,6 +316,7 @@ export {
   hrDeleteEmployee,
   hrSaveConfig,
   hrUpsertSocialInsuranceRecord,
+  hrBatchUpdateEmployeePolicies,
   hrDeleteSocialInsuranceRecord,
   hrUpdateMedicalInsurance,
   hrImportSocialInsuranceBatch,

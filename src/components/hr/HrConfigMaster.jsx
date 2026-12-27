@@ -11,6 +11,9 @@ import {
   Trash2,
   CalendarDays,
   RotateCcw,
+  Clock,
+  Users,
+  ShieldCheck,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -19,6 +22,7 @@ import FolderTabs from '../FolderTabs';
 import SearchableSelect from '../SearchableSelect';
 import CopyableCode from '../CopyableCode';
 import PeacockLoader from '../PeacockLoader';
+import ResponsiveModal from '../ResponsiveModal';
 import {
   DEFAULT_HR_CONFIG,
   DEFAULT_SOCIAL_INSURANCE_RATES,
@@ -73,6 +77,13 @@ export default function HrConfigMaster({ currentUser, permissions }) {
   const [subTab, setSubTab] = useState(getInitialSubTab);
   const [config, setConfig] = useState(() => normalizeHrConfig(DEFAULT_HR_CONFIG));
   const [accounts, setAccounts] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [siRecords, setSiRecords] = useState([]);
+  const [leaveDrafts, setLeaveDrafts] = useState({});
+  const [savingLeaves, setSavingLeaves] = useState(false);
+  const [hoursModalOpen, setHoursModalOpen] = useState(false);
+  const [hoursDrafts, setHoursDrafts] = useState({});
+  const [savingHours, setSavingHours] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -108,9 +119,29 @@ export default function HrConfigMaster({ currentUser, permissions }) {
       },
       () => {}
     );
+    const unsubEmps = onSnapshot(
+      collection(db, 'employees'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() || {}) }))
+          .filter((e) => !e.isDeleted && e.status !== 'inactive')
+          .sort((a, b) => String(a.employeeCode || a.id).localeCompare(String(b.employeeCode || b.id)));
+        setEmployees(list);
+      },
+      () => {}
+    );
+    const unsubSi = onSnapshot(
+      collection(db, 'hr_insurance_records'),
+      (snap) => {
+        setSiRecords(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
+      },
+      () => {}
+    );
     return () => {
       unsubCfg();
       unsubCoa();
+      unsubEmps();
+      unsubSi();
     };
   }, []);
 
@@ -171,6 +202,116 @@ export default function HrConfigMaster({ currentUser, permissions }) {
       },
     }));
     setNewHoliday({ date: '', nameAr: '', nameEn: '', isPaid: true });
+  };
+
+  const activeSiEmpIds = useMemo(() => {
+    const s = new Set();
+    siRecords.forEach((r) => {
+      if (String(r.status || 'active').toLowerCase() === 'active' && r.employeeId) {
+        s.add(String(r.employeeId));
+      }
+    });
+    employees.forEach((e) => {
+      if (String(e?.hrProfile?.socialInsurance?.status || '').toLowerCase() === 'active') {
+        s.add(String(e.id));
+      }
+    });
+    return s;
+  }, [siRecords, employees]);
+
+  const getWeekdayLabel = (isoDate) => {
+    const s = String(isoDate || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '—';
+    const dow = new Date(`${s}T00:00:00Z`).getUTCDay();
+    const w = HR_WEEKDAYS.find((x) => x.day === dow);
+    if (!w) return '—';
+    return isAr ? w.labelAr : w.labelEn;
+  };
+
+  const updateHolidayField = (id, key, value) => {
+    setConfig((prev) => ({
+      ...prev,
+      workPolicies: {
+        ...prev.workPolicies,
+        officialHolidays: prev.workPolicies.officialHolidays
+          .map((h) => (h.id === id ? { ...h, [key]: value } : h))
+          .sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))),
+      },
+    }));
+  };
+
+  const openHoursModal = () => {
+    const draft = {};
+    employees.forEach((e) => {
+      draft[e.id] = {
+        workStartTime: e?.hrProfile?.workStartTime || '',
+        workEndTime: e?.hrProfile?.workEndTime || '',
+      };
+    });
+    setHoursDrafts(draft);
+    setHoursModalOpen(true);
+  };
+
+  const saveEmployeeHours = async () => {
+    if (!canConfigure) return;
+    setSavingHours(true);
+    try {
+      const updates = Object.entries(hoursDrafts).map(([employeeId, v]) => ({
+        employeeId,
+        workStartTime: v.workStartTime || '',
+        workEndTime: v.workEndTime || '',
+      }));
+      const fn = httpsCallable(functions, 'hrBatchUpdateEmployeePolicies');
+      await fn({ updates, currentUser });
+      toast.success(isAr ? 'تم حفظ مواعيد العمل المخصصة للموظفين.' : 'Saved employee working hours.');
+      setHoursModalOpen(false);
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر الحفظ.' : 'Failed to save working hours.'));
+    } finally {
+      setSavingHours(false);
+    }
+  };
+
+  const getEmpLeaveDraft = (emp) => {
+    if (leaveDrafts[emp.id]) return leaveDrafts[emp.id];
+    const ent = emp?.hrProfile?.leaveEntitlements || {};
+    return {
+      annual: Number(ent.annual ?? 0) || 0,
+      casual: Number(ent.casual ?? 0) || 0,
+      sick: Number(ent.sick ?? 0) || 0,
+    };
+  };
+
+  const setEmpLeaveField = (emp, key, val) => {
+    const base = getEmpLeaveDraft(emp);
+    setLeaveDrafts((prev) => ({
+      ...prev,
+      [emp.id]: { ...base, [key]: Math.max(0, Number(val) || 0) },
+    }));
+  };
+
+  const saveEmployeeLeaves = async () => {
+    if (!canConfigure) return;
+    const dirtyIds = Object.keys(leaveDrafts);
+    if (dirtyIds.length === 0) {
+      toast.info(isAr ? 'لا توجد تعديلات لحفظها.' : 'No leave entitlement changes to save.');
+      return;
+    }
+    setSavingLeaves(true);
+    try {
+      const updates = dirtyIds.map((employeeId) => ({
+        employeeId,
+        leaveEntitlements: leaveDrafts[employeeId],
+      }));
+      const fn = httpsCallable(functions, 'hrBatchUpdateEmployeePolicies');
+      await fn({ updates, currentUser });
+      setLeaveDrafts({});
+      toast.success(isAr ? 'تم حفظ أرصدة إجازات الموظفين.' : 'Saved employee leave entitlements.');
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر الحفظ.' : 'Failed to save leave entitlements.'));
+    } finally {
+      setSavingLeaves(false);
+    }
   };
 
   const removeHoliday = (id) => {
@@ -376,15 +517,25 @@ export default function HrConfigMaster({ currentUser, permissions }) {
               {/* Standard Working Hours + Weekly Off Days */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
-                  <div>
-                    <div className="text-xs font-black text-slate-900">
-                      {isAr ? 'مواعيد العمل الرسمية (الافتراضية)' : 'Standard Working Hours (Default)'}
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-black text-slate-900">
+                        {isAr ? 'مواعيد العمل الرسمية (الافتراضية)' : 'Standard Working Hours (Default)'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {isAr
+                          ? 'يمكن تخصيص مواعيد مختلفة لكل موظف من النافذة الجانبية أو من ملف الموظف.'
+                          : 'Override per employee via shortcut modal or employee profile.'}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      {isAr
-                        ? 'يمكن تخصيص مواعيد مختلفة لكل موظف من ملف الموظف.'
-                        : 'Individual employees can override these times in their HR profile.'}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={openHoursModal}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer shrink-0"
+                    >
+                      <Clock className="w-3.5 h-3.5 text-brand-600" />
+                      <span>{isAr ? 'تخصيص للموظفين' : 'Per Employee'}</span>
+                    </button>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <label className="space-y-1 text-xs font-bold text-slate-700">
@@ -592,8 +743,10 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                   <table className="w-full text-xs">
                     <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                       <tr>
-                        <th className="py-2 px-3 text-start">{isAr ? 'العطلة' : 'Holiday'}</th>
+                        <th className="py-2 px-3 text-start">{isAr ? 'اسم العطلة (عربي)' : 'Holiday (Ar)'}</th>
+                        <th className="py-2 px-3 text-start">{isAr ? 'اسم العطلة (إنجليزي)' : 'Holiday (En)'}</th>
                         <th className="py-2 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                        <th className="py-2 px-3 text-start">{isAr ? 'اليوم' : 'Weekday'}</th>
                         <th className="py-2 px-3 text-start">{isAr ? 'مدفوعة' : 'Paid'}</th>
                         {canConfigure && <th className="py-2 px-3 text-end">{isAr ? 'إجراء' : 'Action'}</th>}
                       </tr>
@@ -601,18 +754,55 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                     <tbody className="divide-y divide-slate-100">
                       {config.workPolicies.officialHolidays.map((h) => (
                         <tr key={h.id} className="hover:bg-slate-50/70">
-                          <td className="py-2 px-3 font-bold text-slate-900">
-                            <div>{isAr ? h.nameAr : h.nameEn}</div>
-                            <div className="text-[10px] text-slate-400 font-normal">{isAr ? h.nameEn : h.nameAr}</div>
+                          <td className="py-1.5 px-2.5">
+                            <input
+                              type="text"
+                              disabled={!canConfigure}
+                              value={h.nameAr}
+                              onChange={(e) => updateHolidayField(h.id, 'nameAr', e.target.value)}
+                              className="w-full min-w-[150px] px-2 py-1 border border-transparent hover:border-slate-300 focus:border-brand-500 rounded-lg bg-transparent focus:bg-white font-bold text-slate-900"
+                            />
                           </td>
-                          <td className="py-2 px-3 font-mono text-slate-700" dir="ltr">{h.date}</td>
-                          <td className="py-2 px-3">
-                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${h.isPaid ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                              {h.isPaid ? (isAr ? 'نعم' : 'Yes') : (isAr ? 'لا' : 'No')}
+                          <td className="py-1.5 px-2.5">
+                            <input
+                              type="text"
+                              disabled={!canConfigure}
+                              value={h.nameEn}
+                              onChange={(e) => updateHolidayField(h.id, 'nameEn', e.target.value)}
+                              className="w-full min-w-[150px] px-2 py-1 border border-transparent hover:border-slate-300 focus:border-brand-500 rounded-lg bg-transparent focus:bg-white text-slate-700"
+                            />
+                          </td>
+                          <td className="py-1.5 px-2.5">
+                            <input
+                              type="date"
+                              dir="ltr"
+                              disabled={!canConfigure}
+                              value={h.date}
+                              onChange={(e) => updateHolidayField(h.id, 'date', e.target.value)}
+                              className="px-2 py-1 border border-transparent hover:border-slate-300 focus:border-brand-500 rounded-lg bg-transparent focus:bg-white font-mono text-slate-700"
+                            />
+                          </td>
+                          <td className="py-1.5 px-2.5 whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
+                              {getWeekdayLabel(h.date)}
                             </span>
                           </td>
+                          <td className="py-1.5 px-2.5">
+                            <button
+                              type="button"
+                              disabled={!canConfigure}
+                              onClick={() => updateHolidayField(h.id, 'isPaid', !h.isPaid)}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer disabled:cursor-default ${
+                                h.isPaid
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-slate-100 text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              {h.isPaid ? (isAr ? 'نعم' : 'Yes') : (isAr ? 'لا' : 'No')}
+                            </button>
+                          </td>
                           {canConfigure && (
-                            <td className="py-2 px-3 text-end">
+                            <td className="py-1.5 px-2.5 text-end">
                               <button
                                 type="button"
                                 onClick={() => removeHoliday(h.id)}
@@ -625,6 +815,92 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                           )}
                         </tr>
                       ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Per-Employee Leave Entitlements (Inline + SI Flag) */}
+              <div className="space-y-3 pt-4 border-t border-slate-100">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs font-black text-slate-900">
+                      <Users className="w-4 h-4 text-brand-600" />
+                      <span>{isAr ? `أرصدة إجازات الموظفين (${employees.length})` : `Per-Employee Leave Entitlements (${employees.length})`}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {isAr
+                        ? 'حدّد الرصيد السنوي والعارض والمرضي لكل موظف مباشرة — تظهر شارة التأمينات لمن لديهم تغطية تأمينية نشطة.'
+                        : 'Edit annual, casual, and sick days inline per employee — insured employees are flagged automatically.'}
+                    </div>
+                  </div>
+                  {canConfigure && (
+                    <button
+                      type="button"
+                      disabled={savingLeaves || Object.keys(leaveDrafts).length === 0}
+                      onClick={saveEmployeeLeaves}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-45"
+                    >
+                      {savingLeaves ? <PeacockLoader size="xxs" inline /> : <Save className="w-3.5 h-3.5" />}
+                      <span>
+                        {isAr
+                          ? `حفظ أرصدة الإجازات${Object.keys(leaveDrafts).length ? ` (${Object.keys(leaveDrafts).length})` : ''}`
+                          : `Save Leave Balances${Object.keys(leaveDrafts).length ? ` (${Object.keys(leaveDrafts).length})` : ''}`}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-96 overflow-y-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 sticky top-0 z-10">
+                      <tr>
+                        <th className="py-2 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                        <th className="py-2 px-3 text-start">{isAr ? 'التأمينات' : 'Social Ins.'}</th>
+                        <th className="py-2 px-3 text-start">{isAr ? 'سنوية (يوم)' : 'Annual (d)'}</th>
+                        <th className="py-2 px-3 text-start">{isAr ? 'عارضة (يوم)' : 'Casual (d)'}</th>
+                        <th className="py-2 px-3 text-start">{isAr ? 'مرضية (يوم)' : 'Sick (d)'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {employees.map((emp) => {
+                        const draft = getEmpLeaveDraft(emp);
+                        const hasSi = activeSiEmpIds.has(String(emp.id));
+                        const dirty = Boolean(leaveDrafts[emp.id]);
+                        return (
+                          <tr key={emp.id} className={dirty ? 'bg-amber-50/50' : 'hover:bg-slate-50/70'}>
+                            <td className="py-1.5 px-3">
+                              <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
+                              <CopyableCode code={emp.employeeCode || emp.id} />
+                            </td>
+                            <td className="py-1.5 px-3">
+                              {hasSi ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                  <ShieldCheck className="w-3 h-3" />
+                                  {isAr ? 'مؤمّن عليه' : 'Insured'}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold">
+                                  {isAr ? 'غير مؤمّن' : 'No SI'}
+                                </span>
+                              )}
+                            </td>
+                            {['annual', 'casual', 'sick'].map((k) => (
+                              <td key={k} className="py-1.5 px-3">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="180"
+                                  disabled={!canConfigure}
+                                  value={draft[k]}
+                                  onChange={(e) => setEmpLeaveField(emp, k, e.target.value)}
+                                  className="w-20 px-2 py-1 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100"
+                                />
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -976,6 +1252,138 @@ export default function HrConfigMaster({ currentUser, permissions }) {
           )}
         </div>
       </div>
+
+      {/* Per-Employee Working Hours Override Shortcut Modal */}
+      {hoursModalOpen && (
+        <ResponsiveModal
+          isOpen
+          isAr={isAr}
+          onClose={() => setHoursModalOpen(false)}
+          title={isAr ? 'تخصيص مواعيد العمل للموظفين' : 'Employee Working Hours Assignments'}
+          maxWidthClass="sm:max-w-3xl"
+        >
+          <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {isAr
+                  ? 'المواعيد الافتراضية (تُطبق عند ترك الحقول فارغة):'
+                  : 'Default standard hours (used when custom fields are blank):'}
+              </span>
+              <span className="font-mono font-black text-slate-900" dir="ltr">
+                {config.workPolicies.workStartTime || '09:00'} – {config.workPolicies.workEndTime || '17:00'}
+              </span>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-96 overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 sticky top-0 z-10">
+                  <tr>
+                    <th className="py-2 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                    <th className="py-2 px-3 text-start">{isAr ? 'الحالة' : 'Assignment'}</th>
+                    <th className="py-2 px-3 text-start">{isAr ? 'البداية' : 'Start'}</th>
+                    <th className="py-2 px-3 text-start">{isAr ? 'النهاية' : 'End'}</th>
+                    {canConfigure && <th className="py-2 px-3 text-end">{isAr ? 'إعادة' : 'Reset'}</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {employees.map((emp) => {
+                    const d = hoursDrafts[emp.id] || { workStartTime: '', workEndTime: '' };
+                    const isCustom = Boolean(d.workStartTime || d.workEndTime);
+                    return (
+                      <tr key={emp.id} className={isCustom ? 'bg-indigo-50/40' : 'hover:bg-slate-50/70'}>
+                        <td className="py-1.5 px-3">
+                          <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
+                          <CopyableCode code={emp.employeeCode || emp.id} />
+                        </td>
+                        <td className="py-1.5 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
+                              isCustom
+                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {isCustom ? (isAr ? 'مخصص' : 'Custom') : (isAr ? 'افتراضي' : 'Standard')}
+                          </span>
+                        </td>
+                        <td className="py-1.5 px-3">
+                          <input
+                            type="time"
+                            dir="ltr"
+                            disabled={!canConfigure}
+                            value={d.workStartTime}
+                            onChange={(e) =>
+                              setHoursDrafts((prev) => ({
+                                ...prev,
+                                [emp.id]: { ...d, workStartTime: e.target.value },
+                              }))
+                            }
+                            className="px-2 py-1 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100"
+                          />
+                        </td>
+                        <td className="py-1.5 px-3">
+                          <input
+                            type="time"
+                            dir="ltr"
+                            disabled={!canConfigure}
+                            value={d.workEndTime}
+                            onChange={(e) =>
+                              setHoursDrafts((prev) => ({
+                                ...prev,
+                                [emp.id]: { ...d, workEndTime: e.target.value },
+                              }))
+                            }
+                            className="px-2 py-1 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100"
+                          />
+                        </td>
+                        {canConfigure && (
+                          <td className="py-1.5 px-3 text-end">
+                            {isCustom && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setHoursDrafts((prev) => ({
+                                    ...prev,
+                                    [emp.id]: { workStartTime: '', workEndTime: '' },
+                                  }))
+                                }
+                                className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
+                              >
+                                {isAr ? 'افتراضي' : 'Standard'}
+                              </button>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setHoursModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer"
+              >
+                {isAr ? 'إغلاق' : 'Close'}
+              </button>
+              {canConfigure && (
+                <button
+                  type="button"
+                  disabled={savingHours}
+                  onClick={saveEmployeeHours}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {savingHours && <PeacockLoader size="xxs" inline />}
+                  <span>{isAr ? 'حفظ المواعيد' : 'Save Working Hours'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </ResponsiveModal>
+      )}
     </div>
   );
 }

@@ -47,6 +47,7 @@ import {
   isDateRestOrHoliday,
   summarizeEmployeeMonthlyAttendance,
   countWorkingDaysBetween,
+  countMonthlyWorkingDays,
   computeEmployeeLeaveBalances,
   computeKpiWeightedScore,
   getKpiRatingTier,
@@ -269,11 +270,27 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     [monthLogs, hrConfig.workPolicies, monthKey]
   );
 
+  const monthWorkingDays = useMemo(
+    () => countMonthlyWorkingDays(monthKey, hrConfig.workPolicies),
+    [monthKey, hrConfig.workPolicies]
+  );
+
+  const getEmployeeShiftLabel = (emp) => {
+    const start = emp?.hrProfile?.workStartTime || hrConfig.workPolicies.workStartTime || '09:00';
+    const end = emp?.hrProfile?.workEndTime || hrConfig.workPolicies.workEndTime || '17:00';
+    const isCustom = Boolean(emp?.hrProfile?.workStartTime || emp?.hrProfile?.workEndTime);
+    return { start, end, isCustom };
+  };
+
   const attPreview = useMemo(() => {
     if (!attModal || !attModal.type) return null;
     const emp = employees.find((e) => e.id === attModal.employeeId);
     const cat = resolveEmployeeCategory(emp);
-    return computeAttendanceEntryMetrics(attModal, hrConfig.workPolicies, cat);
+    const shift = getEmployeeShiftLabel(emp);
+    return {
+      ...computeAttendanceEntryMetrics(attModal, hrConfig.workPolicies, cat),
+      shift,
+    };
   }, [attModal, employees, hrConfig.workPolicies]);
 
   const attModalDateMeta = useMemo(
@@ -968,10 +985,17 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
           {/* 1. ATTENDANCE TAB */}
           {subTab === 'attendance' && (
             <>
-              <div className="px-3.5 py-2 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-xs font-semibold">
-                {isAr
-                  ? 'الافتراضي: جميع الموظفين النشطين بدون إجازة معتمدة يُعتبرون حاضرين في الموعد — سجّل الاستثناءات فقط (حتى اليوم، لا يُسمح بتواريخ مستقبلية).'
-                  : 'Default rule: Active employees with no approved leave are assumed Present On-Time unless logged otherwise (today or past dates only).'}
+              <div className="px-3.5 py-2 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {isAr
+                    ? 'الافتراضي: جميع الموظفين النشطين بدون إجازة معتمدة يُعتبرون حاضرين في الموعد — سجّل الاستثناءات فقط (حتى اليوم، لا يُسمح بتواريخ مستقبلية).'
+                    : 'Default rule: Active employees with no approved leave are assumed Present On-Time unless logged otherwise (today or past dates only).'}
+                </span>
+                <span className="inline-flex items-center gap-2 text-[11px] font-mono bg-white/80 border border-emerald-200 px-2.5 py-0.5 rounded-lg shrink-0" dir="ltr">
+                  <span>{monthWorkingDays}d</span>
+                  <span className="text-emerald-300">|</span>
+                  <span>{hrConfig.workPolicies.workStartTime || '09:00'}–{hrConfig.workPolicies.workEndTime || '17:00'}</span>
+                </span>
               </div>
 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1070,14 +1094,39 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
           {subTab === 'calendar' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="w-full sm:w-80">
-                  <SearchableSelect
-                    options={umbrellaEmpOptions}
-                    value={calendarEmpId}
-                    isAr={isAr}
-                    onChange={setCalendarEmpId}
-                    placeholder={isAr ? 'اختر الموظف...' : 'Select employee...'}
-                  />
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <div className="w-full sm:w-72">
+                    <SearchableSelect
+                      options={umbrellaEmpOptions}
+                      value={calendarEmpId}
+                      isAr={isAr}
+                      onChange={setCalendarEmpId}
+                      placeholder={isAr ? 'اختر الموظف...' : 'Select employee...'}
+                    />
+                  </div>
+                  {calendarEmpId && (() => {
+                    const calEmp = employees.find((e) => e.id === calendarEmpId);
+                    const shift = getEmployeeShiftLabel(calEmp);
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold ${
+                          shift.isCustom
+                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                        title={shift.isCustom ? (isAr ? 'مواعيد عمل مخصصة' : 'Custom working hours') : (isAr ? 'مواعيد عمل افتراضية' : 'Standard working hours')}
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        <span className="font-mono" dir="ltr">{shift.start}–{shift.end}</span>
+                        <span className="text-[10px] opacity-75">
+                          ({shift.isCustom ? (isAr ? 'مخصص' : 'Custom') : (isAr ? 'افتراضي' : 'Std')})
+                        </span>
+                      </span>
+                    );
+                  })()}
+                  <span className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-600">
+                    {isAr ? `أيام العمل: ${monthWorkingDays}` : `Work Days: ${monthWorkingDays}`}
+                  </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold">
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200">
@@ -1351,18 +1400,28 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {balanceRows.map(({ emp, balances }) => (
-                        <tr key={emp.id} className="hover:bg-slate-50/70">
-                          <td className="py-2.5 px-3">
-                            <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
-                            <CopyableCode code={emp.employeeCode || emp.id} />
-                          </td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-sky-700">{balances.annual.remainingDays} / {balances.annual.entitlement}</td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-indigo-700">{balances.casual.remainingDays} / {balances.casual.entitlement}</td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-amber-700">{balances.sick.remainingDays} / {balances.sick.entitlement}</td>
-                          <td className="py-2.5 px-3 font-mono text-rose-700">{balances.unpaid.approvedDays}</td>
-                        </tr>
-                      ))}
+                      {balanceRows.map(({ emp, balances }) => {
+                        const hasSi = String(emp?.hrProfile?.socialInsurance?.status || '').toLowerCase() === 'active';
+                        return (
+                          <tr key={emp.id} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-3">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</span>
+                                {hasSi && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-bold">
+                                    {isAr ? 'تأمينات' : 'SI'}
+                                  </span>
+                                )}
+                              </div>
+                              <CopyableCode code={emp.employeeCode || emp.id} />
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-sky-700">{balances.annual.remainingDays} / {balances.annual.entitlement}</td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-indigo-700">{balances.casual.remainingDays} / {balances.casual.entitlement}</td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-amber-700">{balances.sick.remainingDays} / {balances.sick.entitlement}</td>
+                            <td className="py-2.5 px-3 font-mono text-rose-700">{balances.unpaid.approvedDays}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1692,6 +1751,12 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 {attModal.type === 'half_day' && <span className="text-orange-700 font-bold">{isAr ? 'خصم نصف يوم عمل (0.5 يوم)' : 'Deducts 0.5 working day'}</span>}
                 {attModal.type === 'approved_leave' && <span className="text-sky-700 font-bold">{isAr ? 'إجازة معتمدة — بدون خصم حضور' : 'Approved leave — 0 attendance deduction'}</span>}
                 {attModal.type === 'extra_day' && <span className="text-violet-700 font-bold">{isAr ? 'أجر يوم إضافي: 1.0 يوم (×1)' : 'Extra day pay: 1.0 day (×1)'}</span>}
+                {attPreview.shift && (
+                  <span className="text-slate-500 font-mono" dir="ltr">
+                    {attPreview.shift.start}–{attPreview.shift.end}
+                    {attPreview.shift.isCustom ? ' *' : ''}
+                  </span>
+                )}
               </div>
             )}
 

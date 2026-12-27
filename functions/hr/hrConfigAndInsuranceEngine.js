@@ -598,3 +598,86 @@ export const hrImportSocialInsuranceBatch = onCall(
     return { success: true, deletedCount, importedCount };
   }
 );
+
+/**
+ * Atomic batch update of per-employee working hours overrides and leave entitlements
+ * from `#hr_config`. Requires `hr_config.canConfigureHr` (or General Admin).
+ */
+export const hrBatchUpdateEmployeePolicies = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const updates = Array.isArray(data.updates) ? data.updates : [];
+    if (updates.length === 0) {
+      throw new HttpsError("invalid-argument", "updates array is required.");
+    }
+
+    const nowIso = new Date().toISOString();
+    let updatedCount = 0;
+
+    const cleanTime = (v) => {
+      const s = String(v || "").trim();
+      return /^\d{2}:\d{2}$/.test(s) ? s : "";
+    };
+
+    await db.runTransaction(async (tx) => {
+      const permsRef = db.collection("system_config").doc("permissions");
+      const permsSnap = await tx.get(permsRef);
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const canConfigure =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_config", ["canConfigureHr"]);
+      if (!canConfigure) {
+        throw new HttpsError("permission-denied", "Missing hr_config.canConfigureHr permission.");
+      }
+
+      const empIds = Array.from(
+        new Set(updates.map((u) => String(u?.employeeId || "").trim()).filter(Boolean))
+      );
+      const empSnaps = await Promise.all(
+        empIds.map((id) => tx.get(db.collection("employees").doc(id)))
+      );
+      const existsMap = new Map(empSnaps.map((s) => [s.id, s.exists]));
+
+      for (const u of updates) {
+        const empId = String(u?.employeeId || "").trim();
+        if (!empId || !existsMap.get(empId)) continue;
+
+        const hrPatch = {};
+        if (u.workStartTime !== undefined) hrPatch.workStartTime = cleanTime(u.workStartTime);
+        if (u.workEndTime !== undefined) hrPatch.workEndTime = cleanTime(u.workEndTime);
+        if (u.leaveEntitlements && typeof u.leaveEntitlements === "object") {
+          hrPatch.leaveEntitlements = {
+            annual: Math.max(0, Math.round(Number(u.leaveEntitlements.annual ?? 0) || 0)),
+            casual: Math.max(0, Math.round(Number(u.leaveEntitlements.casual ?? 0) || 0)),
+            sick: Math.max(0, Math.round(Number(u.leaveEntitlements.sick ?? 0) || 0)),
+          };
+        }
+        if (Object.keys(hrPatch).length === 0) continue;
+
+        tx.set(
+          db.collection("employees").doc(empId),
+          { hrProfile: hrPatch, updatedAt: nowIso },
+          { merge: true }
+        );
+        updatedCount += 1;
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: "hr_employee_policies_batch_updated",
+        module: "hr",
+        collectionName: "employees",
+        docId: "BATCH_POLICY_UPDATE",
+        actor,
+        summary: `Updated policy overrides (working hours / leave entitlements) for ${updatedCount} employee(s)`,
+        after: { updatedCount },
+      });
+    });
+
+    return { success: true, updatedCount };
+  }
+);
