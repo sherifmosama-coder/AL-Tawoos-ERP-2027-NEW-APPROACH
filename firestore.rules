@@ -1464,6 +1464,10 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create, update, delete: if false;
     }
+    match /hr_salary_change_requests/{requestId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false;
+    }
 
     match /mobile_upload_sessions/{sessionId} {
       function isValidMobileUploadSession(data) {

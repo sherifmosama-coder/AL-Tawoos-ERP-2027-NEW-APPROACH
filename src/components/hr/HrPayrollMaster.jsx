@@ -17,6 +17,12 @@ import {
   Download,
   History,
   ShieldAlert,
+  SlidersHorizontal,
+  TrendingUp,
+  Plus,
+  Trash2,
+  Check,
+  X,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -40,6 +46,7 @@ import {
   HR_EXPENSE_BUCKETS,
   HR_EXPENSE_BUCKETS_MAP,
   normalizeSalaryStructure,
+  summarizeAllowanceItems,
   computeMonthlyGrossSalary,
   computeEmployeePayrollLine,
   summarizePayrollLines,
@@ -67,15 +74,24 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const isAr = i18n.language === 'ar';
   const { toast, showConfirm } = useNotification();
 
-  const canManageSalaries = canAccessAction(permissions, 'hr_payroll', 'canManageSalaries', currentUser);
+  const isGeneralAdmin = Boolean(
+    currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin'
+  );
+  const dirArrow = isAr ? '←' : '→';
+  const canManageSalaries =
+    isGeneralAdmin || canAccessAction(permissions, 'hr_payroll', 'canManageSalaries', currentUser);
   const canRunPayroll = canAccessAction(permissions, 'hr_payroll', 'canRunPayroll', currentUser);
   const canViewBankDetails =
-    Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') ||
-    canAccessAction(permissions, 'employees', 'canViewBankDetails', currentUser);
+    isGeneralAdmin || canAccessAction(permissions, 'employees', 'canViewBankDetails', currentUser);
 
   const [subTab, setSubTab] = useState(getInitialSubTab);
   const [monthKey, setMonthKey] = useState(() => getTodayIsoDate().slice(0, 7));
   const [search, setSearch] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [collarFilter, setCollarFilter] = useState('all');
+  const [bucketFilter, setBucketFilter] = useState('all');
+  const [payMethodFilter, setPayMethodFilter] = useState('all');
+  const [inlineDrafts, setInlineDrafts] = useState({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -85,6 +101,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [salaryAdjustments, setSalaryAdjustments] = useState([]);
+  const [salaryChangeRequests, setSalaryChangeRequests] = useState([]);
   const [custodyLedgers, setCustodyLedgers] = useState({});
   const [payrollRuns, setPayrollRuns] = useState([]);
   const [cashSafes, setCashSafes] = useState([]);
@@ -97,6 +114,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
 
   // Modals
   const [salaryModal, setSalaryModal] = useState(null);
+  const [batchAdjModal, setBatchAdjModal] = useState(null);
   const [disburseModal, setDisburseModal] = useState(null);
   const [reverseModal, setReverseModal] = useState(null);
   const [payslipModal, setPayslipModal] = useState(null);
@@ -127,6 +145,9 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     const uAdj = onSnapshot(collection(db, 'hr_salary_adjustments'), (s) => {
       setSalaryAdjustments(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
     }, () => {});
+    const uSalReq = onSnapshot(collection(db, 'hr_salary_change_requests'), (s) => {
+      setSalaryChangeRequests(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
+    }, () => {});
     const uCust = onSnapshot(collection(db, 'custody_ledger'), (s) => {
       const map = {};
       s.docs.forEach((d) => {
@@ -145,7 +166,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     }, () => {});
 
     return () => {
-      uCfg(); uEmp(); uIns(); uAtt(); uLv(); uAdj(); uCust(); uPay(); uSafe(); uBank();
+      uCfg(); uEmp(); uIns(); uAtt(); uLv(); uAdj(); uSalReq(); uCust(); uPay(); uSafe(); uBank();
     };
   }, []);
 
@@ -258,17 +279,190 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     return { configured, totalBase, totalGross };
   }, [activeEmployees]);
 
+  const pendingSalaryRequests = useMemo(
+    () =>
+      salaryChangeRequests
+        .filter((r) => r.status === 'pending')
+        .sort((a, b) => String(b.requestedAt || '').localeCompare(String(a.requestedAt || ''))),
+    [salaryChangeRequests]
+  );
+
+  const getInlineDraft = (emp) => {
+    if (inlineDrafts[emp.id]) return inlineDrafts[emp.id];
+    const s = normalizeSalaryStructure(emp?.hrProfile?.salaryStructure);
+    return {
+      baseSalary: s.baseSalary,
+      allowanceItems: s.allowanceItems || [],
+      expenseBucket: s.expenseBucket,
+      paymentMethod: emp?.hrProfile?.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash',
+      effectiveDate: s.effectiveDate || getTodayIsoDate(),
+    };
+  };
+
+  const patchInlineDraft = (emp, patch) => {
+    const base = getInlineDraft(emp);
+    setInlineDrafts((prev) => ({ ...prev, [emp.id]: { ...base, ...patch } }));
+  };
+
+  const saveInlineRow = async (emp) => {
+    const draft = inlineDrafts[emp.id];
+    if (!draft) return;
+    setBusy(true);
+    try {
+      const fn = httpsCallable(functions, 'hrSaveSalaryStructure');
+      const res = await fn({
+        employeeId: emp.id,
+        salaryStructure: {
+          baseSalary: Number(draft.baseSalary) || 0,
+          allowanceItems: draft.allowanceItems || [],
+          expenseBucket: draft.expenseBucket,
+          effectiveDate: draft.effectiveDate || getTodayIsoDate(),
+        },
+        paymentMethod: draft.paymentMethod,
+        reason: isAr ? 'تعديل مباشر من جدول هياكل الرواتب' : 'Inline edit from Salary Structures',
+        currentUser,
+      });
+      setInlineDrafts((prev) => {
+        const next = { ...prev };
+        delete next[emp.id];
+        return next;
+      });
+      if (res?.data?.pendingApproval) {
+        toast.info(
+          isAr
+            ? 'تم إرسال التعديل للمراجعة واعتماد الإدارة العامة.'
+            : 'Sent for General Admin approval.'
+        );
+      } else {
+        toast.success(isAr ? 'تم حفظ هيكل الراتب.' : 'Salary structure saved.');
+      }
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'فشل الحفظ.' : 'Failed to save.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openBatchAdjModal = () => {
+    setBatchAdjModal({
+      employeeIds: [],
+      baseMode: 'percent', // 'percent' | 'fixed_add' | 'set'
+      baseValue: '',
+      alwMode: 'none', // 'none' | 'percent' | 'fixed_add'
+      alwValue: '',
+      effectiveDate: getTodayIsoDate(),
+      reason: '',
+    });
+  };
+
+  const computeBatchPreviewRows = () => {
+    if (!batchAdjModal) return [];
+    const bv = Number(batchAdjModal.baseValue) || 0;
+    const av = Number(batchAdjModal.alwValue) || 0;
+    return batchAdjModal.employeeIds.map((id) => {
+      const emp = activeEmployees.find((e) => e.id === id);
+      if (!emp) return null;
+      const s = normalizeSalaryStructure(emp?.hrProfile?.salaryStructure);
+      let newBase = s.baseSalary;
+      if (batchAdjModal.baseMode === 'percent') newBase = Math.round(s.baseSalary * (1 + bv / 100) * 100) / 100;
+      else if (batchAdjModal.baseMode === 'fixed_add') newBase = Math.max(0, Math.round((s.baseSalary + bv) * 100) / 100);
+      else if (batchAdjModal.baseMode === 'set') newBase = Math.max(0, Math.round(bv * 100) / 100);
+
+      const newAllowanceItems = (s.allowanceItems || []).map((it) => {
+        let amt = Number(it.amount) || 0;
+        if (batchAdjModal.alwMode === 'percent') amt = Math.round(amt * (1 + av / 100) * 100) / 100;
+        else if (batchAdjModal.alwMode === 'fixed_add') amt = Math.max(0, Math.round((amt + av) * 100) / 100);
+        return { ...it, amount: amt };
+      });
+      const prevAlw = summarizeAllowanceItems(s.allowanceItems);
+      const nextAlw = summarizeAllowanceItems(newAllowanceItems);
+      return {
+        employeeId: emp.id,
+        name: isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr,
+        code: emp.employeeCode || emp.id,
+        expenseBucket: s.expenseBucket,
+        paymentMethod: emp?.hrProfile?.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash',
+        prevBase: s.baseSalary,
+        newBase,
+        prevAlw,
+        nextAlw,
+        newAllowanceItems,
+      };
+    }).filter(Boolean);
+  };
+
+  const submitBatchAdj = async () => {
+    if (!batchAdjModal || batchAdjModal.employeeIds.length === 0) {
+      toast.error(isAr ? 'اختر موظفاً واحداً على الأقل.' : 'Select at least one employee.');
+      return;
+    }
+    if (!batchAdjModal.effectiveDate) {
+      toast.error(isAr ? 'تاريخ السريان إلزامي.' : 'Effective date is required.');
+      return;
+    }
+    if (!String(batchAdjModal.reason || '').trim()) {
+      toast.error(isAr ? 'سبب التعديل إلزامي.' : 'Reason is mandatory.');
+      return;
+    }
+    const items = computeBatchPreviewRows();
+    setBusy(true);
+    try {
+      const fn = httpsCallable(functions, 'hrBatchAdjustSalaryStructures');
+      const res = await fn({
+        items,
+        effectiveDate: batchAdjModal.effectiveDate,
+        reason: String(batchAdjModal.reason).trim(),
+        currentUser,
+      });
+      if (res?.data?.pendingApproval) {
+        toast.info(
+          isAr
+            ? `تم إرسال تعديل جماعي لـ ${res?.data?.count || items.length} موظف لاعتماد الإدارة العامة.`
+            : `Batch adjustment for ${res?.data?.count || items.length} employee(s) sent for General Admin approval.`
+        );
+      } else {
+        toast.success(
+          isAr
+            ? `تم تطبيق التعديل الجماعي على ${res?.data?.count || items.length} موظف.`
+            : `Applied batch adjustment to ${res?.data?.count || items.length} employee(s).`
+        );
+      }
+      setBatchAdjModal(null);
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'فشل التعديل الجماعي.' : 'Batch adjustment failed.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decideSalaryRequest = async (requestId, decision) => {
+    setBusy(true);
+    try {
+      const fn = httpsCallable(functions, 'hrDecideSalaryChangeRequest');
+      await fn({ requestId, decision, currentUser });
+      toast.success(
+        decision === 'approved'
+          ? (isAr ? 'تم اعتماد وتطبيق تعديل الراتب.' : 'Salary change approved & applied.')
+          : (isAr ? 'تم رفض طلب التعديل.' : 'Salary change request rejected.')
+      );
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'فشل تنفيذ القرار.' : 'Decision failed.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openSalaryModal = (emp) => {
+    const draft = getInlineDraft(emp);
     const s = normalizeSalaryStructure(emp?.hrProfile?.salaryStructure);
     setSalaryModal({
       employee: emp,
-      baseSalary: s.baseSalary,
-      incentives: s.incentives,
-      bonuses: s.bonuses,
-      allowances: s.allowances,
-      expenseBucket: s.expenseBucket,
+      baseSalary: draft.baseSalary,
+      allowanceItems: (draft.allowanceItems || []).map((it) => ({ ...it })),
+      expenseBucket: draft.expenseBucket,
+      paymentMethod: draft.paymentMethod,
       contractArticles: s.contractArticles,
-      effectiveDate: s.effectiveDate || getTodayIsoDate(),
+      effectiveDate: draft.effectiveDate || getTodayIsoDate(),
       reason: '',
       history: Array.isArray(emp?.hrProfile?.salaryHistory) ? emp.hrProfile.salaryHistory : [],
     });
@@ -279,21 +473,24 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     setBusy(true);
     try {
       const fn = httpsCallable(functions, 'hrSaveSalaryStructure');
-      await fn({
+      const res = await fn({
         employeeId: salaryModal.employee.id,
         salaryStructure: {
           baseSalary: Number(salaryModal.baseSalary) || 0,
-          incentives: Number(salaryModal.incentives) || 0,
-          bonuses: Number(salaryModal.bonuses) || 0,
-          allowances: Number(salaryModal.allowances) || 0,
+          allowanceItems: (salaryModal.allowanceItems || []).filter((it) => Number(it.amount) > 0 || String(it.label || '').trim()),
           expenseBucket: salaryModal.expenseBucket,
           contractArticles: salaryModal.contractArticles,
           effectiveDate: salaryModal.effectiveDate,
         },
+        paymentMethod: salaryModal.paymentMethod,
         reason: salaryModal.reason,
         currentUser,
       });
-      toast.success(isAr ? 'تم حفظ هيكل الراتب وتسجيل التاريخ.' : 'Salary structure updated & logged.');
+      if (res?.data?.pendingApproval) {
+        toast.info(isAr ? 'تم إرسال التعديل لاعتماد الإدارة العامة.' : 'Sent for General Admin approval.');
+      } else {
+        toast.success(isAr ? 'تم حفظ هيكل الراتب وتحديث التاريخ المستمر.' : 'Salary structure updated & history closed.');
+      }
       setSalaryModal(null);
     } catch (err) {
       toast.error(err?.message || (isAr ? 'فشل حفظ هيكل الراتب.' : 'Failed to save salary structure.'));
@@ -489,25 +686,39 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <input
-            type="month"
-            dir="ltr"
-            value={monthKey}
-            onChange={(e) => setMonthKey(e.target.value)}
-            className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-mono bg-white"
-          />
-          {currentRun && (
-            <span className={`px-2.5 py-1 rounded-xl border text-[11px] font-black uppercase ${
-              currentRun.status === 'paid'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : currentRun.status === 'approved'
-                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                : currentRun.status === 'reversed'
-                ? 'bg-rose-50 text-rose-700 border-rose-200'
-                : 'bg-amber-50 text-amber-800 border-amber-200'
-            }`}>
-              {currentRun.status}
-            </span>
+          {subTab !== 'structures' && (
+            <>
+              <input
+                type="month"
+                dir="ltr"
+                value={monthKey}
+                onChange={(e) => setMonthKey(e.target.value)}
+                className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-mono bg-white"
+              />
+              {currentRun && (
+                <span className={`px-2.5 py-1 rounded-xl border text-[11px] font-black uppercase ${
+                  currentRun.status === 'paid'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : currentRun.status === 'approved'
+                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                    : currentRun.status === 'reversed'
+                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}>
+                  {currentRun.status}
+                </span>
+              )}
+            </>
+          )}
+          {subTab === 'structures' && canManageSalaries && (
+            <button
+              type="button"
+              onClick={openBatchAdjModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+            >
+              <TrendingUp className="w-4 h-4" />
+              <span>{isAr ? 'وضع التعديل الجماعي' : 'Adjustment Mode'}</span>
+            </button>
           )}
         </div>
       </div>
@@ -541,20 +752,124 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                   <div className="text-xl font-black font-mono text-indigo-900 mt-0.5">{fmtMoney(structureKpis.totalBase)}</div>
                 </div>
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
-                  <div className="text-[11px] font-bold text-emerald-700">{isAr ? 'إجمالي الشامل الشهري' : 'Total Monthly Gross'}</div>
+                  <div className="text-[11px] font-bold text-emerald-700">{isAr ? 'إجمالي الأساسي + البدلات الشهرية' : 'Base + Monthly Allow.'}</div>
                   <div className="text-xl font-black font-mono text-emerald-900 mt-0.5">{fmtMoney(structureKpis.totalGross)}</div>
                 </div>
               </div>
 
-              <div className="relative max-w-md">
-                <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={isAr ? 'بحث بالاسم أو الكود...' : 'Search name or code...'}
-                  className="w-full ps-9 pe-3 py-2 border border-slate-300 rounded-xl text-xs"
-                />
+              {!isGeneralAdmin && canManageSalaries && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-900">
+                  {isAr
+                    ? 'أي تعديل على هياكل الرواتب يُرسل تلقائياً كطلب معلق لاعتماد الإدارة العامة.'
+                    : 'Edits to salary structures are queued as pending requests for General Admin approval.'}
+                </div>
+              )}
+
+              {pendingSalaryRequests.length > 0 && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 space-y-2">
+                  <div className="text-xs font-black text-amber-900">
+                    {isAr
+                      ? `طلبات تعديل رواتب معلقة (${pendingSalaryRequests.length})`
+                      : `Pending Salary Change Requests (${pendingSalaryRequests.length})`}
+                  </div>
+                  <div className="space-y-2">
+                    {pendingSalaryRequests.map((req) => (
+                      <div key={req.id} className="rounded-lg bg-white border border-amber-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            {req.kind === 'batch'
+                              ? (isAr ? `تعديل جماعي (${req.items?.length || 0} موظف)` : `Batch adjustment (${req.items?.length || 0} emp)`)
+                              : (isAr ? req.items?.[0]?.employeeNameAr : req.items?.[0]?.employeeNameEn)}
+                            <span className="ms-2 font-mono text-[10px] text-slate-400">{req.effectiveDate}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-600">
+                            {req.reason} — {isAr ? 'بواسطة:' : 'By:'} <strong>{req.requestedByName}</strong>
+                          </div>
+                        </div>
+                        {isGeneralAdmin && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => decideSalaryRequest(req.id, 'approved')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{isAr ? 'اعتماد' : 'Approve'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => decideSalaryRequest(req.id, 'rejected')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              <span>{isAr ? 'رفض' : 'Reject'}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Collapsible Filter Bar */}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                    filtersOpen || search || collarFilter !== 'all' || bucketFilter !== 'all' || payMethodFilter !== 'all'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'تصفية' : 'Filters'}</span>
+                  {(search ? 1 : 0) + (collarFilter !== 'all' ? 1 : 0) + (bucketFilter !== 'all' ? 1 : 0) + (payMethodFilter !== 'all' ? 1 : 0) > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-brand-500 text-white text-[10px] font-mono">
+                      {(search ? 1 : 0) + (collarFilter !== 'all' ? 1 : 0) + (bucketFilter !== 'all' ? 1 : 0) + (payMethodFilter !== 'all' ? 1 : 0)}
+                    </span>
+                  )}
+                </button>
+                {filtersOpen && (
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5" />
+                      <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder={isAr ? 'بحث بالاسم أو الكود...' : 'Search name or code...'}
+                        className="w-full ps-8 pe-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                      />
+                    </div>
+                    <select value={collarFilter} onChange={(e) => setCollarFilter(e.target.value)} className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white">
+                      <option value="all">{isAr ? 'كل الفئات' : 'All Categories'}</option>
+                      <option value="pro">{isAr ? 'إداري (EMP)' : 'White Collar (EMP)'}</option>
+                      <option value="basic">{isAr ? 'فني / إنتاج (WOR)' : 'Blue Collar (WOR)'}</option>
+                    </select>
+                    <select value={bucketFilter} onChange={(e) => setBucketFilter(e.target.value)} className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white">
+                      <option value="all">{isAr ? 'كل مراكز المصروف' : 'All Expense Buckets'}</option>
+                      {HR_EXPENSE_BUCKETS.map((b) => (
+                        <option key={b.value} value={b.value}>{isAr ? b.labelAr : b.labelEn}</option>
+                      ))}
+                    </select>
+                    <select value={payMethodFilter} onChange={(e) => setPayMethodFilter(e.target.value)} className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white">
+                      <option value="all">{isAr ? 'كل طرق الصرف' : 'All Payment Methods'}</option>
+                      <option value="cash">{isAr ? 'نقدي' : 'Cash'}</option>
+                      <option value="bank_transfer">{isAr ? 'تحويل بنكي' : 'Bank Transfer'}</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => { setSearch(''); setCollarFilter('all'); setBucketFilter('all'); setPayMethodFilter('all'); }}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 text-xs font-bold hover:bg-slate-100 cursor-pointer"
+                    >
+                      {isAr ? 'مسح التصفية' : 'Clear'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -562,46 +877,115 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                   <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                     <tr>
                       <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'حساب المصروف' : 'Expense Bucket'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'الأساسي' : 'Base'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'حوافز / بدلات' : 'Inc. / Allow.'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'الإجمالي' : 'Gross'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'ساري من' : 'Effective'}</th>
-                      <th className="py-2.5 px-3 text-end">{isAr ? 'تعديل' : 'Adjust'}</th>
+                      <th className="py-2.5 px-2.5 text-start">{isAr ? 'حساب المصروف' : 'Bucket'}</th>
+                      <th className="py-2.5 px-2.5 text-start">{isAr ? 'الأساسي' : 'Base Salary'}</th>
+                      <th className="py-2.5 px-2.5 text-start">{isAr ? 'البدلات (شهري / يومي)' : 'Allowances (Mo / Day)'}</th>
+                      <th className="py-2.5 px-2.5 text-start">{isAr ? 'طريقة الصرف' : 'Pay Method'}</th>
+                      <th className="py-2.5 px-2.5 text-start">{isAr ? 'ساري من' : 'Effective'}</th>
+                      <th className="py-2.5 px-3 text-end">{isAr ? 'إجراء' : 'Actions'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredStructureEmployees.map((emp) => {
-                      const s = normalizeSalaryStructure(emp?.hrProfile?.salaryStructure);
-                      const gross = computeMonthlyGrossSalary(s);
-                      const bucketMeta = HR_EXPENSE_BUCKETS_MAP[s.expenseBucket] || HR_EXPENSE_BUCKETS_MAP.admin;
-                      return (
-                        <tr key={emp.id} className="hover:bg-slate-50/70">
-                          <td className="py-2.5 px-3">
-                            <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
-                            <CopyableCode code={emp.employeeCode || emp.id} />
-                          </td>
-                          <td className="py-2.5 px-3 text-[11px] font-semibold text-slate-700">
-                            {isAr ? bucketMeta.labelAr : bucketMeta.labelEn}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono">{fmtMoney(s.baseSalary)}</td>
-                          <td className="py-2.5 px-3 font-mono text-slate-600">{fmtMoney(s.incentives + s.bonuses + s.allowances)}</td>
-                          <td className="py-2.5 px-3 font-mono font-black text-emerald-800">{fmtMoney(gross)}</td>
-                          <td className="py-2.5 px-3 font-mono text-[11px]" dir="ltr">{s.effectiveDate || '—'}</td>
-                          <td className="py-2.5 px-3 text-end">
-                            <button
-                              type="button"
-                              disabled={!canManageSalaries}
-                              onClick={() => openSalaryModal(emp)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold cursor-pointer disabled:opacity-40"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              <span>{isAr ? 'تعديل الراتب' : 'Adjust'}</span>
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {filteredStructureEmployees
+                      .filter((emp) => {
+                        const cat = emp?.hrProfile?.employeeCategory === 'pro' ? 'pro' : 'basic';
+                        const s = normalizeSalaryStructure(emp?.hrProfile?.salaryStructure);
+                        const pm = emp?.hrProfile?.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash';
+                        if (collarFilter !== 'all' && cat !== collarFilter) return false;
+                        if (bucketFilter !== 'all' && s.expenseBucket !== bucketFilter) return false;
+                        if (payMethodFilter !== 'all' && pm !== payMethodFilter) return false;
+                        return true;
+                      })
+                      .map((emp) => {
+                        const d = getInlineDraft(emp);
+                        const dirty = Boolean(inlineDrafts[emp.id]);
+                        const alw = summarizeAllowanceItems(d.allowanceItems);
+                        return (
+                          <tr key={emp.id} className={dirty ? 'bg-amber-50/50' : 'hover:bg-slate-50/70'}>
+                            <td className="py-2 px-3">
+                              <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
+                              <CopyableCode code={emp.employeeCode || emp.id} />
+                            </td>
+                            <td className="py-2 px-2.5">
+                              <select
+                                disabled={!canManageSalaries}
+                                value={d.expenseBucket}
+                                onChange={(e) => patchInlineDraft(emp, { expenseBucket: e.target.value })}
+                                className="px-2 py-1 border border-slate-300 rounded-lg bg-white text-[11px] disabled:bg-slate-100"
+                              >
+                                {HR_EXPENSE_BUCKETS.map((b) => (
+                                  <option key={b.value} value={b.value}>{b.value}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-2 px-2.5">
+                              <input
+                                type="number"
+                                min="0"
+                                disabled={!canManageSalaries}
+                                value={d.baseSalary}
+                                onChange={(e) => patchInlineDraft(emp, { baseSalary: e.target.value })}
+                                className="w-24 px-2 py-1 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100"
+                              />
+                            </td>
+                            <td className="py-2 px-2.5">
+                              <button
+                                type="button"
+                                onClick={() => openSalaryModal(emp)}
+                                className="inline-flex flex-wrap items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-mono cursor-pointer"
+                              >
+                                <span className="text-sky-700 font-bold">{fmtMoney(alw.monthlyTotal)}/mo</span>
+                                <span className="text-slate-300">|</span>
+                                <span className="text-violet-700 font-bold">{fmtMoney(alw.dailyRateTotal)}/d</span>
+                              </button>
+                            </td>
+                            <td className="py-2 px-2.5">
+                              <select
+                                disabled={!canManageSalaries}
+                                value={d.paymentMethod}
+                                onChange={(e) => patchInlineDraft(emp, { paymentMethod: e.target.value })}
+                                className="px-2 py-1 border border-slate-300 rounded-lg bg-white text-[11px] font-bold disabled:bg-slate-100"
+                              >
+                                <option value="cash">{isAr ? 'نقدي' : 'Cash'}</option>
+                                <option value="bank_transfer">{isAr ? 'بنك' : 'Bank'}</option>
+                              </select>
+                            </td>
+                            <td className="py-2 px-2.5">
+                              <input
+                                type="date"
+                                dir="ltr"
+                                disabled={!canManageSalaries}
+                                value={d.effectiveDate}
+                                onChange={(e) => patchInlineDraft(emp, { effectiveDate: e.target.value })}
+                                className="px-2 py-1 border border-slate-300 rounded-lg font-mono text-[11px] bg-white disabled:bg-slate-100"
+                              />
+                            </td>
+                            <td className="py-2 px-3 text-end">
+                              <div className="inline-flex items-center gap-1">
+                                {dirty && canManageSalaries && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => saveInlineRow(emp)}
+                                    title={isGeneralAdmin ? (isAr ? 'حفظ' : 'Save') : (isAr ? 'إرسال للاعتماد' : 'Submit for approval')}
+                                    className="p-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Save className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => openSalaryModal(emp)}
+                                  title={isAr ? 'البدلات وسجل التاريخ' : 'Allowances & History'}
+                                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                                >
+                                  <History className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                   </tbody>
                 </table>
               </div>
@@ -946,43 +1330,23 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
         </div>
       </div>
 
-      {/* SALARY ADJUSTMENT MODAL */}
-      {salaryModal && (
+      {/* SALARY STRUCTURE, ALLOWANCES (MONTHLY/DAILY) & CONTINUOUS HISTORY MODAL */}
+      {salaryModal && (() => {
+        const alwSum = summarizeAllowanceItems(salaryModal.allowanceItems);
+        return (
         <ResponsiveModal
           isOpen
           isAr={isAr}
           onClose={() => setSalaryModal(null)}
-          title={`${isAr ? 'تعديل هيكل الراتب — ' : 'Salary Adjustment — '}${isAr ? salaryModal.employee.nameAr || salaryModal.employee.nameEn : salaryModal.employee.nameEn || salaryModal.employee.nameAr}`}
+          title={`${isAr ? 'هيكل الراتب والبدلات — ' : 'Salary & Allowances — '}${isAr ? salaryModal.employee.nameAr || salaryModal.employee.nameEn : salaryModal.employee.nameEn || salaryModal.employee.nameAr}`}
           maxWidthClass="sm:max-w-2xl"
         >
           <div className="space-y-4 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="space-y-1 font-bold text-slate-700">
-                <span>{isAr ? 'الأساسي' : 'Base Salary'}</span>
-                <input type="number" min="0" value={salaryModal.baseSalary} onChange={(e) => setSalaryModal((p) => ({ ...p, baseSalary: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono" />
+                <span>{isAr ? 'الأساسي (يُحسب منه أجر اليوم ÷ 30)' : 'Base Salary (÷ 30 daily rate)'}</span>
+                <input type="number" min="0" value={salaryModal.baseSalary} onChange={(e) => setSalaryModal((p) => ({ ...p, baseSalary: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono font-bold" />
               </label>
-              <label className="space-y-1 font-bold text-slate-700">
-                <span>{isAr ? 'حوافز' : 'Incentives'}</span>
-                <input type="number" min="0" value={salaryModal.incentives} onChange={(e) => setSalaryModal((p) => ({ ...p, incentives: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono" />
-              </label>
-              <label className="space-y-1 font-bold text-slate-700">
-                <span>{isAr ? 'مكافآت ثابتة' : 'Bonuses'}</span>
-                <input type="number" min="0" value={salaryModal.bonuses} onChange={(e) => setSalaryModal((p) => ({ ...p, bonuses: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono" />
-              </label>
-              <label className="space-y-1 font-bold text-slate-700">
-                <span>{isAr ? 'بدلات' : 'Allowances'}</span>
-                <input type="number" min="0" value={salaryModal.allowances} onChange={(e) => setSalaryModal((p) => ({ ...p, allowances: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono" />
-              </label>
-            </div>
-
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 flex items-center justify-between">
-              <span className="font-bold text-emerald-800">{isAr ? 'إجمالي الراتب الشامل:' : 'New Monthly Gross:'}</span>
-              <span className="font-mono font-black text-emerald-900 text-sm">
-                {fmtMoney((Number(salaryModal.baseSalary) || 0) + (Number(salaryModal.incentives) || 0) + (Number(salaryModal.bonuses) || 0) + (Number(salaryModal.allowances) || 0))} EGP
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'مركز حساب المصروف' : 'GL Expense Bucket'}</span>
                 <select value={salaryModal.expenseBucket} onChange={(e) => setSalaryModal((p) => ({ ...p, expenseBucket: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
@@ -992,28 +1356,140 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                 </select>
               </label>
               <label className="space-y-1 font-bold text-slate-700">
-                <span>{isAr ? 'تاريخ السريان' : 'Effective Date'}</span>
-                <input type="date" dir="ltr" value={salaryModal.effectiveDate} onChange={(e) => setSalaryModal((p) => ({ ...p, effectiveDate: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                <span>{isAr ? 'طريقة الصرف الافتراضية' : 'Default Payroll Method'}</span>
+                <select value={salaryModal.paymentMethod} onChange={(e) => setSalaryModal((p) => ({ ...p, paymentMethod: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold">
+                  <option value="cash">{isAr ? 'نقدي (Cash)' : 'Cash'}</option>
+                  <option value="bank_transfer">{isAr ? 'تحويل بنكي (Bank)' : 'Bank Transfer'}</option>
+                </select>
               </label>
             </div>
 
-            <input type="text" placeholder={isAr ? 'بنود العقد المرجعية (اختياري)' : 'Contract articles reference (optional)'} value={salaryModal.contractArticles} onChange={(e) => setSalaryModal((p) => ({ ...p, contractArticles: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            {/* Named Allowances (Monthly / Daily) */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="font-black text-slate-800">
+                  {isAr ? 'البدلات (لا تدخل في حساب أجر اليوم)' : 'Allowances (do not affect daily rate)'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSalaryModal((p) => ({
+                      ...p,
+                      allowanceItems: [
+                        ...(p.allowanceItems || []),
+                        { id: `alw_${Date.now().toString(36)}`, label: '', amount: 0, frequency: 'monthly' },
+                      ],
+                    }))
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" /> {isAr ? 'إضافة بدل' : 'Add Allowance'}
+                </button>
+              </div>
+              {(salaryModal.allowanceItems || []).length === 0 ? (
+                <div className="text-[11px] text-slate-400 py-2 text-center">
+                  {isAr ? 'لا توجد بدلات مسجلة.' : 'No allowances configured.'}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {(salaryModal.allowanceItems || []).map((it, idx) => (
+                    <div key={it.id || idx} className="grid grid-cols-12 gap-1.5 items-center">
+                      <input
+                        type="text"
+                        placeholder={isAr ? 'اسم البدل (مثال: انتقالات / وجبات)' : 'Label (e.g. Transport / Meal)'}
+                        value={it.label}
+                        onChange={(e) =>
+                          setSalaryModal((p) => ({
+                            ...p,
+                            allowanceItems: p.allowanceItems.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)),
+                          }))
+                        }
+                        className="col-span-5 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        value={it.amount}
+                        onChange={(e) =>
+                          setSalaryModal((p) => ({
+                            ...p,
+                            allowanceItems: p.allowanceItems.map((x, i) => (i === idx ? { ...x, amount: Number(e.target.value) || 0 } : x)),
+                          }))
+                        }
+                        className="col-span-3 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
+                      />
+                      <select
+                        value={it.frequency}
+                        onChange={(e) =>
+                          setSalaryModal((p) => ({
+                            ...p,
+                            allowanceItems: p.allowanceItems.map((x, i) => (i === idx ? { ...x, frequency: e.target.value } : x)),
+                          }))
+                        }
+                        className="col-span-3 px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-bold text-[11px]"
+                      >
+                        <option value="monthly">{isAr ? 'شهري' : 'Monthly'}</option>
+                        <option value="daily">{isAr ? 'يومي (حضور)' : 'Daily (present)'}</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSalaryModal((p) => ({
+                            ...p,
+                            allowanceItems: p.allowanceItems.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="col-span-1 p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-slate-200 text-[11px] font-mono">
+                <span className="text-sky-700 font-bold">{isAr ? 'بدلات شهرية:' : 'Monthly:'} {fmtMoney(alwSum.monthlyTotal)} EGP</span>
+                <span className="text-violet-700 font-bold">{isAr ? 'بدلات يومية:' : 'Daily:'} {fmtMoney(alwSum.dailyRateTotal)} EGP/d</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1 font-bold text-slate-700">
+                <span>{isAr ? 'تاريخ السريان' : 'Effective Date'}</span>
+                <input type="date" dir="ltr" value={salaryModal.effectiveDate} onChange={(e) => setSalaryModal((p) => ({ ...p, effectiveDate: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+              </label>
+              <label className="space-y-1 font-bold text-slate-700">
+                <span>{isAr ? 'بنود العقد (اختياري)' : 'Contract Articles (optional)'}</span>
+                <input type="text" value={salaryModal.contractArticles} onChange={(e) => setSalaryModal((p) => ({ ...p, contractArticles: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-normal" />
+              </label>
+            </div>
             <textarea rows={2} placeholder={isAr ? 'سبب التعديل...' : 'Adjustment reason...'} value={salaryModal.reason} onChange={(e) => setSalaryModal((p) => ({ ...p, reason: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
 
             {salaryModal.history?.length > 0 && (
               <div className="border-t border-slate-200 pt-3 space-y-2">
                 <div className="flex items-center gap-1.5 text-[11px] font-black text-slate-700">
                   <History className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'سجل التعديلات التاريخي' : 'Salary Change History'}</span>
+                  <span>{isAr ? 'سجل الرواتب المستمر' : 'Continuous Salary History'}</span>
                 </div>
-                <div className="max-h-36 overflow-y-auto space-y-1.5">
+                <div className="max-h-40 overflow-y-auto space-y-1.5">
                   {salaryModal.history.map((h) => (
-                    <div key={h.id} className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                    <div key={h.id} className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <div>
-                        <span className="font-mono font-bold text-slate-800">{fmtMoney(h.prevGross)} → {fmtMoney(h.newGross)}</span>
-                        <span className="text-slate-500 ms-2">{h.reason}</span>
+                        <span className="font-mono font-bold text-slate-900">
+                          {isAr ? 'أساسي:' : 'Base:'} {fmtMoney(h.baseSalary)}
+                        </span>
+                        {(h.monthlyAllowance > 0 || h.dailyAllowance > 0) && (
+                          <span className="font-mono text-[10px] text-slate-600 ms-2">
+                            ({fmtMoney(h.monthlyAllowance || 0)}/mo · {fmtMoney(h.dailyAllowance || 0)}/d)
+                          </span>
+                        )}
+                        <div className="text-[10px] text-slate-500">
+                          {h.reason} — {h.changedByName || ''}
+                        </div>
                       </div>
-                      <span className="font-mono text-[10px] text-slate-400" dir="ltr">{h.effectiveDate}</span>
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
+                        {h.effectiveDate} {dirArrow} {h.endDate || (isAr ? 'الحالي' : 'Present')}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -1025,12 +1501,140 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
               <button type="button" disabled={busy} onClick={saveSalaryStructure} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">
-                {isAr ? 'حفظ' : 'Save'}
+                {isGeneralAdmin ? (isAr ? 'حفظ' : 'Save') : (isAr ? 'إرسال للاعتماد' : 'Submit for Approval')}
               </button>
             </div>
           </div>
         </ResponsiveModal>
-      )}
+        );
+      })()}
+
+      {/* BATCH ADJUSTMENT MODE MODAL */}
+      {batchAdjModal && (() => {
+        const previewRows = computeBatchPreviewRows();
+        return (
+          <ResponsiveModal
+            isOpen
+            isAr={isAr}
+            onClose={() => setBatchAdjModal(null)}
+            title={isAr ? 'وضع التعديل الجماعي للرواتب والزيادات' : 'Batch Salary Adjustment Mode'}
+            maxWidthClass="sm:max-w-3xl"
+          >
+            <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="font-bold text-slate-700">{isAr ? 'الموظفون المستهدفون' : 'Target Employees'}</label>
+                  <div className="flex flex-wrap gap-2 text-[10px] font-bold">
+                    <button type="button" onClick={() => setBatchAdjModal((p) => ({ ...p, employeeIds: activeEmployees.map((e) => e.id) }))} className="text-indigo-600 hover:underline cursor-pointer">
+                      {isAr ? 'الكل' : 'All'}
+                    </button>
+                    <button type="button" onClick={() => setBatchAdjModal((p) => ({ ...p, employeeIds: activeEmployees.filter((e) => e?.hrProfile?.employeeCategory === 'pro').map((e) => e.id) }))} className="text-sky-600 hover:underline cursor-pointer">
+                      {isAr ? 'إداري (EMP)' : 'White Collar'}
+                    </button>
+                    <button type="button" onClick={() => setBatchAdjModal((p) => ({ ...p, employeeIds: activeEmployees.filter((e) => e?.hrProfile?.employeeCategory !== 'pro').map((e) => e.id) }))} className="text-amber-700 hover:underline cursor-pointer">
+                      {isAr ? 'فني (WOR)' : 'Blue Collar'}
+                    </button>
+                    <button type="button" onClick={() => setBatchAdjModal((p) => ({ ...p, employeeIds: [] }))} className="text-slate-500 hover:underline cursor-pointer">
+                      {isAr ? 'مسح' : 'Clear'}
+                    </button>
+                  </div>
+                </div>
+                <SearchableSelect
+                  options={activeEmployees
+                    .filter((e) => !batchAdjModal.employeeIds.includes(e.id))
+                    .map((e) => ({
+                      value: e.id,
+                      label: `${isAr ? e.nameAr || e.nameEn : e.nameEn || e.nameAr} (${e.employeeCode || e.id})`,
+                      searchText: `${e.nameAr || ''} ${e.nameEn || ''} ${e.employeeCode || ''}`,
+                    }))}
+                  value=""
+                  isAr={isAr}
+                  placeholder={isAr ? 'ابحث وأضف موظفاً...' : 'Search & add employee...'}
+                  onChange={(val) => {
+                    if (!val) return;
+                    setBatchAdjModal((p) => ({ ...p, employeeIds: p.employeeIds.includes(val) ? p.employeeIds : [...p.employeeIds, val] }));
+                  }}
+                />
+                {batchAdjModal.employeeIds.length > 0 && (
+                  <div className="text-[11px] font-bold text-slate-600">
+                    {isAr ? `تم اختيار ${batchAdjModal.employeeIds.length} موظف` : `${batchAdjModal.employeeIds.length} employee(s) selected`}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <div className="space-y-1.5">
+                  <div className="font-bold text-slate-800">{isAr ? 'تعديل الراتب الأساسي' : 'Base Salary Adjustment'}</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select value={batchAdjModal.baseMode} onChange={(e) => setBatchAdjModal((p) => ({ ...p, baseMode: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white">
+                      <option value="percent">{isAr ? 'نسبة % زيادة' : '% Increment'}</option>
+                      <option value="fixed_add">{isAr ? 'مبلغ ثابت (+EGP)' : 'Fixed +EGP'}</option>
+                      <option value="set">{isAr ? 'تعيين قيمة جديدة' : 'Set New Base'}</option>
+                    </select>
+                    <input type="number" step="0.5" placeholder={batchAdjModal.baseMode === 'percent' ? '%' : 'EGP'} value={batchAdjModal.baseValue} onChange={(e) => setBatchAdjModal((p) => ({ ...p, baseValue: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="font-bold text-slate-800">{isAr ? 'تعديل البدلات (اختياري)' : 'Allowances Adjustment (optional)'}</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select value={batchAdjModal.alwMode} onChange={(e) => setBatchAdjModal((p) => ({ ...p, alwMode: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white">
+                      <option value="none">{isAr ? 'بدون تعديل' : 'No change'}</option>
+                      <option value="percent">{isAr ? 'نسبة % زيادة' : '% Increment'}</option>
+                      <option value="fixed_add">{isAr ? 'مبلغ ثابت (+EGP)' : 'Fixed +EGP'}</option>
+                    </select>
+                    <input type="number" disabled={batchAdjModal.alwMode === 'none'} step="0.5" placeholder={batchAdjModal.alwMode === 'percent' ? '%' : 'EGP'} value={batchAdjModal.alwValue} onChange={(e) => setBatchAdjModal((p) => ({ ...p, alwValue: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1 font-bold text-slate-700">
+                  <span>{isAr ? 'تاريخ السريان (يغلق الهيكل السابق في اليوم الذي يسبقه) *' : 'Effective Date (closes previous on day before) *'}</span>
+                  <input type="date" dir="ltr" value={batchAdjModal.effectiveDate} onChange={(e) => setBatchAdjModal((p) => ({ ...p, effectiveDate: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                </label>
+                <label className="space-y-1 font-bold text-slate-700">
+                  <span>{isAr ? 'سبب التعديل / الزيادة *' : 'Adjustment Reason *'}</span>
+                  <input type="text" placeholder={isAr ? 'مثال: زيادة سنوية 2027' : 'e.g. Annual increment 2027'} value={batchAdjModal.reason} onChange={(e) => setBatchAdjModal((p) => ({ ...p, reason: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-normal" />
+                </label>
+              </div>
+
+              {previewRows.length > 0 && (
+                <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-[11px]">
+                    <thead className="bg-slate-50 font-bold border-b border-slate-200 sticky top-0">
+                      <tr>
+                        <th className="py-1.5 px-2.5 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                        <th className="py-1.5 px-2.5 text-start">{isAr ? 'الأساسي (قبل ← بعد)' : 'Base (Before → After)'}</th>
+                        <th className="py-1.5 px-2.5 text-start">{isAr ? 'البدلات الشهرية' : 'Monthly Alw.'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {previewRows.map((r) => (
+                        <tr key={r.employeeId}>
+                          <td className="py-1.5 px-2.5 font-bold">{r.name} <span className="font-mono text-slate-400">{r.code}</span></td>
+                          <td className="py-1.5 px-2.5 font-mono">
+                            {fmtMoney(r.prevBase)} {dirArrow} <strong className="text-emerald-700">{fmtMoney(r.newBase)}</strong>
+                          </td>
+                          <td className="py-1.5 px-2.5 font-mono">
+                            {fmtMoney(r.prevAlw.monthlyTotal)} {dirArrow} <strong>{fmtMoney(r.nextAlw.monthlyTotal)}</strong>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button type="button" onClick={() => setBatchAdjModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
+                <button type="button" disabled={busy || previewRows.length === 0 || !String(batchAdjModal.reason || '').trim()} onClick={submitBatchAdj} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-50">
+                  {isGeneralAdmin ? (isAr ? 'تطبيق التعديل' : 'Apply Adjustment') : (isAr ? 'إرسال للاعتماد' : 'Submit for Approval')}
+                </button>
+              </div>
+            </div>
+          </ResponsiveModal>
+        );
+      })()}
 
       {/* DISBURSE MODAL */}
       {disburseModal && (

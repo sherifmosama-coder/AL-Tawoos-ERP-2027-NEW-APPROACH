@@ -139,6 +139,8 @@ import {
 } from "./hr/hrAttendanceAndKpisEngine.js";
 import {
   hrSaveSalaryStructure,
+  hrBatchAdjustSalaryStructures,
+  hrDecideSalaryChangeRequest,
   hrSavePayrollDraft,
   hrApprovePayrollRun,
   hrDisbursePayrollRun,
@@ -336,6 +338,8 @@ export {
   hrUpdateSalaryAdjustment,
   hrDeleteSalaryAdjustment,
   hrSaveSalaryStructure,
+  hrBatchAdjustSalaryStructures,
+  hrDecideSalaryChangeRequest,
   hrSavePayrollDraft,
   hrApprovePayrollRun,
   hrDisbursePayrollRun,

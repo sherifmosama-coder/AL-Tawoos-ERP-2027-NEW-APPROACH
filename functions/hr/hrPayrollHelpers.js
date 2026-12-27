@@ -30,11 +30,95 @@ export const DEFAULT_SALARY_STRUCTURE = {
   incentives: 0,
   bonuses: 0,
   allowances: 0,
+  allowanceItems: [], // [{ id, label, amount, frequency: 'monthly' | 'daily' }]
   expenseBucket: 'admin', // 'factory' | 'sales' | 'admin'
   contractArticles: '',
   effectiveDate: '',
+  endDate: '',
   updatedAt: '',
 };
+
+/**
+ * Returns the ISO date string for the day immediately before `isoDate` (YYYY-MM-DD).
+ */
+export function getDayBeforeIsoDate(isoDate = '') {
+  const s = toIsoDate(isoDate);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const dt = new Date(`${s}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return '';
+  dt.setUTCDate(dt.getUTCDate() - 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Normalizes an array of named allowance rows (`monthly` | `daily`).
+ */
+export function normalizeAllowanceItems(rawItems, legacyAllowancesTotal = 0) {
+  if (Array.isArray(rawItems) && rawItems.length > 0) {
+    return rawItems
+      .filter((it) => it && typeof it === 'object')
+      .map((it, idx) => ({
+        id: String(it.id || `alw_${idx + 1}`).trim(),
+        label: String(it.label || it.name || '').trim(),
+        amount: Math.max(0, round2(it.amount ?? 0)),
+        frequency: String(it.frequency || 'monthly').toLowerCase() === 'daily' ? 'daily' : 'monthly',
+      }))
+      .filter((it) => it.amount > 0 || it.label);
+  }
+  const legacy = Math.max(0, round2(legacyAllowancesTotal ?? 0));
+  if (legacy > 0) {
+    return [{ id: 'alw_legacy', label: 'بدل شهري / Monthly Allowance', amount: legacy, frequency: 'monthly' }];
+  }
+  return [];
+}
+
+/**
+ * Sums monthly and daily allowance items separately.
+ */
+export function summarizeAllowanceItems(allowanceItems = []) {
+  let monthlyTotal = 0;
+  let dailyRateTotal = 0;
+  for (const it of Array.isArray(allowanceItems) ? allowanceItems : []) {
+    const amt = Math.max(0, round2(it?.amount ?? 0));
+    if (String(it?.frequency || 'monthly').toLowerCase() === 'daily') {
+      dailyRateTotal = round2(dailyRateTotal + amt);
+    } else {
+      monthlyTotal = round2(monthlyTotal + amt);
+    }
+  }
+  return { monthlyTotal, dailyRateTotal };
+}
+
+/**
+ * Computes continuous salary history by closing the previous active entry's `endDate`
+ * to `dayBefore(newEntry.effectiveDate)`.
+ */
+export function appendContinuousSalaryHistory(existingHistory = [], prevStruct = null, nextEffectiveDate = '', meta = {}) {
+  const history = Array.isArray(existingHistory) ? existingHistory.map((h) => ({ ...h })) : [];
+  const nextEff = toIsoDate(nextEffectiveDate);
+  const closeDate = getDayBeforeIsoDate(nextEff);
+
+  if (history.length > 0) {
+    const lastIdx = history.length - 1;
+    if (!history[lastIdx].endDate && closeDate) {
+      history[lastIdx] = {
+        ...history[lastIdx],
+        endDate: closeDate >= (toIsoDate(history[lastIdx].effectiveDate) || '0000-01-01') ? closeDate : history[lastIdx].effectiveDate,
+      };
+    }
+  } else if (prevStruct && (Number(prevStruct.baseSalary) > 0 || (Array.isArray(prevStruct.allowanceItems) && prevStruct.allowanceItems.length > 0))) {
+    history.push({
+      ...prevStruct,
+      endDate: closeDate || '',
+      archivedAt: meta.nowIso || new Date().toISOString(),
+      archivedBy: meta.byId || '',
+      archivedByName: meta.byName || '',
+      reason: meta.reason || 'Previous salary structure',
+    });
+  }
+
+  return history;
+}
 
 function round2(n) {
   const v = Number(n);
@@ -54,25 +138,30 @@ export function normalizeSalaryStructure(raw = {}) {
   const bucket = ['factory', 'sales', 'admin'].includes(String(src.expenseBucket || '').toLowerCase())
     ? String(src.expenseBucket).toLowerCase()
     : 'admin';
+  const allowanceItems = normalizeAllowanceItems(src.allowanceItems, src.allowances);
+  const { monthlyTotal } = summarizeAllowanceItems(allowanceItems);
 
   return {
     baseSalary: Math.max(0, round2(src.baseSalary ?? 0)),
     incentives: Math.max(0, round2(src.incentives ?? 0)),
     bonuses: Math.max(0, round2(src.bonuses ?? 0)),
-    allowances: Math.max(0, round2(src.allowances ?? 0)),
+    allowances: monthlyTotal,
+    allowanceItems,
     expenseBucket: bucket,
     contractArticles: String(src.contractArticles || '').trim(),
     effectiveDate: toIsoDate(src.effectiveDate),
+    endDate: toIsoDate(src.endDate),
     updatedAt: String(src.updatedAt || '').trim(),
   };
 }
 
 /**
- * Returns fixed monthly gross salary (base + incentives + bonuses + allowances).
+ * Returns fixed monthly gross salary (base + monthly allowances; daily allowances vary by attendance).
  */
 export function computeMonthlyGrossSalary(struct = {}) {
   const s = normalizeSalaryStructure(struct);
-  return round2(s.baseSalary + s.incentives + s.bonuses + s.allowances);
+  const { monthlyTotal } = summarizeAllowanceItems(s.allowanceItems);
+  return round2(s.baseSalary + s.incentives + s.bonuses + monthlyTotal);
 }
 
 /**
@@ -121,21 +210,43 @@ export function computeEmployeePayrollLine({
   const absenceDeduction = round2(att.unpaidAbsenceDays * dailyRate);
   const lateDeduction = round2(Number(att.lateDayEquivalent || 0) * dailyRate);
 
-  // Approved unpaid leaves overlapping monthKey
+  // Approved unpaid & total approved leaves overlapping monthKey
   let unpaidLeaveDays = 0;
+  let allApprovedLeaveDays = 0;
   for (const req of Array.isArray(leaveRequests) ? leaveRequests : []) {
     if (!req || String(req.employeeId) !== empId) continue;
     if (String(req.status || '').toLowerCase() !== 'approved') continue;
-    if (String(req.leaveType || '').toLowerCase() !== 'unpaid') continue;
     const s = toIsoDate(req.startDate);
     const e = toIsoDate(req.endDate || req.startDate);
     if (!s || !e || s > monthEnd || e < monthStart) continue;
     const overlapStart = s < monthStart ? monthStart : s;
     const overlapEnd = e > monthEnd ? monthEnd : e;
-    unpaidLeaveDays += countWorkingDaysBetween(overlapStart, overlapEnd, wp);
+    const dCount = countWorkingDaysBetween(overlapStart, overlapEnd, wp);
+    allApprovedLeaveDays += dCount;
+    if (String(req.leaveType || '').toLowerCase() === 'unpaid') {
+      unpaidLeaveDays += dCount;
+    }
   }
   unpaidLeaveDays = round2(unpaidLeaveDays);
+  allApprovedLeaveDays = round2(allApprovedLeaveDays);
   const unpaidLeaveDeduction = round2(unpaidLeaveDays * dailyRate);
+
+  // Allowances split: monthly (fixed) vs daily (present day = 1, half day = 1, extra day = 1; absent/leave = 0)
+  const { monthlyTotal: monthlyAllowancePay, dailyRateTotal: dailyAllowanceRate } =
+    summarizeAllowanceItems(struct.allowanceItems);
+  const workingDaysInMonth = countWorkingDaysBetween(monthStart, monthEnd, wp);
+  let fullAbsentDays = 0;
+  for (const log of empLogs) {
+    if (!log) continue;
+    const d = toIsoDate(log.date);
+    if (d < monthStart || d > monthEnd) continue;
+    if (String(log.type || '').toLowerCase() === 'absent') fullAbsentDays += 1;
+  }
+  const dailyAllowanceDays = Math.max(
+    0,
+    round2(workingDaysInMonth - fullAbsentDays - allApprovedLeaveDays + Number(att.effectiveExtraDays || 0))
+  );
+  const dailyAllowancePay = dailyAllowanceRate > 0 ? round2(dailyAllowanceDays * dailyAllowanceRate) : 0;
 
   // Social Insurance (active record for this employee in target month)
   let companySiShare = 0;
@@ -178,7 +289,8 @@ export function computeEmployeePayrollLine({
     struct.baseSalary +
       struct.incentives +
       struct.bonuses +
-      struct.allowances +
+      monthlyAllowancePay +
+      dailyAllowancePay +
       awardsPay +
       bonusAdjustment +
       overtimePay +

@@ -20,6 +20,8 @@ import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
 import { normalizeHrConfig, getMonthBounds } from "./hrDrop2And3Helpers.js";
 import {
   normalizeSalaryStructure,
+  getDayBeforeIsoDate,
+  summarizeAllowanceItems,
   computeMonthlyGrossSalary,
   summarizePayrollLines,
   buildPayrollAccrualJournalEntry,
@@ -36,7 +38,110 @@ function toIsoDate(val) {
 }
 
 /**
- * 1. Save Salary Structure + append immutable salaryHistory entry.
+ * Helper: apply a continuous salary structure update inside a Firestore transaction.
+ * Closes the previous active history entry with `endDate = dayBefore(effectiveDate)`.
+ */
+function applyContinuousSalaryUpdateInTx(tx, db, { empSnap, rawStruct, paymentMethod, reason, actor, nowIso }) {
+  const employeeId = empSnap.id;
+  const empData = empSnap.data() || {};
+  const prevHr = empData.hrProfile && typeof empData.hrProfile === "object" ? empData.hrProfile : {};
+  const prevStruct = normalizeSalaryStructure(prevHr.salaryStructure);
+  const prevGross = computeMonthlyGrossSalary(prevStruct);
+  const prevAlw = summarizeAllowanceItems(prevStruct.allowanceItems);
+  const prevPayMethod = prevHr.paymentMethod === "bank_transfer" ? "bank_transfer" : "cash";
+
+  const nextStruct = {
+    ...normalizeSalaryStructure({
+      ...prevStruct,
+      ...rawStruct,
+      // Keep incentives/bonuses untouched (variable, not managed in Salary Structures)
+      incentives: prevStruct.incentives,
+      bonuses: prevStruct.bonuses,
+    }),
+    effectiveDate: toIsoDate(rawStruct.effectiveDate) || nowIso.slice(0, 10),
+    endDate: "",
+    updatedAt: nowIso,
+  };
+  const nextAlw = summarizeAllowanceItems(nextStruct.allowanceItems);
+  const newGross = computeMonthlyGrossSalary(nextStruct);
+  const nextPayMethod =
+    paymentMethod === "bank_transfer" || paymentMethod === "cash"
+      ? paymentMethod
+      : prevPayMethod;
+
+  // Continuous history: close previous entry's endDate = day before new effectiveDate
+  const prevHistory = Array.isArray(prevHr.salaryHistory)
+    ? prevHr.salaryHistory.map((h) => ({ ...h }))
+    : [];
+  const closeDate = getDayBeforeIsoDate(nextStruct.effectiveDate);
+  if (prevHistory.length > 0 && !prevHistory[0].endDate && closeDate) {
+    const prevEff = toIsoDate(prevHistory[0].effectiveDate);
+    prevHistory[0].endDate = prevEff && closeDate < prevEff ? prevEff : closeDate;
+  }
+
+  const historyEntry = {
+    id: `SAL-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+    effectiveDate: nextStruct.effectiveDate,
+    endDate: "",
+    reason: reason || "Salary adjustment",
+    contractArticles: nextStruct.contractArticles,
+    prevGross,
+    newGross,
+    baseSalary: nextStruct.baseSalary,
+    monthlyAllowance: nextAlw.monthlyTotal,
+    dailyAllowance: nextAlw.dailyRateTotal,
+    allowances: nextAlw.monthlyTotal,
+    allowanceItems: nextStruct.allowanceItems,
+    expenseBucket: nextStruct.expenseBucket,
+    paymentMethod: nextPayMethod,
+    changedBy: actor.effectiveUserId,
+    changedByName: actor.effectiveUserName,
+    changedAt: nowIso,
+  };
+
+  tx.set(
+    db.collection("employees").doc(employeeId),
+    {
+      hrProfile: {
+        salaryStructure: nextStruct,
+        paymentMethod: nextPayMethod,
+        salaryHistory: [historyEntry, ...prevHistory].slice(0, 150),
+      },
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
+
+  writeAuditLogInTx(tx, db, {
+    action: "hr_salary_adjusted",
+    module: "hr",
+    collectionName: "employees",
+    docId: employeeId,
+    actor,
+    summary: `Adjusted salary for ${empData.employeeCode || employeeId}: Base ${prevStruct.baseSalary} → ${nextStruct.baseSalary}, Monthly Alw ${prevAlw.monthlyTotal} → ${nextAlw.monthlyTotal}, Daily Alw ${prevAlw.dailyRateTotal} → ${nextAlw.dailyRateTotal}`,
+    before: {
+      baseSalary: prevStruct.baseSalary,
+      monthlyAllowance: prevAlw.monthlyTotal,
+      dailyAllowance: prevAlw.dailyRateTotal,
+      expenseBucket: prevStruct.expenseBucket,
+      paymentMethod: prevPayMethod,
+    },
+    after: {
+      baseSalary: nextStruct.baseSalary,
+      monthlyAllowance: nextAlw.monthlyTotal,
+      dailyAllowance: nextAlw.dailyRateTotal,
+      expenseBucket: nextStruct.expenseBucket,
+      paymentMethod: nextPayMethod,
+      effectiveDate: nextStruct.effectiveDate,
+      reason,
+    },
+  });
+
+  return { salaryStructure: nextStruct, historyEntry, paymentMethod: nextPayMethod };
+}
+
+/**
+ * 1. Save Salary Structure (General Admin applies immediately; others queue for Admin approval).
  */
 export const hrSaveSalaryStructure = onCall(
   { region: "me-central1" },
@@ -49,18 +154,13 @@ export const hrSaveSalaryStructure = onCall(
     const employeeId = String(data.employeeId || "").trim();
     const rawStruct = data.salaryStructure && typeof data.salaryStructure === "object" ? data.salaryStructure : null;
     const reason = String(data.reason || "").trim();
+    const paymentMethod = data.paymentMethod ? String(data.paymentMethod) : undefined;
     if (!employeeId || !rawStruct) {
       throw new HttpsError("invalid-argument", "employeeId and salaryStructure are required.");
     }
 
     const nowIso = new Date().toISOString();
-    const nextStruct = {
-      ...normalizeSalaryStructure(rawStruct),
-      effectiveDate: toIsoDate(rawStruct.effectiveDate) || nowIso.slice(0, 10),
-      updatedAt: nowIso,
-    };
-    const newGross = computeMonthlyGrossSalary(nextStruct);
-    let historyEntry = null;
+    let resultPayload = null;
 
     await db.runTransaction(async (tx) => {
       const [permsSnap, empSnap] = await Promise.all([
@@ -78,54 +178,287 @@ export const hrSaveSalaryStructure = onCall(
         throw new HttpsError("not-found", `Employee ${employeeId} not found.`);
       }
 
-      const empData = empSnap.data() || {};
-      const prevHr = empData.hrProfile && typeof empData.hrProfile === "object" ? empData.hrProfile : {};
-      const prevStruct = normalizeSalaryStructure(prevHr.salaryStructure);
-      const prevGross = computeMonthlyGrossSalary(prevStruct);
-      const prevHistory = Array.isArray(prevHr.salaryHistory) ? prevHr.salaryHistory : [];
+      if (caller.isGeneralAdmin) {
+        const applied = applyContinuousSalaryUpdateInTx(tx, db, {
+          empSnap,
+          rawStruct,
+          paymentMethod,
+          reason,
+          actor,
+          nowIso,
+        });
+        resultPayload = { success: true, pendingApproval: false, employeeId, ...applied };
+      } else {
+        const empData = empSnap.data() || {};
+        const prevHr = empData.hrProfile && typeof empData.hrProfile === "object" ? empData.hrProfile : {};
+        const prevStruct = normalizeSalaryStructure(prevHr.salaryStructure);
+        const nextStruct = normalizeSalaryStructure({ ...prevStruct, ...rawStruct });
+        const reqId = `SALREQ-${Date.now().toString(36).toUpperCase()}`;
+        const reqDoc = {
+          id: reqId,
+          kind: "single",
+          status: "pending",
+          reason: reason || "Salary structure edit",
+          effectiveDate: toIsoDate(rawStruct.effectiveDate) || nowIso.slice(0, 10),
+          items: [
+            {
+              employeeId,
+              employeeCode: String(empData.employeeCode || employeeId),
+              employeeNameAr: String(empData.nameAr || empData.nameEn || employeeId),
+              employeeNameEn: String(empData.nameEn || empData.nameAr || employeeId),
+              before: {
+                baseSalary: prevStruct.baseSalary,
+                allowanceItems: prevStruct.allowanceItems,
+                expenseBucket: prevStruct.expenseBucket,
+                paymentMethod: prevHr.paymentMethod === "bank_transfer" ? "bank_transfer" : "cash",
+              },
+              after: {
+                baseSalary: nextStruct.baseSalary,
+                allowanceItems: nextStruct.allowanceItems,
+                expenseBucket: nextStruct.expenseBucket,
+                contractArticles: nextStruct.contractArticles,
+                effectiveDate: toIsoDate(rawStruct.effectiveDate) || nowIso.slice(0, 10),
+                paymentMethod:
+                  paymentMethod === "bank_transfer" || paymentMethod === "cash"
+                    ? paymentMethod
+                    : prevHr.paymentMethod === "bank_transfer"
+                    ? "bank_transfer"
+                    : "cash",
+              },
+            },
+          ],
+          requestedBy: actor.effectiveUserId,
+          requestedByName: actor.effectiveUserName,
+          requestedAt: nowIso,
+        };
+        tx.set(db.collection("hr_salary_change_requests").doc(reqId), reqDoc);
+        writeAuditLogInTx(tx, db, {
+          action: "hr_salary_change_requested",
+          module: "hr",
+          collectionName: "hr_salary_change_requests",
+          docId: reqId,
+          actor,
+          summary: `Requested salary edit for ${empData.employeeCode || employeeId} (pending General Admin approval)`,
+          before: reqDoc.items[0].before,
+          after: reqDoc.items[0].after,
+        });
+        resultPayload = { success: true, pendingApproval: true, requestId: reqId, request: reqDoc };
+      }
+    });
 
-      historyEntry = {
-        id: `SAL-${Date.now().toString(36).toUpperCase()}`,
-        effectiveDate: nextStruct.effectiveDate,
-        reason: reason || "Salary adjustment",
-        contractArticles: nextStruct.contractArticles,
-        prevGross,
-        newGross,
-        baseSalary: nextStruct.baseSalary,
-        incentives: nextStruct.incentives,
-        bonuses: nextStruct.bonuses,
-        allowances: nextStruct.allowances,
-        expenseBucket: nextStruct.expenseBucket,
-        changedBy: actor.effectiveUserId,
-        changedByName: actor.effectiveUserName,
-        changedAt: nowIso,
-      };
+    return resultPayload;
+  }
+);
+
+/**
+ * 1B. Batch Salary Adjustment Mode (General Admin applies immediately; others queue for approval).
+ */
+export const hrBatchAdjustSalaryStructures = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const items = Array.isArray(data.items) ? data.items : [];
+    const effectiveDate = toIsoDate(data.effectiveDate);
+    const reason = String(data.reason || "").trim();
+    if (items.length === 0) {
+      throw new HttpsError("invalid-argument", "At least one employee adjustment is required.");
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) {
+      throw new HttpsError("invalid-argument", "Valid effectiveDate (YYYY-MM-DD) is required.");
+    }
+    if (!reason) {
+      throw new HttpsError("invalid-argument", "Reason is mandatory for salary adjustments.");
+    }
+
+    const nowIso = new Date().toISOString();
+    let resultPayload = null;
+
+    await db.runTransaction(async (tx) => {
+      const permsSnap = await tx.get(db.collection("system_config").doc("permissions"));
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const canManage =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_payroll", ["canManageSalaries"]);
+      if (!canManage) {
+        throw new HttpsError("permission-denied", "Missing hr_payroll.canManageSalaries permission.");
+      }
+
+      const empSnaps = await Promise.all(
+        items.map((it) => tx.get(db.collection("employees").doc(String(it.employeeId || "").trim())))
+      );
+
+      if (caller.isGeneralAdmin) {
+        let count = 0;
+        for (let i = 0; i < items.length; i += 1) {
+          const empSnap = empSnaps[i];
+          if (!empSnap?.exists) continue;
+          const it = items[i];
+          applyContinuousSalaryUpdateInTx(tx, db, {
+            empSnap,
+            rawStruct: {
+              baseSalary: Number(it.newBaseSalary) || 0,
+              allowanceItems: Array.isArray(it.newAllowanceItems) ? it.newAllowanceItems : undefined,
+              expenseBucket: it.expenseBucket,
+              effectiveDate,
+            },
+            paymentMethod: it.paymentMethod,
+            reason,
+            actor,
+            nowIso,
+          });
+          count += 1;
+        }
+        resultPayload = { success: true, pendingApproval: false, count };
+      } else {
+        const reqItems = [];
+        for (let i = 0; i < items.length; i += 1) {
+          const empSnap = empSnaps[i];
+          if (!empSnap?.exists) continue;
+          const empData = empSnap.data() || {};
+          const prevHr = empData.hrProfile && typeof empData.hrProfile === "object" ? empData.hrProfile : {};
+          const prevStruct = normalizeSalaryStructure(prevHr.salaryStructure);
+          const it = items[i];
+          reqItems.push({
+            employeeId: empSnap.id,
+            employeeCode: String(empData.employeeCode || empSnap.id),
+            employeeNameAr: String(empData.nameAr || empData.nameEn || empSnap.id),
+            employeeNameEn: String(empData.nameEn || empData.nameAr || empSnap.id),
+            before: {
+              baseSalary: prevStruct.baseSalary,
+              allowanceItems: prevStruct.allowanceItems,
+              expenseBucket: prevStruct.expenseBucket,
+              paymentMethod: prevHr.paymentMethod === "bank_transfer" ? "bank_transfer" : "cash",
+            },
+            after: {
+              baseSalary: Math.max(0, round2(Number(it.newBaseSalary) || 0)),
+              allowanceItems: Array.isArray(it.newAllowanceItems) ? it.newAllowanceItems : prevStruct.allowanceItems,
+              expenseBucket: it.expenseBucket || prevStruct.expenseBucket,
+              effectiveDate,
+              paymentMethod:
+                it.paymentMethod === "bank_transfer" || it.paymentMethod === "cash"
+                  ? it.paymentMethod
+                  : prevHr.paymentMethod === "bank_transfer"
+                  ? "bank_transfer"
+                  : "cash",
+            },
+          });
+        }
+        const reqId = `SALREQ-${Date.now().toString(36).toUpperCase()}`;
+        const reqDoc = {
+          id: reqId,
+          kind: "batch",
+          status: "pending",
+          reason,
+          effectiveDate,
+          items: reqItems,
+          requestedBy: actor.effectiveUserId,
+          requestedByName: actor.effectiveUserName,
+          requestedAt: nowIso,
+        };
+        tx.set(db.collection("hr_salary_change_requests").doc(reqId), reqDoc);
+        writeAuditLogInTx(tx, db, {
+          action: "hr_salary_batch_change_requested",
+          module: "hr",
+          collectionName: "hr_salary_change_requests",
+          docId: reqId,
+          actor,
+          summary: `Requested batch salary adjustment for ${reqItems.length} employee(s) (effective ${effectiveDate})`,
+          after: { count: reqItems.length, effectiveDate, reason },
+        });
+        resultPayload = { success: true, pendingApproval: true, requestId: reqId, request: reqDoc, count: reqItems.length };
+      }
+    });
+
+    return resultPayload;
+  }
+);
+
+/**
+ * 1C. Approve / Reject pending salary change request (General Admin only).
+ */
+export const hrDecideSalaryChangeRequest = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError("permission-denied", "Only General Admin can approve or reject salary changes.");
+    }
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const requestId = String(data.requestId || "").trim();
+    const decision = String(data.decision || "").toLowerCase();
+    const decisionNote = String(data.decisionNote || "").trim();
+    if (!requestId || !["approved", "rejected"].includes(decision)) {
+      throw new HttpsError("invalid-argument", "requestId and decision (approved|rejected) are required.");
+    }
+
+    const nowIso = new Date().toISOString();
+
+    await db.runTransaction(async (tx) => {
+      const reqRef = db.collection("hr_salary_change_requests").doc(requestId);
+      const reqSnap = await tx.get(reqRef);
+      if (!reqSnap.exists) {
+        throw new HttpsError("not-found", `Salary change request ${requestId} not found.`);
+      }
+      const reqData = reqSnap.data() || {};
+      if (reqData.status !== "pending") {
+        throw new HttpsError("failed-precondition", `Request is already ${reqData.status}.`);
+      }
+
+      if (decision === "approved") {
+        const items = Array.isArray(reqData.items) ? reqData.items : [];
+        const empSnaps = await Promise.all(
+          items.map((it) => tx.get(db.collection("employees").doc(String(it.employeeId || "").trim())))
+        );
+        for (let i = 0; i < items.length; i += 1) {
+          const empSnap = empSnaps[i];
+          if (!empSnap?.exists) continue;
+          const it = items[i];
+          applyContinuousSalaryUpdateInTx(tx, db, {
+            empSnap,
+            rawStruct: {
+              ...it.after,
+              effectiveDate: it.after?.effectiveDate || reqData.effectiveDate || nowIso.slice(0, 10),
+            },
+            paymentMethod: it.after?.paymentMethod,
+            reason: reqData.reason || "Approved salary change",
+            actor,
+            nowIso,
+          });
+        }
+      }
 
       tx.set(
-        db.collection("employees").doc(employeeId),
+        reqRef,
         {
-          hrProfile: {
-            salaryStructure: nextStruct,
-            salaryHistory: [historyEntry, ...prevHistory].slice(0, 100),
-          },
-          updatedAt: nowIso,
+          status: decision,
+          decidedBy: actor.effectiveUserId,
+          decidedByName: actor.effectiveUserName,
+          decidedAt: nowIso,
+          decisionNote,
         },
         { merge: true }
       );
 
       writeAuditLogInTx(tx, db, {
-        action: "hr_salary_adjusted",
+        action: `hr_salary_change_${decision}`,
         module: "hr",
-        collectionName: "employees",
-        docId: employeeId,
+        collectionName: "hr_salary_change_requests",
+        docId: requestId,
         actor,
-        summary: `Adjusted salary for ${employeeId}: ${prevGross} → ${newGross} (${nextStruct.expenseBucket})`,
-        before: { gross: prevGross, baseSalary: prevStruct.baseSalary, expenseBucket: prevStruct.expenseBucket },
-        after: { gross: newGross, baseSalary: nextStruct.baseSalary, expenseBucket: nextStruct.expenseBucket, reason },
+        summary: `${decision === "approved" ? "Approved" : "Rejected"} salary change request ${requestId}`,
+        before: { status: "pending" },
+        after: { status: decision, decisionNote },
       });
     });
 
-    return { success: true, employeeId, salaryStructure: nextStruct, historyEntry };
+    return { success: true, requestId, decision };
   }
 );
 
