@@ -737,6 +737,74 @@ export default function EmployeeFullEditor({
                 </div>
               </div>
 
+              {/* Per-Employee Working Hours Override & Leave Entitlements */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+                  <div className="text-[11px] font-black text-slate-800">
+                    {isAr ? 'تخصيص مواعيد العمل (اختياري — يتجاوز الإعداد العام)' : 'Working Hours Override (optional)'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1 text-[11px] font-bold text-slate-700">
+                      <span>{isAr ? 'بداية العمل' : 'Start Time'}</span>
+                      <input
+                        type="time"
+                        dir="ltr"
+                        disabled={!canEdit}
+                        value={form.hrProfile.workStartTime || ''}
+                        onChange={(e) => updateHr({ workStartTime: e.target.value })}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
+                      />
+                    </label>
+                    <label className="space-y-1 text-[11px] font-bold text-slate-700">
+                      <span>{isAr ? 'نهاية العمل' : 'End Time'}</span>
+                      <input
+                        type="time"
+                        dir="ltr"
+                        disabled={!canEdit}
+                        value={form.hrProfile.workEndTime || ''}
+                        onChange={(e) => updateHr({ workEndTime: e.target.value })}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+                  <div className="text-[11px] font-black text-slate-800">
+                    {isAr ? 'أرصدة الإجازات السنوية (أيام)' : 'Annual Leave Entitlements (days)'}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { key: 'annual', labelAr: 'سنوية', labelEn: 'Annual' },
+                      { key: 'casual', labelAr: 'عارضة', labelEn: 'Casual' },
+                      { key: 'sick', labelAr: 'مرضية', labelEn: 'Sick' },
+                    ].map((lt) => (
+                      <label key={lt.key} className="space-y-1 text-[11px] font-bold text-slate-700">
+                        <span>{isAr ? lt.labelAr : lt.labelEn}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="180"
+                          disabled={!canEdit}
+                          value={form.hrProfile.leaveEntitlements?.[lt.key] ?? 0}
+                          onChange={(e) =>
+                            updateHr({
+                              leaveEntitlements: {
+                                annual: Number(form.hrProfile.leaveEntitlements?.annual ?? 0),
+                                casual: Number(form.hrProfile.leaveEntitlements?.casual ?? 0),
+                                sick: Number(form.hrProfile.leaveEntitlements?.sick ?? 0),
+                                [lt.key]: Math.max(0, Number(e.target.value) || 0),
+                              },
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               {/* Departments */}
               <div className="space-y-1.5">
                 <label className="block font-bold text-slate-700">{isAr ? 'الأقسام' : 'Departments'}</label>

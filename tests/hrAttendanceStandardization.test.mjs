@@ -24,37 +24,50 @@ test('HR_ATTENDANCE_TYPES contains exactly the 6 standardized types with conditi
 });
 
 test('isDateRestOrHoliday gates Extra Day strictly to weekly off days and official holidays', () => {
-  const wp = DEFAULT_HR_CONFIG.workPolicies; // Friday=5 off, 2026-10-06 Armed Forces Day holiday
-  assert.equal(isDateRestOrHoliday('2026-06-09', wp).isExtraDayAllowed, false); // Tuesday
-  assert.equal(isDateRestOrHoliday('2026-06-12', wp).isExtraDayAllowed, true);  // Friday
-  assert.equal(isDateRestOrHoliday('2026-10-06', wp).isExtraDayAllowed, true);  // Official Holiday
+  const wp = DEFAULT_HR_CONFIG.workPolicies; // Friday=5 off, 2027-10-06 Armed Forces Day holiday
+  assert.equal(isDateRestOrHoliday('2027-06-08', wp).isExtraDayAllowed, false); // Tuesday
+  assert.equal(isDateRestOrHoliday('2027-06-11', wp).isExtraDayAllowed, true);  // Friday
+  assert.equal(isDateRestOrHoliday('2027-10-06', wp).isExtraDayAllowed, true);  // Official Holiday
 });
 
-test('Late Grace is all-or-nothing: <= grace gives 0, > grace charges FULL minutes', () => {
-  const wp = DEFAULT_HR_CONFIG.workPolicies; // graceMinutesLate = 15
-  const atGrace = computeAttendanceEntryMetrics({ date: '2026-06-09', type: 'late', lateMinutes: 15 }, wp);
-  assert.equal(atGrace.withinGrace, true);
-  assert.equal(atGrace.lateMinutesNet, 0);
+test('No late grace: continuous pro-rata day-partition conversion per category (pro / basic)', () => {
+  const wp = {
+    ...DEFAULT_HR_CONFIG.workPolicies,
+    dayPartitionRules: {
+      basic: {
+        late: { everyMinutes: 30, dayRate: 0.2 },
+        overtime: { everyMinutes: 60, dayRate: 0.25 },
+      },
+      pro: {
+        late: { everyMinutes: 60, dayRate: 0.125 },
+        overtime: { everyMinutes: 60, dayRate: 0.125 },
+      },
+    },
+  };
 
-  const pastGrace = computeAttendanceEntryMetrics({ date: '2026-06-09', type: 'late', lateMinutes: 16 }, wp);
-  assert.equal(pastGrace.withinGrace, false);
-  assert.equal(pastGrace.lateMinutesNet, 16);
+  const basicLate = computeAttendanceEntryMetrics({ date: '2027-06-08', type: 'late', lateMinutes: 15 }, wp, 'basic');
+  assert.equal(basicLate.lateMinutesNet, 15);
+  assert.equal(basicLate.lateDayEquivalent, 0.1);
 
-  const wayPast = computeAttendanceEntryMetrics({ date: '2026-06-09', type: 'late', lateMinutes: 45 }, wp);
-  assert.equal(wayPast.withinGrace, false);
-  assert.equal(wayPast.lateMinutesNet, 45);
+  const proLate = computeAttendanceEntryMetrics({ date: '2027-06-08', type: 'late', lateMinutes: 30 }, wp, 'pro');
+  assert.equal(proLate.lateMinutesNet, 30);
+  assert.equal(proLate.lateDayEquivalent, 0.0625);
+
+  const basicOt = computeAttendanceEntryMetrics({ date: '2027-06-08', type: 'overtime', overtimeMinutes: 90 }, wp, 'basic');
+  assert.equal(basicOt.overtimeDayEquivalent, 0.375);
 });
 
-test('Extra Day pays 1 full day × weekend/holiday multiplier and keeps payroll JE balanced', () => {
+test('Extra Day is always x1 and payroll uses fixed 30-day divisor with category day-partition rules', () => {
   const emp = {
     id: 'EMP-1',
     employeeCode: 'EMP-001',
     nameAr: 'أحمد',
     nameEn: 'Ahmed',
     hrProfile: {
+      employeeCategory: 'basic',
       paymentMethod: 'cash',
       salaryStructure: {
-        baseSalary: 5200, // 26 days → 200/day
+        baseSalary: 6000, // 30 days → 200/day
         incentives: 0,
         bonuses: 0,
         allowances: 0,
@@ -63,25 +76,42 @@ test('Extra Day pays 1 full day × weekend/holiday multiplier and keeps payroll 
     },
   };
 
+  const cfg = {
+    ...DEFAULT_HR_CONFIG,
+    workPolicies: {
+      ...DEFAULT_HR_CONFIG.workPolicies,
+      dayPartitionRules: {
+        basic: {
+          late: { everyMinutes: 30, dayRate: 0.2 },      // 15m → 0.1d → 20 EGP
+          overtime: { everyMinutes: 60, dayRate: 0.25 }, // 60m → 0.25d → 50 EGP
+        },
+        pro: {
+          late: { everyMinutes: 60, dayRate: 0.125 },
+          overtime: { everyMinutes: 60, dayRate: 0.125 },
+        },
+      },
+    },
+  };
+
   const line = computeEmployeePayrollLine({
     employee: emp,
-    hrConfig: DEFAULT_HR_CONFIG,
+    hrConfig: cfg,
     attendanceLogs: [
-      { employeeId: 'EMP-1', date: '2026-06-12', type: 'extra_day' }, // Friday → 1 × 2.0 = 2.0 days → 400 EGP
-      { employeeId: 'EMP-1', date: '2026-06-09', type: 'late', lateMinutes: 20 }, // >15m → 20m = (20/60)*25 = 8.33
-      { employeeId: 'EMP-1', date: '2026-06-09', type: 'overtime', overtimeMinutes: 60 }, // 60m × 1.35 = 81m → (81/60)*25 = 33.75
+      { employeeId: 'EMP-1', date: '2027-06-11', type: 'extra_day' }, // Friday → always 1.0 day → 200 EGP
+      { employeeId: 'EMP-1', date: '2027-06-08', type: 'late', lateMinutes: 15 },
+      { employeeId: 'EMP-1', date: '2027-06-08', type: 'overtime', overtimeMinutes: 60 },
     ],
-    monthKey: '2026-06',
+    monthKey: '2027-06',
   });
 
-  assert.equal(line.extraDays, 2);
-  assert.equal(line.extraDayPay, 400);
-  assert.equal(line.lateDeduction, 8.33);
-  assert.equal(line.overtimePay, 33.75);
+  assert.equal(line.extraDays, 1);
+  assert.equal(line.extraDayPay, 200);
+  assert.equal(line.lateDeduction, 20);
+  assert.equal(line.overtimePay, 50);
 
   const je = buildPayrollAccrualJournalEntry({
-    run: { id: 'PAY-2026-06', monthKey: '2026-06', lines: [line] },
-    hrConfig: DEFAULT_HR_CONFIG,
+    run: { id: 'PAY-2027-06', monthKey: '2027-06', lines: [line] },
+    hrConfig: cfg,
   });
   assert.equal(je.isBalanced, true);
   assert.equal(je.totalDebit, je.totalCredit);

@@ -149,6 +149,7 @@ export const hrUpsertAttendanceLog = onCall(
         );
       }
 
+      const empCategory = empData?.hrProfile?.employeeCategory || empData?.employeeCategory || "basic";
       const metrics = computeAttendanceEntryMetrics(
         {
           date,
@@ -157,12 +158,14 @@ export const hrUpsertAttendanceLog = onCall(
           overtimeMinutes: type === "overtime" ? payload.overtimeMinutes : 0,
           overtimeHours: type === "overtime" && payload.overtimeMinutes === undefined ? payload.overtimeHours : 0,
         },
-        hrCfg.workPolicies
+        hrCfg.workPolicies,
+        empCategory
       );
 
       savedRecord = {
         id: logId,
         employeeId,
+        employeeCategory: metrics.category,
         employeeCode: String(payload.employeeCode || empData.employeeCode || employeeId),
         employeeNameAr: String(payload.employeeNameAr || empData.nameAr || empData.nameEn || employeeId),
         employeeNameEn: String(payload.employeeNameEn || empData.nameEn || empData.nameAr || employeeId),
@@ -172,12 +175,12 @@ export const hrUpsertAttendanceLog = onCall(
         type,
         checkIn: String(payload.checkIn || "").trim(),
         checkOut: String(payload.checkOut || "").trim(),
-        graceMinutesLate: metrics.graceMinutesLate,
-        withinGrace: metrics.withinGrace,
         lateMinutes: metrics.rawLateMinutes,
         lateMinutesNet: metrics.lateMinutesNet,
+        lateDayEquivalent: metrics.lateDayEquivalent,
         overtimeMinutes: metrics.overtimeMinutes,
         effectiveOvertimeMinutes: metrics.effectiveOvertimeMinutes,
+        overtimeDayEquivalent: metrics.overtimeDayEquivalent,
         overtimeHours: metrics.overtimeHours,
         overtimeMultiplier: metrics.overtimeMultiplier,
         effectiveOvertimeHours: metrics.effectiveOvertimeHours,
@@ -297,6 +300,7 @@ export const hrBatchUpsertAttendanceLogs = onCall(
         }
 
         const logId = `ATT-${employeeId}-${date}-${type}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+        const empCategory = empData?.hrProfile?.employeeCategory || empData?.employeeCategory || "basic";
         const metrics = computeAttendanceEntryMetrics(
           {
             date,
@@ -305,12 +309,14 @@ export const hrBatchUpsertAttendanceLogs = onCall(
             overtimeMinutes: type === "overtime" ? item.overtimeMinutes : 0,
             overtimeHours: type === "overtime" && item.overtimeMinutes === undefined ? item.overtimeHours : 0,
           },
-          hrCfg.workPolicies
+          hrCfg.workPolicies,
+          empCategory
         );
 
         const rec = {
           id: logId,
           employeeId,
+          employeeCategory: metrics.category,
           employeeCode: String(empData.employeeCode || employeeId),
           employeeNameAr: String(empData.nameAr || empData.nameEn || employeeId),
           employeeNameEn: String(empData.nameEn || empData.nameAr || employeeId),
@@ -322,12 +328,12 @@ export const hrBatchUpsertAttendanceLogs = onCall(
           type,
           checkIn: String(item.checkIn || "").trim(),
           checkOut: String(item.checkOut || "").trim(),
-          graceMinutesLate: metrics.graceMinutesLate,
-          withinGrace: metrics.withinGrace,
           lateMinutes: metrics.rawLateMinutes,
           lateMinutesNet: metrics.lateMinutesNet,
+          lateDayEquivalent: metrics.lateDayEquivalent,
           overtimeMinutes: metrics.overtimeMinutes,
           effectiveOvertimeMinutes: metrics.effectiveOvertimeMinutes,
+          overtimeDayEquivalent: metrics.overtimeDayEquivalent,
           overtimeHours: metrics.overtimeHours,
           overtimeMultiplier: metrics.overtimeMultiplier,
           effectiveOvertimeHours: metrics.effectiveOvertimeHours,

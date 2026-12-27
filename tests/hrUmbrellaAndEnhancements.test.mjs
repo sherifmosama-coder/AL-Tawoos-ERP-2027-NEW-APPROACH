@@ -116,7 +116,7 @@ test('Salary adjustments (fixed & days-based) exclude rejected entries and feed 
     hrProfile: {
       paymentMethod: 'cash',
       salaryStructure: {
-        baseSalary: 5200, // 26 days → 200/day
+        baseSalary: 6000, // 30 days → 200/day
         incentives: 0,
         bonuses: 0,
         allowances: 0,
@@ -143,7 +143,7 @@ test('Salary adjustments (fixed & days-based) exclude rejected entries and feed 
   });
   assert.equal(line.awardsPay, 300);
   assert.equal(line.disciplinaryDeductions, 300);
-  assert.equal(line.netEarnings, 5200);
+  assert.equal(line.netEarnings, 6000);
 
   const je = buildPayrollAccrualJournalEntry({
     run: { id: 'PAY-2026-06', monthKey: '2026-06', lines: [line] },

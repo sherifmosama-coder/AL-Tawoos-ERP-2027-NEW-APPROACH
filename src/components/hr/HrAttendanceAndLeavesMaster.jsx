@@ -33,12 +33,14 @@ import PeacockLoader from '../PeacockLoader';
 import ResponsiveModal from '../ResponsiveModal';
 import {
   DEFAULT_HR_CONFIG,
+  PAYROLL_DAILY_RATE_DIVISOR,
   HR_ATTENDANCE_TYPES,
   HR_ATTENDANCE_TYPES_MAP,
   HR_LEAVE_TYPES,
   HR_LEAVE_TYPES_MAP,
   HR_WEEKDAYS,
   normalizeHrConfig,
+  resolveEmployeeCategory,
   resolveEventAppearance,
   getMonthBounds,
   computeAttendanceEntryMetrics,
@@ -269,8 +271,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
 
   const attPreview = useMemo(() => {
     if (!attModal || !attModal.type) return null;
-    return computeAttendanceEntryMetrics(attModal, hrConfig.workPolicies);
-  }, [attModal, hrConfig.workPolicies]);
+    const emp = employees.find((e) => e.id === attModal.employeeId);
+    const cat = resolveEmployeeCategory(emp);
+    return computeAttendanceEntryMetrics(attModal, hrConfig.workPolicies, cat);
+  }, [attModal, employees, hrConfig.workPolicies]);
 
   const attModalDateMeta = useMemo(
     () => isDateRestOrHoliday(attModal?.date || '', hrConfig.workPolicies),
@@ -533,7 +537,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   const modalEmpBalance = useMemo(() => {
     if (!leaveModal?.employeeId) return null;
     const yr = Number(String(leaveModal.startDate || year).slice(0, 4)) || year;
-    return computeEmployeeLeaveBalances(leaveModal.employeeId, leaveRequests, hrConfig.workPolicies, yr);
+    const emp = employees.find((e) => e.id === leaveModal.employeeId);
+    return computeEmployeeLeaveBalances(leaveModal.employeeId, leaveRequests, hrConfig.workPolicies, yr, emp);
   }, [leaveModal, leaveRequests, hrConfig.workPolicies, year]);
 
   const submitLeave = async () => {
@@ -636,7 +641,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     () =>
       umbrellaEmployees.map((e) => ({
         emp: e,
-        balances: computeEmployeeLeaveBalances(e.id, leaveRequests, hrConfig.workPolicies, year),
+        balances: computeEmployeeLeaveBalances(e.id, leaveRequests, hrConfig.workPolicies, year, e),
       })),
     [umbrellaEmployees, leaveRequests, hrConfig.workPolicies, year]
   );
@@ -742,7 +747,6 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   );
 
   const adjTotals = useMemo(() => {
-    const stdDays = Math.max(1, Number(hrConfig.workPolicies.standardWorkDaysPerMonth || 26));
     let awards = 0;
     let deductions = 0;
     let rejectedCount = 0;
@@ -753,12 +757,12 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       }
       const emp = employees.find((e) => e.id === a.employeeId);
       const base = normalizeSalaryStructure(emp?.hrProfile?.salaryStructure).baseSalary;
-      const amt = computeSalaryAdjustmentValue(a, base / stdDays);
+      const amt = computeSalaryAdjustmentValue(a, base / PAYROLL_DAILY_RATE_DIVISOR);
       if (a.kind === 'award') awards += amt;
       else deductions += amt;
     });
     return { awards, deductions, rejectedCount };
-  }, [monthAdjustments, employees, hrConfig.workPolicies]);
+  }, [monthAdjustments, employees]);
 
   const canRejectAdj = (adj) => {
     if (adj.status !== 'active') return false;
@@ -1658,25 +1662,36 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 flex flex-wrap justify-between gap-2 text-[11px]">
                 {attModal.type === 'late' && (
                   <>
-                    <span>{isAr ? 'فترة السماح:' : 'Grace:'} <strong className="font-mono">{attPreview.graceMinutesLate}m</strong></span>
                     <span>
-                      {isAr ? 'الخصم الفعلي:' : 'Charged:'}{' '}
-                      <strong className={`font-mono ${attPreview.withinGrace ? 'text-emerald-700' : 'text-rose-700'}`}>
-                        {attPreview.lateMinutesNet}m {attPreview.withinGrace ? (isAr ? '(داخل السماح)' : '(within grace)') : ''}
+                      {isAr ? 'القاعدة:' : 'Rule:'}{' '}
+                      <strong className="font-mono">
+                        {attPreview.lateRule?.everyMinutes}m = {attPreview.lateRule?.dayRate}d ({attPreview.category})
                       </strong>
+                    </span>
+                    <span>
+                      {isAr ? 'خصم يعادل:' : 'Equivalent:'}{' '}
+                      <strong className="font-mono text-rose-700">{attPreview.lateDayEquivalent}d</strong>
                     </span>
                   </>
                 )}
                 {attModal.type === 'overtime' && (
                   <>
-                    <span>{isAr ? 'المعامل:' : 'OT Mult:'} <strong className="font-mono">×{attPreview.overtimeMultiplier}</strong></span>
-                    <span>{isAr ? 'الإضافي الفعلي:' : 'Eff. OT:'} <strong className="font-mono text-indigo-700">{attPreview.effectiveOvertimeMinutes}m</strong></span>
+                    <span>
+                      {isAr ? 'القاعدة:' : 'Rule:'}{' '}
+                      <strong className="font-mono">
+                        {attPreview.otRule?.everyMinutes}m = {attPreview.otRule?.dayRate}d ({attPreview.category})
+                      </strong>
+                    </span>
+                    <span>
+                      {isAr ? 'إضافي يعادل:' : 'Equivalent:'}{' '}
+                      <strong className="font-mono text-indigo-700">{attPreview.overtimeDayEquivalent}d</strong>
+                    </span>
                   </>
                 )}
                 {attModal.type === 'absent' && <span className="text-rose-700 font-bold">{isAr ? 'خصم يوم عمل كامل (1.0 يوم)' : 'Deducts 1.0 full working day'}</span>}
                 {attModal.type === 'half_day' && <span className="text-orange-700 font-bold">{isAr ? 'خصم نصف يوم عمل (0.5 يوم)' : 'Deducts 0.5 working day'}</span>}
                 {attModal.type === 'approved_leave' && <span className="text-sky-700 font-bold">{isAr ? 'إجازة معتمدة — بدون خصم حضور' : 'Approved leave — 0 attendance deduction'}</span>}
-                {attModal.type === 'extra_day' && <span className="text-violet-700 font-bold">{isAr ? `أجر يوم إضافي: ${attPreview.effectiveExtraDays} يوم (×${attPreview.extraDayMultiplier})` : `Extra day pay: ${attPreview.effectiveExtraDays}d (×${attPreview.extraDayMultiplier})`}</span>}
+                {attModal.type === 'extra_day' && <span className="text-violet-700 font-bold">{isAr ? 'أجر يوم إضافي: 1.0 يوم (×1)' : 'Extra day pay: 1.0 day (×1)'}</span>}
               </div>
             )}
 

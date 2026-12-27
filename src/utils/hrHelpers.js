@@ -224,6 +224,13 @@ export function normalizeHrProfile(employee = {}) {
     employeeCategory: raw.employeeCategory === 'pro' || employee?.employeeCategory === 'pro' ? 'pro' : 'basic',
     contractType: String(raw.contractType || '').trim(),
     shiftType: String(raw.shiftType || '').trim(),
+    workStartTime: /^\d{2}:\d{2}$/.test(String(raw.workStartTime || '').trim()) ? String(raw.workStartTime).trim() : '',
+    workEndTime: /^\d{2}:\d{2}$/.test(String(raw.workEndTime || '').trim()) ? String(raw.workEndTime).trim() : '',
+    leaveEntitlements: {
+      annual: Math.max(0, Number(raw.leaveEntitlements?.annual ?? 0) || 0),
+      casual: Math.max(0, Number(raw.leaveEntitlements?.casual ?? 0) || 0),
+      sick: Math.max(0, Number(raw.leaveEntitlements?.sick ?? 0) || 0),
+    },
     notes: String(raw.notes || '').trim(),
     jobTitle,
     jobDescription: String(raw.jobDescription || '').trim(),

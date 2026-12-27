@@ -11,25 +11,40 @@
  *  - KPI weighted attainment scorecards & rating tiers
  */
 
-export const DEFAULT_OFFICIAL_HOLIDAYS_2026 = [
-  { id: 'hol_2026_coptic_xmas', date: '2026-01-07', nameAr: 'عيد الميلاد المجيد', nameEn: 'Coptic Christmas', isPaid: true },
-  { id: 'hol_2026_jan25', date: '2026-01-25', nameAr: 'عيد الشرطة وثورة 25 يناير', nameEn: 'Revolution / Police Day', isPaid: true },
-  { id: 'hol_2026_eid_fitr_1', date: '2026-03-20', nameAr: 'عيد الفطر المبارك (1)', nameEn: 'Eid El-Fitr (Day 1)', isPaid: true },
-  { id: 'hol_2026_eid_fitr_2', date: '2026-03-21', nameAr: 'عيد الفطر المبارك (2)', nameEn: 'Eid El-Fitr (Day 2)', isPaid: true },
-  { id: 'hol_2026_eid_fitr_3', date: '2026-03-22', nameAr: 'عيد الفطر المبارك (3)', nameEn: 'Eid El-Fitr (Day 3)', isPaid: true },
-  { id: 'hol_2026_sham_nessim', date: '2026-04-13', nameAr: 'شم النسيم', nameEn: 'Sham El-Nessim', isPaid: true },
-  { id: 'hol_2026_sinai', date: '2026-04-25', nameAr: 'عيد تحرير سيناء', nameEn: 'Sinai Liberation Day', isPaid: true },
-  { id: 'hol_2026_labor', date: '2026-05-01', nameAr: 'عيد العمال', nameEn: 'Labor Day', isPaid: true },
-  { id: 'hol_2026_arafat', date: '2026-05-26', nameAr: 'وقفة عرفات', nameEn: 'Arafat Day', isPaid: true },
-  { id: 'hol_2026_eid_adha_1', date: '2026-05-27', nameAr: 'عيد الأضحى المبارك (1)', nameEn: 'Eid El-Adha (Day 1)', isPaid: true },
-  { id: 'hol_2026_eid_adha_2', date: '2026-05-28', nameAr: 'عيد الأضحى المبارك (2)', nameEn: 'Eid El-Adha (Day 2)', isPaid: true },
-  { id: 'hol_2026_eid_adha_3', date: '2026-05-29', nameAr: 'عيد الأضحى المبارك (3)', nameEn: 'Eid El-Adha (Day 3)', isPaid: true },
-  { id: 'hol_2026_hijri', date: '2026-06-16', nameAr: 'رأس السنة الهجرية', nameEn: 'Islamic New Year', isPaid: true },
-  { id: 'hol_2026_june30', date: '2026-06-30', nameAr: 'ثورة 30 يونيو', nameEn: '30 June Revolution', isPaid: true },
-  { id: 'hol_2026_july23', date: '2026-07-23', nameAr: 'ثورة 23 يوليو', nameEn: '23 July Revolution', isPaid: true },
-  { id: 'hol_2026_mawlid', date: '2026-08-25', nameAr: 'المولد النبوي الشريف', nameEn: 'Prophet Birthday (Mawlid)', isPaid: true },
-  { id: 'hol_2026_oct6', date: '2026-10-06', nameAr: 'عيد القوات المسلحة (6 أكتوبر)', nameEn: 'Armed Forces Day (6 Oct)', isPaid: true },
+export const DEFAULT_OFFICIAL_HOLIDAYS_2027 = [
+  { id: 'hol_2027_coptic_xmas', date: '2027-01-07', nameAr: 'عيد الميلاد المجيد', nameEn: 'Coptic Christmas', isPaid: true },
+  { id: 'hol_2027_jan25', date: '2027-01-25', nameAr: 'عيد الشرطة وثورة 25 يناير', nameEn: 'Revolution / Police Day', isPaid: true },
+  { id: 'hol_2027_eid_fitr_1', date: '2027-03-09', nameAr: 'عيد الفطر المبارك (1)', nameEn: 'Eid El-Fitr (Day 1)', isPaid: true },
+  { id: 'hol_2027_eid_fitr_2', date: '2027-03-10', nameAr: 'عيد الفطر المبارك (2)', nameEn: 'Eid El-Fitr (Day 2)', isPaid: true },
+  { id: 'hol_2027_eid_fitr_3', date: '2027-03-11', nameAr: 'عيد الفطر المبارك (3)', nameEn: 'Eid El-Fitr (Day 3)', isPaid: true },
+  { id: 'hol_2027_sinai', date: '2027-04-25', nameAr: 'عيد تحرير سيناء', nameEn: 'Sinai Liberation Day', isPaid: true },
+  { id: 'hol_2027_labor', date: '2027-05-01', nameAr: 'عيد العمال', nameEn: 'Labor Day', isPaid: true },
+  { id: 'hol_2027_sham_nessim', date: '2027-05-03', nameAr: 'شم النسيم', nameEn: 'Sham El-Nessim', isPaid: true },
+  { id: 'hol_2027_arafat', date: '2027-05-15', nameAr: 'وقفة عرفات', nameEn: 'Arafat Day', isPaid: true },
+  { id: 'hol_2027_eid_adha_1', date: '2027-05-16', nameAr: 'عيد الأضحى المبارك (1)', nameEn: 'Eid El-Adha (Day 1)', isPaid: true },
+  { id: 'hol_2027_eid_adha_2', date: '2027-05-17', nameAr: 'عيد الأضحى المبارك (2)', nameEn: 'Eid El-Adha (Day 2)', isPaid: true },
+  { id: 'hol_2027_eid_adha_3', date: '2027-05-18', nameAr: 'عيد الأضحى المبارك (3)', nameEn: 'Eid El-Adha (Day 3)', isPaid: true },
+  { id: 'hol_2027_hijri', date: '2027-06-06', nameAr: 'رأس السنة الهجرية', nameEn: 'Islamic New Year', isPaid: true },
+  { id: 'hol_2027_june30', date: '2027-06-30', nameAr: 'ثورة 30 يونيو', nameEn: '30 June Revolution', isPaid: true },
+  { id: 'hol_2027_july23', date: '2027-07-23', nameAr: 'ثورة 23 يوليو', nameEn: '23 July Revolution', isPaid: true },
+  { id: 'hol_2027_mawlid', date: '2027-08-15', nameAr: 'المولد النبوي الشريف', nameEn: 'Prophet Birthday (Mawlid)', isPaid: true },
+  { id: 'hol_2027_oct6', date: '2027-10-06', nameAr: 'عيد القوات المسلحة (6 أكتوبر)', nameEn: 'Armed Forces Day (6 Oct)', isPaid: true },
 ];
+
+export const PAYROLL_DAILY_RATE_DIVISOR = 30;
+
+export const DEFAULT_DAY_PARTITION_RULES = {
+  basic: {
+    late: { everyMinutes: 60, dayRate: 0.125 },
+    overtime: { everyMinutes: 60, dayRate: 0.125 },
+  },
+  pro: {
+    late: { everyMinutes: 60, dayRate: 0.125 },
+    overtime: { everyMinutes: 60, dayRate: 0.125 },
+  },
+};
+
+export const DEFAULT_OFFICIAL_HOLIDAYS_2026 = DEFAULT_OFFICIAL_HOLIDAYS_2027;
 
 export const DEFAULT_SOCIAL_INSURANCE_RATES = [
   {
@@ -118,18 +133,11 @@ export function resolveEventAppearance(type, workPolicies = {}) {
 
 export const DEFAULT_HR_CONFIG = {
   workPolicies: {
-    standardHoursPerDay: 8,
-    standardWorkDaysPerMonth: 26,
+    workStartTime: '09:00',
+    workEndTime: '17:00',
     weeklyOffDays: [5], // 0=Sun..6=Sat (5=Friday)
-    graceMinutesLate: 15,
-    latePenaltyMode: 'pro_rata', // 'pro_rata' | 'tiered' | 'none'
-    overtimeWeekdayMultiplier: 1.35,
-    overtimeWeekendMultiplier: 2.0,
-    overtimeHolidayMultiplier: 2.0,
-    defaultAnnualLeaveDays: 21,
-    defaultCasualLeaveDays: 6,
-    defaultSickLeaveDays: 14,
-    officialHolidays: DEFAULT_OFFICIAL_HOLIDAYS_2026,
+    dayPartitionRules: DEFAULT_DAY_PARTITION_RULES,
+    officialHolidays: DEFAULT_OFFICIAL_HOLIDAYS_2027,
     eventAppearance: DEFAULT_EVENT_APPEARANCE,
   },
   socialInsuranceRates: DEFAULT_SOCIAL_INSURANCE_RATES,
@@ -183,6 +191,46 @@ function round2(n) {
   const v = Number(n);
   if (!Number.isFinite(v)) return 0;
   return Math.round((v + Number.EPSILON) * 100) / 100;
+}
+
+function round4(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return 0;
+  return Math.round((v + Number.EPSILON) * 10000) / 10000;
+}
+
+function normalizeTimeHHMM(val, fallback) {
+  const s = String(val || '').trim();
+  return /^\d{2}:\d{2}$/.test(s) ? s : fallback;
+}
+
+export function resolveEmployeeCategory(employeeOrCategory) {
+  if (typeof employeeOrCategory === 'string') {
+    return employeeOrCategory === 'pro' ? 'pro' : 'basic';
+  }
+  const cat = employeeOrCategory?.hrProfile?.employeeCategory || employeeOrCategory?.employeeCategory;
+  return cat === 'pro' ? 'pro' : 'basic';
+}
+
+export function resolveDayPartitionRule(category = 'basic', kind = 'late', workPolicies = {}) {
+  const cat = category === 'pro' ? 'pro' : 'basic';
+  const k = kind === 'overtime' ? 'overtime' : 'late';
+  const def = DEFAULT_DAY_PARTITION_RULES[cat][k];
+  const raw = workPolicies?.dayPartitionRules?.[cat]?.[k] || {};
+  const everyMinutes = Math.max(1, Math.round(Number(raw.everyMinutes ?? def.everyMinutes) || def.everyMinutes));
+  const dayRate = Math.max(0, round4(raw.dayRate ?? def.dayRate));
+  return { everyMinutes, dayRate };
+}
+
+/**
+ * Continuous pro-rata conversion: (minutes / everyMinutes) × dayRate
+ */
+export function computeMinutesDayEquivalent(minutes = 0, rule = { everyMinutes: 60, dayRate: 0.125 }) {
+  const m = Math.max(0, Number(minutes) || 0);
+  const every = Math.max(1, Number(rule?.everyMinutes) || 60);
+  const rate = Math.max(0, Number(rule?.dayRate) || 0);
+  if (m === 0 || rate === 0) return 0;
+  return round4((m / every) * rate);
 }
 
 function clampNum(val, min, max, fallback) {
@@ -247,11 +295,31 @@ export function normalizeHrConfig(raw = {}) {
           isPaid: h.isPaid !== false,
         }))
         .sort((a, b) => a.date.localeCompare(b.date))
-    : DEFAULT_OFFICIAL_HOLIDAYS_2026.map((h) => ({ ...h }));
+    : DEFAULT_OFFICIAL_HOLIDAYS_2027.map((h) => ({ ...h }));
 
-  const latePenaltyMode = ['pro_rata', 'tiered', 'none'].includes(wp.latePenaltyMode)
-    ? wp.latePenaltyMode
-    : dWp.latePenaltyMode;
+  const rawDpr = wp.dayPartitionRules && typeof wp.dayPartitionRules === 'object' ? wp.dayPartitionRules : {};
+  const dayPartitionRules = {
+    basic: {
+      late: {
+        everyMinutes: Math.max(1, Math.round(clampNum(rawDpr?.basic?.late?.everyMinutes, 1, 1440, DEFAULT_DAY_PARTITION_RULES.basic.late.everyMinutes))),
+        dayRate: round4(clampNum(rawDpr?.basic?.late?.dayRate, 0, 5, DEFAULT_DAY_PARTITION_RULES.basic.late.dayRate)),
+      },
+      overtime: {
+        everyMinutes: Math.max(1, Math.round(clampNum(rawDpr?.basic?.overtime?.everyMinutes, 1, 1440, DEFAULT_DAY_PARTITION_RULES.basic.overtime.everyMinutes))),
+        dayRate: round4(clampNum(rawDpr?.basic?.overtime?.dayRate, 0, 5, DEFAULT_DAY_PARTITION_RULES.basic.overtime.dayRate)),
+      },
+    },
+    pro: {
+      late: {
+        everyMinutes: Math.max(1, Math.round(clampNum(rawDpr?.pro?.late?.everyMinutes, 1, 1440, DEFAULT_DAY_PARTITION_RULES.pro.late.everyMinutes))),
+        dayRate: round4(clampNum(rawDpr?.pro?.late?.dayRate, 0, 5, DEFAULT_DAY_PARTITION_RULES.pro.late.dayRate)),
+      },
+      overtime: {
+        everyMinutes: Math.max(1, Math.round(clampNum(rawDpr?.pro?.overtime?.everyMinutes, 1, 1440, DEFAULT_DAY_PARTITION_RULES.pro.overtime.everyMinutes))),
+        dayRate: round4(clampNum(rawDpr?.pro?.overtime?.dayRate, 0, 5, DEFAULT_DAY_PARTITION_RULES.pro.overtime.dayRate)),
+      },
+    },
+  };
 
   const rawRates = Array.isArray(src.socialInsuranceRates) && src.socialInsuranceRates.length > 0
     ? src.socialInsuranceRates
@@ -295,17 +363,10 @@ export function normalizeHrConfig(raw = {}) {
 
   return {
     workPolicies: {
-      standardHoursPerDay: clampNum(wp.standardHoursPerDay, 1, 24, dWp.standardHoursPerDay),
-      standardWorkDaysPerMonth: clampNum(wp.standardWorkDaysPerMonth, 1, 31, dWp.standardWorkDaysPerMonth),
+      workStartTime: normalizeTimeHHMM(wp.workStartTime, dWp.workStartTime),
+      workEndTime: normalizeTimeHHMM(wp.workEndTime, dWp.workEndTime),
       weeklyOffDays,
-      graceMinutesLate: Math.round(clampNum(wp.graceMinutesLate, 0, 180, dWp.graceMinutesLate)),
-      latePenaltyMode,
-      overtimeWeekdayMultiplier: round2(clampNum(wp.overtimeWeekdayMultiplier, 1, 5, dWp.overtimeWeekdayMultiplier)),
-      overtimeWeekendMultiplier: round2(clampNum(wp.overtimeWeekendMultiplier, 1, 5, dWp.overtimeWeekendMultiplier)),
-      overtimeHolidayMultiplier: round2(clampNum(wp.overtimeHolidayMultiplier, 1, 5, dWp.overtimeHolidayMultiplier)),
-      defaultAnnualLeaveDays: Math.round(clampNum(wp.defaultAnnualLeaveDays, 0, 90, dWp.defaultAnnualLeaveDays)),
-      defaultCasualLeaveDays: Math.round(clampNum(wp.defaultCasualLeaveDays, 0, 30, dWp.defaultCasualLeaveDays)),
-      defaultSickLeaveDays: Math.round(clampNum(wp.defaultSickLeaveDays, 0, 180, dWp.defaultSickLeaveDays)),
+      dayPartitionRules,
       officialHolidays,
       eventAppearance,
     },
@@ -552,73 +613,56 @@ export function isDateRestOrHoliday(dateStr = '', workPolicies = {}) {
  * Computes net late minutes (all-or-nothing grace rule), unified OT minutes,
  * effective extra days, and unpaid absence days for a single attendance entry.
  */
-export function computeAttendanceEntryMetrics(entry = {}, workPolicies = {}) {
+export function computeAttendanceEntryMetrics(entry = {}, workPolicies = {}, employeeCategory = 'basic') {
   const wp = {
     ...DEFAULT_HR_CONFIG.workPolicies,
     ...(workPolicies && typeof workPolicies === 'object' ? workPolicies : {}),
   };
+  const category = resolveEmployeeCategory(employeeCategory || entry?.employeeCategory);
   const dateStr = toIsoDateStr(entry?.date);
   const entryType = String(entry?.type || '').toLowerCase();
   const { isHoliday: dateIsHoliday, isWeekend } = isDateRestOrHoliday(dateStr, wp);
   const isHoliday = dateIsHoliday;
 
-  // All-or-nothing late grace rule:
-  // If lateMinutes <= graceMinutesLate → 0 charged (within grace).
-  // If lateMinutes > graceMinutesLate → FULL lateMinutes charged (no grace subtracted).
-  const rawLateMinutes = entryType === 'late'
-    ? Math.max(0, Math.round(Number(entry?.lateMinutes ?? 0)))
-    : Math.max(0, Math.round(Number(entry?.lateMinutes || 0)));
-  const grace = Math.max(0, Math.round(Number(wp.graceMinutesLate ?? 15)));
-  const withinGrace = rawLateMinutes > 0 && rawLateMinutes <= grace;
-  const lateMinutesNet =
-    wp.latePenaltyMode === 'none'
-      ? 0
-      : rawLateMinutes <= grace
-        ? 0
-        : rawLateMinutes;
+  // No late grace: every late minute converts continuously via category day-partition rule
+  const rawLateMinutes = Math.max(0, Math.round(Number(entry?.lateMinutes || 0)));
+  const lateMinutesNet = rawLateMinutes;
+  const lateRule = resolveDayPartitionRule(category, 'late', wp);
+  const lateDayEquivalent = computeMinutesDayEquivalent(rawLateMinutes, lateRule);
 
   // Unified OT unit: minutes (falls back to overtimeHours * 60 for legacy records)
   const rawOtMinutes =
     entry?.overtimeMinutes !== undefined && entry?.overtimeMinutes !== null && entry?.overtimeMinutes !== ''
       ? Math.max(0, Math.round(Number(entry.overtimeMinutes)))
       : Math.max(0, Math.round(Number(entry?.overtimeHours || 0) * 60));
-  const overtimeMultiplier = isHoliday
-    ? Number(wp.overtimeHolidayMultiplier ?? 2.0)
-    : isWeekend
-      ? Number(wp.overtimeWeekendMultiplier ?? 2.0)
-      : Number(wp.overtimeWeekdayMultiplier ?? 1.35);
-
-  const effectiveOvertimeMinutes = round2(rawOtMinutes * overtimeMultiplier);
+  const otRule = resolveDayPartitionRule(category, 'overtime', wp);
+  const overtimeDayEquivalent = computeMinutesDayEquivalent(rawOtMinutes, otRule);
   const overtimeHours = round2(rawOtMinutes / 60);
-  const effectiveOvertimeHours = round2(effectiveOvertimeMinutes / 60);
 
   let unpaidAbsenceDays = 0;
   if (entryType === 'absent') unpaidAbsenceDays = 1;
   else if (entryType === 'half_day') unpaidAbsenceDays = 0.5;
 
-  // Extra Day: 1 full day × configured holiday/weekend multiplier
+  // Extra Day is always x1 full day
   const isExtraDay = entryType === 'extra_day';
-  const extraDayMultiplier = isExtraDay
-    ? isHoliday
-      ? Number(wp.overtimeHolidayMultiplier ?? 2.0)
-      : isWeekend
-        ? Number(wp.overtimeWeekendMultiplier ?? 2.0)
-        : 1
-    : 0;
-  const effectiveExtraDays = isExtraDay ? round2(1 * extraDayMultiplier) : 0;
+  const extraDayMultiplier = isExtraDay ? 1 : 0;
+  const effectiveExtraDays = isExtraDay ? 1 : 0;
 
   return {
+    category,
     isHoliday,
     isWeekend,
-    graceMinutesLate: grace,
-    withinGrace,
     rawLateMinutes,
     lateMinutesNet,
+    lateRule,
+    lateDayEquivalent,
     overtimeMinutes: rawOtMinutes,
-    overtimeMultiplier,
-    effectiveOvertimeMinutes,
     overtimeHours,
-    effectiveOvertimeHours,
+    otRule,
+    overtimeDayEquivalent,
+    overtimeMultiplier: 1,
+    effectiveOvertimeMinutes: rawOtMinutes,
+    effectiveOvertimeHours: overtimeHours,
     unpaidAbsenceDays,
     extraDayMultiplier,
     effectiveExtraDays,
@@ -628,15 +672,17 @@ export function computeAttendanceEntryMetrics(entry = {}, workPolicies = {}) {
 /**
  * Summarizes monthly attendance logs per employee and overall.
  */
-export function summarizeEmployeeMonthlyAttendance(logs = [], workPolicies = {}, monthKey = '') {
+export function summarizeEmployeeMonthlyAttendance(logs = [], workPolicies = {}, monthKey = '', categoryByEmpId = {}) {
   const { monthStart, monthEnd } = getMonthBounds(monthKey);
   const byEmployee = {};
   const totals = {
     logsCount: 0,
     unpaidAbsenceDays: 0,
     lateMinutesNet: 0,
+    lateDayEquivalent: 0,
     overtimeMinutes: 0,
     effectiveOvertimeMinutes: 0,
+    overtimeDayEquivalent: 0,
     overtimeHours: 0,
     effectiveOvertimeHours: 0,
     effectiveExtraDays: 0,
@@ -647,16 +693,19 @@ export function summarizeEmployeeMonthlyAttendance(logs = [], workPolicies = {},
     const d = toIsoDateStr(log.date);
     if (monthKey && (!d || d < monthStart || d > monthEnd)) continue;
 
-    const metrics = computeAttendanceEntryMetrics(log, workPolicies);
     const empId = String(log.employeeId);
+    const cat = categoryByEmpId?.[empId] || log.employeeCategory || 'basic';
+    const metrics = computeAttendanceEntryMetrics(log, workPolicies, cat);
     if (!byEmployee[empId]) {
       byEmployee[empId] = {
         employeeId: empId,
         logsCount: 0,
         unpaidAbsenceDays: 0,
         lateMinutesNet: 0,
+        lateDayEquivalent: 0,
         overtimeMinutes: 0,
         effectiveOvertimeMinutes: 0,
+        overtimeDayEquivalent: 0,
         overtimeHours: 0,
         effectiveOvertimeHours: 0,
         effectiveExtraDays: 0,
@@ -666,8 +715,10 @@ export function summarizeEmployeeMonthlyAttendance(logs = [], workPolicies = {},
     bucket.logsCount += 1;
     bucket.unpaidAbsenceDays = round2(bucket.unpaidAbsenceDays + metrics.unpaidAbsenceDays);
     bucket.lateMinutesNet += metrics.lateMinutesNet;
+    bucket.lateDayEquivalent = round4(bucket.lateDayEquivalent + metrics.lateDayEquivalent);
     bucket.overtimeMinutes += metrics.overtimeMinutes;
     bucket.effectiveOvertimeMinutes = round2(bucket.effectiveOvertimeMinutes + metrics.effectiveOvertimeMinutes);
+    bucket.overtimeDayEquivalent = round4(bucket.overtimeDayEquivalent + metrics.overtimeDayEquivalent);
     bucket.overtimeHours = round2(bucket.overtimeHours + metrics.overtimeHours);
     bucket.effectiveOvertimeHours = round2(bucket.effectiveOvertimeHours + metrics.effectiveOvertimeHours);
     bucket.effectiveExtraDays = round2(bucket.effectiveExtraDays + metrics.effectiveExtraDays);
@@ -675,8 +726,10 @@ export function summarizeEmployeeMonthlyAttendance(logs = [], workPolicies = {},
     totals.logsCount += 1;
     totals.unpaidAbsenceDays = round2(totals.unpaidAbsenceDays + metrics.unpaidAbsenceDays);
     totals.lateMinutesNet += metrics.lateMinutesNet;
+    totals.lateDayEquivalent = round4(totals.lateDayEquivalent + metrics.lateDayEquivalent);
     totals.overtimeMinutes += metrics.overtimeMinutes;
     totals.effectiveOvertimeMinutes = round2(totals.effectiveOvertimeMinutes + metrics.effectiveOvertimeMinutes);
+    totals.overtimeDayEquivalent = round4(totals.overtimeDayEquivalent + metrics.overtimeDayEquivalent);
     totals.overtimeHours = round2(totals.overtimeHours + metrics.overtimeHours);
     totals.effectiveOvertimeHours = round2(totals.effectiveOvertimeHours + metrics.effectiveOvertimeHours);
     totals.effectiveExtraDays = round2(totals.effectiveExtraDays + metrics.effectiveExtraDays);
@@ -726,19 +779,35 @@ export function countWorkingDaysBetween(startDate = '', endDate = '', workPolici
 }
 
 /**
- * Computes annual/casual/sick/unpaid leave balances for one employee in a given year.
+ * Auto-detects the number of working days in a target YYYY-MM month
+ * based on weekly off days and official holidays (used for calendar/display).
  */
-export function computeEmployeeLeaveBalances(employeeId, leaveRequests = [], workPolicies = {}, year = new Date().getFullYear()) {
+export function countMonthlyWorkingDays(monthKey = '', workPolicies = {}) {
+  const { monthStart, monthEnd } = getMonthBounds(monthKey);
+  return countWorkingDaysBetween(monthStart, monthEnd, workPolicies);
+}
+
+/**
+ * Computes annual/casual/sick/unpaid leave balances for one employee in a given year.
+ * Leave entitlements are strictly configured per employee (`hrProfile.leaveEntitlements`).
+ */
+export function computeEmployeeLeaveBalances(employeeId, leaveRequests = [], workPolicies = {}, year = new Date().getFullYear(), employeeOrEntitlements = null) {
   const wp = {
     ...DEFAULT_HR_CONFIG.workPolicies,
     ...(workPolicies && typeof workPolicies === 'object' ? workPolicies : {}),
   };
   const targetYear = String(year || new Date().getFullYear()).slice(0, 4);
 
+  const ent =
+    employeeOrEntitlements?.hrProfile?.leaveEntitlements ||
+    employeeOrEntitlements?.leaveEntitlements ||
+    employeeOrEntitlements ||
+    {};
+
   const balances = {
-    annual: { entitlement: Number(wp.defaultAnnualLeaveDays ?? 21), approvedDays: 0, pendingDays: 0, remainingDays: 0 },
-    casual: { entitlement: Number(wp.defaultCasualLeaveDays ?? 6), approvedDays: 0, pendingDays: 0, remainingDays: 0 },
-    sick: { entitlement: Number(wp.defaultSickLeaveDays ?? 14), approvedDays: 0, pendingDays: 0, remainingDays: 0 },
+    annual: { entitlement: Math.max(0, Number(ent.annual ?? 0)), approvedDays: 0, pendingDays: 0, remainingDays: 0 },
+    casual: { entitlement: Math.max(0, Number(ent.casual ?? 0)), approvedDays: 0, pendingDays: 0, remainingDays: 0 },
+    sick: { entitlement: Math.max(0, Number(ent.sick ?? 0)), approvedDays: 0, pendingDays: 0, remainingDays: 0 },
     unpaid: { entitlement: 0, approvedDays: 0, pendingDays: 0, remainingDays: 0 },
   };
 

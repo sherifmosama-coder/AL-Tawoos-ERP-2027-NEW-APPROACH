@@ -37,7 +37,7 @@ test('computeEmployeePayrollLine computes OT, absence, late, unpaid leave, SI, a
       paymentMethod: 'bank_transfer',
       bankAccount: { iban: 'EG001234' },
       salaryStructure: {
-        baseSalary: 10400, // 26 days → 400/day, 8 hrs → 50/hr
+        baseSalary: 12000, // 30 days → 400/day
         incentives: 600,
         bonuses: 0,
         allowances: 0,
@@ -53,33 +53,33 @@ test('computeEmployeePayrollLine computes OT, absence, late, unpaid leave, SI, a
       { employeeId: 'EMP-1', startDate: '2026-01-01', insurableWage: 10000, status: 'active' },
     ],
     attendanceLogs: [
-      // Tuesday 2026-06-09: 120m OT × 1.35 = 162m (2.7h) → 135 EGP; 60m late (>15m grace → FULL 60m charged!) → 50 EGP
-      { employeeId: 'EMP-1', date: '2026-06-09', type: 'overtime', overtimeMinutes: 120, lateMinutes: 60 },
-      // Wednesday 2026-06-10: absent 1 day → 400 EGP
-      { employeeId: 'EMP-1', date: '2026-06-10', type: 'absent' },
+      // Default rule: 60m = 0.125 day → 120m OT = 0.25d (100 EGP); 60m late = 0.125d (50 EGP)
+      { employeeId: 'EMP-1', date: '2027-06-08', type: 'overtime', overtimeMinutes: 120, lateMinutes: 60 },
+      // Wednesday 2027-06-09: absent 1 day → 400 EGP
+      { employeeId: 'EMP-1', date: '2027-06-09', type: 'absent' },
     ],
     leaveRequests: [
-      // Approved unpaid leave 1 working day (2026-06-11 Thu) → 400 EGP
-      { employeeId: 'EMP-1', leaveType: 'unpaid', status: 'approved', startDate: '2026-06-11', endDate: '2026-06-11' },
+      // Approved unpaid leave 1 working day (2027-06-10 Thu) → 400 EGP
+      { employeeId: 'EMP-1', leaveType: 'unpaid', status: 'approved', startDate: '2027-06-10', endDate: '2027-06-10' },
     ],
     custodyLedgerDoc: { currentAdvanceBalance: 500 },
-    monthKey: '2026-06',
+    monthKey: '2027-06',
     overrides: { bonusAdjustment: 200, otherDeductions: 100, loanDeduction: 800 }, // clamped to 500!
   });
 
-  assert.equal(line.overtimePay, 135);
+  assert.equal(line.overtimePay, 100);
   assert.equal(line.absenceDeduction, 400);
   assert.equal(line.lateDeduction, 50);
   assert.equal(line.unpaidLeaveDeduction, 400);
   assert.equal(line.companySiShare, 1875);
   assert.equal(line.employeeSiShare, 1100);
   assert.equal(line.loanDeduction, 500);
-  // grossBefore = 10400 + 600 + 200 + 135 = 11335
+  // grossBefore = 12000 + 600 + 200 + 100 = 12900
   // att/leave/other = 400 + 50 + 400 + 100 = 950
-  // netEarnings = 10385
-  // netPay = 10385 - 1100 - 500 = 8785
-  assert.equal(line.netEarnings, 10385);
-  assert.equal(line.netPay, 8785);
+  // netEarnings = 11950
+  // netPay = 11950 - 1100 - 500 = 10350
+  assert.equal(line.netEarnings, 11950);
+  assert.equal(line.netPay, 10350);
   assert.equal(line.paymentMethod, 'bank_transfer');
 });
 

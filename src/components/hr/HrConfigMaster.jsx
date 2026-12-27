@@ -22,7 +22,8 @@ import PeacockLoader from '../PeacockLoader';
 import {
   DEFAULT_HR_CONFIG,
   DEFAULT_SOCIAL_INSURANCE_RATES,
-  DEFAULT_OFFICIAL_HOLIDAYS_2026,
+  DEFAULT_OFFICIAL_HOLIDAYS_2027,
+  DEFAULT_DAY_PARTITION_RULES,
   HR_WEEKDAYS,
   HR_ATTENDANCE_TYPES,
   HR_EVENT_COLOR_KEYS,
@@ -30,6 +31,7 @@ import {
   HR_EVENT_ICON_KEYS,
   normalizeHrConfig,
   resolveEventAppearance,
+  countMonthlyWorkingDays,
   validateSocialInsuranceLawPeriods,
 } from '../../utils/hrDrop2And3Helpers';
 import {
@@ -182,16 +184,50 @@ export default function HrConfigMaster({ currentUser, permissions }) {
   };
 
   const seedEgyptianHolidays = () => {
-    setConfig((prev) => {
-      const existingDates = new Set(prev.workPolicies.officialHolidays.map((h) => h.date));
-      const merged = [
-        ...prev.workPolicies.officialHolidays,
-        ...DEFAULT_OFFICIAL_HOLIDAYS_2026.filter((h) => !existingDates.has(h.date)),
-      ].sort((a, b) => a.date.localeCompare(b.date));
-      return { ...prev, workPolicies: { ...prev.workPolicies, officialHolidays: merged } };
-    });
-    toast.info(isAr ? 'تمت إضافة عطلات 2026 الرسمية (اضغط حفظ للتأكيد).' : '2026 Egyptian holidays loaded (click Save).');
+    setConfig((prev) => ({
+      ...prev,
+      workPolicies: {
+        ...prev.workPolicies,
+        officialHolidays: DEFAULT_OFFICIAL_HOLIDAYS_2027.map((h) => ({ ...h })),
+      },
+    }));
+    toast.info(isAr ? 'تم استبدال القائمة بعطلات مصر الرسمية لعام 2027 (اضغط حفظ للتأكيد).' : 'Replaced holiday list with 2027 Egyptian official holidays (click Save).');
   };
+
+  const updateDayPartitionRule = (cat, kind, field, value) => {
+    setConfig((prev) => {
+      const currentRules = prev.workPolicies.dayPartitionRules || DEFAULT_DAY_PARTITION_RULES;
+      return {
+        ...prev,
+        workPolicies: {
+          ...prev.workPolicies,
+          dayPartitionRules: {
+            basic: {
+              late: { ...(currentRules.basic?.late || DEFAULT_DAY_PARTITION_RULES.basic.late) },
+              overtime: { ...(currentRules.basic?.overtime || DEFAULT_DAY_PARTITION_RULES.basic.overtime) },
+            },
+            pro: {
+              late: { ...(currentRules.pro?.late || DEFAULT_DAY_PARTITION_RULES.pro.late) },
+              overtime: { ...(currentRules.pro?.overtime || DEFAULT_DAY_PARTITION_RULES.pro.overtime) },
+            },
+            [cat]: {
+              ...(currentRules[cat] || DEFAULT_DAY_PARTITION_RULES[cat]),
+              [kind]: {
+                ...(currentRules[cat]?.[kind] || DEFAULT_DAY_PARTITION_RULES[cat][kind]),
+                [field]: value,
+              },
+            },
+          },
+        },
+      };
+    });
+  };
+
+  const currentMonthKey = new Date().toISOString().slice(0, 7);
+  const detectedWorkDays = useMemo(
+    () => countMonthlyWorkingDays(currentMonthKey, config.workPolicies),
+    [currentMonthKey, config.workPolicies]
+  );
 
   const updateRateField = (id, key, value) => {
     setConfig((prev) => ({
@@ -337,103 +373,68 @@ export default function HrConfigMaster({ currentUser, permissions }) {
           {/* POLICIES TAB */}
           {subTab === 'policies' && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <label className="space-y-1 text-xs font-bold text-slate-700">
-                  <span>{isAr ? 'ساعات العمل اليومية' : 'Hours / Day'}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="24"
-                    step="0.5"
-                    disabled={!canConfigure}
-                    value={config.workPolicies.standardHoursPerDay}
-                    onChange={(e) => updateWorkPolicy('standardHoursPerDay', Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-bold text-slate-700">
-                  <span>{isAr ? 'أيام العمل شهرياً' : 'Work Days / Month'}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="31"
-                    disabled={!canConfigure}
-                    value={config.workPolicies.standardWorkDaysPerMonth}
-                    onChange={(e) => updateWorkPolicy('standardWorkDaysPerMonth', Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-bold text-slate-700" title={isAr ? 'دقائق السماح قبل احتساب التأخير' : 'Grace minutes before counting lateness'}>
-                  <span>{isAr ? 'فترة السماح للتأخير (دقيقة)' : 'Late Grace (min)'}</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="180"
-                    disabled={!canConfigure}
-                    value={config.workPolicies.graceMinutesLate}
-                    onChange={(e) => updateWorkPolicy('graceMinutesLate', Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-bold text-slate-700">
-                  <span>{isAr ? 'نمط خصم التأخير' : 'Late Penalty Mode'}</span>
-                  <select
-                    disabled={!canConfigure}
-                    value={config.workPolicies.latePenaltyMode}
-                    onChange={(e) => updateWorkPolicy('latePenaltyMode', e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white disabled:bg-slate-100"
-                  >
-                    <option value="pro_rata">{isAr ? 'تناسبي بالدقائق' : 'Pro-rata'}</option>
-                    <option value="tiered">{isAr ? 'شرائح متدرجة' : 'Tiered'}</option>
-                    <option value="none">{isAr ? 'بدون خصم' : 'None'}</option>
-                  </select>
-                </label>
-                <label className="space-y-1 text-xs font-bold text-slate-700">
-                  <span>{isAr ? 'معامل الإضافي (أيام العمل)' : 'OT Weekday Mult.'}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="5"
-                    step="0.05"
-                    disabled={!canConfigure}
-                    value={config.workPolicies.overtimeWeekdayMultiplier}
-                    onChange={(e) => updateWorkPolicy('overtimeWeekdayMultiplier', Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-bold text-slate-700">
-                  <span>{isAr ? 'معامل الإضافي (إجازة أسبوعية)' : 'OT Weekend Mult.'}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="5"
-                    step="0.05"
-                    disabled={!canConfigure}
-                    value={config.workPolicies.overtimeWeekendMultiplier}
-                    onChange={(e) => updateWorkPolicy('overtimeWeekendMultiplier', Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-bold text-slate-700">
-                  <span>{isAr ? 'معامل الإضافي (عطلة رسمية)' : 'OT Holiday Mult.'}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="5"
-                    step="0.05"
-                    disabled={!canConfigure}
-                    value={config.workPolicies.overtimeHolidayMultiplier}
-                    onChange={(e) => updateWorkPolicy('overtimeHolidayMultiplier', Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
-                  />
-                </label>
-              </div>
+              {/* Standard Working Hours + Weekly Off Days */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
+                  <div>
+                    <div className="text-xs font-black text-slate-900">
+                      {isAr ? 'مواعيد العمل الرسمية (الافتراضية)' : 'Standard Working Hours (Default)'}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {isAr
+                        ? 'يمكن تخصيص مواعيد مختلفة لكل موظف من ملف الموظف.'
+                        : 'Individual employees can override these times in their HR profile.'}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="space-y-1 text-xs font-bold text-slate-700">
+                      <span>{isAr ? 'بداية العمل' : 'Start Time'}</span>
+                      <input
+                        type="time"
+                        dir="ltr"
+                        disabled={!canConfigure}
+                        value={config.workPolicies.workStartTime || '09:00'}
+                        onChange={(e) => updateWorkPolicy('workStartTime', e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono bg-white disabled:bg-slate-100"
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs font-bold text-slate-700">
+                      <span>{isAr ? 'نهاية العمل' : 'End Time'}</span>
+                      <input
+                        type="time"
+                        dir="ltr"
+                        disabled={!canConfigure}
+                        value={config.workPolicies.workEndTime || '17:00'}
+                        onChange={(e) => updateWorkPolicy('workEndTime', e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono bg-white disabled:bg-slate-100"
+                      />
+                    </label>
+                  </div>
+                  <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                    <span>
+                      {isAr
+                        ? `أيام العمل المكتشفة تلقائياً (${currentMonthKey}):`
+                        : `Auto-detected working days (${currentMonthKey}):`}
+                    </span>
+                    <span className="font-mono font-black text-slate-900">{detectedWorkDays}</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {isAr
+                      ? 'يُحسب أجر اليوم في الرواتب تلقائياً على أساس 30 يوماً شهرياً، واليوم الإضافي دائماً ×1.'
+                      : 'Payroll daily rate uses fixed 30 days/month. Extra Day is always ×1.'}
+                  </div>
+                </div>
 
-              {/* Weekly Off Days + Leave Entitlements */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
-                <div className="space-y-2">
-                  <div className="text-xs font-black text-slate-800">
-                    {isAr ? 'أيام الراحة الأسبوعية' : 'Weekly Off Days'}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
+                  <div>
+                    <div className="text-xs font-black text-slate-900">
+                      {isAr ? 'أيام الراحة الأسبوعية' : 'Weekly Off Days'}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {isAr
+                        ? 'تُستخدم لاكتشاف أيام العمل شهرياً وإتاحة خيار اليوم الإضافي.'
+                        : 'Used to auto-detect monthly working days and enable Extra Day entries.'}
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {HR_WEEKDAYS.map((w) => {
@@ -447,7 +448,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                           className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer disabled:opacity-60 ${
                             active
                               ? 'bg-brand-600 text-white border-brand-600'
-                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
                           }`}
                         >
                           {isAr ? w.labelAr : w.labelEn}
@@ -455,45 +456,82 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                       );
                     })}
                   </div>
+                  <div className="text-[10px] text-slate-400 pt-2 border-t border-slate-200/70">
+                    {isAr
+                      ? 'أرصدة الإجازات (السنوية / العارضة / المرضية) تُضبط لكل موظف بشكل فردي من ملف الموظف.'
+                      : 'Leave entitlements (Annual / Casual / Sick) are configured individually in each employee profile.'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Day-Partition Conversion Rules (Late & OT) per Employee Category */}
+              <div className="space-y-3 pt-3 border-t border-slate-100">
+                <div>
+                  <div className="text-xs font-black text-slate-900">
+                    {isAr
+                      ? 'معادلة تحويل الدقائق إلى أجزاء يوم (تناسبي مستمر)'
+                      : 'Minute-to-Day-Partition Rules (Continuous Pro-Rata)'}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {isAr
+                      ? 'بدون فترة سماح: كل (X دقيقة) تعادل (Y جزء من اليوم) — الصيغة: (الدقائق ÷ X) × Y.'
+                      : 'No late grace: every X minutes equals Y day rate — formula: (minutes ÷ X) × Y.'}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
-                  <label className="space-y-1 text-xs font-bold text-slate-700">
-                    <span>{isAr ? 'رصيد سنوي' : 'Annual (d)'}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="90"
-                      disabled={!canConfigure}
-                      value={config.workPolicies.defaultAnnualLeaveDays}
-                      onChange={(e) => updateWorkPolicy('defaultAnnualLeaveDays', Number(e.target.value))}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
-                    />
-                  </label>
-                  <label className="space-y-1 text-xs font-bold text-slate-700">
-                    <span>{isAr ? 'رصيد عارضة' : 'Casual (d)'}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="30"
-                      disabled={!canConfigure}
-                      value={config.workPolicies.defaultCasualLeaveDays}
-                      onChange={(e) => updateWorkPolicy('defaultCasualLeaveDays', Number(e.target.value))}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
-                    />
-                  </label>
-                  <label className="space-y-1 text-xs font-bold text-slate-700">
-                    <span>{isAr ? 'رصيد مرضي' : 'Sick (d)'}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="180"
-                      disabled={!canConfigure}
-                      value={config.workPolicies.defaultSickLeaveDays}
-                      onChange={(e) => updateWorkPolicy('defaultSickLeaveDays', Number(e.target.value))}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
-                    />
-                  </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {[
+                    { key: 'basic', labelAr: 'العمالة الفنية / الإنتاج (WOR)', labelEn: 'Blue Collar / Basic (WOR)' },
+                    { key: 'pro', labelAr: 'الموظفون الإداريون (EMP)', labelEn: 'White Collar / Pro (EMP)' },
+                  ].map((cat) => {
+                    const rules = config.workPolicies.dayPartitionRules?.[cat.key] || DEFAULT_DAY_PARTITION_RULES[cat.key];
+                    return (
+                      <div key={cat.key} className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3">
+                        <div className="text-xs font-black text-slate-900">
+                          {isAr ? cat.labelAr : cat.labelEn}
+                        </div>
+
+                        {[
+                          { kind: 'late', labelAr: 'خصم التأخير', labelEn: 'Late Deduction', tone: 'text-amber-700 bg-amber-50/60 border-amber-200' },
+                          { kind: 'overtime', labelAr: 'أجر العمل الإضافي', labelEn: 'Overtime Pay', tone: 'text-indigo-700 bg-indigo-50/60 border-indigo-200' },
+                        ].map((item) => {
+                          const r = rules[item.kind] || DEFAULT_DAY_PARTITION_RULES[cat.key][item.kind];
+                          return (
+                            <div key={item.kind} className={`rounded-lg border p-2.5 space-y-2 ${item.tone}`}>
+                              <div className="text-[11px] font-black">{isAr ? item.labelAr : item.labelEn}</div>
+                              <div className="grid grid-cols-2 gap-2 items-end text-[11px] font-bold">
+                                <label className="space-y-1">
+                                  <span>{isAr ? 'كل (دقيقة)' : 'Every (min)'}</span>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    disabled={!canConfigure}
+                                    value={r.everyMinutes}
+                                    onChange={(e) => updateDayPartitionRule(cat.key, item.kind, 'everyMinutes', Number(e.target.value))}
+                                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono bg-white text-slate-900 disabled:bg-slate-100"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span>{isAr ? 'يساوي (يوم)' : 'Equals (day rate)'}</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="5"
+                                    step="0.01"
+                                    disabled={!canConfigure}
+                                    value={r.dayRate}
+                                    onChange={(e) => updateDayPartitionRule(cat.key, item.kind, 'dayRate', Number(e.target.value))}
+                                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono bg-white text-slate-900 disabled:bg-slate-100"
+                                  />
+                                </label>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -511,7 +549,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'استيراد عطلات 2026' : 'Seed 2026 Holidays'}</span>
+                      <span>{isAr ? 'استبدال بعطلات 2027' : 'Seed 2027 Holidays'}</span>
                     </button>
                   )}
                 </div>

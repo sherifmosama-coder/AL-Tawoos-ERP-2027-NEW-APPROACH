@@ -7,6 +7,8 @@
 import {
   normalizeHrConfig,
   getMonthBounds,
+  PAYROLL_DAILY_RATE_DIVISOR,
+  resolveEmployeeCategory,
   computeSocialInsuranceContribution,
   summarizeEmployeeMonthlyAttendance,
   countWorkingDaysBetween,
@@ -93,37 +95,31 @@ export function computeEmployeePayrollLine({
   const { monthKey: cleanMonth, monthStart, monthEnd } = getMonthBounds(monthKey);
 
   const empId = String(employee?.id || employee?.employeeCode || '').trim();
+  const empCategory = resolveEmployeeCategory(employee);
   const struct = normalizeSalaryStructure(employee?.hrProfile?.salaryStructure);
-  const stdDays = Math.max(1, Number(wp.standardWorkDaysPerMonth || 26));
-  const stdHours = Math.max(1, Number(wp.standardHoursPerDay || 8));
-
-  const dailyRate = struct.baseSalary / stdDays;
-  const hourlyRate = dailyRate / stdHours;
+  const dailyRate = struct.baseSalary / PAYROLL_DAILY_RATE_DIVISOR;
 
   // Attendance & Overtime for this employee in target month
   const empLogs = (Array.isArray(attendanceLogs) ? attendanceLogs : []).filter(
     (l) => l && String(l.employeeId) === empId
   );
-  const attSummary = summarizeEmployeeMonthlyAttendance(empLogs, wp, cleanMonth);
+  const attSummary = summarizeEmployeeMonthlyAttendance(empLogs, wp, cleanMonth, { [empId]: empCategory });
   const att = attSummary.byEmployee[empId] || {
     unpaidAbsenceDays: 0,
     lateMinutesNet: 0,
+    lateDayEquivalent: 0,
     overtimeMinutes: 0,
+    overtimeDayEquivalent: 0,
     effectiveOvertimeMinutes: 0,
     overtimeHours: 0,
     effectiveOvertimeHours: 0,
     effectiveExtraDays: 0,
   };
 
-  const overtimePay = round2(
-    ((att.effectiveOvertimeMinutes ?? (att.effectiveOvertimeHours * 60)) / 60) * hourlyRate
-  );
+  const overtimePay = round2(Number(att.overtimeDayEquivalent || 0) * dailyRate);
   const extraDayPay = round2(Number(att.effectiveExtraDays || 0) * dailyRate);
   const absenceDeduction = round2(att.unpaidAbsenceDays * dailyRate);
-  const lateDeduction =
-    wp.latePenaltyMode === 'none'
-      ? 0
-      : round2((att.lateMinutesNet / 60) * hourlyRate);
+  const lateDeduction = round2(Number(att.lateDayEquivalent || 0) * dailyRate);
 
   // Approved unpaid leaves overlapping monthKey
   let unpaidLeaveDays = 0;

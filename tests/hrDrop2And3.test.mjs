@@ -23,11 +23,13 @@ import {
   computeHrPendingLeavesAlerts,
 } from '../src/utils/smartWatchersCore.js';
 
-test('normalizeHrConfig returns Egyptian 2025/2026 Law 148 periods, holidays, and GL links', () => {
+test('normalizeHrConfig returns Egyptian 2025/2026 Law 148 periods, 2027 holidays, working hours, and GL links', () => {
   const cfg = normalizeHrConfig({});
-  assert.equal(cfg.workPolicies.standardHoursPerDay, 8);
+  assert.equal(cfg.workPolicies.workStartTime, '09:00');
+  assert.equal(cfg.workPolicies.workEndTime, '17:00');
   assert.deepEqual(cfg.workPolicies.weeklyOffDays, [5]);
   assert.ok(cfg.workPolicies.officialHolidays.length >= 10);
+  assert.ok(cfg.workPolicies.officialHolidays.every((h) => h.date.startsWith('2027-')));
   assert.equal(cfg.socialInsuranceRates.length, 2);
   assert.equal(cfg.glLinks.socialInsurancePayableAccountCode, '2020204');
   assert.equal(cfg.glLinks.accruedWagesAccountCode, '2020301');
@@ -101,82 +103,62 @@ test('computeSocialInsuranceContribution clamps min/max wages and computes exact
   assert.equal(summary.totalPayableAuthority, Number((12700 * 0.2975).toFixed(2)));
 });
 
-test('computeAttendanceEntryMetrics handles grace mins, weekday/weekend/holiday OT multipliers, and absences', () => {
+test('computeAttendanceEntryMetrics applies continuous day-partition rules with no grace and extra day x1', () => {
   const wp = DEFAULT_HR_CONFIG.workPolicies;
 
-  // Normal Tuesday (2026-06-09): 30m late (> 15m grace → FULL 30m charged, NO grace subtracted!), 2h OT × 1.35 = 2.7h
   const weekday = computeAttendanceEntryMetrics(
-    { date: '2026-06-09', type: 'overtime', lateMinutes: 30, overtimeMinutes: 120 },
-    wp
+    { date: '2027-06-08', type: 'overtime', lateMinutes: 30, overtimeMinutes: 120 },
+    wp,
+    'basic'
   );
   assert.equal(weekday.lateMinutesNet, 30);
-  assert.equal(weekday.withinGrace, false);
-  assert.equal(weekday.overtimeMultiplier, 1.35);
-  assert.equal(weekday.effectiveOvertimeMinutes, 162);
-  assert.equal(weekday.effectiveOvertimeHours, 2.7);
+  assert.equal(weekday.lateDayEquivalent, 0.0625);
+  assert.equal(weekday.overtimeDayEquivalent, 0.25);
   assert.equal(weekday.unpaidAbsenceDays, 0);
 
-  // Within grace (15m <= 15m): 0 charged
-  const graceExact = computeAttendanceEntryMetrics(
-    { date: '2026-06-09', type: 'late', lateMinutes: 15 },
-    wp
-  );
-  assert.equal(graceExact.withinGrace, true);
-  assert.equal(graceExact.lateMinutesNet, 0);
-
-  // Friday (2026-06-12): weekend OT × 2.0
-  const weekend = computeAttendanceEntryMetrics(
-    { date: '2026-06-12', type: 'overtime', lateMinutes: 10, overtimeHours: 3 },
-    wp
-  );
-  assert.equal(weekend.isWeekend, true);
-  assert.equal(weekend.lateMinutesNet, 0);
-  assert.equal(weekend.overtimeMultiplier, 2.0);
-  assert.equal(weekend.effectiveOvertimeHours, 6);
-
-  // Official holiday (2026-10-06 Armed Forces Day): holiday OT × 2.0
+  // Official holiday (2027-10-06 Armed Forces Day): Extra Day is always x1
   const holiday = computeAttendanceEntryMetrics(
-    { date: '2026-10-06', type: 'extra_day', overtimeHours: 4 },
-    wp
+    { date: '2027-10-06', type: 'extra_day', overtimeHours: 4 },
+    wp,
+    'pro'
   );
   assert.equal(holiday.isHoliday, true);
-  assert.equal(holiday.extraDayMultiplier, 2.0);
-  assert.equal(holiday.effectiveExtraDays, 2.0);
-  assert.equal(holiday.overtimeMultiplier, 2.0);
-  assert.equal(holiday.effectiveOvertimeHours, 8);
+  assert.equal(holiday.extraDayMultiplier, 1);
+  assert.equal(holiday.effectiveExtraDays, 1);
 
   const summary = summarizeEmployeeMonthlyAttendance(
     [
-      { employeeId: 'E1', date: '2026-06-09', type: 'absent' },
-      { employeeId: 'E1', date: '2026-06-10', type: 'half_day', lateMinutes: 25, overtimeMinutes: 60 },
-      { employeeId: 'E2', date: '2026-05-01', type: 'absent' }, // excluded (different month)
+      { employeeId: 'E1', date: '2027-06-08', type: 'absent' },
+      { employeeId: 'E1', date: '2027-06-09', type: 'half_day', lateMinutes: 25, overtimeMinutes: 60 },
+      { employeeId: 'E2', date: '2027-05-01', type: 'absent' }, // excluded (different month)
     ],
     wp,
-    '2026-06'
+    '2027-06'
   );
   assert.equal(summary.totals.logsCount, 2);
   assert.equal(summary.totals.unpaidAbsenceDays, 1.5);
   assert.equal(summary.totals.lateMinutesNet, 25);
-  assert.equal(summary.totals.effectiveOvertimeHours, 1.35);
+  assert.equal(summary.totals.overtimeDayEquivalent, 0.125);
 });
 
-test('countWorkingDaysBetween and computeEmployeeLeaveBalances exclude weekly offs and official holidays', () => {
+test('countWorkingDaysBetween and computeEmployeeLeaveBalances exclude weekly offs and use per-employee entitlements', () => {
   const wp = DEFAULT_HR_CONFIG.workPolicies;
-  // 2026-10-04 (Sun) to 2026-10-10 (Sat) = 7 calendar days - Fri (Oct 9) - Holiday (Oct 6) = 5 working days
-  const days = countWorkingDaysBetween('2026-10-04', '2026-10-10', wp);
+  // 2027-10-03 (Sun) to 2027-10-09 (Sat) = 7 calendar days - Fri (Oct 8) - Holiday (Oct 6) = 5 working days
+  const days = countWorkingDaysBetween('2027-10-03', '2027-10-09', wp);
   assert.equal(days, 5);
 
   const balances = computeEmployeeLeaveBalances(
     'EMP-1',
     [
-      { employeeId: 'EMP-1', leaveType: 'annual', startDate: '2026-02-01', endDate: '2026-02-03', daysCount: 3, status: 'approved' },
-      { employeeId: 'EMP-1', leaveType: 'annual', startDate: '2026-03-01', endDate: '2026-03-02', daysCount: 2, status: 'pending' },
-      { employeeId: 'EMP-1', leaveType: 'casual', startDate: '2026-04-01', endDate: '2026-04-01', daysCount: 1, status: 'approved' },
-      { employeeId: 'EMP-1', leaveType: 'annual', startDate: '2025-02-01', endDate: '2025-02-05', daysCount: 5, status: 'approved' }, // wrong year
-      { employeeId: 'EMP-2', leaveType: 'annual', startDate: '2026-02-01', endDate: '2026-02-05', daysCount: 5, status: 'approved' }, // wrong employee
+      { employeeId: 'EMP-1', leaveType: 'annual', startDate: '2027-02-01', endDate: '2027-02-03', daysCount: 3, status: 'approved' },
+      { employeeId: 'EMP-1', leaveType: 'annual', startDate: '2027-03-01', endDate: '2027-03-02', daysCount: 2, status: 'pending' },
+      { employeeId: 'EMP-1', leaveType: 'casual', startDate: '2027-04-01', endDate: '2027-04-01', daysCount: 1, status: 'approved' },
+      { employeeId: 'EMP-1', leaveType: 'annual', startDate: '2026-02-01', endDate: '2026-02-05', daysCount: 5, status: 'approved' }, // wrong year
+      { employeeId: 'EMP-2', leaveType: 'annual', startDate: '2027-02-01', endDate: '2027-02-05', daysCount: 5, status: 'approved' }, // wrong employee
     ],
     wp,
-    2026
+    2027,
+    { hrProfile: { leaveEntitlements: { annual: 21, casual: 6, sick: 14 } } }
   );
   assert.equal(balances.annual.approvedDays, 3);
   assert.equal(balances.annual.pendingDays, 2);
