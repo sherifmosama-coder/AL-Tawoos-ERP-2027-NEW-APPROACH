@@ -17,6 +17,7 @@ import {
   checkAttendanceConflict,
   isDateRestOrHoliday,
   countWorkingDaysBetween,
+  computeEmployeeLeaveBalances,
   computeKpiWeightedScore,
   getAncestorManagerIds,
   isEmployeeUnderUmbrella,
@@ -522,10 +523,11 @@ export const hrSubmitLeaveRequest = onCall(
 
     let savedRequest = null;
     await db.runTransaction(async (tx) => {
-      const [permsSnap, cfgSnap, allEmpsSnap] = await Promise.all([
+      const [permsSnap, cfgSnap, allEmpsSnap, empLeavesSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("permissions")),
         tx.get(db.collection("system_config").doc("hr_config")),
         tx.get(db.collection("employees")),
+        tx.get(db.collection("hr_leave_requests").where("employeeId", "==", employeeId)),
       ]);
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
       const allEmps = allEmpsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
@@ -559,6 +561,25 @@ export const hrSubmitLeaveRequest = onCall(
           "invalid-argument",
           "Selected date range contains zero working days (check weekly off days / holidays)."
         );
+      }
+
+      if (["annual", "casual", "sick"].includes(leaveType)) {
+        const empLeaves = empLeavesSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+        const leaveYear = Number(startDate.slice(0, 4));
+        const balances = computeEmployeeLeaveBalances(
+          employeeId,
+          empLeaves,
+          hrCfg.workPolicies,
+          leaveYear,
+          empData
+        );
+        const remaining = Number(balances?.[leaveType]?.remainingDays ?? 0);
+        if (daysCount > remaining) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Insufficient ${leaveType} leave balance: requested ${daysCount} day(s), available ${remaining} day(s).`
+          );
+        }
       }
 
       const approverChain = getAncestorManagerIds(employeeId, allEmps);

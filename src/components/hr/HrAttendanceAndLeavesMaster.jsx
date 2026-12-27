@@ -68,6 +68,8 @@ import {
 } from './HrEventAppearance';
 import { normalizeSalaryStructure } from '../../utils/hrPayrollHelpers';
 import { getTodayIsoDate } from '../../utils/hrHelpers';
+import { useCompanyProfile } from '../../hooks/useCompanyProfile';
+import { getCompanyLogoSrc } from '../../utils/brandLogos';
 
 function getInitialSubTab() {
   if (typeof window === 'undefined') return 'attendance';
@@ -90,6 +92,8 @@ function fmtMoney(n) {
 export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const dirArrow = isAr ? '←' : '→';
+  const { companyProfile } = useCompanyProfile();
   const { toast, showConfirm } = useNotification();
   const isGeneralAdmin = Boolean(
     currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin'
@@ -639,6 +643,19 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       toast.error(isAr ? 'الفترة المختارة لا تحتوي على أيام عمل.' : 'No working days in selected range.');
       return;
     }
+    if (
+      ['annual', 'casual', 'sick'].includes(leaveModal.leaveType) &&
+      modalEmpBalance?.[leaveModal.leaveType] &&
+      leaveDaysPreview > modalEmpBalance[leaveModal.leaveType].remainingDays
+    ) {
+      const rem = modalEmpBalance[leaveModal.leaveType].remainingDays;
+      toast.error(
+        isAr
+          ? `الرصيد المتاح غير كافٍ: المطلوب ${leaveDaysPreview} يوم والمتبقي ${rem} يوم.`
+          : `Insufficient balance: requested ${leaveDaysPreview}d, remaining ${rem}d.`
+      );
+      return;
+    }
     setSaving(true);
     try {
       const fn = httpsCallable(functions, 'hrSubmitLeaveRequest');
@@ -776,10 +793,34 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     const deptName = dept ? (isAr ? dept.nameAr || dept.nameEn : dept.nameEn || dept.nameAr) : '—';
     const typeLabel = isAr ? lt.labelAr : lt.labelEn;
     const dir = isAr ? 'rtl' : 'ltr';
+    const companyName = isAr
+      ? companyProfile?.tradeNameAr || companyProfile?.legalName || 'شركة الطاووس'
+      : companyProfile?.tradeNameEn || companyProfile?.tradeNameAr || 'Al-Tawoos';
+    const logoSrc = getCompanyLogoSrc(isAr ? 'ar' : 'en');
+    const reqYear = Number(String(req.startDate || year).slice(0, 4)) || year;
+    const otherLeaves = leaveRequests.filter((x) => x.id !== req.id);
+    const balancesBefore = computeEmployeeLeaveBalances(req.employeeId, otherLeaves, hrConfig.workPolicies, reqYear, emp);
+    const balanceRowsHtml = ['annual', 'casual', 'sick']
+      .map((k) => {
+        const meta = HR_LEAVE_TYPES_MAP[k] || { labelAr: k, labelEn: k };
+        const b = balancesBefore[k] || { entitlement: 0, approvedDays: 0, remainingDays: 0 };
+        const isTarget = req.leaveType === k;
+        const delta = isTarget ? Number(req.daysCount || 0) : 0;
+        const after = Math.max(0, b.remainingDays - delta);
+        return `<tr class="${isTarget ? 'hi' : ''}">
+          <td><strong>${isAr ? meta.labelAr : meta.labelEn}</strong></td>
+          <td class="num">${b.entitlement}</td>
+          <td class="num">${b.approvedDays}</td>
+          <td class="num">${b.remainingDays}</td>
+          <td class="num">${delta > 0 ? `-${delta}` : '0'}</td>
+          <td class="num"><strong>${after}</strong></td>
+        </tr>`;
+      })
+      .join('');
     const decisions = Object.values(req.managerDecisions || {})
       .map((d) => `${d.byName} (${d.decision}) — ${String(d.at || '').slice(0, 10)}`)
       .join('<br/>');
-    const win = window.open('', '_blank', 'width=820,height=700');
+    const win = window.open('', '_blank', 'width=840,height=760');
     if (!win) {
       toast.error(isAr ? 'يرجى السماح بالنوافذ المنبثقة للطباعة.' : 'Please allow pop-ups to print.');
       return;
@@ -790,39 +831,66 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
 <meta charset="utf-8" />
 <title>${isAr ? 'إقرار اعتماد إجازة' : 'Leave Approval Slip'} — ${req.id}</title>
 <style>
-  body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; margin: 28px; color: #0f172a; }
-  .card { border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 24px; max-width: 720px; margin: 0 auto; }
-  .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 18px; }
-  .hdr h1 { margin: 0; font-size: 20px; }
-  .meta { font-family: monospace; font-size: 12px; color: #475569; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px; }
-  th, td { border: 1px solid #cbd5e1; padding: 9px 12px; text-align: ${isAr ? 'right' : 'left'}; }
-  th { background: #f8fafc; width: 32%; color: #334155; }
-  .ack { background: #f8fafc; border: 1px dashed #64748b; border-radius: 8px; padding: 12px 14px; font-size: 12px; line-height: 1.7; margin-bottom: 28px; }
-  .sigs { display: flex; justify-content: space-between; gap: 36px; margin-top: 32px; }
+  body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; margin: 24px; color: #0f172a; }
+  .card { border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 24px; max-width: 740px; margin: 0 auto; }
+  .hdr { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 18px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand img { height: 46px; width: auto; object-fit: contain; }
+  .hdr h1 { margin: 0; font-size: 18px; }
+  .sub { font-size: 12px; color: #475569; margin-top: 2px; }
+  .meta { font-family: monospace; font-size: 11px; color: #475569; text-align: ${isAr ? 'left' : 'right'}; }
+  h2 { font-size: 13px; margin: 16px 0 6px; color: #0f172a; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12px; }
+  th, td { border: 1px solid #cbd5e1; padding: 7px 10px; text-align: ${isAr ? 'right' : 'left'}; }
+  th { background: #f8fafc; color: #334155; }
+  .kv th { width: 32%; }
+  .num { font-family: monospace; text-align: center; }
+  .hi { background: #f0f9ff; }
+  .ack { background: #f8fafc; border: 1px dashed #64748b; border-radius: 8px; padding: 11px 14px; font-size: 12px; line-height: 1.7; margin-top: 14px; margin-bottom: 24px; }
+  .sigs { display: flex; justify-content: space-between; gap: 36px; margin-top: 28px; }
   .sig-box { flex: 1; text-align: center; font-size: 12px; }
-  .sig-line { border-top: 1px solid #0f172a; margin-top: 48px; padding-top: 6px; font-weight: 700; }
-  @media print { body { margin: 12px; } }
+  .sig-line { border-top: 1px solid #0f172a; margin-top: 44px; padding-top: 6px; font-weight: 700; }
+  @media print { body { margin: 10px; } }
 </style>
 </head>
 <body>
   <div class="card">
     <div class="hdr">
-      <div>
-        <h1>${isAr ? 'الطاووس — نموذج اعتماد إجازة' : 'Al-Tawoos — Leave Approval Form'}</h1>
-        <div class="meta">${req.id}</div>
+      <div class="brand">
+        <img src="${logoSrc}" alt="${companyName}" onerror="this.style.display='none'" />
+        <div>
+          <h1>${companyName}</h1>
+          <div class="sub">${isAr ? 'نموذج اعتماد إجازة وإقرار خصم الرصيد' : 'Leave Approval Form & Balance Deduction Acknowledgment'}</div>
+        </div>
       </div>
-      <div class="meta">${new Date().toISOString().slice(0, 10)}</div>
+      <div class="meta">
+        <div>${req.id}</div>
+        <div>${new Date().toISOString().slice(0, 10)}</div>
+      </div>
     </div>
-    <table>
+    <table class="kv">
       <tr><th>${isAr ? 'اسم الموظف' : 'Employee Name'}</th><td><strong>${empName}</strong></td></tr>
       <tr><th>${isAr ? 'كود الموظف' : 'Employee Code'}</th><td style="font-family:monospace">${req.employeeCode || emp?.employeeCode || req.employeeId}</td></tr>
       <tr><th>${isAr ? 'القسم' : 'Department'}</th><td>${deptName}</td></tr>
       <tr><th>${isAr ? 'نوع الإجازة' : 'Leave Type'}</th><td>${typeLabel}</td></tr>
-      <tr><th>${isAr ? 'الفترة' : 'Period'}</th><td style="font-family:monospace" dir="ltr">${req.startDate} → ${req.endDate}</td></tr>
+      <tr><th>${isAr ? 'الفترة' : 'Period'}</th><td style="font-family:monospace">${req.startDate} ${dirArrow} ${req.endDate}</td></tr>
       <tr><th>${isAr ? 'عدد أيام العمل' : 'Working Days'}</th><td><strong>${req.daysCount}</strong></td></tr>
       <tr><th>${isAr ? 'السبب / ملاحظات' : 'Reason / Notes'}</th><td>${req.reason || '—'}</td></tr>
       <tr><th>${isAr ? 'اعتمادات الإدارة' : 'Manager Approvals'}</th><td>${decisions || (isAr ? 'معتمد' : 'Approved')}</td></tr>
+    </table>
+    <h2>${isAr ? `أرصدة الإجازات (${reqYear}) — قبل وبعد هذه الإجازة` : `Leave Balances (${reqYear}) — Before & After`}</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>${isAr ? 'نوع الإجازة' : 'Leave Type'}</th>
+          <th class="num">${isAr ? 'الرصيد الكلي' : 'Entitlement'}</th>
+          <th class="num">${isAr ? 'المستخدم قبلها' : 'Used Before'}</th>
+          <th class="num">${isAr ? 'المتبقي قبلها' : 'Before'}</th>
+          <th class="num">${isAr ? 'هذه الإجازة' : 'This Leave'}</th>
+          <th class="num">${isAr ? 'المتبقي بعدها' : 'After'}</th>
+        </tr>
+      </thead>
+      <tbody>${balanceRowsHtml}</tbody>
     </table>
     <div class="ack">
       ${isAr
@@ -1656,8 +1724,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                     {isAr ? lt.labelAr : lt.labelEn}
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-3 font-mono text-[11px]" dir="ltr">
-                                  {r.startDate} → {r.endDate}
+                                <td className="py-2.5 px-3 font-mono text-[11px]">
+                                  {r.startDate} {dirArrow} {r.endDate}
                                 </td>
                                 <td className="py-2.5 px-3 font-mono font-bold">{r.daysCount}</td>
                                 <td className="py-2.5 px-3 space-y-1">
@@ -2473,9 +2541,23 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 flex flex-wrap justify-between gap-2 text-[11px]">
               <span>{isAr ? 'أيام العمل الفعلية:' : 'Working days:'} <strong className="font-mono text-brand-700">{leaveDaysPreview}</strong></span>
               {modalEmpBalance && modalEmpBalance[leaveModal.leaveType] && ['annual', 'casual', 'sick'].includes(leaveModal.leaveType) && (
-                <span>{isAr ? 'الرصيد المتبقي:' : 'Remaining:'} <strong className="font-mono text-emerald-700">{modalEmpBalance[leaveModal.leaveType].remainingDays}d</strong></span>
+                <span>
+                  {isAr ? 'الرصيد المتبقي:' : 'Remaining:'}{' '}
+                  <strong className={`font-mono ${leaveDaysPreview > modalEmpBalance[leaveModal.leaveType].remainingDays ? 'text-rose-700' : 'text-emerald-700'}`}>
+                    {modalEmpBalance[leaveModal.leaveType].remainingDays}d
+                  </strong>
+                </span>
               )}
             </div>
+            {['annual', 'casual', 'sick'].includes(leaveModal.leaveType) &&
+              modalEmpBalance?.[leaveModal.leaveType] &&
+              leaveDaysPreview > modalEmpBalance[leaveModal.leaveType].remainingDays && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-bold text-rose-700">
+                  {isAr
+                    ? `لا يمكن إرسال الطلب: عدد الأيام المطلوبة (${leaveDaysPreview}) يتجاوز الرصيد المتاح (${modalEmpBalance[leaveModal.leaveType].remainingDays}).`
+                    : `Cannot submit: requested (${leaveDaysPreview}d) exceeds available balance (${modalEmpBalance[leaveModal.leaveType].remainingDays}d).`}
+                </div>
+              )}
             {(isGeneralAdmin || (canManageLeaves && leaveModal.employeeId !== myEmployee?.id && leaveModal.employeeId !== currentUser?.id)) && (
               <label className="flex items-center gap-2 font-bold text-slate-700">
                 <input type="checkbox" checked={leaveModal.autoApprove} onChange={(e) => setLeaveModal((p) => ({ ...p, autoApprove: e.target.checked }))} />
@@ -2517,7 +2599,19 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             <textarea rows={2} placeholder={isAr ? 'السبب / ملاحظات...' : 'Reason / notes...'} value={leaveModal.reason} onChange={(e) => setLeaveModal((p) => ({ ...p, reason: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button type="button" onClick={() => setLeaveModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
-              <button type="button" disabled={saving} onClick={submitLeave} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">{isAr ? 'إرسال الطلب' : 'Submit'}</button>
+              <button
+                type="button"
+                disabled={
+                  saving ||
+                  (['annual', 'casual', 'sick'].includes(leaveModal.leaveType) &&
+                    modalEmpBalance?.[leaveModal.leaveType] &&
+                    leaveDaysPreview > modalEmpBalance[leaveModal.leaveType].remainingDays)
+                }
+                onClick={submitLeave}
+                className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                {isAr ? 'إرسال الطلب' : 'Submit'}
+              </button>
             </div>
           </div>
         </ResponsiveModal>
@@ -2535,8 +2629,35 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
           <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
               <div className="font-bold text-slate-900">{isAr ? leaveDecisionModal.req.employeeNameAr : leaveDecisionModal.req.employeeNameEn}</div>
-              <div className="font-mono text-[11px] text-slate-600" dir="ltr">{leaveDecisionModal.req.startDate} → {leaveDecisionModal.req.endDate} ({leaveDecisionModal.req.daysCount}d)</div>
+              <div className="font-mono text-[11px] text-slate-600">{leaveDecisionModal.req.startDate} {dirArrow} {leaveDecisionModal.req.endDate} ({leaveDecisionModal.req.daysCount}d)</div>
             </div>
+            {(() => {
+              const req = leaveDecisionModal.req;
+              const emp = employees.find((e) => e.id === req.employeeId);
+              const reqYear = Number(String(req.startDate || year).slice(0, 4)) || year;
+              const bal = computeEmployeeLeaveBalances(req.employeeId, leaveRequests, hrConfig.workPolicies, reqYear, emp);
+              return (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                  {[
+                    { key: 'annual', labelAr: 'سنوية', labelEn: 'Annual', tone: 'text-sky-700 bg-sky-50 border-sky-200' },
+                    { key: 'casual', labelAr: 'عارضة', labelEn: 'Casual', tone: 'text-indigo-700 bg-indigo-50 border-indigo-200' },
+                    { key: 'sick', labelAr: 'مرضية', labelEn: 'Sick', tone: 'text-amber-800 bg-amber-50 border-amber-200' },
+                    { key: 'unpaid', labelAr: 'بدون أجر', labelEn: 'Unpaid', tone: 'text-rose-700 bg-rose-50 border-rose-200' },
+                  ].map((item) => {
+                    const isCurrent = req.leaveType === item.key;
+                    const b = bal[item.key] || { remainingDays: 0, entitlement: 0, approvedDays: 0 };
+                    return (
+                      <div key={item.key} className={`rounded-xl border p-2 ${item.tone} ${isCurrent ? 'ring-2 ring-slate-900/20' : ''}`}>
+                        <div className="text-[10px] font-bold">{isAr ? item.labelAr : item.labelEn}</div>
+                        <div className="font-mono text-xs font-black mt-0.5">
+                          {item.key === 'unpaid' ? `${b.approvedDays}d` : `${b.remainingDays}/${b.entitlement}`}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             <label className="block space-y-1 font-bold text-slate-700">
               <span>{isAr ? 'ملاحظة القرار (اختياري)' : 'Decision Note (optional)'}</span>
               <textarea rows={3} value={leaveDecisionModal.decisionNote} onChange={(e) => setLeaveDecisionModal((p) => ({ ...p, decisionNote: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-normal" />
@@ -2856,7 +2977,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                   {before && bVal !== undefined && (
                                     <>
                                       <span className="text-rose-600 line-through">{String(bVal)}</span>
-                                      <span className="text-slate-400">→</span>
+                                      <span className="text-slate-400">{dirArrow}</span>
                                     </>
                                   )}
                                   {after && aVal !== undefined && (
