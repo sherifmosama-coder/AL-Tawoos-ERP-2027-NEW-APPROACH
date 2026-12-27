@@ -64,6 +64,7 @@ import {
   deriveEmploymentStatus,
 } from '../utils/hrHelpers.js';
 import { createActionRequired } from '../utils/notificationEngine.js';
+import { getNextSequentialId } from '../utils/sequentialId.js';
 import { useNotification } from '../context/NotificationContext';
 import CopyableCode from './CopyableCode';
 
@@ -310,7 +311,12 @@ export default function EmployeesDirectoryMaster({
   }, [employees, departments]);
 
   const openCreateModal = () => {
-    const nextCode = `EMP-${String(employees.length + 1).padStart(3, '0')}`;
+    const nextCode = getNextSequentialId(employees, {
+      prefix: 'EMP-',
+      regex: /^(?:EMP|WOR)-(\d+)$/i,
+      field: ['employeeCode', 'id'],
+      pad: 3,
+    });
     setEditingEmpId(null);
     setShowHrSection(false);
     setShowInitialPassword(false);

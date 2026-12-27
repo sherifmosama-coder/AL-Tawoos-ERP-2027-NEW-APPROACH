@@ -30,7 +30,7 @@ import {
   computeSocialInsuranceContribution,
   summarizeMonthlySocialInsurance,
 } from '../../utils/hrDrop2And3Helpers';
-import { getTodayIsoDate } from '../../utils/hrHelpers';
+import { getTodayIsoDate, formatEmployeeCodeWithCollar, normalizeHrProfile } from '../../utils/hrHelpers';
 
 function getInitialSubTab() {
   if (typeof window === 'undefined') return 'social';
@@ -277,27 +277,39 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
 
   const handleDownloadInsuranceTemplate = async () => {
     try {
-      const rows = records.map((r) => ({
-        id: r.id || '',
-        employeeId: r.employeeId || '',
-        employeeCode: r.employeeCode || '',
-        employeeNameAr: r.employeeNameAr || '',
-        insuranceNumber: r.insuranceNumber || '',
-        startDate: r.startDate || '',
-        endDate: r.endDate || '',
-        insurableWage: Number(r.insurableWage || 0),
-        status: r.status || 'active',
-        form1Submitted: Boolean(r.form1Submitted),
-        form6Submitted: Boolean(r.form6Submitted),
-        notes: r.notes || '',
-      }));
-      const empRefRows = employees.map((e) => ({
-        employeeId: e.id,
-        employeeCode: e.employeeCode || '',
-        nameAr: e.nameAr || '',
-        nameEn: e.nameEn || '',
-        status: e.status || 'active',
-      }));
+      const empById = Object.fromEntries(employees.map((e) => [e.id, e]));
+      const rows = records.map((r) => {
+        const emp = empById[r.employeeId];
+        const cat = emp ? normalizeHrProfile(emp).employeeCategory : 'basic';
+        return {
+          id: r.id || '',
+          employeeId: r.employeeId || '',
+          employeeCode: formatEmployeeCodeWithCollar(r.employeeCode || emp?.employeeCode || r.employeeId, cat),
+          collar: cat === 'pro' ? 'white_collar' : 'blue_collar',
+          employeeNameAr: r.employeeNameAr || '',
+          insuranceNumber: r.insuranceNumber || '',
+          startDate: r.startDate || '',
+          endDate: r.endDate || '',
+          insurableWage: Number(r.insurableWage || 0),
+          status: r.status || 'active',
+          form1Submitted: Boolean(r.form1Submitted),
+          form6Submitted: Boolean(r.form6Submitted),
+          notes: r.notes || '',
+        };
+      });
+      const empRefRows = employees
+        .map((e) => {
+          const cat = normalizeHrProfile(e).employeeCategory;
+          return {
+            employeeCode: formatEmployeeCodeWithCollar(e.employeeCode || e.id, cat),
+            collar: cat === 'pro' ? 'white_collar' : 'blue_collar',
+            nameAr: e.nameAr || '',
+            nameEn: e.nameEn || '',
+            status: e.status || 'active',
+            employeeId: e.id, // Internal Firestore key (Do not edit)
+          };
+        })
+        .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode));
       await exportSheetsToXlsx({
         fileName: `social_insurance_template_${monthKey}.xlsx`,
         sheets: [

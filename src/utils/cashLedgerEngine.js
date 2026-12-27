@@ -61,8 +61,8 @@ export const INITIAL_PRECONFIGURED_SAFES = [
     nameEn: 'Main Corporate Vault',
     color: 'blue',
     isActive: true,
-    responsibleUserId: 'usr_general_admin',
-    authorizerUserId: 'usr_general_admin',
+    responsibleUserId: '',
+    authorizerUserId: '',
     maxSafetyLimit: 250000,
     defaultCurrency: 'EGP',
     balances: {
@@ -80,8 +80,8 @@ export const INITIAL_PRECONFIGURED_SAFES = [
     nameEn: 'Floor & Sales Vault',
     color: 'emerald',
     isActive: true,
-    responsibleUserId: 'usr_662444',
-    authorizerUserId: 'usr_general_admin',
+    responsibleUserId: '',
+    authorizerUserId: '',
     maxSafetyLimit: 100000,
     defaultCurrency: 'EGP',
     balances: {

@@ -72,7 +72,13 @@ export default function CreateEmployeeWizard({
   );
 
   const suggestedBaseCode = useMemo(
-    () => getNextSequentialId(allEmployees, { prefix: 'EMP-', field: ['employeeCode', 'id'], pad: 3 }),
+    () =>
+      getNextSequentialId(allEmployees, {
+        prefix: 'EMP-',
+        regex: /^(?:EMP|WOR)-(\d+)$/i,
+        field: ['employeeCode', 'id'],
+        pad: 3,
+      }),
     [allEmployees]
   );
 

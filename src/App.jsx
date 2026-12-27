@@ -155,7 +155,7 @@ import GlobalCommentsDrawer from './components/comments/GlobalCommentsDrawer';
 // Initial Seeds (with Login Email Addresses & 2-Tier Roles)
 const INITIAL_SEED_USERS = [
   {
-    id: 'usr_general_admin',
+    id: 'USR-001',
     email: 'admin@altawoos.com',
     name: 'Sherif (General Admin)',
     nameAr: 'شريف (المسؤول العام)',
@@ -166,7 +166,7 @@ const INITIAL_SEED_USERS = [
     status: 'active',
   },
   {
-    id: 'usr_tarek_purchasing',
+    id: 'USR-002',
     email: 'tarek@altawoos.com',
     name: 'Eng. Tarek (Purchasing Manager)',
     nameAr: 'م. طارق (مدير المشتريات)',
@@ -177,7 +177,7 @@ const INITIAL_SEED_USERS = [
     status: 'active',
   },
   {
-    id: 'usr_mostafa_purchasing',
+    id: 'USR-003',
     email: 'mostafa@altawoos.com',
     name: 'Eng. Mostafa (Production & Materials)',
     nameAr: 'م. مصطفى (مدير الإنتاج والخامات)',
@@ -188,7 +188,7 @@ const INITIAL_SEED_USERS = [
     status: 'active',
   },
   {
-    id: 'usr_ahmed_procurement',
+    id: 'USR-004',
     email: 'ahmed@altawoos.com',
     name: 'Ahmed Samir (Procurement Specialist)',
     nameAr: 'أحمد سمير (أخصائي مشتريات)',
@@ -199,7 +199,7 @@ const INITIAL_SEED_USERS = [
     status: 'active',
   },
   {
-    id: 'usr_mahmoud_storekeeper',
+    id: 'USR-005',
     email: 'mahmoud@altawoos.com',
     name: 'Mahmoud Ali (Storekeeper)',
     nameAr: 'محمود علي (أمين مخزن)',
