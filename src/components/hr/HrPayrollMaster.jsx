@@ -23,7 +23,9 @@ import {
   Trash2,
   Check,
   X,
+  Link2,
 } from 'lucide-react';
+import PayrollChipsPickerModal from './PayrollChipsPickerModal';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
 import { useNotification } from '../../context/NotificationContext';
@@ -128,6 +130,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const [historyModal, setHistoryModal] = useState(null);
   const [batchAdjModal, setBatchAdjModal] = useState(null);
   const [disburseModal, setDisburseModal] = useState(null);
+  const [chipsModal, setChipsModal] = useState(null); // { mode: 'disburse' | 'link_existing', channel: 'cash' | 'bank' }
   const [reverseModal, setReverseModal] = useState(null);
   const [payslipModal, setPayslipModal] = useState(null);
 
@@ -213,7 +216,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     }
   }, [monthKey, currentRun?.id, currentRun?.updatedAt]);
 
-  const runIsLocked = Boolean(currentRun && ['approved', 'paid'].includes(currentRun.status));
+  const runIsLocked = Boolean(currentRun && ['approved', 'partially_paid', 'paid'].includes(currentRun.status));
 
   const handleAutoCalculate = () => {
     const computed = activeEmployees
@@ -711,13 +714,22 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                 <span className={`px-2.5 py-1 rounded-xl border text-[11px] font-black uppercase ${
                   currentRun.status === 'paid'
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : currentRun.status === 'partially_paid'
+                    ? 'bg-sky-50 text-sky-700 border-sky-200'
                     : currentRun.status === 'approved'
                     ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                     : currentRun.status === 'reversed'
                     ? 'bg-rose-50 text-rose-700 border-rose-200'
                     : 'bg-amber-50 text-amber-800 border-amber-200'
                 }`}>
-                  {currentRun.status}
+                  {currentRun.status === 'partially_paid'
+                    ? (isAr ? 'مدفوع جزئياً' : 'PARTIALLY PAID')
+                    : currentRun.status}
+                  {Number(currentRun.chipCount || 0) > 0 && (
+                    <span className="ms-1.5 font-mono opacity-80">
+                      ({Number(currentRun.paidChipCount || 0)}/{Number(currentRun.chipCount || 0)})
+                    </span>
+                  )}
                 </span>
               )}
             </>
@@ -1073,43 +1085,27 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                       <span>{isAr ? 'اعتماد وترحيل GL' : 'Approve & Post GL'}</span>
                     </button>
                   )}
-                  {currentRun?.status === 'approved' && canDisbursePayroll && !currentRun.cashPaid && runTotals.cashNetTotal > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDisburseModal({
-                          channel: 'cash',
-                          safeId: cashSafes[0]?.id || '',
-                          bankAccountId: '',
-                          paymentDate: getTodayIsoDate(),
-                          referenceNumber: '',
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
-                    >
-                      <Banknote className="w-4 h-4" />
-                      <span>{isAr ? `صرف نقدي (${fmtMoney(runTotals.cashNetTotal)})` : `Disburse Cash (${fmtMoney(runTotals.cashNetTotal)})`}</span>
-                    </button>
+                  {['approved', 'partially_paid'].includes(currentRun?.status) && canDisbursePayroll && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setChipsModal({ mode: 'disburse', channel: 'cash' })}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        <Banknote className="w-4 h-4" />
+                        <span>{isAr ? 'صرف شرائح الرواتب' : 'Disburse Chips'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setChipsModal({ mode: 'link_existing', channel: 'cash' })}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 text-xs font-bold cursor-pointer"
+                      >
+                        <Link2 className="w-4 h-4" />
+                        <span>{isAr ? 'ربط سند 2020301' : 'Link 2020301 Voucher'}</span>
+                      </button>
+                    </>
                   )}
-                  {currentRun?.status === 'approved' && canDisbursePayroll && !currentRun.bankPaid && runTotals.bankNetTotal > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDisburseModal({
-                          channel: 'bank',
-                          safeId: '',
-                          bankAccountId: bankAccounts[0]?.id || '',
-                          paymentDate: getTodayIsoDate(),
-                          referenceNumber: '',
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
-                    >
-                      <Landmark className="w-4 h-4" />
-                      <span>{isAr ? `تحويل بنكي (${fmtMoney(runTotals.bankNetTotal)})` : `Disburse Bank (${fmtMoney(runTotals.bankNetTotal)})`}</span>
-                    </button>
-                  )}
-                  {currentRun?.status === 'approved' && canReversePayroll && !currentRun.cashPaid && !currentRun.bankPaid && (
+                  {currentRun?.status === 'approved' && canReversePayroll && !currentRun.cashPaid && !currentRun.bankPaid && Number(currentRun.paidChipCount || 0) === 0 && (
                     <button
                       type="button"
                       onClick={() => setReverseModal({ reason: '' })}
@@ -1898,6 +1894,20 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
             </div>
           </div>
         </ResponsiveModal>
+      )}
+
+      {chipsModal && (
+        <PayrollChipsPickerModal
+          isOpen={Boolean(chipsModal)}
+          onClose={() => setChipsModal(null)}
+          mode={chipsModal.mode}
+          initialChannel={chipsModal.channel}
+          initialRunId={currentRun?.id || ''}
+          initialMonthKey={monthKey}
+          cashSafes={cashSafes}
+          bankAccounts={bankAccounts}
+          onSuccess={() => setChipsModal(null)}
+        />
       )}
     </div>
   );

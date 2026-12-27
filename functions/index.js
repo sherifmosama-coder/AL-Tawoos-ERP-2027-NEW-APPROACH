@@ -144,6 +144,8 @@ import {
   hrSavePayrollDraft,
   hrApprovePayrollRun,
   hrDisbursePayrollRun,
+  hrDisbursePayrollChips,
+  hrLinkVoucherToPayrollChips,
   hrReversePayrollRun,
 } from "./hr/hrPayrollEngine.js";
 import {
@@ -343,6 +345,8 @@ export {
   hrSavePayrollDraft,
   hrApprovePayrollRun,
   hrDisbursePayrollRun,
+  hrDisbursePayrollChips,
+  hrLinkVoucherToPayrollChips,
   hrReversePayrollRun,
   purchasingUpsertOrder,
   inventoryRegisterWorkOrderPallet,

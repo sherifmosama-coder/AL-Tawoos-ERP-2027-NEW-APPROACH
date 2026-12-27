@@ -22,8 +22,10 @@ import {
   ChevronDown,
   ChevronUp,
   SlidersHorizontal,
-  Printer
+  Printer,
+  Users
 } from 'lucide-react';
+import PayrollChipsPickerModal from '../hr/PayrollChipsPickerModal';
 import {
   BANK_BASE_TRANX_CATEGORIES,
   BANK_BASE_CATEGORY_MAP,
@@ -100,6 +102,7 @@ export default function BankTransactionModal({
   const [showJePreview, setShowJePreview] = useState(false);
   const [preparedVouchers, setPreparedVouchers] = useState([]);
   const [selectedPreparedBatchId, setSelectedPreparedBatchId] = useState('');
+  const [payrollChipsOpen, setPayrollChipsOpen] = useState(false);
   const submitIntentRef = useRef('save');
 
   useEffect(() => {
@@ -793,14 +796,27 @@ export default function BankTransactionModal({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isAr ? 'إغلاق' : 'Close'}
-            className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {mode !== 'edit' && (
+              <button
+                type="button"
+                onClick={() => setPayrollChipsOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/25 hover:bg-indigo-500/35 border border-indigo-300/40 text-indigo-50 text-xs font-bold transition cursor-pointer"
+                title={isAr ? 'صرف شرائح الرواتب المعتمدة (GL 2020301)' : 'Disburse Approved Payroll Chips (GL 2020301)'}
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>{isAr ? 'شرائح الرواتب' : 'Payroll Chips'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={isAr ? 'إغلاق' : 'Close'}
+              className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden text-xs">
@@ -1865,6 +1881,21 @@ export default function BankTransactionModal({
           </div>
         </form>
       </div>
+      {payrollChipsOpen && (
+        <PayrollChipsPickerModal
+          isOpen={payrollChipsOpen}
+          onClose={() => setPayrollChipsOpen(false)}
+          mode="disburse"
+          initialChannel="bank"
+          initialBankAccountId={form.bankAccountId || ''}
+          lockChannel={true}
+          bankAccounts={banksList || []}
+          onSuccess={() => {
+            setPayrollChipsOpen(false);
+            onClose();
+          }}
+        />
+      )}
     </div>,
     document.body
   );

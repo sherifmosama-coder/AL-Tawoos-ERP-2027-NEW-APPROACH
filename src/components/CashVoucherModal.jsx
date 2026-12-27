@@ -27,6 +27,7 @@ import {
   Clock,
   ChevronDown
 } from 'lucide-react';
+import PayrollChipsPickerModal from './hr/PayrollChipsPickerModal';
 import { SUSPENSE_GL_CODE, AUTO_ROUTED_CASH_TYPES, resolveEffectiveAccountingDate, hasPeriodOverride } from '../utils/glRoutingHelpers';
 import { collection, doc, query, where, getDocs, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db, functions } from '../firebase.js';
@@ -190,6 +191,7 @@ export default function CashVoucherModal({
 
   // Clients specific state
   const [clientReference, setClientReference] = useState('');
+  const [payrollChipsOpen, setPayrollChipsOpen] = useState(false);
   const [clientCollectionMode, setClientCollectionMode] = useState('advance'); // 'invoices' | 'advance' (defaults In-Advance until linked or Prepared Voucher selected)
   const [selectedClientBranchId, setSelectedClientBranchId] = useState('all');
   const [clientInvoices, setClientInvoices] = useState([]);
@@ -1287,13 +1289,26 @@ export default function CashVoucherModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10 transition cursor-pointer"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {isOutflow && (
+              <button
+                type="button"
+                onClick={() => setPayrollChipsOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-300/40 text-emerald-50 text-xs font-bold transition cursor-pointer"
+                title={isAr ? 'صرف شرائح الرواتب المعتمدة (GL 2020301)' : 'Disburse Approved Payroll Chips (GL 2020301)'}
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>{isAr ? 'شرائح الرواتب' : 'Payroll Chips'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10 transition cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Form Body */}
@@ -2626,6 +2641,22 @@ export default function CashVoucherModal({
           </div>
         )}
       </div>
+      {payrollChipsOpen && (
+        <PayrollChipsPickerModal
+          isOpen={payrollChipsOpen}
+          onClose={() => setPayrollChipsOpen(false)}
+          mode="disburse"
+          initialChannel="cash"
+          initialSafeId={safe?.id || ''}
+          lockChannel={true}
+          lockSource={true}
+          cashSafes={allSafes?.length ? allSafes : safe ? [safe] : []}
+          onSuccess={() => {
+            setPayrollChipsOpen(false);
+            onClose();
+          }}
+        />
+      )}
     </div>
   );
 }
