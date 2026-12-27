@@ -14,6 +14,8 @@ import {
   Clock,
   Users,
   ShieldCheck,
+  CalendarCheck2,
+  Percent,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -26,6 +28,7 @@ import ResponsiveModal from '../ResponsiveModal';
 import {
   DEFAULT_HR_CONFIG,
   DEFAULT_SOCIAL_INSURANCE_RATES,
+  DEFAULT_SALARY_TAX_CONFIG,
   DEFAULT_OFFICIAL_HOLIDAYS_2027,
   DEFAULT_DAY_PARTITION_RULES,
   HR_WEEKDAYS,
@@ -62,7 +65,7 @@ function getInitialSubTab() {
   if (qIdx >= 0) {
     const sp = new URLSearchParams(hash.slice(qIdx + 1));
     const st = sp.get('subTab');
-    if (['policies', 'insurance_rates', 'gl_links'].includes(st)) return st;
+    if (['policies', 'leave_entitlements', 'insurance_rates', 'salary_tax', 'gl_links'].includes(st)) return st;
   }
   return 'policies';
 }
@@ -505,7 +508,9 @@ export default function HrConfigMaster({ currentUser, permissions }) {
           onChange={setSubTab}
           tabs={[
             { id: 'policies', icon: Settings, label: isAr ? 'سياسات العمل والعطلات' : 'Work Policies' },
+            { id: 'leave_entitlements', icon: CalendarCheck2, label: isAr ? 'أرصدة الإجازات' : 'Leave Entitlements' },
             { id: 'insurance_rates', icon: Shield, label: isAr ? 'نسب التأمينات' : 'Insurance Rates' },
+            { id: 'salary_tax', icon: Percent, label: isAr ? 'ضريبة العمل' : 'Salary Tax' },
             { id: 'gl_links', icon: Landmark, label: isAr ? 'ربط الحسابات' : 'GL Links' },
           ]}
         />
@@ -820,92 +825,6 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                 </div>
               </div>
 
-              {/* Per-Employee Leave Entitlements (Inline + SI Flag) */}
-              <div className="space-y-3 pt-4 border-t border-slate-100">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2 text-xs font-black text-slate-900">
-                      <Users className="w-4 h-4 text-brand-600" />
-                      <span>{isAr ? `أرصدة إجازات الموظفين (${employees.length})` : `Per-Employee Leave Entitlements (${employees.length})`}</span>
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      {isAr
-                        ? 'حدّد الرصيد السنوي والعارض والمرضي لكل موظف مباشرة — تظهر شارة التأمينات لمن لديهم تغطية تأمينية نشطة.'
-                        : 'Edit annual, casual, and sick days inline per employee — insured employees are flagged automatically.'}
-                    </div>
-                  </div>
-                  {canConfigure && (
-                    <button
-                      type="button"
-                      disabled={savingLeaves || Object.keys(leaveDrafts).length === 0}
-                      onClick={saveEmployeeLeaves}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-45"
-                    >
-                      {savingLeaves ? <PeacockLoader size="xxs" inline /> : <Save className="w-3.5 h-3.5" />}
-                      <span>
-                        {isAr
-                          ? `حفظ أرصدة الإجازات${Object.keys(leaveDrafts).length ? ` (${Object.keys(leaveDrafts).length})` : ''}`
-                          : `Save Leave Balances${Object.keys(leaveDrafts).length ? ` (${Object.keys(leaveDrafts).length})` : ''}`}
-                      </span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-96 overflow-y-auto">
-                  <table className="w-full text-xs">
-                    <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 sticky top-0 z-10">
-                      <tr>
-                        <th className="py-2 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                        <th className="py-2 px-3 text-start">{isAr ? 'التأمينات' : 'Social Ins.'}</th>
-                        <th className="py-2 px-3 text-start">{isAr ? 'سنوية (يوم)' : 'Annual (d)'}</th>
-                        <th className="py-2 px-3 text-start">{isAr ? 'عارضة (يوم)' : 'Casual (d)'}</th>
-                        <th className="py-2 px-3 text-start">{isAr ? 'مرضية (يوم)' : 'Sick (d)'}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {employees.map((emp) => {
-                        const draft = getEmpLeaveDraft(emp);
-                        const hasSi = activeSiEmpIds.has(String(emp.id));
-                        const dirty = Boolean(leaveDrafts[emp.id]);
-                        return (
-                          <tr key={emp.id} className={dirty ? 'bg-amber-50/50' : 'hover:bg-slate-50/70'}>
-                            <td className="py-1.5 px-3">
-                              <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
-                              <CopyableCode code={emp.employeeCode || emp.id} />
-                            </td>
-                            <td className="py-1.5 px-3">
-                              {hasSi ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
-                                  <ShieldCheck className="w-3 h-3" />
-                                  {isAr ? 'مؤمّن عليه' : 'Insured'}
-                                </span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold">
-                                  {isAr ? 'غير مؤمّن' : 'No SI'}
-                                </span>
-                              )}
-                            </td>
-                            {['annual', 'casual', 'sick'].map((k) => (
-                              <td key={k} className="py-1.5 px-3">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  max="180"
-                                  disabled={!canConfigure}
-                                  value={draft[k]}
-                                  onChange={(e) => setEmpLeaveField(emp, k, e.target.value)}
-                                  className="w-20 px-2 py-1 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100"
-                                />
-                              </td>
-                            ))}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
               {/* Attendance Event Icons & Colors */}
               <div className="space-y-3 pt-4 border-t border-slate-100">
                 <div>
@@ -1008,6 +927,205 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                     );
                   })}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* LEAVE ENTITLEMENTS TAB */}
+          {subTab === 'leave_entitlements' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-black text-slate-900">
+                    <Users className="w-4 h-4 text-brand-600" />
+                    <span>{isAr ? `أرصدة إجازات الموظفين (${employees.length})` : `Per-Employee Leave Entitlements (${employees.length})`}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {isAr
+                      ? 'حدّد الرصيد السنوي والعارض والمرضي لكل موظف مباشرة — تظهر شارة التأمينات لمن لديهم تغطية تأمينية نشطة.'
+                      : 'Edit annual, casual, and sick days inline per employee — insured employees are flagged automatically.'}
+                  </div>
+                </div>
+                {canConfigure && (
+                  <button
+                    type="button"
+                    disabled={savingLeaves || Object.keys(leaveDrafts).length === 0}
+                    onClick={saveEmployeeLeaves}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer disabled:opacity-45"
+                  >
+                    {savingLeaves ? <PeacockLoader size="xxs" inline /> : <Save className="w-3.5 h-3.5" />}
+                    <span>
+                      {isAr
+                        ? `حفظ أرصدة الإجازات${Object.keys(leaveDrafts).length ? ` (${Object.keys(leaveDrafts).length})` : ''}`
+                        : `Save Leave Balances${Object.keys(leaveDrafts).length ? ` (${Object.keys(leaveDrafts).length})` : ''}`}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[60vh] overflow-y-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 sticky top-0 z-10">
+                    <tr>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'التأمينات' : 'Social Ins.'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'سنوية (يوم)' : 'Annual (d)'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'عارضة (يوم)' : 'Casual (d)'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'مرضية (يوم)' : 'Sick (d)'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {employees.map((emp) => {
+                      const draft = getEmpLeaveDraft(emp);
+                      const hasSi = activeSiEmpIds.has(String(emp.id));
+                      const dirty = Boolean(leaveDrafts[emp.id]);
+                      return (
+                        <tr key={emp.id} className={dirty ? 'bg-amber-50/50' : 'hover:bg-slate-50/70'}>
+                          <td className="py-2 px-3">
+                            <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
+                            <CopyableCode code={emp.employeeCode || emp.id} />
+                          </td>
+                          <td className="py-2 px-3">
+                            {hasSi ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                <ShieldCheck className="w-3 h-3" />
+                                {isAr ? 'مؤمّن عليه' : 'Insured'}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold">
+                                {isAr ? 'غير مؤمّن' : 'No SI'}
+                              </span>
+                            )}
+                          </td>
+                          {['annual', 'casual', 'sick'].map((k) => (
+                            <td key={k} className="py-2 px-3">
+                              <input
+                                type="number"
+                                min="0"
+                                max="180"
+                                disabled={!canConfigure}
+                                value={draft[k]}
+                                onChange={(e) => setEmpLeaveField(emp, k, e.target.value)}
+                                className="w-20 px-2 py-1 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100"
+                              />
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* SALARY TAX (ضريبة العمل) TAB — BASIC SCAFFOLD (CALCULATES 0) */}
+          {subTab === 'salary_tax' && (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-black">
+                    {isAr ? 'هيكل مبدئي لضريبة العمل (يُحتسب 0 حالياً)' : 'Salary Tax Scaffold (Currently Calculates as 0 EGP)'}
+                  </div>
+                  <div className="text-[11px] text-amber-800/90">
+                    {isAr
+                      ? 'تم إعداد شرائح القانون المصري (قانون 91/2005 وتعديلات 7/2024) كقالب جاهز للتعديل لحين اعتماد المعادلة النهائية.'
+                      : 'Egyptian Law 91/2005 & Law 7/2024 brackets are preloaded as a configurable placeholder until final calculation rules are aligned.'}
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-bold text-[11px]">
+                  {isAr ? 'غير مفعّلة (0)' : 'Inactive (0)'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+                <label className="space-y-1 text-xs font-bold text-slate-700">
+                  <span>{isAr ? 'الإعفاء الشخصي السنوي (ج.م)' : 'Annual Personal Exemption (EGP)'}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    disabled={!canConfigure}
+                    value={config.salaryTax?.personalExemptionAnnual ?? DEFAULT_SALARY_TAX_CONFIG.personalExemptionAnnual}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        salaryTax: {
+                          ...(prev.salaryTax || DEFAULT_SALARY_TAX_CONFIG),
+                          personalExemptionAnnual: Math.max(0, Number(e.target.value) || 0),
+                        },
+                      }))
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono disabled:bg-slate-100"
+                  />
+                </label>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 px-3 text-start">{isAr ? 'من (سنوياً)' : 'From (Annual)'}</th>
+                      <th className="py-2 px-3 text-start">{isAr ? 'إلى (0 = مفتوح)' : 'To (0 = Open)'}</th>
+                      <th className="py-2 px-3 text-start">{isAr ? 'النسبة (%)' : 'Rate (%)'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(config.salaryTax?.brackets || DEFAULT_SALARY_TAX_CONFIG.brackets).map((b, idx) => (
+                      <tr key={b.id || idx} className="hover:bg-slate-50/70">
+                        <td className="py-1.5 px-3">
+                          <input
+                            type="number"
+                            min="0"
+                            disabled={!canConfigure}
+                            value={b.fromAnnual}
+                            onChange={(e) =>
+                              setConfig((prev) => {
+                                const list = [...(prev.salaryTax?.brackets || DEFAULT_SALARY_TAX_CONFIG.brackets)];
+                                list[idx] = { ...list[idx], fromAnnual: Math.max(0, Number(e.target.value) || 0) };
+                                return { ...prev, salaryTax: { ...(prev.salaryTax || DEFAULT_SALARY_TAX_CONFIG), brackets: list } };
+                              })
+                            }
+                            className="w-32 px-2 py-1 border border-slate-300 rounded-lg font-mono disabled:bg-slate-100"
+                          />
+                        </td>
+                        <td className="py-1.5 px-3">
+                          <input
+                            type="number"
+                            min="0"
+                            disabled={!canConfigure}
+                            value={b.toAnnual}
+                            onChange={(e) =>
+                              setConfig((prev) => {
+                                const list = [...(prev.salaryTax?.brackets || DEFAULT_SALARY_TAX_CONFIG.brackets)];
+                                list[idx] = { ...list[idx], toAnnual: Math.max(0, Number(e.target.value) || 0) };
+                                return { ...prev, salaryTax: { ...(prev.salaryTax || DEFAULT_SALARY_TAX_CONFIG), brackets: list } };
+                              })
+                            }
+                            className="w-32 px-2 py-1 border border-slate-300 rounded-lg font-mono disabled:bg-slate-100"
+                          />
+                        </td>
+                        <td className="py-1.5 px-3">
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.5"
+                            disabled={!canConfigure}
+                            value={b.ratePct}
+                            onChange={(e) =>
+                              setConfig((prev) => {
+                                const list = [...(prev.salaryTax?.brackets || DEFAULT_SALARY_TAX_CONFIG.brackets)];
+                                list[idx] = { ...list[idx], ratePct: Math.max(0, Math.min(100, Number(e.target.value) || 0)) };
+                                return { ...prev, salaryTax: { ...(prev.salaryTax || DEFAULT_SALARY_TAX_CONFIG), brackets: list } };
+                              })
+                            }
+                            className="w-24 px-2 py-1 border border-slate-300 rounded-lg font-mono disabled:bg-slate-100"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}

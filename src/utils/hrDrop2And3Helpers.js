@@ -131,6 +131,42 @@ export function resolveEventAppearance(type, workPolicies = {}) {
   return { icon, color, theme: HR_EVENT_COLOR_THEMES[color] };
 }
 
+export const DEFAULT_SALARY_TAX_CONFIG = {
+  enabled: false,
+  personalExemptionAnnual: 20000,
+  brackets: [
+    { id: 'tax_b1', fromAnnual: 0, toAnnual: 40000, ratePct: 0 },
+    { id: 'tax_b2', fromAnnual: 40000, toAnnual: 55000, ratePct: 10 },
+    { id: 'tax_b3', fromAnnual: 55000, toAnnual: 70000, ratePct: 15 },
+    { id: 'tax_b4', fromAnnual: 70000, toAnnual: 200000, ratePct: 20 },
+    { id: 'tax_b5', fromAnnual: 200000, toAnnual: 400000, ratePct: 22.5 },
+    { id: 'tax_b6', fromAnnual: 400000, toAnnual: 1200000, ratePct: 25 },
+    { id: 'tax_b7', fromAnnual: 1200000, toAnnual: 0, ratePct: 27.5 },
+  ],
+};
+
+export function computeSalaryTaxPreview({
+  monthlyGross = 0,
+  monthlyEmployeeSi = 0,
+  salaryTaxConfig = DEFAULT_SALARY_TAX_CONFIG,
+} = {}) {
+  const cfg = salaryTaxConfig && typeof salaryTaxConfig === 'object' ? salaryTaxConfig : DEFAULT_SALARY_TAX_CONFIG;
+  const annualGross = round2(Math.max(0, Number(monthlyGross || 0)) * 12);
+  const annualEmployeeSi = round2(Math.max(0, Number(monthlyEmployeeSi || 0)) * 12);
+  const personalExemption = Math.max(0, Number(cfg.personalExemptionAnnual ?? DEFAULT_SALARY_TAX_CONFIG.personalExemptionAnnual));
+  const annualTaxableBase = round2(Math.max(0, annualGross - annualEmployeeSi - personalExemption));
+  // Scaffold mode: always calculates as 0 until finalized & enabled
+  return {
+    enabled: Boolean(cfg.enabled),
+    annualGross,
+    annualEmployeeSi,
+    personalExemption,
+    annualTaxableBase,
+    annualTax: 0,
+    monthlyTax: 0,
+  };
+}
+
 export const DEFAULT_HR_CONFIG = {
   workPolicies: {
     workStartTime: '09:00',
@@ -141,6 +177,7 @@ export const DEFAULT_HR_CONFIG = {
     eventAppearance: DEFAULT_EVENT_APPEARANCE,
   },
   socialInsuranceRates: DEFAULT_SOCIAL_INSURANCE_RATES,
+  salaryTax: DEFAULT_SALARY_TAX_CONFIG,
   glLinks: DEFAULT_HR_GL_LINKS,
 };
 
@@ -361,6 +398,21 @@ export function normalizeHrConfig(raw = {}) {
     };
   }
 
+  const rawTax = src.salaryTax && typeof src.salaryTax === 'object' ? src.salaryTax : {};
+  const rawBrackets = Array.isArray(rawTax.brackets) && rawTax.brackets.length > 0
+    ? rawTax.brackets
+    : DEFAULT_SALARY_TAX_CONFIG.brackets;
+  const salaryTax = {
+    enabled: Boolean(rawTax.enabled),
+    personalExemptionAnnual: Math.max(0, round2(rawTax.personalExemptionAnnual ?? DEFAULT_SALARY_TAX_CONFIG.personalExemptionAnnual)),
+    brackets: rawBrackets.map((b, idx) => ({
+      id: String(b?.id || `tax_b${idx + 1}`),
+      fromAnnual: Math.max(0, round2(b?.fromAnnual ?? 0)),
+      toAnnual: Math.max(0, round2(b?.toAnnual ?? 0)),
+      ratePct: clampNum(b?.ratePct, 0, 100, 0),
+    })),
+  };
+
   return {
     workPolicies: {
       workStartTime: normalizeTimeHHMM(wp.workStartTime, dWp.workStartTime),
@@ -374,6 +426,7 @@ export function normalizeHrConfig(raw = {}) {
       socialInsuranceRates.length > 0
         ? socialInsuranceRates
         : DEFAULT_SOCIAL_INSURANCE_RATES.map((r) => ({ ...r })),
+    salaryTax,
     glLinks,
   };
 }

@@ -5,6 +5,7 @@ import { httpsCallable } from 'firebase/functions';
 import {
   Shield,
   HeartPulse,
+  Percent,
   Plus,
   Pencil,
   Trash2,
@@ -28,6 +29,7 @@ import {
   DEFAULT_HR_CONFIG,
   normalizeHrConfig,
   computeSocialInsuranceContribution,
+  computeSalaryTaxPreview,
   summarizeMonthlySocialInsurance,
 } from '../../utils/hrDrop2And3Helpers';
 import { getTodayIsoDate, formatEmployeeCodeWithCollar, normalizeHrProfile } from '../../utils/hrHelpers';
@@ -38,7 +40,8 @@ function getInitialSubTab() {
   const qIdx = hash.indexOf('?');
   if (qIdx >= 0) {
     const sp = new URLSearchParams(hash.slice(qIdx + 1));
-    if (sp.get('subTab') === 'medical') return 'medical';
+    const st = sp.get('subTab');
+    if (['social', 'medical', 'salary_tax'].includes(st)) return st;
   }
   return 'social';
 }
@@ -493,6 +496,73 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
               </button>
             </>
           )}
+
+          {subTab === 'salary_tax' && (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-black">
+                    {isAr ? 'ضريبة العمل — هيكل مبدئي (0 ج.م حالياً)' : 'Salary Tax — Scaffold Mode (0.00 EGP)'}
+                  </div>
+                  <div className="text-[11px] text-amber-800/90">
+                    {isAr
+                      ? 'يتم احتساب ضريبة العمل بقيمة 0 حالياً حتى يتم اعتماد قواعد وشرائح الاحتساب النهائية في إعدادات الموارد البشرية (#hr_config).'
+                      : 'Salary tax currently computes as 0.00 EGP until final calculation rules are aligned in #hr_config.'}
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-bold text-[11px]">
+                  {isAr ? 'غير مفعّلة' : 'Inactive'}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'إجمالي الراتب الشهري' : 'Monthly Gross'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'حصة الموظف للتأمينات' : 'Employee SI Share'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'الوعاء الضريبي السنوي (تقديري)' : 'Est. Annual Taxable Base'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'ضريبة العمل الشهرية' : 'Monthly Tax'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {employees.map((emp) => {
+                      const struct = emp?.hrProfile?.salaryStructure || {};
+                      const monthlyGross =
+                        (Number(struct.baseSalary) || 0) +
+                        (Number(struct.incentives) || 0) +
+                        (Number(struct.bonuses) || 0) +
+                        (Number(struct.allowances) || 0);
+                      const activeSi = socialRecords.find(
+                        (r) => String(r.employeeId) === String(emp.id) && String(r.status || 'active').toLowerCase() === 'active'
+                      );
+                      const siCalc = activeSi
+                        ? computeSocialInsuranceContribution(activeSi, hrConfig, monthKey)
+                        : { employeeShare: 0 };
+                      const tax = computeSalaryTaxPreview({
+                        monthlyGross,
+                        monthlyEmployeeSi: siCalc.employeeShare || 0,
+                        salaryTaxConfig: hrConfig.salaryTax,
+                      });
+                      return (
+                        <tr key={emp.id} className="hover:bg-slate-50/70">
+                          <td className="py-2 px-3">
+                            <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
+                            <CopyableCode code={emp.employeeCode || emp.id} />
+                          </td>
+                          <td className="py-2 px-3 font-mono">{fmtMoney(monthlyGross)}</td>
+                          <td className="py-2 px-3 font-mono text-sky-700">{fmtMoney(siCalc.employeeShare || 0)}</td>
+                          <td className="py-2 px-3 font-mono text-slate-600">{fmtMoney(tax.annualTaxableBase)}</td>
+                          <td className="py-2 px-3 font-mono font-black text-slate-900">{fmtMoney(tax.monthlyTax)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -505,6 +575,7 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
           tabs={[
             { id: 'social', icon: Shield, label: isAr ? 'التأمينات الاجتماعية' : 'Social Insurance' },
             { id: 'medical', icon: HeartPulse, label: isAr ? 'التأمين الطبي' : 'Medical Insurance' },
+            { id: 'salary_tax', icon: Percent, label: isAr ? 'ضريبة العمل' : 'Salary Tax' },
           ]}
         />
 
@@ -794,6 +865,73 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
                 </>
               )}
             </>
+          )}
+
+          {subTab === 'salary_tax' && (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-black">
+                    {isAr ? 'ضريبة العمل — هيكل مبدئي (0 ج.م حالياً)' : 'Salary Tax — Scaffold Mode (0.00 EGP)'}
+                  </div>
+                  <div className="text-[11px] text-amber-800/90">
+                    {isAr
+                      ? 'يتم احتساب ضريبة العمل بقيمة 0 حالياً حتى يتم اعتماد قواعد وشرائح الاحتساب النهائية في إعدادات الموارد البشرية (#hr_config).'
+                      : 'Salary tax currently computes as 0.00 EGP until final calculation rules are aligned in #hr_config.'}
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-bold text-[11px]">
+                  {isAr ? 'غير مفعّلة' : 'Inactive'}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'إجمالي الراتب الشهري' : 'Monthly Gross'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'حصة الموظف للتأمينات' : 'Employee SI Share'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'الوعاء الضريبي السنوي (تقديري)' : 'Est. Annual Taxable Base'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'ضريبة العمل الشهرية' : 'Monthly Tax'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {employees.map((emp) => {
+                      const struct = emp?.hrProfile?.salaryStructure || {};
+                      const monthlyGross =
+                        (Number(struct.baseSalary) || 0) +
+                        (Number(struct.incentives) || 0) +
+                        (Number(struct.bonuses) || 0) +
+                        (Number(struct.allowances) || 0);
+                      const activeSi = socialRecords.find(
+                        (r) => String(r.employeeId) === String(emp.id) && String(r.status || 'active').toLowerCase() === 'active'
+                      );
+                      const siCalc = activeSi
+                        ? computeSocialInsuranceContribution(activeSi, hrConfig, monthKey)
+                        : { employeeShare: 0 };
+                      const tax = computeSalaryTaxPreview({
+                        monthlyGross,
+                        monthlyEmployeeSi: siCalc.employeeShare || 0,
+                        salaryTaxConfig: hrConfig.salaryTax,
+                      });
+                      return (
+                        <tr key={emp.id} className="hover:bg-slate-50/70">
+                          <td className="py-2 px-3">
+                            <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
+                            <CopyableCode code={emp.employeeCode || emp.id} />
+                          </td>
+                          <td className="py-2 px-3 font-mono">{fmtMoney(monthlyGross)}</td>
+                          <td className="py-2 px-3 font-mono text-sky-700">{fmtMoney(siCalc.employeeShare || 0)}</td>
+                          <td className="py-2 px-3 font-mono text-slate-600">{fmtMoney(tax.annualTaxableBase)}</td>
+                          <td className="py-2 px-3 font-mono font-black text-slate-900">{fmtMoney(tax.monthlyTax)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
         </div>
       </div>

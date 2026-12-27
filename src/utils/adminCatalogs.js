@@ -1041,6 +1041,24 @@ export const PURGE_TARGETS_CATALOG = [
     descEn: 'Wipes the entire Central Stock Ledger (stock_ledger) and all Stock Transfers (stock_transfers), resetting item stock balances to 0 while preserving Item Master definitions.',
   },
   {
+    key: 'hr_daily_records',
+    category: 'operational',
+    labelAr: 'سجلات الموارد البشرية اليومية فقط (الحضور، الإجازات، الخصومات والمكافآت)',
+    labelEn: 'HR Daily Records Only (Attendance, Leaves, Deductions & Awards)',
+    collectionsLabel: 'hr_attendance_logs + hr_leave_requests + hr_salary_adjustments',
+    primaryCollections: ['hr_attendance_logs', 'hr_leave_requests', 'hr_salary_adjustments'],
+    relatedCascades: [
+      ...makeCollabCascadeEntries(
+        ['hr_attendance_logs', 'hr_leave_requests', 'hr_salary_adjustments'],
+        ['hr_attendance'],
+        ['ATT-', 'LV-', 'ADJ-']
+      ),
+    ],
+    recalculate: {},
+    descAr: 'يمسح سجلات الحضور اليومية وطلبات الإجازات وبنود الخصومات والمكافآت فقط. تبقى بيانات الموظفين، الإعدادات، التأمينات، مؤشرات الأداء، ومسيّرات الرواتب محصّنة بالكامل.',
+    descEn: 'Wipes daily HR records only (attendance logs, leave requests, and salary deductions/awards). Employees, HR config, insurance records, KPIs, and payroll runs stay immune.',
+  },
+  {
     key: 'comments_and_notifications',
     category: 'operational',
     labelAr: 'التعليقات التعاونية، طابور الاعتمادات، وسجل التنبيهات فقط (Comments, Queue & Alerts)',
