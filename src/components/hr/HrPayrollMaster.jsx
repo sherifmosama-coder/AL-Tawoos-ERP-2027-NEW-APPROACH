@@ -54,6 +54,7 @@ import {
   summarizePayrollLines,
 } from '../../utils/hrPayrollHelpers';
 import { getTodayIsoDate } from '../../utils/hrHelpers';
+import { getAccountDisplayName } from '../../utils/bankEngine';
 
 function getInitialSubTab() {
   if (typeof window === 'undefined') return 'run';
@@ -1729,7 +1730,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
               <div className="space-y-1">
                 <label className="font-bold text-slate-700">{isAr ? 'الحساب البنكي' : 'Bank Account'}</label>
                 <SearchableSelect
-                  options={bankAccounts.map((b) => ({ value: b.id, label: `${b.nameAr || b.bankName || b.id} (${fmtMoney(b.currentBalance)})` }))}
+                  options={bankAccounts.map((b) => ({ value: b.id, label: `${getAccountDisplayName(b, isAr)} (${fmtMoney(b.currentBalance ?? b.balance ?? 0)})` }))}
                   value={disburseModal.bankAccountId}
                   isAr={isAr}
                   onChange={(val) => setDisburseModal((p) => ({ ...p, bankAccountId: val }))}

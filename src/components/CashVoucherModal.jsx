@@ -2650,7 +2650,7 @@ export default function CashVoucherModal({
           initialSafeId={safe?.id || ''}
           lockChannel={true}
           lockSource={true}
-          cashSafes={allSafes?.length ? allSafes : safe ? [safe] : []}
+          cashSafes={allSafes}
           onSuccess={() => {
             setPayrollChipsOpen(false);
             onClose();

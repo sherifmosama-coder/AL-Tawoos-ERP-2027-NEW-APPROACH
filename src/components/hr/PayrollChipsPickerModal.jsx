@@ -19,6 +19,9 @@ import { useNotification } from '../../context/NotificationContext';
 import ResponsiveModal from '../ResponsiveModal';
 import { HR_EXPENSE_BUCKETS_MAP } from '../../utils/hrPayrollHelpers';
 import { getTodayIsoDate } from '../../utils/hrHelpers';
+import { getAccountDisplayName } from '../../utils/bankEngine';
+
+const EMPTY_LIST = [];
 
 function fmtMoney(n) {
   return Number(n || 0).toLocaleString('en-US', {
@@ -38,17 +41,22 @@ export default function PayrollChipsPickerModal({
   initialMonthKey = '',
   lockChannel = false,
   lockSource = false,
-  cashSafes = [],
-  bankAccounts = [],
+  cashSafes = EMPTY_LIST,
+  bankAccounts = EMPTY_LIST,
   onSuccess,
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const { toast } = useNotification();
 
+  const hasPropSafes = Array.isArray(cashSafes) && cashSafes.length > 0;
+  const hasPropBanks = Array.isArray(bankAccounts) && bankAccounts.length > 0;
+
   const [chips, setChips] = useState([]);
-  const [safesList, setSafesList] = useState(cashSafes);
-  const [banksList, setBanksList] = useState(bankAccounts);
+  const [fetchedSafes, setFetchedSafes] = useState([]);
+  const [fetchedBanks, setFetchedBanks] = useState([]);
+  const safesList = hasPropSafes ? cashSafes : fetchedSafes;
+  const banksList = hasPropBanks ? bankAccounts : fetchedBanks;
   const [standaloneVouchers, setStandaloneVouchers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -101,28 +109,20 @@ export default function PayrollChipsPickerModal({
   }, [isOpen, initialRunId]);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
-    if (Array.isArray(cashSafes) && cashSafes.length > 0) {
-      setSafesList(cashSafes);
-      return undefined;
-    }
+    if (!isOpen || hasPropSafes) return undefined;
     const u = onSnapshot(collection(db, 'cash_safes'), (s) => {
-      setSafesList(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
+      setFetchedSafes(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
     }, () => {});
     return () => u();
-  }, [isOpen, cashSafes]);
+  }, [isOpen, hasPropSafes]);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
-    if (Array.isArray(bankAccounts) && bankAccounts.length > 0) {
-      setBanksList(bankAccounts);
-      return undefined;
-    }
+    if (!isOpen || hasPropBanks) return undefined;
     const u = onSnapshot(collection(db, 'corporate_banks'), (s) => {
-      setBanksList(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
+      setFetchedBanks(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
     }, () => {});
     return () => u();
-  }, [isOpen, bankAccounts]);
+  }, [isOpen, hasPropBanks]);
 
   // Load unlinked standalone Accrued Wages (2020301) vouchers for late linking
   useEffect(() => {
@@ -371,7 +371,8 @@ export default function PayrollChipsPickerModal({
           ? (isAr ? 'ربط سند أجور مستحقة (2020301) بشرائح الرواتب' : 'Link Existing 2020301 Voucher to Payroll Chips')
           : (isAr ? 'صرف شرائح الرواتب المعتمدة (GL 2020301)' : 'Disburse Approved Payroll Chips (GL 2020301)')
       }
-      maxWidth="max-w-4xl"
+      maxWidthClass="sm:max-w-4xl"
+      isAr={isAr}
     >
       <div className="space-y-4">
         {/* Channel & Source Header */}
@@ -463,7 +464,7 @@ export default function PayrollChipsPickerModal({
                   <option value="">{isAr ? '— اختر الحساب البنكي —' : '— Select Bank Account —'}</option>
                   {banksList.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {isAr ? (b.nameAr || b.bankName || b.name || b.id) : (b.nameEn || b.bankName || b.name || b.id)} ({fmtMoney(b.currentBalance ?? b.balance ?? 0)})
+                      {getAccountDisplayName(b, isAr)} ({fmtMoney(b.currentBalance ?? b.balance ?? 0)})
                     </option>
                   ))}
                 </select>
