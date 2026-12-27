@@ -97,19 +97,22 @@ export const HR_WEEKDAYS = [
 ];
 
 export const HR_ATTENDANCE_TYPES = [
-  { value: 'present', labelAr: 'حضور', labelEn: 'Present', badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  { value: 'absent', labelAr: 'غياب بدون أجر', labelEn: 'Unpaid Absence', badgeCls: 'bg-rose-50 text-rose-700 border-rose-200' },
-  { value: 'late', labelAr: 'تأخير', labelEn: 'Late Arrival', badgeCls: 'bg-amber-50 text-amber-800 border-amber-200' },
-  { value: 'overtime', labelAr: 'عمل إضافي', labelEn: 'Overtime', badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  { value: 'half_day', labelAr: 'نصف يوم', labelEn: 'Half Day', badgeCls: 'bg-orange-50 text-orange-800 border-orange-200' },
-  { value: 'day_off', labelAr: 'يوم راحة / تعويضي', labelEn: 'Day Off', badgeCls: 'bg-teal-50 text-teal-700 border-teal-200' },
-  { value: 'mission', labelAr: 'مأمورية عمل', labelEn: 'Work Mission', badgeCls: 'bg-sky-50 text-sky-700 border-sky-200' },
-  { value: 'holiday_work', labelAr: 'عمل بعطلة رسمية', labelEn: 'Holiday Work', badgeCls: 'bg-violet-50 text-violet-700 border-violet-200' },
+  { value: 'late', labelAr: 'تأخير', labelEn: 'Late Arrival', requiresMinutes: true, badgeCls: 'bg-amber-50 text-amber-800 border-amber-200', activeBtnCls: 'bg-amber-500 text-white border-amber-600 shadow-xs' },
+  { value: 'overtime', labelAr: 'عمل إضافي', labelEn: 'Overtime', requiresMinutes: true, badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200', activeBtnCls: 'bg-indigo-600 text-white border-indigo-700 shadow-xs' },
+  { value: 'absent', labelAr: 'غياب', labelEn: 'Absence', requiresMinutes: false, badgeCls: 'bg-rose-50 text-rose-700 border-rose-200', activeBtnCls: 'bg-rose-600 text-white border-rose-700 shadow-xs' },
+  { value: 'approved_leave', labelAr: 'إجازة معتمدة', labelEn: 'Approved Leave', requiresMinutes: false, badgeCls: 'bg-sky-50 text-sky-700 border-sky-200', activeBtnCls: 'bg-sky-600 text-white border-sky-700 shadow-xs' },
+  { value: 'half_day', labelAr: 'نصف يوم', labelEn: 'Half Day', requiresMinutes: false, badgeCls: 'bg-orange-50 text-orange-800 border-orange-200', activeBtnCls: 'bg-orange-500 text-white border-orange-600 shadow-xs' },
+  { value: 'extra_day', labelAr: 'يوم إضافي', labelEn: 'Extra Day', requiresMinutes: false, badgeCls: 'bg-violet-50 text-violet-700 border-violet-200', activeBtnCls: 'bg-violet-600 text-white border-violet-700 shadow-xs' },
 ];
 
-export const HR_ATTENDANCE_TYPES_MAP = Object.fromEntries(
-  HR_ATTENDANCE_TYPES.map((t) => [t.value, t])
-);
+export const HR_ATTENDANCE_TYPES_MAP = {
+  ...Object.fromEntries(HR_ATTENDANCE_TYPES.map((t) => [t.value, t])),
+  // Legacy display fallbacks for previously saved logs
+  present: { value: 'present', labelAr: 'حضور', labelEn: 'Present', requiresMinutes: false, badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200', activeBtnCls: 'bg-emerald-600 text-white border-emerald-700' },
+  day_off: { value: 'day_off', labelAr: 'يوم راحة', labelEn: 'Day Off', requiresMinutes: false, badgeCls: 'bg-teal-50 text-teal-700 border-teal-200', activeBtnCls: 'bg-teal-600 text-white border-teal-700' },
+  mission: { value: 'mission', labelAr: 'مأمورية عمل', labelEn: 'Work Mission', requiresMinutes: false, badgeCls: 'bg-sky-50 text-sky-700 border-sky-200', activeBtnCls: 'bg-sky-600 text-white border-sky-700' },
+  holiday_work: { value: 'extra_day', labelAr: 'يوم إضافي', labelEn: 'Extra Day', requiresMinutes: false, badgeCls: 'bg-violet-50 text-violet-700 border-violet-200', activeBtnCls: 'bg-violet-600 text-white border-violet-700' },
+};
 
 export const HR_LEAVE_TYPES = [
   { value: 'annual', labelAr: 'سنوية', labelEn: 'Annual', isPaid: true, deductsBalance: true, badgeCls: 'bg-sky-50 text-sky-700 border-sky-200' },
@@ -471,8 +474,26 @@ function buildHolidaySet(workPolicies = {}) {
 }
 
 /**
- * Computes net late minutes, OT multiplier, effective OT hours, and unpaid absence days
- * for a single attendance entry according to `workPolicies`.
+ * Checks whether an ISO date falls on a configured official holiday or weekly off day.
+ */
+export function isDateRestOrHoliday(dateStr = '', workPolicies = {}) {
+  const wp = {
+    ...DEFAULT_HR_CONFIG.workPolicies,
+    ...(workPolicies && typeof workPolicies === 'object' ? workPolicies : {}),
+  };
+  const d = toIsoDateStr(dateStr);
+  if (!d) return { isHoliday: false, isWeekend: false, isExtraDayAllowed: false };
+  const holidaySet = buildHolidaySet(wp);
+  const offDays = Array.isArray(wp.weeklyOffDays) ? wp.weeklyOffDays : [5];
+  const dow = getUtcDayOfWeek(d);
+  const isHoliday = holidaySet.has(d);
+  const isWeekend = dow !== null && offDays.includes(dow);
+  return { isHoliday, isWeekend, isExtraDayAllowed: isHoliday || isWeekend };
+}
+
+/**
+ * Computes net late minutes (all-or-nothing grace rule), unified OT minutes,
+ * effective extra days, and unpaid absence days for a single attendance entry.
  */
 export function computeAttendanceEntryMetrics(entry = {}, workPolicies = {}) {
   const wp = {
@@ -480,43 +501,70 @@ export function computeAttendanceEntryMetrics(entry = {}, workPolicies = {}) {
     ...(workPolicies && typeof workPolicies === 'object' ? workPolicies : {}),
   };
   const dateStr = toIsoDateStr(entry?.date);
-  const entryType = String(entry?.type || 'present').toLowerCase();
-  const holidaySet = buildHolidaySet(wp);
-  const offDays = Array.isArray(wp.weeklyOffDays) ? wp.weeklyOffDays : [5];
-  const dow = dateStr ? getUtcDayOfWeek(dateStr) : null;
+  const entryType = String(entry?.type || '').toLowerCase();
+  const { isHoliday: dateIsHoliday, isWeekend } = isDateRestOrHoliday(dateStr, wp);
+  const isHoliday = entryType === 'holiday_work' || dateIsHoliday;
 
-  const isHoliday = entryType === 'holiday_work' || (dateStr ? holidaySet.has(dateStr) : false);
-  const isWeekend = dow !== null && offDays.includes(dow);
-
-  const rawLateMinutes = Math.max(0, Math.round(Number(entry?.lateMinutes || 0)));
+  // All-or-nothing late grace rule:
+  // If lateMinutes <= graceMinutesLate → 0 charged (within grace).
+  // If lateMinutes > graceMinutesLate → FULL lateMinutes charged (no grace subtracted).
+  const rawLateMinutes = entryType === 'late'
+    ? Math.max(0, Math.round(Number(entry?.lateMinutes ?? 0)))
+    : Math.max(0, Math.round(Number(entry?.lateMinutes || 0)));
   const grace = Math.max(0, Math.round(Number(wp.graceMinutesLate ?? 15)));
+  const withinGrace = rawLateMinutes > 0 && rawLateMinutes <= grace;
   const lateMinutesNet =
     wp.latePenaltyMode === 'none'
       ? 0
-      : Math.max(0, rawLateMinutes - grace);
+      : rawLateMinutes <= grace
+        ? 0
+        : rawLateMinutes;
 
-  const overtimeHours = Math.max(0, round2(entry?.overtimeHours || 0));
+  // Unified OT unit: minutes (falls back to overtimeHours * 60 for legacy records)
+  const rawOtMinutes =
+    entry?.overtimeMinutes !== undefined && entry?.overtimeMinutes !== null && entry?.overtimeMinutes !== ''
+      ? Math.max(0, Math.round(Number(entry.overtimeMinutes)))
+      : Math.max(0, Math.round(Number(entry?.overtimeHours || 0) * 60));
   const overtimeMultiplier = isHoliday
     ? Number(wp.overtimeHolidayMultiplier ?? 2.0)
     : isWeekend
       ? Number(wp.overtimeWeekendMultiplier ?? 2.0)
       : Number(wp.overtimeWeekdayMultiplier ?? 1.35);
 
-  const effectiveOvertimeHours = round2(overtimeHours * overtimeMultiplier);
+  const effectiveOvertimeMinutes = round2(rawOtMinutes * overtimeMultiplier);
+  const overtimeHours = round2(rawOtMinutes / 60);
+  const effectiveOvertimeHours = round2(effectiveOvertimeMinutes / 60);
 
   let unpaidAbsenceDays = 0;
   if (entryType === 'absent') unpaidAbsenceDays = 1;
   else if (entryType === 'half_day') unpaidAbsenceDays = 0.5;
 
+  // Extra Day: 1 full day × configured holiday/weekend multiplier
+  const isExtraDay = entryType === 'extra_day' || entryType === 'holiday_work';
+  const extraDayMultiplier = isExtraDay
+    ? isHoliday
+      ? Number(wp.overtimeHolidayMultiplier ?? 2.0)
+      : isWeekend
+        ? Number(wp.overtimeWeekendMultiplier ?? 2.0)
+        : 1
+    : 0;
+  const effectiveExtraDays = isExtraDay ? round2(1 * extraDayMultiplier) : 0;
+
   return {
     isHoliday,
     isWeekend,
+    graceMinutesLate: grace,
+    withinGrace,
     rawLateMinutes,
     lateMinutesNet,
-    overtimeHours,
+    overtimeMinutes: rawOtMinutes,
     overtimeMultiplier,
+    effectiveOvertimeMinutes,
+    overtimeHours,
     effectiveOvertimeHours,
     unpaidAbsenceDays,
+    extraDayMultiplier,
+    effectiveExtraDays,
   };
 }
 
@@ -530,8 +578,11 @@ export function summarizeEmployeeMonthlyAttendance(logs = [], workPolicies = {},
     logsCount: 0,
     unpaidAbsenceDays: 0,
     lateMinutesNet: 0,
+    overtimeMinutes: 0,
+    effectiveOvertimeMinutes: 0,
     overtimeHours: 0,
     effectiveOvertimeHours: 0,
+    effectiveExtraDays: 0,
   };
 
   for (const log of Array.isArray(logs) ? logs : []) {
@@ -547,22 +598,31 @@ export function summarizeEmployeeMonthlyAttendance(logs = [], workPolicies = {},
         logsCount: 0,
         unpaidAbsenceDays: 0,
         lateMinutesNet: 0,
+        overtimeMinutes: 0,
+        effectiveOvertimeMinutes: 0,
         overtimeHours: 0,
         effectiveOvertimeHours: 0,
+        effectiveExtraDays: 0,
       };
     }
     const bucket = byEmployee[empId];
     bucket.logsCount += 1;
     bucket.unpaidAbsenceDays = round2(bucket.unpaidAbsenceDays + metrics.unpaidAbsenceDays);
     bucket.lateMinutesNet += metrics.lateMinutesNet;
+    bucket.overtimeMinutes += metrics.overtimeMinutes;
+    bucket.effectiveOvertimeMinutes = round2(bucket.effectiveOvertimeMinutes + metrics.effectiveOvertimeMinutes);
     bucket.overtimeHours = round2(bucket.overtimeHours + metrics.overtimeHours);
     bucket.effectiveOvertimeHours = round2(bucket.effectiveOvertimeHours + metrics.effectiveOvertimeHours);
+    bucket.effectiveExtraDays = round2(bucket.effectiveExtraDays + metrics.effectiveExtraDays);
 
     totals.logsCount += 1;
     totals.unpaidAbsenceDays = round2(totals.unpaidAbsenceDays + metrics.unpaidAbsenceDays);
     totals.lateMinutesNet += metrics.lateMinutesNet;
+    totals.overtimeMinutes += metrics.overtimeMinutes;
+    totals.effectiveOvertimeMinutes = round2(totals.effectiveOvertimeMinutes + metrics.effectiveOvertimeMinutes);
     totals.overtimeHours = round2(totals.overtimeHours + metrics.overtimeHours);
     totals.effectiveOvertimeHours = round2(totals.effectiveOvertimeHours + metrics.effectiveOvertimeHours);
+    totals.effectiveExtraDays = round2(totals.effectiveExtraDays + metrics.effectiveExtraDays);
   }
 
   return { byEmployee, totals };

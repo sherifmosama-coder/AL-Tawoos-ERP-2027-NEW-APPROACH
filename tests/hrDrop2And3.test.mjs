@@ -102,15 +102,25 @@ test('computeSocialInsuranceContribution clamps min/max wages and computes exact
 test('computeAttendanceEntryMetrics handles grace mins, weekday/weekend/holiday OT multipliers, and absences', () => {
   const wp = DEFAULT_HR_CONFIG.workPolicies;
 
-  // Normal Tuesday (2026-06-09): 30m late (15m grace → 15m net), 2h OT × 1.35 = 2.7h
+  // Normal Tuesday (2026-06-09): 30m late (> 15m grace → FULL 30m charged, NO grace subtracted!), 2h OT × 1.35 = 2.7h
   const weekday = computeAttendanceEntryMetrics(
-    { date: '2026-06-09', type: 'overtime', lateMinutes: 30, overtimeHours: 2 },
+    { date: '2026-06-09', type: 'overtime', lateMinutes: 30, overtimeMinutes: 120 },
     wp
   );
-  assert.equal(weekday.lateMinutesNet, 15);
+  assert.equal(weekday.lateMinutesNet, 30);
+  assert.equal(weekday.withinGrace, false);
   assert.equal(weekday.overtimeMultiplier, 1.35);
+  assert.equal(weekday.effectiveOvertimeMinutes, 162);
   assert.equal(weekday.effectiveOvertimeHours, 2.7);
   assert.equal(weekday.unpaidAbsenceDays, 0);
+
+  // Within grace (15m <= 15m): 0 charged
+  const graceExact = computeAttendanceEntryMetrics(
+    { date: '2026-06-09', type: 'late', lateMinutes: 15 },
+    wp
+  );
+  assert.equal(graceExact.withinGrace, true);
+  assert.equal(graceExact.lateMinutesNet, 0);
 
   // Friday (2026-06-12): weekend OT × 2.0
   const weekend = computeAttendanceEntryMetrics(
@@ -134,7 +144,7 @@ test('computeAttendanceEntryMetrics handles grace mins, weekday/weekend/holiday 
   const summary = summarizeEmployeeMonthlyAttendance(
     [
       { employeeId: 'E1', date: '2026-06-09', type: 'absent' },
-      { employeeId: 'E1', date: '2026-06-10', type: 'half_day', lateMinutes: 25, overtimeHours: 1 },
+      { employeeId: 'E1', date: '2026-06-10', type: 'half_day', lateMinutes: 25, overtimeMinutes: 60 },
       { employeeId: 'E2', date: '2026-05-01', type: 'absent' }, // excluded (different month)
     ],
     wp,
@@ -142,7 +152,7 @@ test('computeAttendanceEntryMetrics handles grace mins, weekday/weekend/holiday 
   );
   assert.equal(summary.totals.logsCount, 2);
   assert.equal(summary.totals.unpaidAbsenceDays, 1.5);
-  assert.equal(summary.totals.lateMinutesNet, 10);
+  assert.equal(summary.totals.lateMinutesNet, 25);
   assert.equal(summary.totals.effectiveOvertimeHours, 1.35);
 });
 

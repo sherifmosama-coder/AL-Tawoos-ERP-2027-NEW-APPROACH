@@ -14,6 +14,7 @@ import {
 import {
   normalizeHrConfig,
   computeAttendanceEntryMetrics,
+  isDateRestOrHoliday,
   countWorkingDaysBetween,
   computeKpiWeightedScore,
   getAncestorManagerIds,
@@ -47,11 +48,14 @@ function resolveCallerEmployee(caller, allEmps = []) {
 }
 
 const ALLOWED_ATT_TYPES = [
-  "present",
-  "absent",
   "late",
   "overtime",
+  "absent",
+  "approved_leave",
   "half_day",
+  "extra_day",
+  // Legacy accepted values
+  "present",
   "day_off",
   "mission",
   "holiday_work",
@@ -82,12 +86,13 @@ export const hrUpsertAttendanceLog = onCall(
       throw new HttpsError("invalid-argument", "Cannot log attendance for future dates.");
     }
 
-    const type = ALLOWED_ATT_TYPES.includes(String(payload.type || "present").toLowerCase())
-      ? String(payload.type || "present").toLowerCase()
-      : "present";
+    const type = String(payload.type || "").toLowerCase();
+    if (!ALLOWED_ATT_TYPES.includes(type)) {
+      throw new HttpsError("invalid-argument", "Please select a valid attendance type.");
+    }
 
     const logId = String(
-      data.logId || payload.id || `ATT-${employeeId}-${date}`
+      data.logId || payload.id || `ATT-${employeeId}-${date}-${type}`
     ).replace(/[^a-zA-Z0-9_-]/g, "_");
     const nowIso = new Date().toISOString();
 
@@ -125,24 +130,37 @@ export const hrUpsertAttendanceLog = onCall(
         );
       }
 
+      const hrCfg = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
       const onApprovedLeave = leavesSnap.docs.some((d) => {
         const l = d.data() || {};
         return toIsoDate(l.startDate) <= date && date <= toIsoDate(l.endDate || l.startDate);
       });
-      if (onApprovedLeave) {
+      if (type === "approved_leave" && !onApprovedLeave) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Approved Leave requires an approved leave request for ${empData.employeeCode || employeeId} on ${date}.`
+        );
+      }
+      if (type !== "approved_leave" && onApprovedLeave) {
         throw new HttpsError(
           "failed-precondition",
           `Employee ${empData.employeeCode || employeeId} has an approved leave on ${date}.`
         );
       }
+      if (type === "extra_day" && !isDateRestOrHoliday(date, hrCfg.workPolicies).isExtraDayAllowed) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Extra Day is only allowed on weekly holidays or official holidays (${date}).`
+        );
+      }
 
-      const hrCfg = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
       const metrics = computeAttendanceEntryMetrics(
         {
           date,
           type,
-          lateMinutes: payload.lateMinutes,
-          overtimeHours: payload.overtimeHours,
+          lateMinutes: type === "late" ? payload.lateMinutes : 0,
+          overtimeMinutes: type === "overtime" ? payload.overtimeMinutes : 0,
+          overtimeHours: type === "overtime" && payload.overtimeMinutes === undefined ? payload.overtimeHours : 0,
         },
         hrCfg.workPolicies
       );
@@ -159,12 +177,18 @@ export const hrUpsertAttendanceLog = onCall(
         type,
         checkIn: String(payload.checkIn || "").trim(),
         checkOut: String(payload.checkOut || "").trim(),
+        graceMinutesLate: metrics.graceMinutesLate,
+        withinGrace: metrics.withinGrace,
         lateMinutes: metrics.rawLateMinutes,
         lateMinutesNet: metrics.lateMinutesNet,
+        overtimeMinutes: metrics.overtimeMinutes,
+        effectiveOvertimeMinutes: metrics.effectiveOvertimeMinutes,
         overtimeHours: metrics.overtimeHours,
         overtimeMultiplier: metrics.overtimeMultiplier,
         effectiveOvertimeHours: metrics.effectiveOvertimeHours,
         unpaidAbsenceDays: metrics.unpaidAbsenceDays,
+        extraDayMultiplier: metrics.extraDayMultiplier,
+        effectiveExtraDays: metrics.effectiveExtraDays,
         notes: String(payload.notes || "").trim(),
         updatedAt: nowIso,
         updatedBy: actor.effectiveUserId,
@@ -249,6 +273,8 @@ export const hrBatchUpsertAttendanceLogs = onCall(
         }
       });
 
+      const dateIsRestOrHol = isDateRestOrHoliday(date, hrCfg.workPolicies).isExtraDayAllowed;
+
       for (const item of entries) {
         const employeeId = String(item?.employeeId || "").trim();
         const empData = empById.get(employeeId);
@@ -259,20 +285,30 @@ export const hrBatchUpsertAttendanceLogs = onCall(
             `Employee ${empData.employeeCode || employeeId} is not under your #hr_org umbrella.`
           );
         }
-        if (leaveEmpIdsOnDate.has(employeeId)) {
+        const type = String(item.type || "").toLowerCase();
+        if (!ALLOWED_ATT_TYPES.includes(type)) continue;
+
+        const onLeave = leaveEmpIdsOnDate.has(employeeId);
+        if (type === "approved_leave" && !onLeave) continue;
+        if (type !== "approved_leave" && onLeave) {
           skippedLeaveIds.push(employeeId);
           continue;
         }
-        const type = ALLOWED_ATT_TYPES.includes(String(item.type || "present").toLowerCase())
-          ? String(item.type || "present").toLowerCase()
-          : "present";
-        const logId = `ATT-${employeeId}-${date}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+        if (type === "extra_day" && !dateIsRestOrHol) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Extra Day is only allowed on weekly holidays or official holidays (${date}).`
+          );
+        }
+
+        const logId = `ATT-${employeeId}-${date}-${type}`.replace(/[^a-zA-Z0-9_-]/g, "_");
         const metrics = computeAttendanceEntryMetrics(
           {
             date,
             type,
-            lateMinutes: item.lateMinutes,
-            overtimeHours: item.overtimeHours,
+            lateMinutes: type === "late" ? item.lateMinutes : 0,
+            overtimeMinutes: type === "overtime" ? item.overtimeMinutes : 0,
+            overtimeHours: type === "overtime" && item.overtimeMinutes === undefined ? item.overtimeHours : 0,
           },
           hrCfg.workPolicies
         );
@@ -291,12 +327,18 @@ export const hrBatchUpsertAttendanceLogs = onCall(
           type,
           checkIn: String(item.checkIn || "").trim(),
           checkOut: String(item.checkOut || "").trim(),
+          graceMinutesLate: metrics.graceMinutesLate,
+          withinGrace: metrics.withinGrace,
           lateMinutes: metrics.rawLateMinutes,
           lateMinutesNet: metrics.lateMinutesNet,
+          overtimeMinutes: metrics.overtimeMinutes,
+          effectiveOvertimeMinutes: metrics.effectiveOvertimeMinutes,
           overtimeHours: metrics.overtimeHours,
           overtimeMultiplier: metrics.overtimeMultiplier,
           effectiveOvertimeHours: metrics.effectiveOvertimeHours,
           unpaidAbsenceDays: metrics.unpaidAbsenceDays,
+          extraDayMultiplier: metrics.extraDayMultiplier,
+          effectiveExtraDays: metrics.effectiveExtraDays,
           notes: String(item.notes || "").trim(),
           updatedAt: nowIso,
           updatedBy: actor.effectiveUserId,

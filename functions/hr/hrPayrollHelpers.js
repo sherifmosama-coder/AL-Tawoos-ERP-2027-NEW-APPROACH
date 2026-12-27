@@ -108,11 +108,17 @@ export function computeEmployeePayrollLine({
   const att = attSummary.byEmployee[empId] || {
     unpaidAbsenceDays: 0,
     lateMinutesNet: 0,
+    overtimeMinutes: 0,
+    effectiveOvertimeMinutes: 0,
     overtimeHours: 0,
     effectiveOvertimeHours: 0,
+    effectiveExtraDays: 0,
   };
 
-  const overtimePay = round2(att.effectiveOvertimeHours * hourlyRate);
+  const overtimePay = round2(
+    ((att.effectiveOvertimeMinutes ?? (att.effectiveOvertimeHours * 60)) / 60) * hourlyRate
+  );
+  const extraDayPay = round2(Number(att.effectiveExtraDays || 0) * dailyRate);
   const absenceDeduction = round2(att.unpaidAbsenceDays * dailyRate);
   const lateDeduction =
     wp.latePenaltyMode === 'none'
@@ -179,7 +185,8 @@ export function computeEmployeePayrollLine({
       struct.allowances +
       awardsPay +
       bonusAdjustment +
-      overtimePay
+      overtimePay +
+      extraDayPay
   );
   const attendanceAndLeaveDeductions = round2(
     absenceDeduction + lateDeduction + unpaidLeaveDeduction + disciplinaryDeductions + otherDeductions
@@ -212,7 +219,10 @@ export function computeEmployeePayrollLine({
     awardsPay,
     bonusAdjustment,
     overtimeHours: att.effectiveOvertimeHours,
+    overtimeMinutes: att.effectiveOvertimeMinutes ?? round2(att.effectiveOvertimeHours * 60),
     overtimePay,
+    extraDays: Number(att.effectiveExtraDays || 0),
+    extraDayPay,
     unpaidAbsenceDays: att.unpaidAbsenceDays,
     absenceDeduction,
     lateMinutesNet: att.lateMinutesNet,

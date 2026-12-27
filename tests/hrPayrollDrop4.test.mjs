@@ -53,8 +53,8 @@ test('computeEmployeePayrollLine computes OT, absence, late, unpaid leave, SI, a
       { employeeId: 'EMP-1', startDate: '2026-01-01', insurableWage: 10000, status: 'active' },
     ],
     attendanceLogs: [
-      // Tuesday 2026-06-09: 2h OT × 1.35 = 2.7h → 135 EGP; 75m late - 15m grace = 60m → 50 EGP
-      { employeeId: 'EMP-1', date: '2026-06-09', type: 'overtime', overtimeHours: 2, lateMinutes: 75 },
+      // Tuesday 2026-06-09: 120m OT × 1.35 = 162m (2.7h) → 135 EGP; 60m late (>15m grace → FULL 60m charged!) → 50 EGP
+      { employeeId: 'EMP-1', date: '2026-06-09', type: 'overtime', overtimeMinutes: 120, lateMinutes: 60 },
       // Wednesday 2026-06-10: absent 1 day → 400 EGP
       { employeeId: 'EMP-1', date: '2026-06-10', type: 'absent' },
     ],

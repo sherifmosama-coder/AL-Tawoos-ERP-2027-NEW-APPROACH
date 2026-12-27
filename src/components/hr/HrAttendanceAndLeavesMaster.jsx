@@ -41,6 +41,7 @@ import {
   normalizeHrConfig,
   getMonthBounds,
   computeAttendanceEntryMetrics,
+  isDateRestOrHoliday,
   summarizeEmployeeMonthlyAttendance,
   countWorkingDaysBetween,
   computeEmployeeLeaveBalances,
@@ -65,7 +66,7 @@ function getInitialSubTab() {
   return 'attendance';
 }
 
-const BATCH_EVENT_OPTIONS = ['late', 'overtime', 'absent', 'day_off', 'half_day'];
+const BATCH_EVENT_OPTIONS = ['late', 'overtime', 'absent', 'approved_leave', 'half_day', 'extra_day'];
 
 function fmtMoney(n) {
   return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -261,23 +262,57 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   );
 
   const attPreview = useMemo(() => {
-    if (!attModal) return null;
+    if (!attModal || !attModal.type) return null;
     return computeAttendanceEntryMetrics(attModal, hrConfig.workPolicies);
   }, [attModal, hrConfig.workPolicies]);
 
+  const attModalDateMeta = useMemo(
+    () => isDateRestOrHoliday(attModal?.date || '', hrConfig.workPolicies),
+    [attModal?.date, hrConfig.workPolicies]
+  );
+
+  const attModalHasApprovedLeave = useMemo(() => {
+    if (!attModal?.employeeId || !attModal?.date) return false;
+    return approvedLeavesOnDateSet(attModal.date).has(attModal.employeeId);
+  }, [attModal?.employeeId, attModal?.date, leaveRequests]);
+
   const saveAttendance = async () => {
-    if (!attModal?.employeeId || !attModal?.date) {
-      toast.error(isAr ? 'اختر الموظف والتاريخ.' : 'Select employee and date.');
+    if (!attModal?.employeeId || !attModal?.date || !attModal?.type) {
+      toast.error(isAr ? 'اختر الموظف والتاريخ والنوع.' : 'Select employee, date, and type.');
       return;
     }
     if (attModal.date > todayIso) {
       toast.error(isAr ? 'لا يمكن تسجيل حضور لتاريخ مستقبلي.' : 'Cannot log future dates.');
       return;
     }
+    if (attModal.type === 'approved_leave' && !attModalHasApprovedLeave) {
+      toast.error(isAr ? 'لا توجد إجازة معتمدة للموظف في هذا اليوم.' : 'No approved leave for this employee on that date.');
+      return;
+    }
+    if (attModal.type === 'extra_day' && !attModalDateMeta.isExtraDayAllowed) {
+      toast.error(isAr ? 'اليوم الإضافي متاح فقط في أيام الراحة الأسبوعية أو العطلات الرسمية.' : 'Extra Day is only available on weekly off days or official holidays.');
+      return;
+    }
+    if (attModal.type === 'late' && (!attModal.lateMinutes || Number(attModal.lateMinutes) <= 0)) {
+      toast.error(isAr ? 'أدخل دقائق التأخير.' : 'Enter late minutes.');
+      return;
+    }
+    if (attModal.type === 'overtime' && (!attModal.overtimeMinutes || Number(attModal.overtimeMinutes) <= 0)) {
+      toast.error(isAr ? 'أدخل دقائق العمل الإضافي.' : 'Enter overtime minutes.');
+      return;
+    }
     setSaving(true);
     try {
       const fn = httpsCallable(functions, 'hrUpsertAttendanceLog');
-      await fn({ logId: attModal.id || '', log: attModal, currentUser });
+      await fn({
+        logId: attModal.id || '',
+        log: {
+          ...attModal,
+          lateMinutes: attModal.type === 'late' ? Number(attModal.lateMinutes) : 0,
+          overtimeMinutes: attModal.type === 'overtime' ? Number(attModal.overtimeMinutes) : 0,
+        },
+        currentUser,
+      });
       toast.success(isAr ? 'تم تسجيل الحضور.' : 'Attendance saved.');
       setAttModal(null);
     } catch (err) {
@@ -304,13 +339,11 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     }
   };
 
-  // ---------- BATCH ATTENDANCE MODAL ----------
+  // ---------- BATCH ATTENDANCE MODAL (NO PREFILLS, 6 TYPES, MINUTES UNIT) ----------
   const buildBatchRowsForDate = (targetDate) => {
+    if (!targetDate) return [];
     const leaveSet = approvedLeavesOnDateSet(targetDate);
     return umbrellaEmployees.map((emp) => {
-      const existing = attendanceLogs.find(
-        (l) => l.employeeId === emp.id && l.date === targetDate
-      );
       const onLeave = leaveSet.has(emp.id);
       return {
         employeeId: emp.id,
@@ -318,40 +351,50 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
         employeeNameAr: emp.nameAr || emp.nameEn || emp.id,
         employeeNameEn: emp.nameEn || emp.nameAr || emp.id,
         onApprovedLeave: onLeave,
-        selected: !onLeave && Boolean(existing),
-        type: existing?.type || 'late',
-        lateMinutes: Number(existing?.lateMinutes || 0),
-        overtimeHours: Number(existing?.overtimeHours || 0),
-        notes: existing?.notes || '',
+        selected: false,
+        type: onLeave ? 'approved_leave' : '',
+        lateMinutes: '',
+        overtimeMinutes: '',
+        notes: '',
       };
     });
   };
 
   const openBatchModal = () => {
     setBatchModal({
-      date: todayIso,
-      bulkType: 'late',
-      bulkLate: 30,
-      bulkOt: 0,
+      date: '',
+      bulkType: '',
+      bulkMinutes: '',
       bulkNotes: '',
-      rows: buildBatchRowsForDate(todayIso),
+      rows: [],
     });
   };
 
   const handleBatchDateChange = (nextDate) => {
-    if (nextDate > todayIso) {
+    if (nextDate && nextDate > todayIso) {
       toast.error(isAr ? 'لا يمكن اختيار تاريخ في المستقبل.' : 'Future dates are not allowed.');
       return;
     }
     setBatchModal((prev) => ({
       ...prev,
       date: nextDate,
+      bulkType: '',
+      bulkMinutes: '',
       rows: buildBatchRowsForDate(nextDate),
     }));
   };
 
+  const batchDateMeta = useMemo(
+    () => isDateRestOrHoliday(batchModal?.date || '', hrConfig.workPolicies),
+    [batchModal?.date, hrConfig.workPolicies]
+  );
+
   const applyBulkToSelected = () => {
-    if (!batchModal) return;
+    if (!batchModal || !batchModal.bulkType) return;
+    if (batchModal.bulkType === 'extra_day' && !batchDateMeta.isExtraDayAllowed) {
+      toast.error(isAr ? 'اليوم الإضافي متاح فقط في أيام الراحة أو العطلات الرسمية.' : 'Extra Day is only allowed on weekly off days or official holidays.');
+      return;
+    }
     setBatchModal((prev) => ({
       ...prev,
       rows: prev.rows.map((r) =>
@@ -360,8 +403,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
           : {
               ...r,
               type: prev.bulkType,
-              lateMinutes: prev.bulkType === 'late' ? Number(prev.bulkLate || 0) : 0,
-              overtimeHours: prev.bulkType === 'overtime' ? Number(prev.bulkOt || 0) : 0,
+              lateMinutes: prev.bulkType === 'late' ? prev.bulkMinutes : '',
+              overtimeMinutes: prev.bulkType === 'overtime' ? prev.bulkMinutes : '',
               notes: prev.bulkNotes || r.notes,
             }
       ),
@@ -369,22 +412,24 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   };
 
   const saveBatchAttendance = async () => {
-    if (!batchModal) return;
+    if (!batchModal?.date) {
+      toast.error(isAr ? 'اختر التاريخ أولاً.' : 'Select a date first.');
+      return;
+    }
     if (batchModal.date > todayIso) {
       toast.error(isAr ? 'لا يمكن تسجيل تواريخ مستقبلية.' : 'Future dates are not allowed.');
       return;
     }
-    const entries = batchModal.rows
-      .filter((r) => !r.onApprovedLeave && r.selected)
-      .map((r) => ({
-        employeeId: r.employeeId,
-        type: r.type,
-        lateMinutes: Number(r.lateMinutes || 0),
-        overtimeHours: Number(r.overtimeHours || 0),
-        notes: r.notes || '',
-      }));
+    const selectedRows = batchModal.rows.filter((r) => !r.onApprovedLeave && r.selected && r.type);
+    const entries = selectedRows.map((r) => ({
+      employeeId: r.employeeId,
+      type: r.type,
+      lateMinutes: r.type === 'late' ? Number(r.lateMinutes || 0) : 0,
+      overtimeMinutes: r.type === 'overtime' ? Number(r.overtimeMinutes || 0) : 0,
+      notes: r.notes || '',
+    }));
     if (entries.length === 0) {
-      toast.error(isAr ? 'حدد موظفاً واحداً على الأقل.' : 'Select at least one employee.');
+      toast.error(isAr ? 'حدد موظفاً ونوع حدث واحداً على الأقل.' : 'Select at least one employee with an event type.');
       return;
     }
     setSaving(true);
@@ -835,10 +880,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                   setAttModal({
                     id: '',
                     employeeId: '',
-                    date: todayIso,
-                    type: 'late',
-                    lateMinutes: 30,
-                    overtimeHours: 0,
+                    date: '',
+                    type: '',
+                    lateMinutes: '',
+                    overtimeMinutes: '',
                     notes: '',
                   })
                 }
@@ -938,8 +983,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                   <div className="text-xl font-black font-mono text-amber-900 mt-0.5">{attSummary.totals.lateMinutesNet}</div>
                 </div>
                 <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
-                  <div className="text-[11px] font-bold text-indigo-700">{isAr ? 'ساعات الإضافي الفعلي' : 'Effective OT (h)'}</div>
-                  <div className="text-xl font-black font-mono text-indigo-900 mt-0.5">{attSummary.totals.effectiveOvertimeHours}</div>
+                  <div className="text-[11px] font-bold text-indigo-700">{isAr ? 'الإضافي الفعلي (دقيقة)' : 'Effective OT (min)'}</div>
+                  <div className="text-xl font-black font-mono text-indigo-900 mt-0.5">{attSummary.totals.effectiveOvertimeMinutes ?? Math.round((attSummary.totals.effectiveOvertimeHours || 0) * 60)}m</div>
                 </div>
               </div>
 
@@ -992,7 +1037,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                             </td>
                             <td className="py-2.5 px-3 font-mono">{l.lateMinutesNet || 0} {isAr ? 'د' : 'm'}</td>
                             <td className="py-2.5 px-3 font-mono">
-                              {l.overtimeHours || 0}h → <span className="font-bold text-indigo-700">{l.effectiveOvertimeHours || 0}h</span>
+                              {(l.overtimeMinutes ?? Math.round((l.overtimeHours || 0) * 60))}m → <span className="font-bold text-indigo-700">{l.effectiveOvertimeMinutes ?? Math.round((l.effectiveOvertimeHours || 0) * 60)}m</span>
                             </td>
                             {canManageAttendance && (
                               <td className="py-2.5 px-3 text-end">
@@ -1034,8 +1079,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                   <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">{isAr ? 'تأخير' : 'Late'}</span>
                   <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">{isAr ? 'إضافي' : 'Overtime'}</span>
                   <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">{isAr ? 'غياب' : 'Absent'}</span>
-                  <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200">{isAr ? 'راحة' : 'Day Off'}</span>
-                  <span className="px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200">{isAr ? 'عطلة رسمية' : 'Holiday'}</span>
+                  <span className="px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200">{isAr ? 'يوم إضافي / عطلة' : 'Extra Day / Holiday'}</span>
                 </div>
               </div>
 
@@ -1059,6 +1103,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                     overtime: 'bg-indigo-50 border-indigo-200 text-indigo-900',
                     half_day: 'bg-orange-50 border-orange-200 text-orange-900',
                     day_off: 'bg-teal-50 border-teal-200 text-teal-900',
+                    approved_leave: 'bg-sky-50 border-sky-200 text-sky-900',
+                    extra_day: 'bg-violet-100 border-violet-300 text-violet-900',
                     mission: 'bg-sky-50 border-sky-200 text-sky-900',
                     holiday_work: 'bg-violet-100 border-violet-300 text-violet-900',
                   };
@@ -1073,9 +1119,9 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                           id: cell.log?.id || '',
                           employeeId: calendarEmpId,
                           date: cell.iso,
-                          type: cell.log?.type || 'late',
-                          lateMinutes: Number(cell.log?.lateMinutes || 0),
-                          overtimeHours: Number(cell.log?.overtimeHours || 0),
+                          type: cell.log?.type || '',
+                          lateMinutes: cell.log?.lateMinutes ?? '',
+                          overtimeMinutes: cell.log?.overtimeMinutes ?? (cell.log?.overtimeHours ? Math.round(cell.log.overtimeHours * 60) : ''),
                           notes: cell.log?.notes || '',
                         })
                       }
@@ -1432,26 +1478,33 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
         </div>
       </div>
 
-      {/* SINGLE ATTENDANCE MODAL */}
+      {/* SINGLE ATTENDANCE MODAL — NO PREFILLS, 6 TOGGLE BUTTONS, UNIFIED MINUTES */}
       {attModal && (
         <ResponsiveModal
           isOpen
           isAr={isAr}
           onClose={() => setAttModal(null)}
           title={isAr ? 'تسجيل استثناء حضور / إضافي' : 'Log Attendance / Overtime'}
-          maxWidthClass="sm:max-w-lg"
+          maxWidthClass="sm:max-w-xl"
         >
-          <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="space-y-1">
-              <label className="font-bold text-slate-700">{isAr ? 'الموظف' : 'Employee'}</label>
-              <SearchableSelect
-                options={umbrellaEmpOptions}
-                value={attModal.employeeId}
-                isAr={isAr}
-                onChange={(val) => setAttModal((p) => ({ ...p, employeeId: val }))}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-4 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">{isAr ? 'الموظف' : 'Employee'}</label>
+                <SearchableSelect
+                  options={umbrellaEmpOptions}
+                  value={attModal.employeeId}
+                  isAr={isAr}
+                  placeholder={isAr ? 'اختر الموظف...' : 'Select employee...'}
+                  onChange={(val) =>
+                    setAttModal((p) => ({
+                      ...p,
+                      employeeId: val,
+                      type: p.type === 'approved_leave' ? '' : p.type,
+                    }))
+                  }
+                />
+              </div>
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'التاريخ' : 'Date'}</span>
                 <input
@@ -1459,51 +1512,121 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                   dir="ltr"
                   max={todayIso}
                   value={attModal.date}
-                  onChange={(e) => setAttModal((p) => ({ ...p, date: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                />
-              </label>
-              <label className="space-y-1 font-bold text-slate-700">
-                <span>{isAr ? 'الحالة' : 'Type'}</span>
-                <select
-                  value={attModal.type}
-                  onChange={(e) => setAttModal((p) => ({ ...p, type: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
-                >
-                  {HR_ATTENDANCE_TYPES.map((t) => (
-                    <option key={t.value} value={t.value}>{isAr ? t.labelAr : t.labelEn}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1 font-bold text-slate-700">
-                <span>{isAr ? 'دقائق التأخير' : 'Late Minutes'}</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={attModal.lateMinutes}
-                  onChange={(e) => setAttModal((p) => ({ ...p, lateMinutes: Number(e.target.value) }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                />
-              </label>
-              <label className="space-y-1 font-bold text-slate-700">
-                <span>{isAr ? 'ساعات الإضافي' : 'Overtime Hours'}</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  value={attModal.overtimeHours}
-                  onChange={(e) => setAttModal((p) => ({ ...p, overtimeHours: Number(e.target.value) }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    const nextMeta = isDateRestOrHoliday(nextDate, hrConfig.workPolicies);
+                    setAttModal((p) => ({
+                      ...p,
+                      date: nextDate,
+                      type:
+                        p.type === 'extra_day' && !nextMeta.isExtraDayAllowed
+                          ? ''
+                          : p.type === 'approved_leave'
+                          ? ''
+                          : p.type,
+                    }));
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono bg-white"
                 />
               </label>
             </div>
+
+            {/* 6 Standardized Toggle Buttons */}
+            <div className="space-y-1.5">
+              <label className="font-bold text-slate-700">{isAr ? 'النوع / الحدث' : 'Type / Event'}</label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {HR_ATTENDANCE_TYPES.map((t) => {
+                  const isActive = attModal.type === t.value;
+                  const disabledLeave = t.value === 'approved_leave' && !attModalHasApprovedLeave;
+                  const disabledExtra = t.value === 'extra_day' && !attModalDateMeta.isExtraDayAllowed;
+                  const isDisabled = disabledLeave || disabledExtra;
+                  const tip = disabledLeave
+                    ? (isAr ? 'متاح فقط عند وجود إجازة معتمدة للموظف بهذا اليوم' : 'Requires an approved leave for this employee on that date')
+                    : disabledExtra
+                    ? (isAr ? 'متاح فقط في أيام الراحة الأسبوعية أو العطلات الرسمية' : 'Only available on weekly off days or official holidays')
+                    : '';
+                  return (
+                    <button
+                      key={t.value}
+                      type="button"
+                      disabled={isDisabled}
+                      title={tip}
+                      onClick={() =>
+                        setAttModal((p) => ({
+                          ...p,
+                          type: t.value,
+                          lateMinutes: t.value === 'late' ? p.lateMinutes : '',
+                          overtimeMinutes: t.value === 'overtime' ? p.overtimeMinutes : '',
+                        }))
+                      }
+                      className={`px-3 py-2.5 rounded-xl border text-xs font-extrabold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                        isActive
+                          ? t.activeBtnCls
+                          : `${t.badgeCls} hover:brightness-95`
+                      }`}
+                    >
+                      {isAr ? t.labelAr : t.labelEn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Conditional Minutes Field ONLY for Late Arrival / Overtime */}
+            {attModal.type === 'late' && (
+              <label className="block space-y-1 font-bold text-slate-700">
+                <span>{isAr ? 'دقائق التأخير' : 'Late Arrival (minutes)'}</span>
+                <input
+                  type="number"
+                  min="1"
+                  placeholder={isAr ? 'أدخل عدد الدقائق...' : 'Enter minutes...'}
+                  value={attModal.lateMinutes}
+                  onChange={(e) => setAttModal((p) => ({ ...p, lateMinutes: e.target.value }))}
+                  className="w-full px-3 py-2 border border-amber-300 rounded-xl font-mono bg-amber-50/40"
+                />
+              </label>
+            )}
+            {attModal.type === 'overtime' && (
+              <label className="block space-y-1 font-bold text-slate-700">
+                <span>{isAr ? 'دقائق العمل الإضافي' : 'Overtime (minutes)'}</span>
+                <input
+                  type="number"
+                  min="1"
+                  placeholder={isAr ? 'أدخل عدد الدقائق...' : 'Enter minutes...'}
+                  value={attModal.overtimeMinutes}
+                  onChange={(e) => setAttModal((p) => ({ ...p, overtimeMinutes: e.target.value }))}
+                  className="w-full px-3 py-2 border border-indigo-300 rounded-xl font-mono bg-indigo-50/40"
+                />
+              </label>
+            )}
+
+            {/* Live Impact Preview */}
             {attPreview && (
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 flex flex-wrap justify-between gap-2 text-[11px]">
-                <span>{isAr ? 'صافي التأخير:' : 'Net late:'} <strong className="font-mono">{attPreview.lateMinutesNet}m</strong></span>
-                <span>{isAr ? 'معامل الإضافي:' : 'OT mult:'} <strong className="font-mono">×{attPreview.overtimeMultiplier}</strong></span>
-                <span>{isAr ? 'الإضافي الفعلي:' : 'Eff. OT:'} <strong className="font-mono text-indigo-700">{attPreview.effectiveOvertimeHours}h</strong></span>
+                {attModal.type === 'late' && (
+                  <>
+                    <span>{isAr ? 'فترة السماح:' : 'Grace:'} <strong className="font-mono">{attPreview.graceMinutesLate}m</strong></span>
+                    <span>
+                      {isAr ? 'الخصم الفعلي:' : 'Charged:'}{' '}
+                      <strong className={`font-mono ${attPreview.withinGrace ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {attPreview.lateMinutesNet}m {attPreview.withinGrace ? (isAr ? '(داخل السماح)' : '(within grace)') : ''}
+                      </strong>
+                    </span>
+                  </>
+                )}
+                {attModal.type === 'overtime' && (
+                  <>
+                    <span>{isAr ? 'المعامل:' : 'OT Mult:'} <strong className="font-mono">×{attPreview.overtimeMultiplier}</strong></span>
+                    <span>{isAr ? 'الإضافي الفعلي:' : 'Eff. OT:'} <strong className="font-mono text-indigo-700">{attPreview.effectiveOvertimeMinutes}m</strong></span>
+                  </>
+                )}
+                {attModal.type === 'absent' && <span className="text-rose-700 font-bold">{isAr ? 'خصم يوم عمل كامل (1.0 يوم)' : 'Deducts 1.0 full working day'}</span>}
+                {attModal.type === 'half_day' && <span className="text-orange-700 font-bold">{isAr ? 'خصم نصف يوم عمل (0.5 يوم)' : 'Deducts 0.5 working day'}</span>}
+                {attModal.type === 'approved_leave' && <span className="text-sky-700 font-bold">{isAr ? 'إجازة معتمدة — بدون خصم حضور' : 'Approved leave — 0 attendance deduction'}</span>}
+                {attModal.type === 'extra_day' && <span className="text-violet-700 font-bold">{isAr ? `أجر يوم إضافي: ${attPreview.effectiveExtraDays} يوم (×${attPreview.extraDayMultiplier})` : `Extra day pay: ${attPreview.effectiveExtraDays}d (×${attPreview.extraDayMultiplier})`}</span>}
               </div>
             )}
+
             <textarea
               rows={2}
               placeholder={isAr ? 'ملاحظات...' : 'Notes...'}
@@ -1515,7 +1638,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               <button type="button" onClick={() => setAttModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
-              <button type="button" disabled={saving} onClick={saveAttendance} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">
+              <button type="button" disabled={saving || !attModal.employeeId || !attModal.date || !attModal.type} onClick={saveAttendance} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-50">
                 {isAr ? 'حفظ' : 'Save'}
               </button>
             </div>
@@ -1523,165 +1646,193 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
         </ResponsiveModal>
       )}
 
-      {/* BATCH ATTENDANCE MODAL */}
+      {/* BATCH ATTENDANCE MODAL — NO PREFILLS, 6 TOGGLE BUTTONS, MINUTES UNIT */}
       {batchModal && (
         <ResponsiveModal
           isOpen
           isAr={isAr}
           onClose={() => setBatchModal(null)}
           title={isAr ? 'تسجيل حضور جماعي (يوم واحد — غير مسموح بالمستقبل)' : 'Batch Attendance Modal (Single Date ≤ Today)'}
-          maxWidthClass="sm:max-w-4xl"
+          maxWidthClass="sm:max-w-5xl"
         >
           <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="grid grid-cols-1 sm:grid-cols-6 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5 items-end">
-              <label className="space-y-1 font-bold text-slate-700 sm:col-span-1">
-                <span>{isAr ? 'التاريخ' : 'Date'}</span>
-                <input type="date" dir="ltr" max={todayIso} value={batchModal.date} onChange={(e) => handleBatchDateChange(e.target.value)} className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
-              </label>
-              <label className="space-y-1 font-bold text-slate-700 sm:col-span-1">
-                <span>{isAr ? 'الحدث' : 'Bulk Event'}</span>
-                <select value={batchModal.bulkType} onChange={(e) => setBatchModal((p) => ({ ...p, bulkType: e.target.value }))} className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white">
-                  {BATCH_EVENT_OPTIONS.map((v) => (
-                    <option key={v} value={v}>{isAr ? HR_ATTENDANCE_TYPES_MAP[v]?.labelAr : HR_ATTENDANCE_TYPES_MAP[v]?.labelEn}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1 font-bold text-slate-700 sm:col-span-1">
-                <span>{isAr ? 'دقائق تأخير' : 'Late (min)'}</span>
-                <input type="number" min="0" value={batchModal.bulkLate} onChange={(e) => setBatchModal((p) => ({ ...p, bulkLate: Number(e.target.value) }))} className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
-              </label>
-              <label className="space-y-1 font-bold text-slate-700 sm:col-span-1">
-                <span>{isAr ? 'ساعات إضافي' : 'OT (hrs)'}</span>
-                <input type="number" min="0" step="0.5" value={batchModal.bulkOt} onChange={(e) => setBatchModal((p) => ({ ...p, bulkOt: Number(e.target.value) }))} className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
-              </label>
-              <input type="text" placeholder={isAr ? 'ملاحظة جماعية' : 'Bulk note'} value={batchModal.bulkNotes} onChange={(e) => setBatchModal((p) => ({ ...p, bulkNotes: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white sm:col-span-1" />
-              <button type="button" onClick={applyBulkToSelected} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold cursor-pointer">
-                {isAr ? 'تطبيق على المحدد' : 'Apply Selected'}
-              </button>
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="space-y-1 font-bold text-slate-700">
+                  <span>{isAr ? 'التاريخ' : 'Date'}</span>
+                  <input type="date" dir="ltr" max={todayIso} value={batchModal.date} onChange={(e) => handleBatchDateChange(e.target.value)} className="block px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                </label>
+                {(batchModal.bulkType === 'late' || batchModal.bulkType === 'overtime') && (
+                  <label className="space-y-1 font-bold text-slate-700">
+                    <span>{batchModal.bulkType === 'late' ? (isAr ? 'دقائق التأخير' : 'Late (min)') : (isAr ? 'دقائق الإضافي' : 'OT (min)')}</span>
+                    <input type="number" min="1" placeholder={isAr ? 'دقائق...' : 'min...'} value={batchModal.bulkMinutes} onChange={(e) => setBatchModal((p) => ({ ...p, bulkMinutes: e.target.value }))} className="block w-28 px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                  </label>
+                )}
+                <input type="text" placeholder={isAr ? 'ملاحظة جماعية' : 'Bulk note'} value={batchModal.bulkNotes} onChange={(e) => setBatchModal((p) => ({ ...p, bulkNotes: e.target.value }))} className="flex-1 min-w-[140px] px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                <button type="button" disabled={!batchModal.bulkType} onClick={applyBulkToSelected} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold cursor-pointer disabled:opacity-40">
+                  {isAr ? 'تطبيق على المحدد' : 'Apply Selected'}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {HR_ATTENDANCE_TYPES.filter((t) => t.value !== 'approved_leave').map((t) => {
+                  const active = batchModal.bulkType === t.value;
+                  const disabledExtra = t.value === 'extra_day' && !batchDateMeta.isExtraDayAllowed;
+                  return (
+                    <button
+                      key={t.value}
+                      type="button"
+                      disabled={disabledExtra || !batchModal.date}
+                      onClick={() => setBatchModal((p) => ({ ...p, bulkType: t.value, bulkMinutes: '' }))}
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${active ? t.activeBtnCls : t.badgeCls}`}
+                    >
+                      {isAr ? t.labelAr : t.labelEn}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-[11px]">
-                <thead className="bg-slate-50 font-bold border-b border-slate-200 sticky top-0">
-                  <tr>
-                    <th className="py-2 px-2">
-                      <input
-                        type="checkbox"
-                        checked={batchModal.rows.filter((r) => !r.onApprovedLeave).every((r) => r.selected)}
-                        onChange={(e) => {
-                          const ck = e.target.checked;
-                          setBatchModal((p) => ({ ...p, rows: p.rows.map((r) => (r.onApprovedLeave ? r : { ...r, selected: ck })) }));
-                        }}
-                      />
-                    </th>
-                    <th className="py-2 px-2 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                    <th className="py-2 px-2 text-start">{isAr ? 'الحدث' : 'Type'}</th>
-                    <th className="py-2 px-2 text-start">{isAr ? 'تأخير (د)' : 'Late'}</th>
-                    <th className="py-2 px-2 text-start">{isAr ? 'إضافي (س)' : 'OT'}</th>
-                    <th className="py-2 px-2 text-start">{isAr ? 'ملاحظة' : 'Note'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {batchModal.rows.map((r, idx) => (
-                    <tr key={r.employeeId} className={r.onApprovedLeave ? 'bg-sky-50/70' : ''}>
-                      <td className="py-1.5 px-2 text-center">
-                        {r.onApprovedLeave ? (
-                          <Lock className="w-3.5 h-3.5 text-sky-600 mx-auto" />
-                        ) : (
-                          <input
-                            type="checkbox"
-                            checked={r.selected}
-                            onChange={(e) =>
-                              setBatchModal((p) => ({
-                                ...p,
-                                rows: p.rows.map((x, i) => (i === idx ? { ...x, selected: e.target.checked } : x)),
-                              }))
-                            }
-                          />
-                        )}
-                      </td>
-                      <td className="py-1.5 px-2 font-bold">
-                        {isAr ? r.employeeNameAr : r.employeeNameEn}
-                        <span className="text-slate-400 font-mono ms-1">{r.employeeCode}</span>
-                      </td>
-                      <td className="py-1.5 px-2">
-                        {r.onApprovedLeave ? (
-                          <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-bold">
-                            {isAr ? 'إجازة معتمدة (للقراءة فقط)' : 'Approved Leave (locked)'}
-                          </span>
-                        ) : (
-                          <select
-                            value={r.type}
-                            onChange={(e) =>
-                              setBatchModal((p) => ({
-                                ...p,
-                                rows: p.rows.map((x, i) => (i === idx ? { ...x, type: e.target.value, selected: true } : x)),
-                              }))
-                            }
-                            className="px-2 py-1 border border-slate-200 rounded bg-white"
-                          >
-                            {BATCH_EVENT_OPTIONS.map((v) => (
-                              <option key={v} value={v}>{isAr ? HR_ATTENDANCE_TYPES_MAP[v]?.labelAr : HR_ATTENDANCE_TYPES_MAP[v]?.labelEn}</option>
-                            ))}
-                          </select>
-                        )}
-                      </td>
-                      <td className="py-1.5 px-2">
+            {!batchModal.date ? (
+              <div className="py-8 text-center text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl">
+                {isAr ? 'اختر التاريخ أولاً لعرض الموظفين التابعين لك.' : 'Select a date first to load your subordinate employees.'}
+              </div>
+            ) : (
+              <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-[11px]">
+                  <thead className="bg-slate-50 font-bold border-b border-slate-200 sticky top-0">
+                    <tr>
+                      <th className="py-2 px-2">
                         <input
-                          type="number"
-                          min="0"
-                          disabled={r.onApprovedLeave}
-                          value={r.lateMinutes}
-                          onChange={(e) =>
-                            setBatchModal((p) => ({
-                              ...p,
-                              rows: p.rows.map((x, i) => (i === idx ? { ...x, lateMinutes: Number(e.target.value), selected: true } : x)),
-                            }))
-                          }
-                          className="w-16 px-1.5 py-1 border border-slate-200 rounded font-mono disabled:bg-slate-100"
+                          type="checkbox"
+                          checked={batchModal.rows.filter((r) => !r.onApprovedLeave).length > 0 && batchModal.rows.filter((r) => !r.onApprovedLeave).every((r) => r.selected)}
+                          onChange={(e) => {
+                            const ck = e.target.checked;
+                            setBatchModal((p) => ({ ...p, rows: p.rows.map((r) => (r.onApprovedLeave ? r : { ...r, selected: ck })) }));
+                          }}
                         />
-                      </td>
-                      <td className="py-1.5 px-2">
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.5"
-                          disabled={r.onApprovedLeave}
-                          value={r.overtimeHours}
-                          onChange={(e) =>
-                            setBatchModal((p) => ({
-                              ...p,
-                              rows: p.rows.map((x, i) => (i === idx ? { ...x, overtimeHours: Number(e.target.value), selected: true } : x)),
-                            }))
-                          }
-                          className="w-16 px-1.5 py-1 border border-slate-200 rounded font-mono disabled:bg-slate-100"
-                        />
-                      </td>
-                      <td className="py-1.5 px-2">
-                        <input
-                          type="text"
-                          disabled={r.onApprovedLeave}
-                          value={r.notes}
-                          onChange={(e) =>
-                            setBatchModal((p) => ({
-                              ...p,
-                              rows: p.rows.map((x, i) => (i === idx ? { ...x, notes: e.target.value, selected: true } : x)),
-                            }))
-                          }
-                          className="w-full px-1.5 py-1 border border-slate-200 rounded disabled:bg-slate-100"
-                        />
-                      </td>
+                      </th>
+                      <th className="py-2 px-2 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                      <th className="py-2 px-2 text-start">{isAr ? 'النوع' : 'Type'}</th>
+                      <th className="py-2 px-2 text-start">{isAr ? 'القيمة (دقيقة)' : 'Minutes'}</th>
+                      <th className="py-2 px-2 text-start">{isAr ? 'ملاحظة' : 'Note'}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {batchModal.rows.map((r, idx) => (
+                      <tr key={r.employeeId} className={r.onApprovedLeave ? 'bg-sky-50/70' : ''}>
+                        <td className="py-1.5 px-2 text-center">
+                          {r.onApprovedLeave ? (
+                            <Lock className="w-3.5 h-3.5 text-sky-600 mx-auto" />
+                          ) : (
+                            <input
+                              type="checkbox"
+                              checked={r.selected}
+                              onChange={(e) =>
+                                setBatchModal((p) => ({
+                                  ...p,
+                                  rows: p.rows.map((x, i) => (i === idx ? { ...x, selected: e.target.checked } : x)),
+                                }))
+                              }
+                            />
+                          )}
+                        </td>
+                        <td className="py-1.5 px-2 font-bold">
+                          {isAr ? r.employeeNameAr : r.employeeNameEn}
+                          <span className="text-slate-400 font-mono ms-1">{r.employeeCode}</span>
+                        </td>
+                        <td className="py-1.5 px-2">
+                          {r.onApprovedLeave ? (
+                            <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-bold">
+                              {isAr ? 'إجازة معتمدة (للقراءة فقط)' : 'Approved Leave (locked)'}
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {HR_ATTENDANCE_TYPES.filter((t) => t.value !== 'approved_leave').map((t) => {
+                                const isActive = r.type === t.value;
+                                const disExtra = t.value === 'extra_day' && !batchDateMeta.isExtraDayAllowed;
+                                return (
+                                  <button
+                                    key={t.value}
+                                    type="button"
+                                    disabled={disExtra}
+                                    onClick={() =>
+                                      setBatchModal((p) => ({
+                                        ...p,
+                                        rows: p.rows.map((x, i) =>
+                                          i === idx
+                                            ? {
+                                                ...x,
+                                                type: t.value,
+                                                selected: true,
+                                                lateMinutes: t.value === 'late' ? x.lateMinutes : '',
+                                                overtimeMinutes: t.value === 'overtime' ? x.overtimeMinutes : '',
+                                              }
+                                            : x
+                                        ),
+                                      }))
+                                    }
+                                    className={`px-1.5 py-0.5 rounded border text-[10px] font-bold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${isActive ? t.activeBtnCls : t.badgeCls}`}
+                                  >
+                                    {isAr ? t.labelAr : t.labelEn}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-1.5 px-2">
+                          {!r.onApprovedLeave && (r.type === 'late' || r.type === 'overtime') ? (
+                            <input
+                              type="number"
+                              min="1"
+                              placeholder="min"
+                              value={r.type === 'late' ? r.lateMinutes : r.overtimeMinutes}
+                              onChange={(e) =>
+                                setBatchModal((p) => ({
+                                  ...p,
+                                  rows: p.rows.map((x, i) =>
+                                    i === idx
+                                      ? {
+                                          ...x,
+                                          selected: true,
+                                          ...(r.type === 'late' ? { lateMinutes: e.target.value } : { overtimeMinutes: e.target.value }),
+                                        }
+                                      : x
+                                  ),
+                                }))
+                              }
+                              className="w-20 px-1.5 py-1 border border-slate-300 rounded font-mono"
+                            />
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </td>
+                        <td className="py-1.5 px-2">
+                          <input
+                            type="text"
+                            disabled={r.onApprovedLeave}
+                            value={r.notes}
+                            onChange={(e) =>
+                              setBatchModal((p) => ({
+                                ...p,
+                                rows: p.rows.map((x, i) => (i === idx ? { ...x, notes: e.target.value, selected: true } : x)),
+                              }))
+                            }
+                            className="w-full px-1.5 py-1 border border-slate-200 rounded disabled:bg-slate-100"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button type="button" onClick={() => setBatchModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
-              <button type="button" disabled={saving} onClick={saveBatchAttendance} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">
+              <button type="button" disabled={saving || !batchModal.date} onClick={saveBatchAttendance} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-50">
                 {isAr ? 'حفظ الدفعة' : 'Save Batch'}
               </button>
             </div>
