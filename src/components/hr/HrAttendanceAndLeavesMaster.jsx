@@ -2503,6 +2503,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                   onClick={() =>
                                     setAdjEditModal({
                                       id: a.id,
+                                      employeeId: a.employeeId,
                                       employeeName: isAr ? a.employeeNameAr : a.employeeNameEn,
                                       kind: a.kind,
                                       valueMode: a.valueMode,
@@ -3282,14 +3283,76 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <label className="space-y-1 font-bold text-slate-700">
-                <span>{isAr ? 'القيمة' : 'Value'}</span>
-                <input type="number" min="0.25" step="0.25" value={adjModal.value} onChange={(e) => setAdjModal((p) => ({ ...p, value: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono" />
+                <span>
+                  {adjModal.valueMode === 'days'
+                    ? (isAr ? 'عدد الأيام' : 'Number of Days')
+                    : (isAr ? 'المبلغ (ج.م)' : 'Amount (EGP)')}
+                </span>
+                <div className="relative">
+                  <input
+                    type="number"
+                    min={adjModal.valueMode === 'days' ? '0.25' : '1'}
+                    step={adjModal.valueMode === 'days' ? '0.25' : '1'}
+                    placeholder={adjModal.valueMode === 'days' ? '0.5, 1, 1.5...' : '250'}
+                    value={adjModal.value}
+                    onChange={(e) => setAdjModal((p) => ({ ...p, value: e.target.value }))}
+                    className={`w-full ps-3 pe-14 py-2 border rounded-xl font-mono font-bold ${
+                      adjModal.valueMode === 'days'
+                        ? 'border-indigo-300 bg-indigo-50/30 text-indigo-950'
+                        : 'border-sky-300 bg-sky-50/30 text-sky-950'
+                    }`}
+                  />
+                  <span
+                    className={`pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-[10px] font-black px-1.5 py-0.5 rounded ${
+                      adjModal.valueMode === 'days'
+                        ? 'bg-indigo-100 text-indigo-700'
+                        : 'bg-sky-100 text-sky-700'
+                    }`}
+                  >
+                    {adjModal.valueMode === 'days' ? (isAr ? 'يوم' : 'days') : 'EGP'}
+                  </span>
+                </div>
               </label>
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'شهر الراتب' : 'Payroll Month'}</span>
                 <input type="month" dir="ltr" value={adjModal.monthKey} onChange={(e) => setAdjModal((p) => ({ ...p, monthKey: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono" />
               </label>
             </div>
+
+            {/* Live Final Amount in EGP */}
+            {Number(adjModal.value) > 0 && adjModal.employeeIds.length > 0 && (() => {
+              const rows = adjModal.employeeIds.map((id) => {
+                const emp = employees.find((e) => e.id === id);
+                const amount = computeSalaryAdjustmentValue(
+                  { valueMode: adjModal.valueMode, value: Number(adjModal.value) },
+                  getEmployeeDailyRate(emp)
+                );
+                return {
+                  id,
+                  name: isAr ? emp?.nameAr || emp?.nameEn || id : emp?.nameEn || emp?.nameAr || id,
+                  amount,
+                };
+              });
+              const total = rows.reduce((s, r) => s + r.amount, 0);
+              const isAward = adjModal.kind === 'award';
+              return (
+                <div className={`rounded-xl border p-2.5 space-y-1.5 ${isAward ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-rose-50/70 border-rose-200 text-rose-900'}`}>
+                  <div className="flex items-center justify-between text-[11px] font-black">
+                    <span>{isAward ? (isAr ? 'إجمالي المكافأة النهائي:' : 'Final Award Total:') : (isAr ? 'إجمالي الخصم النهائي:' : 'Final Deduction Total:')}</span>
+                    <span className="font-mono text-sm">{fmtMoney(total)} EGP</span>
+                  </div>
+                  {rows.length <= 5 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-current/10">
+                      {rows.map((r) => (
+                        <span key={r.id} className="text-[10px] font-mono bg-white/75 border border-current/15 px-1.5 py-0.5 rounded-md">
+                          {r.name}: <strong>{fmtMoney(r.amount)} EGP</strong>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <label className="block space-y-1 font-bold text-slate-700">
               <span>{isAr ? 'السبب (إلزامي) *' : 'Reason (mandatory) *'}</span>
@@ -3427,14 +3490,50 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 })}
               </div>
             </div>
-            <input
-              type="number"
-              min="0.01"
-              step="0.01"
-              value={adjEditModal.value}
-              onChange={(e) => setAdjEditModal((p) => ({ ...p, value: e.target.value }))}
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-            />
+            <label className="block space-y-1 font-bold text-slate-700">
+              <span>
+                {adjEditModal.valueMode === 'days'
+                  ? (isAr ? 'عدد الأيام' : 'Number of Days')
+                  : (isAr ? 'المبلغ (ج.م)' : 'Amount (EGP)')}
+              </span>
+              <div className="relative">
+                <input
+                  type="number"
+                  min={adjEditModal.valueMode === 'days' ? '0.25' : '1'}
+                  step={adjEditModal.valueMode === 'days' ? '0.25' : '1'}
+                  value={adjEditModal.value}
+                  onChange={(e) => setAdjEditModal((p) => ({ ...p, value: e.target.value }))}
+                  className={`w-full ps-3 pe-14 py-2 border rounded-xl font-mono font-bold ${
+                    adjEditModal.valueMode === 'days'
+                      ? 'border-indigo-300 bg-indigo-50/30 text-indigo-950'
+                      : 'border-sky-300 bg-sky-50/30 text-sky-950'
+                  }`}
+                />
+                <span
+                  className={`pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-[10px] font-black px-1.5 py-0.5 rounded ${
+                    adjEditModal.valueMode === 'days'
+                      ? 'bg-indigo-100 text-indigo-700'
+                      : 'bg-sky-100 text-sky-700'
+                  }`}
+                >
+                  {adjEditModal.valueMode === 'days' ? (isAr ? 'يوم' : 'days') : 'EGP'}
+                </span>
+              </div>
+            </label>
+            {Number(adjEditModal.value) > 0 && (() => {
+              const emp = employees.find((e) => e.id === adjEditModal.employeeId);
+              const amt = computeSalaryAdjustmentValue(
+                { valueMode: adjEditModal.valueMode, value: Number(adjEditModal.value) },
+                getEmployeeDailyRate(emp)
+              );
+              const isAward = adjEditModal.kind === 'award';
+              return (
+                <div className={`rounded-xl border px-3 py-2 flex items-center justify-between text-[11px] font-black ${isAward ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-rose-50/70 border-rose-200 text-rose-900'}`}>
+                  <span>{isAward ? (isAr ? 'المبلغ النهائي (مكافأة):' : 'Final Award Amount:') : (isAr ? 'المبلغ النهائي (خصم):' : 'Final Deduction Amount:')}</span>
+                  <span className="font-mono text-sm">{fmtMoney(amt)} EGP</span>
+                </div>
+              );
+            })()}
             <textarea
               rows={2}
               required
