@@ -1197,8 +1197,9 @@ export const APP_ARCHITECTURE = {
           labelEn: "Insurance",
           icon: "ShieldCheck",
           actions: [
-            { key: "canManageSocialInsurance", labelAr: "إدارة التأمينات الاجتماعية", labelEn: "Manage Social Insurance" },
-            { key: "canManageMedicalInsurance", labelAr: "إدارة التأمين الطبي", labelEn: "Manage Medical Insurance" },
+            { key: "canManageSocialInsurance", labelAr: "تعديل التأمينات الاجتماعية واستيراد Excel", labelEn: "Edit Social Insurance & Excel Import" },
+            { key: "canManageMedicalInsurance", labelAr: "تعديل التأمين الطبي", labelEn: "Edit Medical Insurance" },
+            { key: "canManageSalaryTax", labelAr: "عرض/تعديل ضريبة العمل", labelEn: "View / Manage Salary Tax" },
           ],
           fields: {}
         },
@@ -1209,10 +1210,12 @@ export const APP_ARCHITECTURE = {
           labelEn: "Attendance & Leaves",
           icon: "Clock",
           actions: [
-            { key: "canManageAttendance", labelAr: "إدارة الحضور والغياب والإضافي", labelEn: "Manage Attendance & Overtime" },
-            { key: "canManageLeaves", labelAr: "إدارة الإجازات والعطلات الرسمية", labelEn: "Manage Leaves & Holidays" },
-            { key: "canManageKpis", labelAr: "إدارة مؤشرات الأداء (KPIs)", labelEn: "Manage KPIs" },
-            { key: "canManageAdjustments", labelAr: "إدارة الخصومات والمكافآت", labelEn: "Manage Salary Deductions & Awards" },
+            { key: "canManageAttendance", labelAr: "تسجيل وتعديل الحضور والغياب والإضافي", labelEn: "Edit Attendance & Overtime" },
+            { key: "canManageLeaves", labelAr: "إدارة الإجازات والمرفقات والنماذج الموقّعة", labelEn: "Edit Leaves & Signed Approvals" },
+            { key: "canApproveLeaves", labelAr: "اعتماد / رفض طلبات الإجازات", labelEn: "Approve / Reject Leave Requests" },
+            { key: "canManageKpis", labelAr: "تعديل مؤشرات الأداء (KPIs)", labelEn: "Edit KPI Scorecards" },
+            { key: "canManageAdjustments", labelAr: "إضافة وتعديل الخصومات والمكافآت", labelEn: "Edit Deductions & Awards" },
+            { key: "canApproveAdjustments", labelAr: "رفض / فيتو الخصومات والمكافآت", labelEn: "Approve / Veto Deductions & Awards" },
           ],
           fields: {}
         },
@@ -1223,8 +1226,13 @@ export const APP_ARCHITECTURE = {
           labelEn: "Salaries & Payroll",
           icon: "BadgeDollarSign",
           actions: [
-            { key: "canManageSalaries", labelAr: "تعديل هياكل الرواتب والمكافآت", labelEn: "Manage Salary Structures" },
-            { key: "canRunPayroll", labelAr: "إعداد واعتماد مسير الرواتب", labelEn: "Run Monthly Payroll" },
+            { key: "canManageSalaries", labelAr: "تعديل هياكل الرواتب ووضع التعديل الجماعي", labelEn: "Edit Salary Structures & Batch Mode" },
+            { key: "canApproveSalaries", labelAr: "اعتماد / رفض طلبات تعديل الرواتب", labelEn: "Approve / Reject Salary Changes" },
+            { key: "canRunPayroll", labelAr: "إعداد وتعديل مسودة مسير الرواتب", labelEn: "Create / Edit Payroll Run Draft" },
+            { key: "canApprovePayroll", labelAr: "اعتماد مسير الرواتب وترحيل القيد", labelEn: "Approve Payroll Run & Post GL" },
+            { key: "canDisbursePayroll", labelAr: "صرف الرواتب (نقدي / بنكي)", labelEn: "Disburse Payroll (Cash / Bank)" },
+            { key: "canReversePayroll", labelAr: "عكس مسير الرواتب المعتمد", labelEn: "Reverse Approved Payroll Run" },
+            { key: "canExportBankSheet", labelAr: "تصدير كشف التحويل البنكي (CSV)", labelEn: "Export Bank Transfer Sheet" },
           ],
           fields: {}
         },
@@ -1235,7 +1243,9 @@ export const APP_ARCHITECTURE = {
           labelEn: "HR Policies & Config",
           icon: "Settings",
           actions: [
-            { key: "canConfigureHr", labelAr: "تعديل سياسات وإعدادات الموارد البشرية", labelEn: "Configure HR Policies & Rates" },
+            { key: "canConfigureHr", labelAr: "تعديل سياسات العمل والعطلات والضرائب وربط الحسابات", labelEn: "Edit Work Policies, Holidays, Rates & GL" },
+            { key: "canManageLeaveEntitlements", labelAr: "تعديل أرصدة الإجازات السنوية للموظفين", labelEn: "Edit Employee Leave Entitlements" },
+            { key: "canManageWorkHoursOverrides", labelAr: "تخصيص مواعيد العمل لكل موظف", labelEn: "Edit Employee Working Hours Overrides" },
           ],
           fields: {}
         }

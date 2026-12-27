@@ -384,9 +384,6 @@ export const hrDecideSalaryChangeRequest = onCall(
   { region: "me-central1" },
   async (request) => {
     const caller = assertErpCaller(request);
-    if (!caller.isGeneralAdmin) {
-      throw new HttpsError("permission-denied", "Only General Admin can approve or reject salary changes.");
-    }
     const data = request.data || {};
     const actor = resolveActorIdentity(caller, data.currentUser);
     const db = getFirestore();
@@ -401,6 +398,18 @@ export const hrDecideSalaryChangeRequest = onCall(
     const nowIso = new Date().toISOString();
 
     await db.runTransaction(async (tx) => {
+      const permsSnap = await tx.get(db.collection("system_config").doc("permissions"));
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const canApprove =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_payroll", ["canApproveSalaries"]);
+      if (!canApprove) {
+        throw new HttpsError(
+          "permission-denied",
+          "Missing hr_payroll.canApproveSalaries permission."
+        );
+      }
+
       const reqRef = db.collection("hr_salary_change_requests").doc(requestId);
       const reqSnap = await tx.get(reqRef);
       if (!reqSnap.exists) {
