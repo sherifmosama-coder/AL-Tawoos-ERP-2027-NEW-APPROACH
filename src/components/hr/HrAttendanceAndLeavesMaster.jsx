@@ -21,6 +21,7 @@ import {
   Paperclip,
   FileCheck2,
   Upload,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -136,6 +137,16 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   const [adjRejectModal, setAdjRejectModal] = useState(null);
   const [adjEditModal, setAdjEditModal] = useState(null);
   const [auditModal, setAuditModal] = useState(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [attSearch, setAttSearch] = useState('');
+  const [attTypeFilter, setAttTypeFilter] = useState('all');
+  const [adjSearch, setAdjSearch] = useState('');
+  const [adjKindFilter, setAdjKindFilter] = useState('all');
+  const [adjStatusFilter, setAdjStatusFilter] = useState('all');
+  const [leaveSearch, setLeaveSearch] = useState('');
+  const [leaveTypeFilter, setLeaveTypeFilter] = useState('all');
+  const [kpiSearch, setKpiSearch] = useState('');
+  const [calEventModal, setCalEventModal] = useState(null);
 
   const openAuditTrail = async ({ collectionName, docId, title }) => {
     setAuditModal({ collectionName, docId, title, loading: true, entries: [] });
@@ -311,16 +322,23 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
 
   // ---------- ATTENDANCE ----------
   const monthLogs = useMemo(
-    () =>
-      attendanceLogs
+    () => {
+      const q = attSearch.trim().toLowerCase();
+      return attendanceLogs
         .filter((l) => {
           if (String(l.date || '').slice(0, 7) !== monthKey) return false;
           if (!isGeneralAdmin && !umbrellaIdSet.has(l.employeeId)) return false;
           if (deptFilter !== 'all' && l.departmentId !== deptFilter) return false;
+          if (attTypeFilter !== 'all' && l.type !== attTypeFilter) return false;
+          if (q) {
+            const hay = `${l.employeeNameAr || ''} ${l.employeeNameEn || ''} ${l.employeeCode || ''} ${l.notes || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
           return true;
         })
-        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))),
-    [attendanceLogs, monthKey, isGeneralAdmin, umbrellaIdSet, deptFilter]
+        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    },
+    [attendanceLogs, monthKey, isGeneralAdmin, umbrellaIdSet, deptFilter, attTypeFilter, attSearch]
   );
 
   const attSummary = useMemo(
@@ -962,16 +980,22 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
 
   // ---------- KPIs ----------
   const filteredKpis = useMemo(
-    () =>
-      kpiRecords
+    () => {
+      const q = kpiSearch.trim().toLowerCase();
+      return kpiRecords
         .filter((k) => {
           if (kpiScopeFilter !== 'all' && k.scope !== kpiScopeFilter) return false;
           if (kpiPeriodFilter && !String(k.periodKey || '').includes(kpiPeriodFilter.trim())) return false;
           if (!isGeneralAdmin && k.scope === 'employee' && !umbrellaIdSet.has(k.employeeId)) return false;
+          if (q) {
+            const hay = `${k.employeeNameAr || ''} ${k.employeeNameEn || ''} ${k.departmentNameAr || ''} ${k.departmentNameEn || ''} ${k.periodKey || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
           return true;
         })
-        .sort((a, b) => String(b.periodKey || '').localeCompare(String(a.periodKey || ''))),
-    [kpiRecords, kpiScopeFilter, kpiPeriodFilter, isGeneralAdmin, umbrellaIdSet]
+        .sort((a, b) => String(b.periodKey || '').localeCompare(String(a.periodKey || '')));
+    },
+    [kpiRecords, kpiScopeFilter, kpiPeriodFilter, kpiSearch, isGeneralAdmin, umbrellaIdSet]
   );
 
   const kpiModalScore = useMemo(() => {
@@ -1271,10 +1295,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
           onChange={setSubTab}
           tabs={[
             { id: 'attendance', icon: Clock, label: isAr ? 'الحضور والإضافي' : 'Attendance' },
-            { id: 'calendar', icon: CalendarDays, label: isAr ? 'التقويم' : 'Calendar' },
-            { id: 'leaves', icon: Calendar, label: isAr ? `الإجازات${pendingLeaves.length ? ` (${pendingLeaves.length})` : ''}` : `Leaves${pendingLeaves.length ? ` (${pendingLeaves.length})` : ''}` },
-            { id: 'kpis', icon: BarChart3, label: isAr ? 'مؤشرات الأداء' : 'KPIs' },
             { id: 'adjustments', icon: Award, label: isAr ? 'الخصومات والمكافآت' : 'Deductions & Awards' },
+            { id: 'leaves', icon: Calendar, label: isAr ? `الإجازات${pendingLeaves.length ? ` (${pendingLeaves.length})` : ''}` : `Leaves${pendingLeaves.length ? ` (${pendingLeaves.length})` : ''}` },
+            { id: 'calendar', icon: CalendarDays, label: isAr ? 'التقويم' : 'Calendar' },
+            { id: 'kpis', icon: BarChart3, label: isAr ? 'مؤشرات الأداء' : 'KPIs' },
           ]}
         />
 
@@ -1314,17 +1338,64 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                <select
-                  value={deptFilter}
-                  onChange={(e) => setDeptFilter(e.target.value)}
-                  className="px-3 py-2 border border-slate-300 rounded-xl text-xs bg-white"
-                >
-                  <option value="all">{isAr ? 'كل الأقسام' : 'All Departments'}</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>{isAr ? d.nameAr || d.nameEn : d.nameEn || d.nameAr}</option>
-                  ))}
-                </select>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFiltersOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                      filtersOpen || deptFilter !== 'all' || attTypeFilter !== 'all' || attSearch
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'تصفية' : 'Filters'}</span>
+                    {(deptFilter !== 'all' ? 1 : 0) + (attTypeFilter !== 'all' ? 1 : 0) + (attSearch ? 1 : 0) > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-brand-500 text-white text-[10px] font-mono">
+                        {(deptFilter !== 'all' ? 1 : 0) + (attTypeFilter !== 'all' ? 1 : 0) + (attSearch ? 1 : 0)}
+                      </span>
+                    )}
+                  </button>
+                </div>
+                {filtersOpen && (
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                    <input
+                      type="text"
+                      value={attSearch}
+                      onChange={(e) => setAttSearch(e.target.value)}
+                      placeholder={isAr ? 'بحث بالاسم أو الكود أو الملاحظات...' : 'Search name, code, notes...'}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <select
+                      value={deptFilter}
+                      onChange={(e) => setDeptFilter(e.target.value)}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="all">{isAr ? 'كل الأقسام' : 'All Departments'}</option>
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>{isAr ? d.nameAr || d.nameEn : d.nameEn || d.nameAr}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={attTypeFilter}
+                      onChange={(e) => setAttTypeFilter(e.target.value)}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="all">{isAr ? 'كل الأنواع' : 'All Event Types'}</option>
+                      {HR_ATTENDANCE_TYPES.map((t) => (
+                        <option key={t.value} value={t.value}>{isAr ? t.labelAr : t.labelEn}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => { setAttSearch(''); setDeptFilter('all'); setAttTypeFilter('all'); }}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 text-xs font-bold hover:bg-slate-100 cursor-pointer"
+                    >
+                      {isAr ? 'مسح التصفية' : 'Clear'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {monthLogs.length === 0 ? (
@@ -1343,7 +1414,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                         <th className="py-2.5 px-3 text-start">{isAr ? 'الحالة' : 'Type'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'التأخير (صافي)' : 'Late (net)'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'الإضافي (مضاعف)' : 'Overtime (eff.)'}</th>
-                        {canManageAttendance && <th className="py-2.5 px-3 text-end">{isAr ? 'إجراء' : 'Actions'}</th>}
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'ملاحظات' : 'Notes'}</th>
+                        <th className="py-2.5 px-3 text-end">{isAr ? 'إجراء' : 'Actions'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1393,6 +1465,9 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                   </div>
                                 );
                               })()}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600 max-w-[200px] whitespace-normal break-words">
+                              {l.notes || '—'}
                             </td>
                             <td className="py-2.5 px-3 text-end">
                               <div className="inline-flex items-center gap-1">
@@ -1602,8 +1677,37 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                           return (
                             <span
                               key={ev.id}
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCalEventModal({
+                                  ev,
+                                  leave: ev._leaveLabel ? cell.leave : null,
+                                  date: cell.iso,
+                                  employeeName: (() => {
+                                    const emp = employees.find((x) => x.id === calendarEmpId);
+                                    return emp ? (isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr) : calendarEmpId;
+                                  })(),
+                                });
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setCalEventModal({
+                                    ev,
+                                    leave: ev._leaveLabel ? cell.leave : null,
+                                    date: cell.iso,
+                                    employeeName: (() => {
+                                      const emp = employees.find((x) => x.id === calendarEmpId);
+                                      return emp ? (isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr) : calendarEmpId;
+                                    })(),
+                                  });
+                                }
+                              }}
                               title={detail}
-                              className={`w-6 h-6 rounded-lg border inline-flex items-center justify-center ${theme.chipIcon}`}
+                              className={`w-6 h-6 rounded-lg border inline-flex items-center justify-center hover:scale-110 transition cursor-pointer ${theme.chipIcon}`}
                             >
                               <HrEventIcon iconKey={icon} className="w-3.5 h-3.5" />
                             </span>
@@ -1644,36 +1748,94 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { id: 'pending', label: isAr ? `معلقة (${pendingLeaves.length})` : `Pending (${pendingLeaves.length})` },
-                  { id: 'awaiting_signature', label: isAr ? `بانتظار التوقيع (${awaitingSignatureLeaves.length})` : `Awaiting Sign (${awaitingSignatureLeaves.length})` },
-                  { id: 'all', label: isAr ? `كل الطلبات (${yearLeaves.length})` : `All (${yearLeaves.length})` },
-                  { id: 'balances', label: isAr ? 'أرصدة الموظفين' : 'Balances' },
-                ].map((b) => (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'pending', label: isAr ? `معلقة (${pendingLeaves.length})` : `Pending (${pendingLeaves.length})` },
+                      { id: 'awaiting_signature', label: isAr ? `بانتظار التوقيع (${awaitingSignatureLeaves.length})` : `Awaiting Sign (${awaitingSignatureLeaves.length})` },
+                      { id: 'all', label: isAr ? `كل الطلبات (${yearLeaves.length})` : `All (${yearLeaves.length})` },
+                      { id: 'balances', label: isAr ? 'أرصدة الموظفين' : 'Balances' },
+                    ].map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setLeaveView(b.id)}
+                        className={`px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                          leaveView === b.id
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {b.label}
+                      </button>
+                    ))}
+                  </div>
                   <button
-                    key={b.id}
                     type="button"
-                    onClick={() => setLeaveView(b.id)}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                      leaveView === b.id
+                    onClick={() => setFiltersOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                      filtersOpen || leaveTypeFilter !== 'all' || leaveSearch
                         ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    {b.label}
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'تصفية' : 'Filters'}</span>
+                    {(leaveTypeFilter !== 'all' ? 1 : 0) + (leaveSearch ? 1 : 0) > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-brand-500 text-white text-[10px] font-mono">
+                        {(leaveTypeFilter !== 'all' ? 1 : 0) + (leaveSearch ? 1 : 0)}
+                      </span>
+                    )}
                   </button>
-                ))}
+                </div>
+                {filtersOpen && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                    <input
+                      type="text"
+                      value={leaveSearch}
+                      onChange={(e) => setLeaveSearch(e.target.value)}
+                      placeholder={isAr ? 'بحث بالاسم أو السبب أو الملاحظات...' : 'Search name, reason, notes...'}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <select
+                      value={leaveTypeFilter}
+                      onChange={(e) => setLeaveTypeFilter(e.target.value)}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="all">{isAr ? 'كل أنواع الإجازات' : 'All Leave Types'}</option>
+                      {HR_LEAVE_TYPES.map((t) => (
+                        <option key={t.value} value={t.value}>{isAr ? t.labelAr : t.labelEn}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => { setLeaveSearch(''); setLeaveTypeFilter('all'); }}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 text-xs font-bold hover:bg-slate-100 cursor-pointer"
+                    >
+                      {isAr ? 'مسح التصفية' : 'Clear'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {(leaveView === 'pending' || leaveView === 'awaiting_signature' || leaveView === 'all') && (
                 (() => {
-                  const list =
+                  const baseList =
                     leaveView === 'pending'
                       ? pendingLeaves
                       : leaveView === 'awaiting_signature'
                       ? awaitingSignatureLeaves
                       : yearLeaves;
+                  const lq = leaveSearch.trim().toLowerCase();
+                  const list = baseList.filter((r) => {
+                    if (leaveTypeFilter !== 'all' && r.leaveType !== leaveTypeFilter) return false;
+                    if (lq) {
+                      const hay = `${r.employeeNameAr || ''} ${r.employeeNameEn || ''} ${r.employeeCode || ''} ${r.reason || ''} ${r.decisionNote || ''}`.toLowerCase();
+                      if (!hay.includes(lq)) return false;
+                    }
+                    return true;
+                  });
                   if (list.length === 0) {
                     return (
                       <HairlineEmptyState
@@ -1697,6 +1859,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                             <th className="py-2.5 px-3 text-start">{isAr ? 'النوع' : 'Type'}</th>
                             <th className="py-2.5 px-3 text-start">{isAr ? 'الفترة' : 'Dates'}</th>
                             <th className="py-2.5 px-3 text-start">{isAr ? 'أيام العمل' : 'Days'}</th>
+                            <th className="py-2.5 px-3 text-start">{isAr ? 'السبب / ملاحظات' : 'Notes / Reason'}</th>
                             <th className="py-2.5 px-3 text-start">{isAr ? 'الحالة وقرارات الإدارة' : 'Status / Hierarchy'}</th>
                             <th className="py-2.5 px-3 text-end">{isAr ? 'إجراء' : 'Actions'}</th>
                           </tr>
@@ -1728,6 +1891,12 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                   {r.startDate} {dirArrow} {r.endDate}
                                 </td>
                                 <td className="py-2.5 px-3 font-mono font-bold">{r.daysCount}</td>
+                                <td className="py-2.5 px-3 text-slate-600 max-w-[180px] whitespace-normal break-words">
+                                  <div>{r.reason || '—'}</div>
+                                  {r.decisionNote && (
+                                    <div className="text-[10px] text-slate-400 mt-0.5">{r.decisionNote}</div>
+                                  )}
+                                </td>
                                 <td className="py-2.5 px-3 space-y-1">
                                   <div className="flex flex-wrap items-center gap-1">
                                     <span className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-bold ${stCls}`}>
@@ -1919,23 +2088,60 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
           {/* 4. KPIs TAB */}
           {subTab === 'kpis' && (
             <>
-              <div className="flex flex-wrap gap-2">
-                <select
-                  value={kpiScopeFilter}
-                  onChange={(e) => setKpiScopeFilter(e.target.value)}
-                  className="px-3 py-2 border border-slate-300 rounded-xl text-xs bg-white"
-                >
-                  <option value="all">{isAr ? 'الكل (أفراد وأقسام)' : 'All Scopes'}</option>
-                  <option value="employee">{isAr ? 'موظفون' : 'Employees'}</option>
-                  <option value="department">{isAr ? 'أقسام' : 'Departments'}</option>
-                </select>
-                <input
-                  type="text"
-                  value={kpiPeriodFilter}
-                  onChange={(e) => setKpiPeriodFilter(e.target.value)}
-                  placeholder={isAr ? 'تصفية الفترة (2026-Q4)...' : 'Filter period (2026-Q4)...'}
-                  className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
-                />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFiltersOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                      filtersOpen || kpiScopeFilter !== 'all' || kpiPeriodFilter || kpiSearch
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'تصفية' : 'Filters'}</span>
+                    {(kpiScopeFilter !== 'all' ? 1 : 0) + (kpiPeriodFilter ? 1 : 0) + (kpiSearch ? 1 : 0) > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-brand-500 text-white text-[10px] font-mono">
+                        {(kpiScopeFilter !== 'all' ? 1 : 0) + (kpiPeriodFilter ? 1 : 0) + (kpiSearch ? 1 : 0)}
+                      </span>
+                    )}
+                  </button>
+                </div>
+                {filtersOpen && (
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                    <input
+                      type="text"
+                      value={kpiSearch}
+                      onChange={(e) => setKpiSearch(e.target.value)}
+                      placeholder={isAr ? 'بحث بالاسم أو القسم...' : 'Search employee or dept...'}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <select
+                      value={kpiScopeFilter}
+                      onChange={(e) => setKpiScopeFilter(e.target.value)}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="all">{isAr ? 'الكل (أفراد وأقسام)' : 'All Scopes'}</option>
+                      <option value="employee">{isAr ? 'موظفون' : 'Employees'}</option>
+                      <option value="department">{isAr ? 'أقسام' : 'Departments'}</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={kpiPeriodFilter}
+                      onChange={(e) => setKpiPeriodFilter(e.target.value)}
+                      placeholder={isAr ? 'تصفية الفترة (2027-Q1)...' : 'Filter period (2027-Q1)...'}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => { setKpiSearch(''); setKpiScopeFilter('all'); setKpiPeriodFilter(''); }}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 text-xs font-bold hover:bg-slate-100 cursor-pointer"
+                    >
+                      {isAr ? 'مسح التصفية' : 'Clear'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {filteredKpis.length === 0 ? (
@@ -2007,14 +2213,83 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 </div>
               </div>
 
-              {monthAdjustments.length === 0 ? (
-                <HairlineEmptyState
-                  isAr={isAr}
-                  title={isAr ? 'لا توجد خصومات أو مكافآت لهذا الشهر' : 'No salary deductions or awards for this month'}
-                  actionLabel={canManageAdjustments ? (isAr ? 'إضافة خصم / مكافأة' : 'Add Entry') : ''}
-                  onAction={canManageAdjustments ? openAdjModal : null}
-                />
-              ) : (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFiltersOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                      filtersOpen || adjKindFilter !== 'all' || adjStatusFilter !== 'all' || adjSearch
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'تصفية' : 'Filters'}</span>
+                    {(adjKindFilter !== 'all' ? 1 : 0) + (adjStatusFilter !== 'all' ? 1 : 0) + (adjSearch ? 1 : 0) > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-brand-500 text-white text-[10px] font-mono">
+                        {(adjKindFilter !== 'all' ? 1 : 0) + (adjStatusFilter !== 'all' ? 1 : 0) + (adjSearch ? 1 : 0)}
+                      </span>
+                    )}
+                  </button>
+                </div>
+                {filtersOpen && (
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                    <input
+                      type="text"
+                      value={adjSearch}
+                      onChange={(e) => setAdjSearch(e.target.value)}
+                      placeholder={isAr ? 'بحث بالاسم أو السبب...' : 'Search name or reason...'}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <select
+                      value={adjKindFilter}
+                      onChange={(e) => setAdjKindFilter(e.target.value)}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="all">{isAr ? 'كل الأنواع' : 'All Kinds'}</option>
+                      <option value="award">{isAr ? 'مكافآت' : 'Awards'}</option>
+                      <option value="deduction">{isAr ? 'خصومات' : 'Deductions'}</option>
+                    </select>
+                    <select
+                      value={adjStatusFilter}
+                      onChange={(e) => setAdjStatusFilter(e.target.value)}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+                      <option value="active">{isAr ? 'فعالة' : 'Active'}</option>
+                      <option value="rejected">{isAr ? 'مرفوضة' : 'Rejected'}</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => { setAdjSearch(''); setAdjKindFilter('all'); setAdjStatusFilter('all'); }}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 text-xs font-bold hover:bg-slate-100 cursor-pointer"
+                    >
+                      {isAr ? 'مسح التصفية' : 'Clear'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {(() => {
+                const aq = adjSearch.trim().toLowerCase();
+                const visibleAdj = monthAdjustments.filter((a) => {
+                  if (adjKindFilter !== 'all' && a.kind !== adjKindFilter) return false;
+                  if (adjStatusFilter !== 'all' && a.status !== adjStatusFilter) return false;
+                  if (aq) {
+                    const hay = `${a.employeeNameAr || ''} ${a.employeeNameEn || ''} ${a.employeeCode || ''} ${a.reason || ''}`.toLowerCase();
+                    if (!hay.includes(aq)) return false;
+                  }
+                  return true;
+                });
+                return visibleAdj.length === 0 ? (
+                  <HairlineEmptyState
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد خصومات أو مكافآت لهذا الشهر' : 'No salary deductions or awards for this month'}
+                    actionLabel={canManageAdjustments ? (isAr ? 'إضافة خصم / مكافأة' : 'Add Entry') : ''}
+                    onAction={canManageAdjustments ? openAdjModal : null}
+                  />
+                ) : (
                 <div className="overflow-x-auto border border-slate-200 rounded-xl">
                   <table className="w-full text-xs">
                     <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
@@ -2022,13 +2297,13 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                         <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'النوع' : 'Kind'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'القيمة' : 'Value'}</th>
-                        <th className="py-2.5 px-3 text-start">{isAr ? 'السبب' : 'Reason'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'السبب / ملاحظات' : 'Reason / Notes'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
                         <th className="py-2.5 px-3 text-end">{isAr ? 'إجراء' : 'Action'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {monthAdjustments.map((a) => (
+                      {visibleAdj.map((a) => (
                         <tr key={a.id} className={a.status === 'rejected' ? 'opacity-60 bg-slate-50/40' : 'hover:bg-slate-50/70'}>
                           <td className="py-2.5 px-3">
                             <div className="font-bold text-slate-900">{isAr ? a.employeeNameAr : a.employeeNameEn}</div>
@@ -2113,7 +2388,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                     </tbody>
                   </table>
                 </div>
-              )}
+                );
+              })()}
             </>
           )}
         </div>
@@ -3001,6 +3277,130 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               </button>
             </div>
           </div>
+        </ResponsiveModal>
+      )}
+
+      {/* CALENDAR EVENT DETAILS POPOVER MODAL (WITH ATTACHMENTS) */}
+      {calEventModal && (
+        <ResponsiveModal
+          isOpen
+          isAr={isAr}
+          onClose={() => setCalEventModal(null)}
+          title={`${calEventModal.employeeName} — ${calEventModal.date}`}
+          maxWidthClass="sm:max-w-md"
+        >
+          {(() => {
+            const ev = calEventModal.ev;
+            const leave = calEventModal.leave;
+            const emp = employees.find((e) => e.id === calendarEmpId);
+            const m = computeAttendanceEntryMetrics(ev, hrConfig.workPolicies, resolveEmployeeCategory(emp));
+            const atts = leave ? (Array.isArray(leave.attachments) ? leave.attachments : []) : [];
+            const signed = leave?.signedApproval?.dataUrl ? leave.signedApproval : null;
+            return (
+              <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+                <div className="flex items-center justify-between gap-2">
+                  <HrEventBadge type={ev.type} workPolicies={hrConfig.workPolicies} isAr={isAr} />
+                  <span className="font-mono text-[11px] text-slate-500">{calEventModal.date}</span>
+                </div>
+
+                {ev.type === 'late' && (
+                  <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-2.5 flex justify-between font-mono">
+                    <span>{isAr ? 'دقائق التأخير:' : 'Late Minutes:'} <strong>{m.lateMinutesNet}m</strong></span>
+                    <span>{isAr ? 'ما يعادل:' : 'Day Eq.:'} <strong>{Number(m.lateDayEquivalent.toFixed(2))}d</strong></span>
+                  </div>
+                )}
+                {ev.type === 'overtime' && (
+                  <div className="rounded-xl bg-indigo-50/70 border border-indigo-200 p-2.5 flex justify-between font-mono">
+                    <span>{isAr ? 'دقائق الإضافي:' : 'OT Minutes:'} <strong>{m.overtimeMinutes}m</strong></span>
+                    <span>{isAr ? 'ما يعادل:' : 'Day Eq.:'} <strong>{Number(m.overtimeDayEquivalent.toFixed(2))}d</strong></span>
+                  </div>
+                )}
+
+                {leave && (
+                  <div className="rounded-xl bg-sky-50/70 border border-sky-200 p-2.5 space-y-1">
+                    <div className="font-bold text-sky-900">
+                      {isAr ? HR_LEAVE_TYPES_MAP[leave.leaveType]?.labelAr : HR_LEAVE_TYPES_MAP[leave.leaveType]?.labelEn}
+                      {' — '}{leave.daysCount}d
+                    </div>
+                    <div className="font-mono text-[11px] text-sky-700">
+                      {leave.startDate} {dirArrow} {leave.endDate}
+                    </div>
+                    {leave.reason && <div className="text-slate-700 pt-1">{leave.reason}</div>}
+                  </div>
+                )}
+
+                {ev.notes && (
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-slate-700">
+                    <div className="text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'ملاحظات:' : 'Notes:'}</div>
+                    <div>{ev.notes}</div>
+                  </div>
+                )}
+
+                {(atts.length > 0 || signed) && (
+                  <div className="space-y-1.5 pt-1 border-t border-slate-100">
+                    <div className="text-[10px] font-bold text-slate-500">{isAr ? 'المرفقات:' : 'Attachments:'}</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {signed && (
+                        <a
+                          href={signed.dataUrl}
+                          download={signed.name || 'signed_approval'}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-bold hover:bg-sky-100"
+                        >
+                          <FileCheck2 className="w-3.5 h-3.5" />
+                          <span>{signed.name || (isAr ? 'موافقة موقّعة' : 'Signed Approval')}</span>
+                        </a>
+                      )}
+                      {atts.map((att) => (
+                        <a
+                          key={att.id || att.name}
+                          href={att.dataUrl}
+                          download={att.name}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-bold hover:bg-slate-200"
+                        >
+                          <Paperclip className="w-3.5 h-3.5" />
+                          <span className="max-w-[160px] truncate">{att.name}</span>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  {canManageAttendance && !leave && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCalEventModal(null);
+                        setAttModal({
+                          id: ev.id,
+                          employeeId: ev.employeeId,
+                          date: ev.date,
+                          type: ev.type,
+                          lateMinutes: ev.lateMinutes || '',
+                          overtimeMinutes: ev.overtimeMinutes ?? (ev.overtimeHours ? Math.round(ev.overtimeHours * 60) : ''),
+                          notes: ev.notes || '',
+                        });
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer"
+                    >
+                      {isAr ? 'تعديل' : 'Edit'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setCalEventModal(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer"
+                  >
+                    {isAr ? 'إغلاق' : 'Close'}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </ResponsiveModal>
       )}
     </div>
