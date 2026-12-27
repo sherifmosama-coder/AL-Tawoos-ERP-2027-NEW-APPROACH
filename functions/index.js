@@ -133,6 +133,7 @@ import {
   hrDeleteKpiRecord,
   hrBatchCreateSalaryAdjustments,
   hrRejectSalaryAdjustment,
+  hrUpdateSalaryAdjustment,
   hrDeleteSalaryAdjustment,
 } from "./hr/hrAttendanceAndKpisEngine.js";
 import {
@@ -330,6 +331,7 @@ export {
   hrDeleteKpiRecord,
   hrBatchCreateSalaryAdjustments,
   hrRejectSalaryAdjustment,
+  hrUpdateSalaryAdjustment,
   hrDeleteSalaryAdjustment,
   hrSaveSalaryStructure,
   hrSavePayrollDraft,

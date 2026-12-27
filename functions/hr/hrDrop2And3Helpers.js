@@ -666,6 +666,75 @@ export function isDateRestOrHoliday(dateStr = '', workPolicies = {}) {
  * Computes net late minutes (all-or-nothing grace rule), unified OT minutes,
  * effective extra days, and unpaid absence days for a single attendance entry.
  */
+export function checkAttendanceConflict(nextType = '', existingTypes = []) {
+  const type = String(nextType || '').toLowerCase();
+  const others = Array.from(
+    new Set(
+      (Array.isArray(existingTypes) ? existingTypes : [])
+        .map((t) => String(t || '').toLowerCase())
+        .filter((t) => Boolean(t) && t !== type)
+    )
+  );
+  if (!type || others.length === 0) return { conflict: false, withType: '', reasonAr: '', reasonEn: '' };
+
+  const has = (t) => others.includes(t);
+  const pairConflict = (withType, reasonAr, reasonEn) => ({
+    conflict: true,
+    withType,
+    reasonAr,
+    reasonEn,
+  });
+
+  if (type === 'absent') {
+    const first = others[0];
+    return pairConflict(
+      first,
+      `لا يمكن تسجيل "غياب" مع وجود حدث "${HR_ATTENDANCE_TYPES_MAP[first]?.labelAr || first}" في نفس اليوم.`,
+      `Cannot log "Absence" on the same day as "${HR_ATTENDANCE_TYPES_MAP[first]?.labelEn || first}".`
+    );
+  }
+  if (has('absent')) {
+    return pairConflict(
+      'absent',
+      'لا يمكن تسجيل هذا الحدث في نفس يوم "غياب".',
+      'Cannot log this event on the same day as "Absence".'
+    );
+  }
+
+  if (type === 'approved_leave') {
+    const first = others[0];
+    return pairConflict(
+      first,
+      `لا يمكن تسجيل "إجازة معتمدة" مع وجود حدث "${HR_ATTENDANCE_TYPES_MAP[first]?.labelAr || first}" في نفس اليوم.`,
+      `Cannot log "Approved Leave" on the same day as "${HR_ATTENDANCE_TYPES_MAP[first]?.labelEn || first}".`
+    );
+  }
+  if (has('approved_leave')) {
+    return pairConflict(
+      'approved_leave',
+      'لا يمكن تسجيل هذا الحدث في نفس يوم "إجازة معتمدة".',
+      'Cannot log this event on the same day as "Approved Leave".'
+    );
+  }
+
+  if (type === 'extra_day' && has('half_day')) {
+    return pairConflict(
+      'half_day',
+      'لا يمكن الجمع بين "يوم إضافي" و"نصف يوم" في نفس اليوم.',
+      'Cannot combine "Extra Day" and "Half Day" on the same date.'
+    );
+  }
+  if (type === 'half_day' && has('extra_day')) {
+    return pairConflict(
+      'extra_day',
+      'لا يمكن الجمع بين "نصف يوم" و"يوم إضافي" في نفس اليوم.',
+      'Cannot combine "Half Day" and "Extra Day" on the same date.'
+    );
+  }
+
+  return { conflict: false, withType: '', reasonAr: '', reasonEn: '' };
+}
+
 export function computeAttendanceEntryMetrics(entry = {}, workPolicies = {}, employeeCategory = 'basic') {
   const wp = {
     ...DEFAULT_HR_CONFIG.workPolicies,

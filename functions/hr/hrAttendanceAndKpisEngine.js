@@ -14,6 +14,7 @@ import {
 import {
   normalizeHrConfig,
   computeAttendanceEntryMetrics,
+  checkAttendanceConflict,
   isDateRestOrHoliday,
   countWorkingDaysBetween,
   computeKpiWeightedScore,
@@ -86,18 +87,27 @@ export const hrUpsertAttendanceLog = onCall(
       throw new HttpsError("invalid-argument", "Please select a valid attendance type.");
     }
 
+    const previousLogId = String(data.previousLogId || "").trim();
     const logId = String(
-      data.logId || payload.id || `ATT-${employeeId}-${date}-${type}`
+      `ATT-${employeeId}-${date}-${type}`
     ).replace(/[^a-zA-Z0-9_-]/g, "_");
     const nowIso = new Date().toISOString();
 
     let savedRecord = null;
     await db.runTransaction(async (tx) => {
-      const [permsSnap, cfgSnap, allEmpsSnap, logSnap, leavesSnap] = await Promise.all([
+      const [permsSnap, cfgSnap, allEmpsSnap, logSnap, prevLogSnap, sameDaySnap, leavesSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("permissions")),
         tx.get(db.collection("system_config").doc("hr_config")),
         tx.get(db.collection("employees")),
         tx.get(db.collection("hr_attendance_logs").doc(logId)),
+        previousLogId && previousLogId !== logId
+          ? tx.get(db.collection("hr_attendance_logs").doc(previousLogId))
+          : Promise.resolve(null),
+        tx.get(
+          db.collection("hr_attendance_logs")
+            .where("employeeId", "==", employeeId)
+            .where("date", "==", date)
+        ),
         tx.get(
           db.collection("hr_leave_requests")
             .where("employeeId", "==", employeeId)
@@ -149,6 +159,15 @@ export const hrUpsertAttendanceLog = onCall(
         );
       }
 
+      const existingSameDayTypes = sameDaySnap.docs
+        .filter((d) => d.id !== logId && (!previousLogId || d.id !== previousLogId))
+        .map((d) => String(d.data()?.type || "").toLowerCase())
+        .filter(Boolean);
+      const conflictCheck = checkAttendanceConflict(type, existingSameDayTypes);
+      if (conflictCheck.conflict) {
+        throw new HttpsError("failed-precondition", conflictCheck.reasonEn);
+      }
+
       const empCategory = empData?.hrProfile?.employeeCategory || empData?.employeeCategory || "basic";
       const metrics = computeAttendanceEntryMetrics(
         {
@@ -197,17 +216,39 @@ export const hrUpsertAttendanceLog = onCall(
         savedRecord.createdBy = actor.effectiveUserId;
       }
 
+      const beforeDoc = logSnap.exists
+        ? logSnap.data() || {}
+        : prevLogSnap && prevLogSnap.exists
+        ? prevLogSnap.data() || {}
+        : null;
+
+      if (prevLogSnap && prevLogSnap.exists && previousLogId !== logId) {
+        tx.delete(db.collection("hr_attendance_logs").doc(previousLogId));
+      }
+
       tx.set(db.collection("hr_attendance_logs").doc(logId), savedRecord, { merge: true });
 
       writeAuditLogInTx(tx, db, {
-        action: logSnap.exists ? "hr_attendance_updated" : "hr_attendance_created",
+        action: beforeDoc ? "hr_attendance_updated" : "hr_attendance_created",
         module: "hr",
         collectionName: "hr_attendance_logs",
         docId: logId,
         actor,
-        summary: `${logSnap.exists ? "Updated" : "Logged"} attendance (${type}) for ${employeeId} on ${date}`,
-        before: logSnap.exists ? { type: logSnap.data()?.type, overtimeHours: logSnap.data()?.overtimeHours } : null,
-        after: { type, lateMinutesNet: metrics.lateMinutesNet, effectiveOvertimeHours: metrics.effectiveOvertimeHours },
+        summary: `${beforeDoc ? "Updated" : "Logged"} attendance ${type} for ${savedRecord.employeeCode} on ${date}`,
+        before: beforeDoc
+          ? {
+              type: beforeDoc.type,
+              lateMinutes: beforeDoc.lateMinutes ?? 0,
+              overtimeMinutes: beforeDoc.overtimeMinutes ?? 0,
+              notes: beforeDoc.notes || "",
+            }
+          : null,
+        after: {
+          type: savedRecord.type,
+          lateMinutes: savedRecord.lateMinutes,
+          overtimeMinutes: savedRecord.overtimeMinutes,
+          notes: savedRecord.notes,
+        },
       });
     });
 
@@ -271,6 +312,20 @@ export const hrBatchUpsertAttendanceLogs = onCall(
         }
       });
 
+      const existingDateSnap = await tx.get(
+        db.collection("hr_attendance_logs").where("date", "==", date)
+      );
+      const typesByEmpOnDate = new Map();
+      existingDateSnap.docs.forEach((d) => {
+        const rec = d.data() || {};
+        const eid = String(rec.employeeId || "");
+        const t = String(rec.type || "").toLowerCase();
+        if (!eid || !t) return;
+        const arr = typesByEmpOnDate.get(eid) || [];
+        arr.push(t);
+        typesByEmpOnDate.set(eid, arr);
+      });
+
       const dateIsRestOrHol = isDateRestOrHoliday(date, hrCfg.workPolicies).isExtraDayAllowed;
 
       for (const item of entries) {
@@ -297,6 +352,18 @@ export const hrBatchUpsertAttendanceLogs = onCall(
             "failed-precondition",
             `Extra Day is only allowed on weekly holidays or official holidays (${date}).`
           );
+        }
+
+        const existingTypes = typesByEmpOnDate.get(employeeId) || [];
+        const batchConflict = checkAttendanceConflict(type, existingTypes);
+        if (batchConflict.conflict) {
+          throw new HttpsError(
+            "failed-precondition",
+            `${empData.employeeCode || employeeId} (${date}): ${batchConflict.reasonEn}`
+          );
+        }
+        if (!existingTypes.includes(type)) {
+          typesByEmpOnDate.set(employeeId, [...existingTypes, type]);
         }
 
         const logId = `ATT-${employeeId}-${date}-${type}`.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -1112,6 +1179,95 @@ export const hrDeleteSalaryAdjustment = onCall(
         summary: `Deleted salary ${prev.kind} ${adjustmentId}`,
         before: { employeeId: prev.employeeId, kind: prev.kind, value: prev.value },
         after: null,
+      });
+    });
+
+    return { success: true, adjustmentId };
+  }
+);
+
+export const hrUpdateSalaryAdjustment = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const adjustmentId = String(data.adjustmentId || "").trim();
+    if (!adjustmentId) {
+      throw new HttpsError("invalid-argument", "adjustmentId is required.");
+    }
+    const kind = data.kind === "award" ? "award" : "deduction";
+    const valueMode = data.valueMode === "days" ? "days" : "fixed_egp";
+    const value = Number(data.value);
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new HttpsError("invalid-argument", "value must be greater than zero.");
+    }
+    const reason = String(data.reason || "").trim();
+    const monthKey = String(data.monthKey || "").trim().slice(0, 7);
+    const nowIso = new Date().toISOString();
+
+    await db.runTransaction(async (tx) => {
+      const [permsSnap, allEmpsSnap, adjSnap] = await Promise.all([
+        tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("employees")),
+        tx.get(db.collection("hr_salary_adjustments").doc(adjustmentId)),
+      ]);
+      if (!adjSnap.exists) {
+        throw new HttpsError("not-found", `Adjustment ${adjustmentId} not found.`);
+      }
+      const prev = adjSnap.data() || {};
+      if (prev.status !== "active") {
+        throw new HttpsError("failed-precondition", "Only active adjustments can be edited.");
+      }
+
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const allEmps = allEmpsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const callerEmp = resolveCallerEmployee(caller, allEmps);
+      const canManage =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageAdjustments"]);
+      if (!canManage && prev.createdBy !== caller.erpUserId) {
+        throw new HttpsError("permission-denied", "Missing permission to edit this adjustment.");
+      }
+      if (!isEmployeeUnderUmbrella(callerEmp?.id, prev.employeeId, allEmps, caller.isGeneralAdmin)) {
+        throw new HttpsError("permission-denied", "Employee is not under your #hr_org umbrella.");
+      }
+
+      const patch = {
+        kind,
+        valueMode,
+        value,
+        reason,
+        ...(monthKey ? { monthKey } : {}),
+        updatedAt: nowIso,
+        updatedBy: actor.effectiveUserId,
+        updatedByName: actor.effectiveUserName,
+      };
+      tx.set(db.collection("hr_salary_adjustments").doc(adjustmentId), patch, { merge: true });
+
+      writeAuditLogInTx(tx, db, {
+        action: "hr_adjustment_updated",
+        module: "hr",
+        collectionName: "hr_salary_adjustments",
+        docId: adjustmentId,
+        actor,
+        summary: `Updated salary ${kind} ${adjustmentId} for ${prev.employeeCode || prev.employeeId}`,
+        before: {
+          kind: prev.kind,
+          valueMode: prev.valueMode,
+          value: prev.value,
+          reason: prev.reason || "",
+          monthKey: prev.monthKey || "",
+        },
+        after: {
+          kind,
+          valueMode,
+          value,
+          reason,
+          monthKey: monthKey || prev.monthKey || "",
+        },
       });
     });
 

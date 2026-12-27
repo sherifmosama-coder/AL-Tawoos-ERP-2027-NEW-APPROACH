@@ -5,6 +5,7 @@ import {
   DEFAULT_HR_CONFIG,
   HR_ATTENDANCE_TYPES,
   isDateRestOrHoliday,
+  checkAttendanceConflict,
   computeAttendanceEntryMetrics,
 } from '../src/utils/hrDrop2And3Helpers.js';
 import {
@@ -115,4 +116,17 @@ test('Extra Day is always x1 and payroll uses fixed 30-day divisor with category
   });
   assert.equal(je.isBalanced, true);
   assert.equal(je.totalDebit, je.totalCredit);
+});
+
+test('checkAttendanceConflict blocks absent/leave with other events while allowing late + overtime', () => {
+  assert.equal(checkAttendanceConflict('late', ['absent']).conflict, true);
+  assert.equal(checkAttendanceConflict('overtime', ['absent']).conflict, true);
+  assert.equal(checkAttendanceConflict('absent', ['late']).conflict, true);
+  assert.equal(checkAttendanceConflict('absent', ['overtime']).conflict, true);
+  assert.equal(checkAttendanceConflict('half_day', ['approved_leave']).conflict, true);
+  assert.equal(checkAttendanceConflict('extra_day', ['half_day']).conflict, true);
+  assert.equal(checkAttendanceConflict('half_day', ['extra_day']).conflict, true);
+  assert.equal(checkAttendanceConflict('overtime', ['late']).conflict, false);
+  assert.equal(checkAttendanceConflict('late', ['overtime']).conflict, false);
+  assert.equal(checkAttendanceConflict('late', ['late']).conflict, false);
 });

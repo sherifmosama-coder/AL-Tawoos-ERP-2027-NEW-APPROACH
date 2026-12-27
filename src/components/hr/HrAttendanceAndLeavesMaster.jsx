@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { collection, doc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where, getDocs } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
   Clock,
@@ -16,6 +16,7 @@ import {
   Users,
   Lock,
   Ban,
+  History,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -44,6 +45,7 @@ import {
   resolveEventAppearance,
   getMonthBounds,
   computeAttendanceEntryMetrics,
+  checkAttendanceConflict,
   isDateRestOrHoliday,
   summarizeEmployeeMonthlyAttendance,
   countWorkingDaysBetween,
@@ -124,6 +126,54 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   const [kpiModal, setKpiModal] = useState(null);
   const [adjModal, setAdjModal] = useState(null);
   const [adjRejectModal, setAdjRejectModal] = useState(null);
+  const [adjEditModal, setAdjEditModal] = useState(null);
+  const [auditModal, setAuditModal] = useState(null);
+
+  const openAuditTrail = async ({ collectionName, docId, title }) => {
+    setAuditModal({ collectionName, docId, title, loading: true, entries: [] });
+    try {
+      const q = query(
+        collection(db, 'audit_logs'),
+        where('collectionName', '==', collectionName),
+        where('docId', '==', docId)
+      );
+      const snap = await getDocs(q);
+      const entries = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() || {}) }))
+        .sort((a, b) => String(b.timestamp || b.createdAt || '').localeCompare(String(a.timestamp || a.createdAt || '')));
+      setAuditModal({ collectionName, docId, title, loading: false, entries });
+    } catch {
+      setAuditModal((prev) => (prev ? { ...prev, loading: false, entries: [] } : null));
+    }
+  };
+
+  const saveEditAdjustment = async () => {
+    if (!adjEditModal?.id) return;
+    const val = Number(adjEditModal.value);
+    if (!Number.isFinite(val) || val <= 0) {
+      toast.error(isAr ? 'أدخل قيمة أكبر من صفر.' : 'Enter a value greater than zero.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const fn = httpsCallable(functions, 'hrUpdateSalaryAdjustment');
+      await fn({
+        adjustmentId: adjEditModal.id,
+        kind: adjEditModal.kind,
+        valueMode: adjEditModal.valueMode,
+        value: val,
+        reason: adjEditModal.reason || '',
+        monthKey: adjEditModal.monthKey || monthKey,
+        currentUser,
+      });
+      toast.success(isAr ? 'تم تعديل البند.' : 'Adjustment updated.');
+      setAdjEditModal(null);
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر التعديل.' : 'Failed to update adjustment.'));
+    } finally {
+      setSaving(false);
+    }
+  };
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -303,6 +353,19 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     return approvedLeavesOnDateSet(attModal.date).has(attModal.employeeId);
   }, [attModal?.employeeId, attModal?.date, leaveRequests]);
 
+  const attModalExistingSameDayTypes = useMemo(() => {
+    if (!attModal?.employeeId || !attModal?.date) return [];
+    return attendanceLogs
+      .filter(
+        (l) =>
+          l.employeeId === attModal.employeeId &&
+          l.date === attModal.date &&
+          (!attModal.id || l.id !== attModal.id)
+      )
+      .map((l) => String(l.type || '').toLowerCase())
+      .filter(Boolean);
+  }, [attModal?.employeeId, attModal?.date, attModal?.id, attendanceLogs]);
+
   const saveAttendance = async () => {
     if (!attModal?.employeeId || !attModal?.date || !attModal?.type) {
       toast.error(isAr ? 'اختر الموظف والتاريخ والنوع.' : 'Select employee, date, and type.');
@@ -320,6 +383,11 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       toast.error(isAr ? 'اليوم الإضافي متاح فقط في أيام الراحة الأسبوعية أو العطلات الرسمية.' : 'Extra Day is only available on weekly off days or official holidays.');
       return;
     }
+    const conflict = checkAttendanceConflict(attModal.type, attModalExistingSameDayTypes);
+    if (conflict.conflict) {
+      toast.error(isAr ? conflict.reasonAr : conflict.reasonEn);
+      return;
+    }
     if (attModal.type === 'late' && (!attModal.lateMinutes || Number(attModal.lateMinutes) <= 0)) {
       toast.error(isAr ? 'أدخل دقائق التأخير.' : 'Enter late minutes.');
       return;
@@ -332,7 +400,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     try {
       const fn = httpsCallable(functions, 'hrUpsertAttendanceLog');
       await fn({
-        logId: attModal.id || '',
+        previousLogId: attModal.id || '',
         log: {
           ...attModal,
           lateMinutes: attModal.type === 'late' ? Number(attModal.lateMinutes) : 0,
@@ -1065,21 +1133,84 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                 isAr={isAr}
                               />
                             </td>
-                            <td className="py-2.5 px-3 font-mono">{l.lateMinutesNet || 0} {isAr ? 'د' : 'm'}</td>
                             <td className="py-2.5 px-3 font-mono">
-                              {(l.overtimeMinutes ?? Math.round((l.overtimeHours || 0) * 60))}m → <span className="font-bold text-indigo-700">{l.effectiveOvertimeMinutes ?? Math.round((l.effectiveOvertimeHours || 0) * 60)}m</span>
+                              {(() => {
+                                const emp = employees.find((e) => e.id === l.employeeId);
+                                const m = computeAttendanceEntryMetrics(l, hrConfig.workPolicies, resolveEmployeeCategory(emp));
+                                return (
+                                  <span>
+                                    {m.lateMinutesNet} {isAr ? 'د' : 'm'}
+                                    {m.lateDayEquivalent > 0 && (
+                                      <span className="ms-1 text-[10px] font-bold text-amber-700">({m.lateDayEquivalent}d)</span>
+                                    )}
+                                  </span>
+                                );
+                              })()}
                             </td>
-                            {canManageAttendance && (
-                              <td className="py-2.5 px-3 text-end">
+                            <td className="py-2.5 px-3 font-mono">
+                              {(() => {
+                                const emp = employees.find((e) => e.id === l.employeeId);
+                                const m = computeAttendanceEntryMetrics(l, hrConfig.workPolicies, resolveEmployeeCategory(emp));
+                                return (
+                                  <span>
+                                    {m.overtimeMinutes}m
+                                    {m.overtimeDayEquivalent > 0 && (
+                                      <span className="ms-1 text-[10px] font-bold text-indigo-700">({m.overtimeDayEquivalent}d)</span>
+                                    )}
+                                  </span>
+                                );
+                              })()}
+                            </td>
+                            <td className="py-2.5 px-3 text-end">
+                              <div className="inline-flex items-center gap-1">
                                 <button
                                   type="button"
-                                  onClick={() => deleteAttendance(l.id)}
-                                  className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  onClick={() =>
+                                    openAuditTrail({
+                                      collectionName: 'hr_attendance_logs',
+                                      docId: l.id,
+                                      title: `${isAr ? l.employeeNameAr : l.employeeNameEn} — ${l.date}`,
+                                    })
+                                  }
+                                  title={isAr ? 'سجل التدقيق' : 'Audit Trail'}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <History className="w-3.5 h-3.5" />
                                 </button>
-                              </td>
-                            )}
+                                {canManageAttendance && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setAttModal({
+                                          id: l.id,
+                                          employeeId: l.employeeId,
+                                          date: l.date,
+                                          type: l.type,
+                                          lateMinutes: l.lateMinutes || '',
+                                          overtimeMinutes:
+                                            l.overtimeMinutes ??
+                                            (l.overtimeHours ? Math.round(l.overtimeHours * 60) : ''),
+                                          notes: l.notes || '',
+                                        })
+                                      }
+                                      title={isAr ? 'تعديل' : 'Edit'}
+                                      className="p-1.5 rounded-lg text-brand-600 hover:bg-brand-50 cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => deleteAttendance(l.id)}
+                                      title={isAr ? 'حذف' : 'Delete'}
+                                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
                           </tr>
                         );
                       })}
@@ -1354,15 +1485,30 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                   )}
                                 </td>
                                 <td className="py-2.5 px-3 text-end">
-                                  {canDecideReq(r) && r.status !== 'cancelled' && r.status !== 'rejected' && (
-                                    <div className="inline-flex items-center gap-1">
-                                      {r.status === 'pending' && (
-                                        <button
-                                          type="button"
-                                          onClick={() => setLeaveDecisionModal({ req: r, decision: 'approved', decisionNote: '' })}
-                                          title={isAr ? 'اعتماد' : 'Approve'}
-                                          className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
-                                        >
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openAuditTrail({
+                                          collectionName: 'hr_leave_requests',
+                                          docId: r.id,
+                                          title: `${isAr ? r.employeeNameAr : r.employeeNameEn} — ${r.startDate}`,
+                                        })
+                                      }
+                                      title={isAr ? 'سجل التدقيق' : 'Audit Trail'}
+                                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+                                    >
+                                      <History className="w-3.5 h-3.5" />
+                                    </button>
+                                    {canDecideReq(r) && r.status !== 'cancelled' && r.status !== 'rejected' && (
+                                      <>
+                                        {r.status === 'pending' && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setLeaveDecisionModal({ req: r, decision: 'approved', decisionNote: '' })}
+                                            title={isAr ? 'اعتماد' : 'Approve'}
+                                            className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                          >
                                           <Check className="w-3.5 h-3.5" />
                                         </button>
                                       )}
@@ -1374,8 +1520,9 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                       >
                                         <X className="w-3.5 h-3.5" />
                                       </button>
-                                    </div>
-                                  )}
+                                      </>
+                                    )}
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -1573,17 +1720,53 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                             )}
                           </td>
                           <td className="py-2.5 px-3 text-end">
-                            {canRejectAdj(a) && (
+                            <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => setAdjRejectModal({ adj: a, note: '' })}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer"
-                                title={isAr ? 'رفض البند (سلطة المدير الأعلى)' : 'Reject entry (higher manager veto)'}
+                                onClick={() =>
+                                  openAuditTrail({
+                                    collectionName: 'hr_salary_adjustments',
+                                    docId: a.id,
+                                    title: `${isAr ? a.employeeNameAr : a.employeeNameEn} — ${a.monthKey}`,
+                                  })
+                                }
+                                title={isAr ? 'سجل التدقيق' : 'Audit Trail'}
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
                               >
-                                <Ban className="w-3 h-3" />
-                                <span>{isAr ? 'رفض' : 'Reject'}</span>
+                                <History className="w-3.5 h-3.5" />
                               </button>
-                            )}
+                              {a.status === 'active' && (canManageAdjustments || a.createdBy === currentUser?.id) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAdjEditModal({
+                                      id: a.id,
+                                      employeeName: isAr ? a.employeeNameAr : a.employeeNameEn,
+                                      kind: a.kind,
+                                      valueMode: a.valueMode,
+                                      value: String(a.value),
+                                      reason: a.reason || '',
+                                      monthKey: a.monthKey || monthKey,
+                                    })
+                                  }
+                                  title={isAr ? 'تعديل' : 'Edit'}
+                                  className="p-1.5 rounded-lg text-brand-600 hover:bg-brand-50 cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {canRejectAdj(a) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setAdjRejectModal({ adj: a, note: '' })}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer"
+                                  title={isAr ? 'رفض البند (سلطة المدير الأعلى)' : 'Reject entry (higher manager veto)'}
+                                >
+                                  <Ban className="w-3 h-3" />
+                                  <span>{isAr ? 'رفض' : 'Reject'}</span>
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1657,8 +1840,11 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                   const isActive = attModal.type === t.value;
                   const disabledLeave = t.value === 'approved_leave' && !attModalHasApprovedLeave;
                   const disabledExtra = t.value === 'extra_day' && !attModalDateMeta.isExtraDayAllowed;
-                  const isDisabled = disabledLeave || disabledExtra;
-                  const tip = disabledLeave
+                  const conflictCheck = checkAttendanceConflict(t.value, attModalExistingSameDayTypes);
+                  const isDisabled = disabledLeave || disabledExtra || conflictCheck.conflict;
+                  const tip = conflictCheck.conflict
+                    ? (isAr ? conflictCheck.reasonAr : conflictCheck.reasonEn)
+                    : disabledLeave
                     ? (isAr ? 'متاح فقط عند وجود إجازة معتمدة للموظف بهذا اليوم' : 'Requires an approved leave for this employee on that date')
                     : disabledExtra
                     ? (isAr ? 'متاح فقط في أيام الراحة الأسبوعية أو العطلات الرسمية' : 'Only available on weekly off days or official holidays')
@@ -2236,6 +2422,158 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button type="button" onClick={() => setAdjRejectModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
               <button type="button" disabled={saving} onClick={confirmRejectAdj} className="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold cursor-pointer disabled:opacity-60">{isAr ? 'تأكيد الرفض' : 'Confirm Reject'}</button>
+            </div>
+          </div>
+        </ResponsiveModal>
+      )}
+
+      {/* EDIT SALARY ADJUSTMENT MODAL */}
+      {adjEditModal && (
+        <ResponsiveModal
+          isOpen
+          isAr={isAr}
+          onClose={() => setAdjEditModal(null)}
+          title={isAr ? 'تعديل خصم / مكافأة' : 'Edit Deduction / Award'}
+          maxWidthClass="sm:max-w-md"
+        >
+          <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 font-bold text-slate-900">
+              {adjEditModal.employeeName} — {adjEditModal.monthKey}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={adjEditModal.kind}
+                onChange={(e) => setAdjEditModal((p) => ({ ...p, kind: e.target.value }))}
+                className="px-3 py-2 border border-slate-300 rounded-xl bg-white"
+              >
+                <option value="deduction">{isAr ? 'خصم' : 'Deduction'}</option>
+                <option value="award">{isAr ? 'مكافأة' : 'Award'}</option>
+              </select>
+              <select
+                value={adjEditModal.valueMode}
+                onChange={(e) => setAdjEditModal((p) => ({ ...p, valueMode: e.target.value }))}
+                className="px-3 py-2 border border-slate-300 rounded-xl bg-white"
+              >
+                <option value="days">{isAr ? 'أيام' : 'Days'}</option>
+                <option value="fixed_egp">{isAr ? 'مبلغ ثابت (ج.م)' : 'Fixed EGP'}</option>
+              </select>
+            </div>
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={adjEditModal.value}
+              onChange={(e) => setAdjEditModal((p) => ({ ...p, value: e.target.value }))}
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+            />
+            <textarea
+              rows={2}
+              placeholder={isAr ? 'السبب...' : 'Reason...'}
+              value={adjEditModal.reason}
+              onChange={(e) => setAdjEditModal((p) => ({ ...p, reason: e.target.value }))}
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+            />
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setAdjEditModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button type="button" disabled={saving} onClick={saveEditAdjustment} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">
+                {isAr ? 'حفظ التعديل' : 'Save Changes'}
+              </button>
+            </div>
+          </div>
+        </ResponsiveModal>
+      )}
+
+      {/* WELL-STYLED AUDIT TRAIL MODAL */}
+      {auditModal && (
+        <ResponsiveModal
+          isOpen
+          isAr={isAr}
+          onClose={() => setAuditModal(null)}
+          title={isAr ? `سجل التدقيق — ${auditModal.title}` : `Audit Trail — ${auditModal.title}`}
+          maxWidthClass="sm:max-w-xl"
+        >
+          <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+              <span className="font-mono truncate">{auditModal.docId}</span>
+              <span className="font-bold text-slate-500">{auditModal.collectionName}</span>
+            </div>
+
+            {auditModal.loading ? (
+              <div className="py-10 flex justify-center">
+                <PeacockLoader size="sm" />
+              </div>
+            ) : auditModal.entries.length === 0 ? (
+              <HairlineEmptyState
+                isAr={isAr}
+                title={isAr ? 'لا توجد حركات تدقيق مسجلة لهذا السجل' : 'No audit trail entries found for this record'}
+              />
+            ) : (
+              <div className="relative ps-5 space-y-3 max-h-[55vh] overflow-y-auto pe-1">
+                <div className="absolute start-2 top-2 bottom-2 w-0.5 bg-slate-200" />
+                {auditModal.entries.map((ev) => {
+                  const ts = String(ev.timestamp || ev.createdAt || '').replace('T', ' ').slice(0, 19);
+                  const isDel = String(ev.action || '').includes('delete') || String(ev.action || '').includes('reject');
+                  const isCreate = String(ev.action || '').includes('create');
+                  const dotCls = isDel ? 'bg-rose-500' : isCreate ? 'bg-emerald-500' : 'bg-brand-500';
+                  const badgeCls = isDel
+                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                    : isCreate
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-brand-50 text-brand-700 border-brand-200';
+                  const before = ev.before && typeof ev.before === 'object' ? ev.before : null;
+                  const after = ev.after && typeof ev.after === 'object' ? ev.after : null;
+                  const diffKeys = after ? Object.keys(after) : before ? Object.keys(before) : [];
+                  return (
+                    <div key={ev.id} className="relative">
+                      <span className={`absolute -start-[17px] top-3 w-3 h-3 rounded-full border-2 border-white shadow-xs ${dotCls}`} />
+                      <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5 shadow-2xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${badgeCls}`}>
+                            {ev.action}
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-400" dir="ltr">{ts}</span>
+                        </div>
+                        {ev.summary && <div className="font-bold text-slate-800">{ev.summary}</div>}
+                        <div className="text-[10px] text-slate-500">
+                          {isAr ? 'بواسطة:' : 'By:'}{' '}
+                          <span className="font-bold text-slate-700">{ev.actorName || ev.actorId || 'System'}</span>
+                        </div>
+                        {diffKeys.length > 0 && (
+                          <div className="pt-1.5 border-t border-slate-100 flex flex-wrap gap-1.5">
+                            {diffKeys.map((k) => {
+                              const bVal = before?.[k];
+                              const aVal = after?.[k];
+                              if (before && after && String(bVal) === String(aVal)) return null;
+                              return (
+                                <span key={k} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[10px]">
+                                  <span className="font-bold text-slate-600">{k}:</span>
+                                  {before && bVal !== undefined && (
+                                    <>
+                                      <span className="text-rose-600 line-through">{String(bVal)}</span>
+                                      <span className="text-slate-400">→</span>
+                                    </>
+                                  )}
+                                  {after && aVal !== undefined && (
+                                    <span className="text-emerald-700 font-bold">{String(aVal)}</span>
+                                  )}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setAuditModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">
+                {isAr ? 'إغلاق' : 'Close'}
+              </button>
             </div>
           </div>
         </ResponsiveModal>
