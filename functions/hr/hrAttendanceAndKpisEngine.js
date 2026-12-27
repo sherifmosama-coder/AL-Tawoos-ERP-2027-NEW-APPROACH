@@ -1129,6 +1129,23 @@ export const hrBatchCreateSalaryAdjustments = onCall(
     if (!/^\d{4}-\d{2}$/.test(monthKey)) {
       throw new HttpsError("invalid-argument", "Valid monthKey (YYYY-MM) is required.");
     }
+    if (!reason) {
+      throw new HttpsError("invalid-argument", "Reason is mandatory for salary deductions and awards.");
+    }
+
+    const cleanAttachments = Array.isArray(data.attachments)
+      ? data.attachments
+          .filter((a) => a && typeof a === "object" && String(a.dataUrl || "").trim())
+          .slice(0, 5)
+          .map((a, idx) => ({
+            id: String(a.id || `ATT_${Date.now().toString(36)}_${idx}`),
+            name: String(a.name || `attachment_${idx + 1}`).slice(0, 120),
+            mimeType: String(a.mimeType || "application/octet-stream").slice(0, 80),
+            dataUrl: String(a.dataUrl || ""),
+            uploadedAt: new Date().toISOString(),
+            uploadedByName: actor.effectiveUserName,
+          }))
+      : [];
 
     const nowIso = new Date().toISOString();
     const createdIds = [];
@@ -1190,6 +1207,7 @@ export const hrBatchCreateSalaryAdjustments = onCall(
           effectiveDate,
           reason,
           notes,
+          attachments: cleanAttachments,
           status: "active",
           approverChain,
           createdByEmpId: String(callerEmp?.id || ""),
@@ -1199,6 +1217,16 @@ export const hrBatchCreateSalaryAdjustments = onCall(
           updatedAt: nowIso,
         };
         tx.set(db.collection("hr_salary_adjustments").doc(adjId), rec);
+        writeAuditLogInTx(tx, db, {
+          action: "hr_adjustment_created",
+          module: "hr",
+          collectionName: "hr_salary_adjustments",
+          docId: adjId,
+          actor,
+          summary: `Created salary ${kind} (${value} ${valueMode}) for ${rec.employeeCode} — ${reason}`,
+          before: null,
+          after: { kind, valueMode, value: rec.value, monthKey, reason, attachmentsCount: cleanAttachments.length },
+        });
         createdIds.push(adjId);
       }
 
@@ -1352,6 +1380,9 @@ export const hrUpdateSalaryAdjustment = onCall(
       throw new HttpsError("invalid-argument", "value must be greater than zero.");
     }
     const reason = String(data.reason || "").trim();
+    if (!reason) {
+      throw new HttpsError("invalid-argument", "Reason is mandatory for salary deductions and awards.");
+    }
     const monthKey = String(data.monthKey || "").trim().slice(0, 7);
     const nowIso = new Date().toISOString();
 
@@ -1388,6 +1419,21 @@ export const hrUpdateSalaryAdjustment = onCall(
         value,
         reason,
         ...(monthKey ? { monthKey } : {}),
+        ...(Array.isArray(data.attachments)
+          ? {
+              attachments: data.attachments
+                .filter((a) => a && typeof a === "object" && String(a.dataUrl || "").trim())
+                .slice(0, 5)
+                .map((a, idx) => ({
+                  id: String(a.id || `ATT_${Date.now().toString(36)}_${idx}`),
+                  name: String(a.name || `attachment_${idx + 1}`).slice(0, 120),
+                  mimeType: String(a.mimeType || "application/octet-stream").slice(0, 80),
+                  dataUrl: String(a.dataUrl || ""),
+                  uploadedAt: a.uploadedAt || nowIso,
+                  uploadedByName: a.uploadedByName || actor.effectiveUserName,
+                })),
+            }
+          : {}),
         updatedAt: nowIso,
         updatedBy: actor.effectiveUserId,
         updatedByName: actor.effectiveUserName,

@@ -173,6 +173,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       toast.error(isAr ? 'أدخل قيمة أكبر من صفر.' : 'Enter a value greater than zero.');
       return;
     }
+    if (!String(adjEditModal.reason || '').trim()) {
+      toast.error(isAr ? 'السبب إلزامي للخصومات والمكافآت.' : 'Reason is mandatory for deductions and awards.');
+      return;
+    }
     setSaving(true);
     try {
       const fn = httpsCallable(functions, 'hrUpdateSalaryAdjustment');
@@ -181,7 +185,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
         kind: adjEditModal.kind,
         valueMode: adjEditModal.valueMode,
         value: val,
-        reason: adjEditModal.reason || '',
+        reason: String(adjEditModal.reason).trim(),
+        attachments: Array.isArray(adjEditModal.attachments) ? adjEditModal.attachments : [],
         monthKey: adjEditModal.monthKey || monthKey,
         currentUser,
       });
@@ -358,14 +363,21 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     return { start, end, isCustom };
   };
 
+  const getEmployeeDailyRate = (emp) => {
+    const base = normalizeSalaryStructure(emp?.hrProfile?.salaryStructure).baseSalary;
+    return base / PAYROLL_DAILY_RATE_DIVISOR;
+  };
+
   const attPreview = useMemo(() => {
     if (!attModal || !attModal.type) return null;
     const emp = employees.find((e) => e.id === attModal.employeeId);
     const cat = resolveEmployeeCategory(emp);
     const shift = getEmployeeShiftLabel(emp);
+    const dailyRate = getEmployeeDailyRate(emp);
     return {
       ...computeAttendanceEntryMetrics(attModal, hrConfig.workPolicies, cat),
       shift,
+      dailyRate,
     };
   }, [attModal, employees, hrConfig.workPolicies]);
 
@@ -1128,6 +1140,35 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     });
   };
 
+  const handleAdjFilePick = async (e, target = 'create') => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    try {
+      const added = [];
+      for (const f of files.slice(0, 5)) {
+        const dataUrl = await readFileAsDataUrl(f);
+        added.push({
+          id: `ATT_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          name: f.name || 'attachment',
+          mimeType: f.type || 'application/octet-stream',
+          dataUrl,
+        });
+      }
+      if (target === 'edit') {
+        setAdjEditModal((prev) =>
+          prev ? { ...prev, attachments: [...(prev.attachments || []), ...added].slice(0, 5) } : prev
+        );
+      } else {
+        setAdjModal((prev) =>
+          prev ? { ...prev, attachments: [...(prev.attachments || []), ...added].slice(0, 5) } : prev
+        );
+      }
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر إرفاق الملف.' : 'Failed to attach file.'));
+    }
+  };
+
   const saveBatchAdjustments = async () => {
     if (!adjModal || adjModal.employeeIds.length === 0) {
       toast.error(isAr ? 'اختر موظفاً واحداً على الأقل.' : 'Select at least one employee.');
@@ -1137,10 +1178,20 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       toast.error(isAr ? 'أدخل قيمة أكبر من الصفر.' : 'Enter a value greater than zero.');
       return;
     }
+    if (!String(adjModal.reason || '').trim()) {
+      toast.error(isAr ? 'السبب إلزامي للخصومات والمكافآت.' : 'Reason is mandatory for deductions and awards.');
+      return;
+    }
     setSaving(true);
     try {
       const fn = httpsCallable(functions, 'hrBatchCreateSalaryAdjustments');
-      const res = await fn({ ...adjModal, value: Number(adjModal.value), currentUser });
+      const res = await fn({
+        ...adjModal,
+        reason: String(adjModal.reason).trim(),
+        attachments: Array.isArray(adjModal.attachments) ? adjModal.attachments : [],
+        value: Number(adjModal.value),
+        currentUser,
+      });
       toast.success(
         isAr
           ? `تم إضافة ${res?.data?.count || 0} بند (${adjModal.monthKey}).`
@@ -1438,12 +1489,14 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                               {(() => {
                                 const emp = employees.find((e) => e.id === l.employeeId);
                                 const m = computeAttendanceEntryMetrics(l, hrConfig.workPolicies, resolveEmployeeCategory(emp));
+                                const eq = Number(m.lateDayEquivalent.toFixed(2));
+                                const money = eq * getEmployeeDailyRate(emp);
                                 return (
                                   <div className="leading-tight">
                                     <div>{m.lateMinutesNet} {isAr ? 'د' : 'm'}</div>
                                     {m.lateDayEquivalent > 0 && (
                                       <div className="text-[10px] font-bold text-amber-700 mt-0.5">
-                                        {Number(m.lateDayEquivalent.toFixed(2))}d
+                                        {eq}d · {fmtMoney(money)} EGP
                                       </div>
                                     )}
                                   </div>
@@ -1454,12 +1507,14 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                               {(() => {
                                 const emp = employees.find((e) => e.id === l.employeeId);
                                 const m = computeAttendanceEntryMetrics(l, hrConfig.workPolicies, resolveEmployeeCategory(emp));
+                                const eq = Number(m.overtimeDayEquivalent.toFixed(2));
+                                const money = eq * getEmployeeDailyRate(emp);
                                 return (
                                   <div className="leading-tight">
                                     <div>{m.overtimeMinutes}m</div>
                                     {m.overtimeDayEquivalent > 0 && (
                                       <div className="text-[10px] font-bold text-indigo-700 mt-0.5">
-                                        {Number(m.overtimeDayEquivalent.toFixed(2))}d
+                                        {eq}d · {fmtMoney(money)} EGP
                                       </div>
                                     )}
                                   </div>
@@ -2298,6 +2353,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                         <th className="py-2.5 px-3 text-start">{isAr ? 'النوع' : 'Kind'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'القيمة' : 'Value'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'السبب / ملاحظات' : 'Reason / Notes'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'سُجل بواسطة' : 'Recorded By'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
                         <th className="py-2.5 px-3 text-end">{isAr ? 'إجراء' : 'Action'}</th>
                       </tr>
@@ -2319,9 +2375,49 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                             </span>
                           </td>
                           <td className="py-2.5 px-3 font-mono font-bold">
-                            {a.value} {a.valueMode === 'days' ? (isAr ? 'يوم' : 'day(s)') : 'EGP'}
+                            {(() => {
+                              const emp = employees.find((e) => e.id === a.employeeId);
+                              const amt = computeSalaryAdjustmentValue(a, getEmployeeDailyRate(emp));
+                              return (
+                                <div className="leading-tight">
+                                  <div>{a.value} {a.valueMode === 'days' ? (isAr ? 'يوم' : 'd') : 'EGP'}</div>
+                                  {a.valueMode === 'days' && (
+                                    <div className="text-[10px] font-bold text-slate-500 mt-0.5">
+                                      ≈ {fmtMoney(amt)} EGP
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
-                          <td className="py-2.5 px-3 text-slate-600">{a.reason || '—'}</td>
+                          <td className="py-2.5 px-3 text-slate-600 space-y-1 max-w-[200px] whitespace-normal break-words">
+                            <div>{a.reason || '—'}</div>
+                            {Array.isArray(a.attachments) && a.attachments.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {a.attachments.map((att) => (
+                                  <a
+                                    key={att.id || att.name}
+                                    href={att.dataUrl}
+                                    download={att.name}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[9px] font-bold hover:bg-slate-200"
+                                  >
+                                    <Paperclip className="w-2.5 h-2.5" />
+                                    <span className="max-w-[90px] truncate">{att.name}</span>
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-[11px]">
+                            <div className="font-bold text-slate-800">{a.createdByName || a.createdBy || '—'}</div>
+                            {a.createdAt && (
+                              <div className="font-mono text-[10px] text-slate-400" dir="ltr">
+                                {String(a.createdAt).slice(0, 10)}
+                              </div>
+                            )}
+                          </td>
                           <td className="py-2.5 px-3">
                             <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
                               a.status === 'rejected'
@@ -2361,6 +2457,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                       valueMode: a.valueMode,
                                       value: String(a.value),
                                       reason: a.reason || '',
+                                      attachments: Array.isArray(a.attachments) ? a.attachments : [],
                                       monthKey: a.monthKey || monthKey,
                                     })
                                   }
@@ -2531,7 +2628,9 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                     </span>
                     <span>
                       {isAr ? 'خصم يعادل:' : 'Equivalent:'}{' '}
-                      <strong className="font-mono text-rose-700">{attPreview.lateDayEquivalent}d</strong>
+                      <strong className="font-mono text-rose-700">
+                        {Number(attPreview.lateDayEquivalent.toFixed(2))}d · {fmtMoney(attPreview.lateDayEquivalent * (attPreview.dailyRate || 0))} EGP
+                      </strong>
                     </span>
                   </>
                 )}
@@ -2545,14 +2644,16 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                     </span>
                     <span>
                       {isAr ? 'إضافي يعادل:' : 'Equivalent:'}{' '}
-                      <strong className="font-mono text-indigo-700">{attPreview.overtimeDayEquivalent}d</strong>
+                      <strong className="font-mono text-indigo-700">
+                        {Number(attPreview.overtimeDayEquivalent.toFixed(2))}d · {fmtMoney(attPreview.overtimeDayEquivalent * (attPreview.dailyRate || 0))} EGP
+                      </strong>
                     </span>
                   </>
                 )}
-                {attModal.type === 'absent' && <span className="text-rose-700 font-bold">{isAr ? 'خصم يوم عمل كامل (1.0 يوم)' : 'Deducts 1.0 full working day'}</span>}
-                {attModal.type === 'half_day' && <span className="text-orange-700 font-bold">{isAr ? 'خصم نصف يوم عمل (0.5 يوم)' : 'Deducts 0.5 working day'}</span>}
+                {attModal.type === 'absent' && <span className="text-rose-700 font-bold">{isAr ? `خصم يوم عمل كامل (1.0 يوم · ${fmtMoney(attPreview.dailyRate || 0)} ج.م)` : `Deducts 1.0 day · ${fmtMoney(attPreview.dailyRate || 0)} EGP`}</span>}
+                {attModal.type === 'half_day' && <span className="text-orange-700 font-bold">{isAr ? `خصم نصف يوم (0.5 يوم · ${fmtMoney((attPreview.dailyRate || 0) * 0.5)} ج.م)` : `Deducts 0.5 day · ${fmtMoney((attPreview.dailyRate || 0) * 0.5)} EGP`}</span>}
                 {attModal.type === 'approved_leave' && <span className="text-sky-700 font-bold">{isAr ? 'إجازة معتمدة — بدون خصم حضور' : 'Approved leave — 0 attendance deduction'}</span>}
-                {attModal.type === 'extra_day' && <span className="text-violet-700 font-bold">{isAr ? 'أجر يوم إضافي: 1.0 يوم (×1)' : 'Extra day pay: 1.0 day (×1)'}</span>}
+                {attModal.type === 'extra_day' && <span className="text-violet-700 font-bold">{isAr ? `أجر يوم إضافي: 1.0 يوم · ${fmtMoney(attPreview.dailyRate || 0)} ج.م` : `Extra day pay: 1.0 day · ${fmtMoney(attPreview.dailyRate || 0)} EGP`}</span>}
                 {attPreview.shift && (
                   <span className="text-slate-500 font-mono" dir="ltr">
                     {attPreview.shift.start}–{attPreview.shift.end}
@@ -3097,10 +3198,52 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               </label>
             </div>
 
-            <input type="text" placeholder={isAr ? 'السبب (مثال: تأخير متكرر / تميز بالإنتاج)' : 'Reason...'} value={adjModal.reason} onChange={(e) => setAdjModal((p) => ({ ...p, reason: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            <label className="block space-y-1 font-bold text-slate-700">
+              <span>{isAr ? 'السبب (إلزامي) *' : 'Reason (mandatory) *'}</span>
+              <input
+                type="text"
+                required
+                placeholder={isAr ? 'مثال: تأخير متكرر / تميز بالإنتاج' : 'Mandatory reason...'}
+                value={adjModal.reason}
+                onChange={(e) => setAdjModal((p) => ({ ...p, reason: e.target.value }))}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-normal"
+              />
+            </label>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-700">{isAr ? 'مرفقات (اختياري — حتى 750 كيلوبايت)' : 'Attachments (optional — max 750 KB)'}</span>
+                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer">
+                  <Paperclip className="w-3 h-3" />
+                  <span>{isAr ? 'إرفاق ملف' : 'Attach File'}</span>
+                  <input type="file" multiple accept="image/*,application/pdf" className="hidden" onChange={(e) => handleAdjFilePick(e, 'create')} />
+                </label>
+              </div>
+              {Array.isArray(adjModal.attachments) && adjModal.attachments.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {adjModal.attachments.map((att) => (
+                    <span key={att.id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-bold">
+                      <Paperclip className="w-3 h-3 text-slate-400" />
+                      <span className="max-w-[140px] truncate">{att.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAdjModal((p) => ({
+                            ...p,
+                            attachments: (p.attachments || []).filter((x) => x.id !== att.id),
+                          }))
+                        }
+                        className="text-rose-500 hover:text-rose-700 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button type="button" onClick={() => setAdjModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
-              <button type="button" disabled={saving} onClick={saveBatchAdjustments} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">{isAr ? 'حفظ' : 'Save'}</button>
+              <button type="button" disabled={saving || !String(adjModal.reason || '').trim()} onClick={saveBatchAdjustments} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-50">{isAr ? 'حفظ' : 'Save'}</button>
             </div>
           </div>
         </ResponsiveModal>
@@ -3169,16 +3312,49 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             />
             <textarea
               rows={2}
-              placeholder={isAr ? 'السبب...' : 'Reason...'}
+              required
+              placeholder={isAr ? 'السبب (إلزامي) *' : 'Reason (mandatory) *'}
               value={adjEditModal.reason}
               onChange={(e) => setAdjEditModal((p) => ({ ...p, reason: e.target.value }))}
               className="w-full px-3 py-2 border border-slate-300 rounded-xl"
             />
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-700">{isAr ? 'مرفقات' : 'Attachments'}</span>
+                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer">
+                  <Paperclip className="w-3 h-3" />
+                  <span>{isAr ? 'إرفاق ملف' : 'Attach File'}</span>
+                  <input type="file" multiple accept="image/*,application/pdf" className="hidden" onChange={(e) => handleAdjFilePick(e, 'edit')} />
+                </label>
+              </div>
+              {Array.isArray(adjEditModal.attachments) && adjEditModal.attachments.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {adjEditModal.attachments.map((att) => (
+                    <span key={att.id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-bold">
+                      <Paperclip className="w-3 h-3 text-slate-400" />
+                      <span className="max-w-[140px] truncate">{att.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAdjEditModal((p) => ({
+                            ...p,
+                            attachments: (p.attachments || []).filter((x) => x.id !== att.id),
+                          }))
+                        }
+                        className="text-rose-500 hover:text-rose-700 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button type="button" onClick={() => setAdjEditModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
-              <button type="button" disabled={saving} onClick={saveEditAdjustment} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-60">
+              <button type="button" disabled={saving || !String(adjEditModal.reason || '').trim()} onClick={saveEditAdjustment} className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold cursor-pointer disabled:opacity-50">
                 {isAr ? 'حفظ التعديل' : 'Save Changes'}
               </button>
             </div>
@@ -3198,7 +3374,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
           <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
               <span className="font-mono truncate">{auditModal.docId}</span>
-              <span className="font-bold text-slate-500">{auditModal.collectionName}</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 font-bold text-slate-600 shrink-0">
+                <Lock className="w-3 h-3 text-slate-400" />
+                {isAr ? 'سجل غير قابل للتعديل' : 'Immutable Log'}
+              </span>
             </div>
 
             {auditModal.loading ? (
@@ -3304,15 +3483,19 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 </div>
 
                 {ev.type === 'late' && (
-                  <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-2.5 flex justify-between font-mono">
+                  <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-2.5 flex flex-wrap justify-between gap-2 font-mono">
                     <span>{isAr ? 'دقائق التأخير:' : 'Late Minutes:'} <strong>{m.lateMinutesNet}m</strong></span>
-                    <span>{isAr ? 'ما يعادل:' : 'Day Eq.:'} <strong>{Number(m.lateDayEquivalent.toFixed(2))}d</strong></span>
+                    <span>
+                      {Number(m.lateDayEquivalent.toFixed(2))}d · <strong>{fmtMoney(m.lateDayEquivalent * getEmployeeDailyRate(emp))} EGP</strong>
+                    </span>
                   </div>
                 )}
                 {ev.type === 'overtime' && (
-                  <div className="rounded-xl bg-indigo-50/70 border border-indigo-200 p-2.5 flex justify-between font-mono">
+                  <div className="rounded-xl bg-indigo-50/70 border border-indigo-200 p-2.5 flex flex-wrap justify-between gap-2 font-mono">
                     <span>{isAr ? 'دقائق الإضافي:' : 'OT Minutes:'} <strong>{m.overtimeMinutes}m</strong></span>
-                    <span>{isAr ? 'ما يعادل:' : 'Day Eq.:'} <strong>{Number(m.overtimeDayEquivalent.toFixed(2))}d</strong></span>
+                    <span>
+                      {Number(m.overtimeDayEquivalent.toFixed(2))}d · <strong>{fmtMoney(m.overtimeDayEquivalent * getEmployeeDailyRate(emp))} EGP</strong>
+                    </span>
                   </div>
                 )}
 
