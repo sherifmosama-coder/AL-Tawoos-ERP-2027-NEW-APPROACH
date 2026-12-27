@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_HR_CONFIG,
+  HR_ATTENDANCE_TYPES_MAP,
   normalizeHrConfig,
+  resolveEventAppearance,
   findInsuranceLawPeriodForDate,
   computeSocialInsuranceContribution,
   summarizeMonthlySocialInsurance,
@@ -134,10 +136,12 @@ test('computeAttendanceEntryMetrics handles grace mins, weekday/weekend/holiday 
 
   // Official holiday (2026-10-06 Armed Forces Day): holiday OT × 2.0
   const holiday = computeAttendanceEntryMetrics(
-    { date: '2026-10-06', type: 'holiday_work', overtimeHours: 4 },
+    { date: '2026-10-06', type: 'extra_day', overtimeHours: 4 },
     wp
   );
   assert.equal(holiday.isHoliday, true);
+  assert.equal(holiday.extraDayMultiplier, 2.0);
+  assert.equal(holiday.effectiveExtraDays, 2.0);
   assert.equal(holiday.overtimeMultiplier, 2.0);
   assert.equal(holiday.effectiveOvertimeHours, 8);
 
@@ -238,4 +242,37 @@ test('HR Smart Watchers detect expiring docs, expiring medical insurance, and pe
   });
   assert.equal(leaveHits.length, 2);
   assert.equal(leaveHits[0].id, 'L1');
+});
+
+test('attendance types are strictly standardized to 6 types and eventAppearance is configurable', () => {
+  const keys = Object.keys(HR_ATTENDANCE_TYPES_MAP).sort();
+  assert.deepEqual(keys, [
+    'absent',
+    'approved_leave',
+    'extra_day',
+    'half_day',
+    'late',
+    'overtime',
+  ]);
+  assert.equal(HR_ATTENDANCE_TYPES_MAP.present, undefined);
+  assert.equal(HR_ATTENDANCE_TYPES_MAP.day_off, undefined);
+  assert.equal(HR_ATTENDANCE_TYPES_MAP.mission, undefined);
+  assert.equal(HR_ATTENDANCE_TYPES_MAP.holiday_work, undefined);
+
+  const cfg = normalizeHrConfig({
+    workPolicies: {
+      eventAppearance: {
+        late: { icon: 'AlertTriangle', color: 'rose' },
+        overtime: { icon: 'INVALID_ICON', color: 'INVALID_COLOR' },
+      },
+    },
+  });
+
+  const lateApp = resolveEventAppearance('late', cfg.workPolicies);
+  assert.equal(lateApp.icon, 'AlertTriangle');
+  assert.equal(lateApp.color, 'rose');
+
+  const otApp = resolveEventAppearance('overtime', cfg.workPolicies);
+  assert.equal(otApp.icon, 'Timer');
+  assert.equal(otApp.color, 'indigo');
 });

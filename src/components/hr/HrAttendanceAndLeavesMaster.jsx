@@ -39,6 +39,7 @@ import {
   HR_LEAVE_TYPES_MAP,
   HR_WEEKDAYS,
   normalizeHrConfig,
+  resolveEventAppearance,
   getMonthBounds,
   computeAttendanceEntryMetrics,
   isDateRestOrHoliday,
@@ -51,6 +52,11 @@ import {
   getAncestorManagerIds,
   computeSalaryAdjustmentValue,
 } from '../../utils/hrDrop2And3Helpers';
+import {
+  HrEventIcon,
+  HrEventBadge,
+  HrEventToggleButton,
+} from './HrEventAppearance';
 import { normalizeSalaryStructure } from '../../utils/hrPayrollHelpers';
 import { getTodayIsoDate } from '../../utils/hrHelpers';
 
@@ -461,7 +467,9 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     const empLogsByDate = new Map();
     attendanceLogs.forEach((l) => {
       if (l.employeeId === calendarEmpId && String(l.date || '').slice(0, 7) === monthKey) {
-        empLogsByDate.set(l.date, l);
+        const list = empLogsByDate.get(l.date) || [];
+        list.push(l);
+        empLogsByDate.set(l.date, list);
       }
     });
 
@@ -477,17 +485,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       const holiday = holidayMap.get(iso) || null;
       const isWeekend = offDays.has(dow);
       const leave = empLeaves.find((l) => l.startDate <= iso && iso <= (l.endDate || l.startDate)) || null;
-      const log = empLogsByDate.get(iso) || null;
+      const logs = empLogsByDate.get(iso) || [];
       const isFuture = iso > todayIso;
 
-      let state = 'present_default';
-      if (holiday) state = 'holiday';
-      else if (leave) state = 'leave';
-      else if (log) state = log.type;
-      else if (isWeekend) state = 'weekend';
-      else if (isFuture) state = 'future';
-
-      cells.push({ day: d, iso, holiday, isWeekend, leave, log, isFuture, state });
+      cells.push({ day: d, iso, holiday, isWeekend, leave, logs, isFuture });
     }
     return cells;
   }, [monthKey, calendarEmpId, attendanceLogs, leaveRequests, hrConfig.workPolicies, todayIso]);
@@ -1022,7 +1023,6 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {monthLogs.map((l) => {
-                        const meta = HR_ATTENDANCE_TYPES_MAP[l.type] || HR_ATTENDANCE_TYPES_MAP.present;
                         return (
                           <tr key={l.id} className="hover:bg-slate-50/70">
                             <td className="py-2.5 px-3">
@@ -1031,9 +1031,11 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                             </td>
                             <td className="py-2.5 px-3 font-mono" dir="ltr">{l.date}</td>
                             <td className="py-2.5 px-3">
-                              <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${meta.badgeCls}`}>
-                                {isAr ? meta.labelAr : meta.labelEn}
-                              </span>
+                              <HrEventBadge
+                                type={l.type}
+                                workPolicies={hrConfig.workPolicies}
+                                isAr={isAr}
+                              />
                             </td>
                             <td className="py-2.5 px-3 font-mono">{l.lateMinutesNet || 0} {isAr ? 'د' : 'm'}</td>
                             <td className="py-2.5 px-3 font-mono">
@@ -1073,13 +1075,29 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                     placeholder={isAr ? 'اختر الموظف...' : 'Select employee...'}
                   />
                 </div>
-                <div className="flex flex-wrap gap-2 text-[10px] font-bold">
-                  <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">{isAr ? 'حضور افتراضي' : 'Present'}</span>
-                  <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">{isAr ? 'إجازة معتمدة' : 'Leave'}</span>
-                  <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">{isAr ? 'تأخير' : 'Late'}</span>
-                  <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">{isAr ? 'إضافي' : 'Overtime'}</span>
-                  <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">{isAr ? 'غياب' : 'Absent'}</span>
-                  <span className="px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200">{isAr ? 'يوم إضافي / عطلة' : 'Extra Day / Holiday'}</span>
+                <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-white border border-slate-300" />
+                    {isAr ? 'يوم عمل' : 'Working Day'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-slate-200 border border-slate-300" />
+                    {isAr ? 'راحة أسبوعية' : 'Weekly Off'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-50/60 text-violet-700 border border-violet-200/80">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-violet-100 border border-violet-300" />
+                    {isAr ? 'عطلة رسمية' : 'Official Holiday'}
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  {HR_ATTENDANCE_TYPES.map((t) => (
+                    <HrEventBadge
+                      key={t.value}
+                      type={t.value}
+                      workPolicies={hrConfig.workPolicies}
+                      isAr={isAr}
+                      size="xs"
+                    />
+                  ))}
                 </div>
               </div>
 
@@ -1090,25 +1108,29 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               </div>
               <div className="grid grid-cols-7 gap-1.5">
                 {calendarData.map((cell, idx) => {
-                  if (!cell) return <div key={`empty_${idx}`} className="h-20 rounded-xl bg-slate-50/40" />;
-                  const toneMap = {
-                    holiday: 'bg-violet-50 border-violet-200 text-violet-900',
-                    leave: 'bg-sky-50 border-sky-200 text-sky-900',
-                    weekend: 'bg-slate-100 border-slate-200 text-slate-500',
-                    future: 'bg-white border-dashed border-slate-200 text-slate-300',
-                    present_default: 'bg-emerald-50/60 border-emerald-200/80 text-emerald-900',
-                    present: 'bg-emerald-50 border-emerald-200 text-emerald-900',
-                    absent: 'bg-rose-50 border-rose-200 text-rose-900',
-                    late: 'bg-amber-50 border-amber-200 text-amber-900',
-                    overtime: 'bg-indigo-50 border-indigo-200 text-indigo-900',
-                    half_day: 'bg-orange-50 border-orange-200 text-orange-900',
-                    day_off: 'bg-teal-50 border-teal-200 text-teal-900',
-                    approved_leave: 'bg-sky-50 border-sky-200 text-sky-900',
-                    extra_day: 'bg-violet-100 border-violet-300 text-violet-900',
-                    mission: 'bg-sky-50 border-sky-200 text-sky-900',
-                    holiday_work: 'bg-violet-100 border-violet-300 text-violet-900',
-                  };
-                  const canClick = canManageAttendance && !cell.isFuture && !cell.leave && Boolean(calendarEmpId);
+                  if (!cell) return <div key={`empty_${idx}`} className="h-24 rounded-xl bg-slate-50/40" />;
+
+                  const surfaceCls = cell.isFuture
+                    ? 'bg-slate-50/40 border-dashed border-slate-200 text-slate-300'
+                    : cell.holiday
+                    ? 'bg-violet-50/40 border-violet-200/70 text-slate-800'
+                    : cell.isWeekend
+                    ? 'bg-slate-100/90 border-slate-200 text-slate-600'
+                    : 'bg-white border-slate-200 text-slate-800';
+
+                  const canClick = canManageAttendance && !cell.isFuture && Boolean(calendarEmpId);
+
+                  const dayEvents = [...cell.logs];
+                  if (cell.leave && !dayEvents.some((ev) => ev.type === 'approved_leave')) {
+                    dayEvents.unshift({
+                      id: `leave_${cell.leave.id}`,
+                      type: 'approved_leave',
+                      _leaveLabel: isAr
+                        ? HR_LEAVE_TYPES_MAP[cell.leave.leaveType]?.labelAr || cell.leave.leaveType
+                        : HR_LEAVE_TYPES_MAP[cell.leave.leaveType]?.labelEn || cell.leave.leaveType,
+                    });
+                  }
+
                   return (
                     <button
                       key={cell.iso}
@@ -1116,32 +1138,65 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                       disabled={!canClick}
                       onClick={() =>
                         setAttModal({
-                          id: cell.log?.id || '',
+                          id: '',
                           employeeId: calendarEmpId,
                           date: cell.iso,
-                          type: cell.log?.type || '',
-                          lateMinutes: cell.log?.lateMinutes ?? '',
-                          overtimeMinutes: cell.log?.overtimeMinutes ?? (cell.log?.overtimeHours ? Math.round(cell.log.overtimeHours * 60) : ''),
-                          notes: cell.log?.notes || '',
+                          type: '',
+                          lateMinutes: '',
+                          overtimeMinutes: '',
+                          notes: '',
                         })
                       }
-                      className={`h-20 p-1.5 rounded-xl border text-start flex flex-col justify-between transition ${
-                        toneMap[cell.state] || toneMap.present_default
-                      } ${canClick ? 'hover:shadow-xs cursor-pointer' : 'cursor-default'}`}
+                      className={`h-24 p-2 rounded-xl border text-start flex flex-col justify-between transition ${surfaceCls} ${
+                        canClick ? 'hover:border-brand-300 hover:shadow-xs cursor-pointer' : 'cursor-default'
+                      }`}
                     >
-                      <div className="font-mono text-[11px] font-black">{cell.day}</div>
-                      <div className="text-[10px] font-bold leading-tight truncate">
-                        {cell.holiday
-                          ? (isAr ? cell.holiday.nameAr : cell.holiday.nameEn)
-                          : cell.leave
-                          ? (isAr ? `إجازة (${HR_LEAVE_TYPES_MAP[cell.leave.leaveType]?.labelAr || ''})` : `Leave (${cell.leave.leaveType})`)
-                          : cell.log
-                          ? (isAr ? HR_ATTENDANCE_TYPES_MAP[cell.log.type]?.labelAr : HR_ATTENDANCE_TYPES_MAP[cell.log.type]?.labelEn)
-                          : cell.isWeekend
-                          ? (isAr ? 'راحة' : 'Off')
-                          : cell.isFuture
-                          ? '—'
-                          : (isAr ? 'حاضر' : 'OK')}
+                      <div className="w-full flex items-start justify-between gap-1">
+                        <span className="font-mono text-xs font-black">{cell.day}</span>
+                        {cell.holiday ? (
+                          <span
+                            className="text-[9px] font-bold text-violet-700 truncate max-w-[75%]"
+                            title={isAr ? cell.holiday.nameAr : cell.holiday.nameEn}
+                          >
+                            {isAr ? cell.holiday.nameAr : cell.holiday.nameEn}
+                          </span>
+                        ) : cell.isWeekend ? (
+                          <span className="text-[9px] font-bold text-slate-400">
+                            {isAr ? 'راحة' : 'Off'}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1 min-h-[24px]">
+                        {dayEvents.map((ev) => {
+                          const meta = HR_ATTENDANCE_TYPES_MAP[ev.type];
+                          if (!meta) return null;
+                          const { icon, theme } = resolveEventAppearance(ev.type, hrConfig.workPolicies);
+                          const label = isAr ? meta.labelAr : meta.labelEn;
+                          let detail = label;
+                          if (ev.type === 'late' && (ev.lateMinutes || ev.lateMinutesNet)) {
+                            detail = `${label}: ${ev.lateMinutes ?? ev.lateMinutesNet}m`;
+                          } else if (ev.type === 'overtime') {
+                            const mins = ev.overtimeMinutes ?? Math.round((ev.overtimeHours || 0) * 60);
+                            if (mins) detail = `${label}: ${mins}m`;
+                          } else if (ev._leaveLabel) {
+                            detail = `${label} (${ev._leaveLabel})`;
+                          }
+                          return (
+                            <span
+                              key={ev.id}
+                              title={detail}
+                              className={`w-6 h-6 rounded-lg border inline-flex items-center justify-center ${theme.chipIcon}`}
+                            >
+                              <HrEventIcon iconKey={icon} className="w-3.5 h-3.5" />
+                            </span>
+                          );
+                        })}
+                        {dayEvents.length === 0 && !cell.isFuture && !cell.isWeekend && !cell.holiday && (
+                          <span className="text-[9px] font-semibold text-slate-400">
+                            {isAr ? 'حاضر' : 'Present'}
+                          </span>
+                        )}
                       </div>
                     </button>
                   );
@@ -1546,11 +1601,16 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                     ? (isAr ? 'متاح فقط في أيام الراحة الأسبوعية أو العطلات الرسمية' : 'Only available on weekly off days or official holidays')
                     : '';
                   return (
-                    <button
+                    <HrEventToggleButton
                       key={t.value}
-                      type="button"
+                      type={t.value}
+                      workPolicies={hrConfig.workPolicies}
+                      isAr={isAr}
+                      active={isActive}
                       disabled={isDisabled}
                       title={tip}
+                      size="md"
+                      className="w-full justify-start"
                       onClick={() =>
                         setAttModal((p) => ({
                           ...p,
@@ -1559,14 +1619,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                           overtimeMinutes: t.value === 'overtime' ? p.overtimeMinutes : '',
                         }))
                       }
-                      className={`px-3 py-2.5 rounded-xl border text-xs font-extrabold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                        isActive
-                          ? t.activeBtnCls
-                          : `${t.badgeCls} hover:brightness-95`
-                      }`}
-                    >
-                      {isAr ? t.labelAr : t.labelEn}
-                    </button>
+                    />
                   );
                 })}
               </div>
@@ -1678,15 +1731,16 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                   const active = batchModal.bulkType === t.value;
                   const disabledExtra = t.value === 'extra_day' && !batchDateMeta.isExtraDayAllowed;
                   return (
-                    <button
+                    <HrEventToggleButton
                       key={t.value}
-                      type="button"
+                      type={t.value}
+                      workPolicies={hrConfig.workPolicies}
+                      isAr={isAr}
+                      active={active}
                       disabled={disabledExtra || !batchModal.date}
+                      size="sm"
                       onClick={() => setBatchModal((p) => ({ ...p, bulkType: t.value, bulkMinutes: '' }))}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${active ? t.activeBtnCls : t.badgeCls}`}
-                    >
-                      {isAr ? t.labelAr : t.labelEn}
-                    </button>
+                    />
                   );
                 })}
               </div>
@@ -1751,10 +1805,14 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                 const isActive = r.type === t.value;
                                 const disExtra = t.value === 'extra_day' && !batchDateMeta.isExtraDayAllowed;
                                 return (
-                                  <button
+                                  <HrEventToggleButton
                                     key={t.value}
-                                    type="button"
+                                    type={t.value}
+                                    workPolicies={hrConfig.workPolicies}
+                                    isAr={isAr}
+                                    active={isActive}
                                     disabled={disExtra}
+                                    size="xs"
                                     onClick={() =>
                                       setBatchModal((p) => ({
                                         ...p,
@@ -1771,10 +1829,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                                         ),
                                       }))
                                     }
-                                    className={`px-1.5 py-0.5 rounded border text-[10px] font-bold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${isActive ? t.activeBtnCls : t.badgeCls}`}
-                                  >
-                                    {isAr ? t.labelAr : t.labelEn}
-                                  </button>
+                                  />
                                 );
                               })}
                             </div>

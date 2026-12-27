@@ -67,6 +67,55 @@ export const DEFAULT_HR_GL_LINKS = {
   medicalInsuranceExpenseAccountCode: '3020201',
 };
 
+export const HR_EVENT_COLOR_THEMES = {
+  amber: { dot: 'bg-amber-500', text: 'text-amber-600', badge: 'bg-amber-50 text-amber-800 border-amber-200', ring: 'border-amber-500 bg-amber-50/70 text-amber-900', chipIcon: 'bg-amber-100 text-amber-700 border-amber-200' },
+  indigo: { dot: 'bg-indigo-600', text: 'text-indigo-600', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200', ring: 'border-indigo-600 bg-indigo-50/70 text-indigo-900', chipIcon: 'bg-indigo-100 text-indigo-700 border-indigo-200' },
+  rose: { dot: 'bg-rose-600', text: 'text-rose-600', badge: 'bg-rose-50 text-rose-700 border-rose-200', ring: 'border-rose-600 bg-rose-50/70 text-rose-900', chipIcon: 'bg-rose-100 text-rose-700 border-rose-200' },
+  sky: { dot: 'bg-sky-600', text: 'text-sky-600', badge: 'bg-sky-50 text-sky-700 border-sky-200', ring: 'border-sky-600 bg-sky-50/70 text-sky-900', chipIcon: 'bg-sky-100 text-sky-700 border-sky-200' },
+  orange: { dot: 'bg-orange-500', text: 'text-orange-600', badge: 'bg-orange-50 text-orange-800 border-orange-200', ring: 'border-orange-500 bg-orange-50/70 text-orange-900', chipIcon: 'bg-orange-100 text-orange-700 border-orange-200' },
+  violet: { dot: 'bg-violet-600', text: 'text-violet-600', badge: 'bg-violet-50 text-violet-700 border-violet-200', ring: 'border-violet-600 bg-violet-50/70 text-violet-900', chipIcon: 'bg-violet-100 text-violet-700 border-violet-200' },
+  emerald: { dot: 'bg-emerald-600', text: 'text-emerald-600', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', ring: 'border-emerald-600 bg-emerald-50/70 text-emerald-900', chipIcon: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
+  teal: { dot: 'bg-teal-600', text: 'text-teal-600', badge: 'bg-teal-50 text-teal-700 border-teal-200', ring: 'border-teal-600 bg-teal-50/70 text-teal-900', chipIcon: 'bg-teal-100 text-teal-700 border-teal-200' },
+  slate: { dot: 'bg-slate-600', text: 'text-slate-600', badge: 'bg-slate-100 text-slate-700 border-slate-200', ring: 'border-slate-600 bg-slate-100 text-slate-900', chipIcon: 'bg-slate-100 text-slate-700 border-slate-200' },
+};
+
+export const HR_EVENT_COLOR_KEYS = Object.keys(HR_EVENT_COLOR_THEMES);
+
+export const HR_EVENT_ICON_KEYS = [
+  'Clock',
+  'Timer',
+  'AlarmClock',
+  'UserX',
+  'UserMinus',
+  'CalendarCheck2',
+  'CalendarPlus',
+  'CalendarClock',
+  'PieChart',
+  'Star',
+  'Sparkles',
+  'AlertTriangle',
+  'Ban',
+  'Hourglass',
+  'Sun',
+];
+
+export const DEFAULT_EVENT_APPEARANCE = {
+  late: { icon: 'AlarmClock', color: 'amber' },
+  overtime: { icon: 'Timer', color: 'indigo' },
+  absent: { icon: 'UserX', color: 'rose' },
+  approved_leave: { icon: 'CalendarCheck2', color: 'sky' },
+  half_day: { icon: 'PieChart', color: 'orange' },
+  extra_day: { icon: 'CalendarPlus', color: 'violet' },
+};
+
+export function resolveEventAppearance(type, workPolicies = {}) {
+  const def = DEFAULT_EVENT_APPEARANCE[type] || { icon: 'Clock', color: 'slate' };
+  const raw = workPolicies?.eventAppearance?.[type];
+  const color = HR_EVENT_COLOR_THEMES[raw?.color] ? raw.color : def.color;
+  const icon = HR_EVENT_ICON_KEYS.includes(raw?.icon) ? raw.icon : def.icon;
+  return { icon, color, theme: HR_EVENT_COLOR_THEMES[color] };
+}
+
 export const DEFAULT_HR_CONFIG = {
   workPolicies: {
     standardHoursPerDay: 8,
@@ -81,6 +130,7 @@ export const DEFAULT_HR_CONFIG = {
     defaultCasualLeaveDays: 6,
     defaultSickLeaveDays: 14,
     officialHolidays: DEFAULT_OFFICIAL_HOLIDAYS_2026,
+    eventAppearance: DEFAULT_EVENT_APPEARANCE,
   },
   socialInsuranceRates: DEFAULT_SOCIAL_INSURANCE_RATES,
   glLinks: DEFAULT_HR_GL_LINKS,
@@ -105,14 +155,9 @@ export const HR_ATTENDANCE_TYPES = [
   { value: 'extra_day', labelAr: 'يوم إضافي', labelEn: 'Extra Day', requiresMinutes: false, badgeCls: 'bg-violet-50 text-violet-700 border-violet-200', activeBtnCls: 'bg-violet-600 text-white border-violet-700 shadow-xs' },
 ];
 
-export const HR_ATTENDANCE_TYPES_MAP = {
-  ...Object.fromEntries(HR_ATTENDANCE_TYPES.map((t) => [t.value, t])),
-  // Legacy display fallbacks for previously saved logs
-  present: { value: 'present', labelAr: 'حضور', labelEn: 'Present', requiresMinutes: false, badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200', activeBtnCls: 'bg-emerald-600 text-white border-emerald-700' },
-  day_off: { value: 'day_off', labelAr: 'يوم راحة', labelEn: 'Day Off', requiresMinutes: false, badgeCls: 'bg-teal-50 text-teal-700 border-teal-200', activeBtnCls: 'bg-teal-600 text-white border-teal-700' },
-  mission: { value: 'mission', labelAr: 'مأمورية عمل', labelEn: 'Work Mission', requiresMinutes: false, badgeCls: 'bg-sky-50 text-sky-700 border-sky-200', activeBtnCls: 'bg-sky-600 text-white border-sky-700' },
-  holiday_work: { value: 'extra_day', labelAr: 'يوم إضافي', labelEn: 'Extra Day', requiresMinutes: false, badgeCls: 'bg-violet-50 text-violet-700 border-violet-200', activeBtnCls: 'bg-violet-600 text-white border-violet-700' },
-};
+export const HR_ATTENDANCE_TYPES_MAP = Object.fromEntries(
+  HR_ATTENDANCE_TYPES.map((t) => [t.value, t])
+);
 
 export const HR_LEAVE_TYPES = [
   { value: 'annual', labelAr: 'سنوية', labelEn: 'Annual', isPaid: true, deductsBalance: true, badgeCls: 'bg-sky-50 text-sky-700 border-sky-200' },
@@ -237,6 +282,17 @@ export function normalizeHrConfig(raw = {}) {
     glLinks[k] = String(rawGl[k] || defVal).trim();
   }
 
+  const rawAppearance = wp.eventAppearance && typeof wp.eventAppearance === 'object' ? wp.eventAppearance : {};
+  const eventAppearance = {};
+  for (const t of HR_ATTENDANCE_TYPES) {
+    const def = DEFAULT_EVENT_APPEARANCE[t.value];
+    const entry = rawAppearance[t.value] || {};
+    eventAppearance[t.value] = {
+      icon: HR_EVENT_ICON_KEYS.includes(entry.icon) ? entry.icon : def.icon,
+      color: HR_EVENT_COLOR_THEMES[entry.color] ? entry.color : def.color,
+    };
+  }
+
   return {
     workPolicies: {
       standardHoursPerDay: clampNum(wp.standardHoursPerDay, 1, 24, dWp.standardHoursPerDay),
@@ -251,6 +307,7 @@ export function normalizeHrConfig(raw = {}) {
       defaultCasualLeaveDays: Math.round(clampNum(wp.defaultCasualLeaveDays, 0, 30, dWp.defaultCasualLeaveDays)),
       defaultSickLeaveDays: Math.round(clampNum(wp.defaultSickLeaveDays, 0, 180, dWp.defaultSickLeaveDays)),
       officialHolidays,
+      eventAppearance,
     },
     socialInsuranceRates:
       socialInsuranceRates.length > 0
@@ -503,7 +560,7 @@ export function computeAttendanceEntryMetrics(entry = {}, workPolicies = {}) {
   const dateStr = toIsoDateStr(entry?.date);
   const entryType = String(entry?.type || '').toLowerCase();
   const { isHoliday: dateIsHoliday, isWeekend } = isDateRestOrHoliday(dateStr, wp);
-  const isHoliday = entryType === 'holiday_work' || dateIsHoliday;
+  const isHoliday = dateIsHoliday;
 
   // All-or-nothing late grace rule:
   // If lateMinutes <= graceMinutesLate → 0 charged (within grace).
@@ -540,7 +597,7 @@ export function computeAttendanceEntryMetrics(entry = {}, workPolicies = {}) {
   else if (entryType === 'half_day') unpaidAbsenceDays = 0.5;
 
   // Extra Day: 1 full day × configured holiday/weekend multiplier
-  const isExtraDay = entryType === 'extra_day' || entryType === 'holiday_work';
+  const isExtraDay = entryType === 'extra_day';
   const extraDayMultiplier = isExtraDay
     ? isHoliday
       ? Number(wp.overtimeHolidayMultiplier ?? 2.0)

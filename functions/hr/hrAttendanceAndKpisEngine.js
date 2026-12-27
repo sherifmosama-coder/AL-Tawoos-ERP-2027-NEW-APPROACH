@@ -54,11 +54,6 @@ const ALLOWED_ATT_TYPES = [
   "approved_leave",
   "half_day",
   "extra_day",
-  // Legacy accepted values
-  "present",
-  "day_off",
-  "mission",
-  "holiday_work",
 ];
 
 // =========================================================================

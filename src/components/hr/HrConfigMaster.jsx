@@ -24,9 +24,19 @@ import {
   DEFAULT_SOCIAL_INSURANCE_RATES,
   DEFAULT_OFFICIAL_HOLIDAYS_2026,
   HR_WEEKDAYS,
+  HR_ATTENDANCE_TYPES,
+  HR_EVENT_COLOR_KEYS,
+  HR_EVENT_COLOR_THEMES,
+  HR_EVENT_ICON_KEYS,
   normalizeHrConfig,
+  resolveEventAppearance,
   validateSocialInsuranceLawPeriods,
 } from '../../utils/hrDrop2And3Helpers';
+import {
+  HrEventIcon,
+  HrEventBadge,
+  HrEventToggleButton,
+} from './HrEventAppearance';
 
 const GL_LINK_FIELDS = [
   { key: 'factoryWagesAccountCode', labelAr: 'مصروف أجور المصنع', labelEn: 'Factory Wages Expense', hintAr: 'الحساب المدين لأجور ومرتبات التشغيل والإنتاج' },
@@ -579,6 +589,110 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              </div>
+
+              {/* Attendance Event Icons & Colors */}
+              <div className="space-y-3 pt-4 border-t border-slate-100">
+                <div>
+                  <div className="text-xs font-black text-slate-900">
+                    {isAr ? 'أيقونات وألوان أحداث الحضور (موحدة في جميع الشاشات)' : 'Attendance Event Icons & Colors'}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {isAr
+                      ? 'تُستخدم نفس الأيقونات والألوان في جدول الحضور، نوافذ التسجيل الفردي والجماعي، والتقويم.'
+                      : 'Applied consistently across the Attendance table, Single/Batch modals, and Calendar.'}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {HR_ATTENDANCE_TYPES.map((t) => {
+                    const current = resolveEventAppearance(t.value, config.workPolicies);
+                    const updateEventAppearance = (patch) => {
+                      updateWorkPolicy('eventAppearance', {
+                        ...(config.workPolicies.eventAppearance || {}),
+                        [t.value]: {
+                          icon: current.icon,
+                          color: current.color,
+                          ...patch,
+                        },
+                      });
+                    };
+
+                    return (
+                      <div
+                        key={t.value}
+                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <HrEventBadge
+                            type={t.value}
+                            workPolicies={config.workPolicies}
+                            isAr={isAr}
+                          />
+                          <HrEventToggleButton
+                            type={t.value}
+                            workPolicies={config.workPolicies}
+                            isAr={isAr}
+                            active
+                            size="xs"
+                            disabled
+                          />
+                        </div>
+
+                        {/* Color swatches */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-bold text-slate-500 me-1">
+                            {isAr ? 'اللون:' : 'Color:'}
+                          </span>
+                          {HR_EVENT_COLOR_KEYS.map((cKey) => {
+                            const theme = HR_EVENT_COLOR_THEMES[cKey];
+                            const selected = current.color === cKey;
+                            return (
+                              <button
+                                key={cKey}
+                                type="button"
+                                disabled={!canConfigure}
+                                title={cKey}
+                                onClick={() => updateEventAppearance({ color: cKey })}
+                                className={`w-5 h-5 rounded-full transition cursor-pointer disabled:opacity-50 ${theme.dot} ${
+                                  selected
+                                    ? 'ring-2 ring-offset-1 ring-slate-900 scale-110'
+                                    : 'opacity-75 hover:opacity-100'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+
+                        {/* Icon picker */}
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <span className="text-[10px] font-bold text-slate-500 me-1">
+                            {isAr ? 'الأيقونة:' : 'Icon:'}
+                          </span>
+                          {HR_EVENT_ICON_KEYS.map((iconKey) => {
+                            const selected = current.icon === iconKey;
+                            return (
+                              <button
+                                key={iconKey}
+                                type="button"
+                                disabled={!canConfigure}
+                                title={iconKey}
+                                onClick={() => updateEventAppearance({ icon: iconKey })}
+                                className={`w-7 h-7 rounded-lg border inline-flex items-center justify-center transition cursor-pointer disabled:opacity-50 ${
+                                  selected
+                                    ? `${current.theme.chipIcon} ring-1 ring-inset`
+                                    : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-100'
+                                }`}
+                              >
+                                <HrEventIcon iconKey={iconKey} className="w-3.5 h-3.5" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
