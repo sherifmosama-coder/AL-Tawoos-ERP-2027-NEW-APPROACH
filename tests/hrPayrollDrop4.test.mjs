@@ -154,3 +154,90 @@ test('computeHrPayrollPendingAlerts flags draft and approved-unpaid runs only', 
   assert.equal(hits[1].bankPending, true);
   assert.equal(hits[1].cashPending, false);
 });
+
+test('computeEmployeePayrollLine supports split Cash/Bank override with strict sum invariant', () => {
+  const emp = {
+    id: 'EMP-SPLIT',
+    employeeCode: 'EMP-099',
+    nameAr: 'أحمد',
+    hrProfile: {
+      paymentMethod: 'cash',
+      salaryStructure: {
+        baseSalary: 9000,
+        expenseBucket: 'management',
+      },
+    },
+  };
+  const line = computeEmployeePayrollLine({
+    employee: emp,
+    hrConfig: {},
+    monthKey: '2026-12',
+    overrides: { paymentMethod: 'split', bankPayAmount: 6000 },
+  });
+  assert.equal(line.paymentMethod, 'split');
+  assert.equal(line.paymentOverridden, true);
+  assert.equal(line.bankPayAmount, 6000);
+  assert.equal(line.cashPayAmount, 3000);
+  assert.equal(line.bankPayAmount + line.cashPayAmount, line.netPay);
+  assert.equal(line.hasActiveSi, false);
+
+  const totals = summarizePayrollLines([line]);
+  assert.equal(totals.bankNetTotal, 6000);
+  assert.equal(totals.cashNetTotal, 3000);
+  assert.equal(totals.totalNetPay, 9000);
+});
+
+test('computeEmployeePayrollLine clamps loanDeduction to available advance and netEarnings - employeeSi', () => {
+  const emp = {
+    id: 'EMP-LOAN',
+    hrProfile: {
+      paymentMethod: 'cash',
+      salaryStructure: { baseSalary: 5000, expenseBucket: 'cogs_labor' },
+    },
+  };
+  const line = computeEmployeePayrollLine({
+    employee: emp,
+    hrConfig: {},
+    monthKey: '2026-12',
+    custodyLedgerDoc: { currentAdvanceBalance: 1200 },
+    overrides: { loanDeduction: 4000 },
+  });
+  assert.equal(line.loanDeduction, 1200);
+  assert.equal(line.netPay, 3800);
+
+  const lineOverNet = computeEmployeePayrollLine({
+    employee: emp,
+    hrConfig: {},
+    monthKey: '2026-12',
+    custodyLedgerDoc: { currentAdvanceBalance: 10000 },
+    overrides: { loanDeduction: 9000 },
+  });
+  assert.equal(lineOverNet.loanDeduction, 5000);
+  assert.equal(lineOverNet.netPay, 0);
+});
+
+test('computeEmployeePayrollLine sets hasActiveSi true when active social insurance record exists', () => {
+  const emp = {
+    id: 'EMP-SI',
+    hrProfile: {
+      paymentMethod: 'bank_transfer',
+      salaryStructure: { baseSalary: 10000, expenseBucket: 'selling_admin' },
+    },
+  };
+  const line = computeEmployeePayrollLine({
+    employee: emp,
+    hrConfig: {},
+    monthKey: '2026-12',
+    socialInsuranceRecords: [
+      {
+        employeeId: 'EMP-SI',
+        startDate: '2026-01-01',
+        endDate: '',
+        insurableWage: 5000,
+      },
+    ],
+  });
+  assert.equal(line.hasActiveSi, true);
+  assert.ok(line.employeeSiShare > 0);
+  assert.ok(line.companySiShare > 0);
+});

@@ -213,6 +213,12 @@ export function computeEmployeePayrollLine({
   // Approved unpaid & total approved leaves overlapping monthKey
   let unpaidLeaveDays = 0;
   let allApprovedLeaveDays = 0;
+  const approvedLeaveDaysByType = {
+    annual: 0,
+    sick: 0,
+    emergency: 0,
+    unpaid: 0,
+  };
   for (const req of Array.isArray(leaveRequests) ? leaveRequests : []) {
     if (!req || String(req.employeeId) !== empId) continue;
     if (String(req.status || '').toLowerCase() !== 'approved') continue;
@@ -223,8 +229,16 @@ export function computeEmployeePayrollLine({
     const overlapEnd = e > monthEnd ? monthEnd : e;
     const dCount = countWorkingDaysBetween(overlapStart, overlapEnd, wp);
     allApprovedLeaveDays += dCount;
-    if (String(req.leaveType || '').toLowerCase() === 'unpaid') {
+    const lvType = String(req.leaveType || 'annual').toLowerCase();
+    if (lvType === 'unpaid') {
       unpaidLeaveDays += dCount;
+      approvedLeaveDaysByType.unpaid = round2(approvedLeaveDaysByType.unpaid + dCount);
+    } else if (lvType === 'sick') {
+      approvedLeaveDaysByType.sick = round2(approvedLeaveDaysByType.sick + dCount);
+    } else if (lvType === 'emergency' || lvType === 'casual') {
+      approvedLeaveDaysByType.emergency = round2(approvedLeaveDaysByType.emergency + dCount);
+    } else {
+      approvedLeaveDaysByType.annual = round2(approvedLeaveDaysByType.annual + dCount);
     }
   }
   unpaidLeaveDays = round2(unpaidLeaveDays);
@@ -236,11 +250,14 @@ export function computeEmployeePayrollLine({
     summarizeAllowanceItems(struct.allowanceItems);
   const workingDaysInMonth = countWorkingDaysBetween(monthStart, monthEnd, wp);
   let fullAbsentDays = 0;
+  let halfDaysCount = 0;
   for (const log of empLogs) {
     if (!log) continue;
     const d = toIsoDate(log.date);
     if (d < monthStart || d > monthEnd) continue;
-    if (String(log.type || '').toLowerCase() === 'absent') fullAbsentDays += 1;
+    const lt = String(log.type || '').toLowerCase();
+    if (lt === 'absent') fullAbsentDays += 1;
+    else if (lt === 'half_day') halfDaysCount += 1;
   }
   const dailyAllowanceDays = Math.max(
     0,
@@ -252,12 +269,14 @@ export function computeEmployeePayrollLine({
   let companySiShare = 0;
   let employeeSiShare = 0;
   let insurableWage = 0;
+  let hasActiveSi = false;
   const empSiRecords = (Array.isArray(socialInsuranceRecords) ? socialInsuranceRecords : []).filter(
     (r) => r && String(r.employeeId) === empId
   );
   for (const rec of empSiRecords) {
     const calc = computeSocialInsuranceContribution(rec, cfg, cleanMonth);
     if (calc.activeInMonth) {
+      hasActiveSi = true;
       companySiShare = round2(companySiShare + calc.companyShare);
       employeeSiShare = round2(employeeSiShare + calc.employeeShare);
       insurableWage = round2(insurableWage + calc.clampedWage);
@@ -276,14 +295,13 @@ export function computeEmployeePayrollLine({
   const awardsPay = adjSummary.awardsTotal;
   const disciplinaryDeductions = adjSummary.deductionsTotal;
 
-  // Manual overrides (draft adjustments)
+  // Manual overrides (draft adjustments — bonusAdjustment/otherDeductions kept for backward compatibility only)
   const bonusAdjustment = round2(Number(overrides?.bonusAdjustment ?? 0));
   const otherDeductions = Math.max(0, round2(Number(overrides?.otherDeductions ?? 0)));
   const requestedLoanDeduction =
     overrides?.loanDeduction !== undefined && overrides?.loanDeduction !== null && overrides?.loanDeduction !== ''
       ? Math.max(0, round2(Number(overrides.loanDeduction)))
       : 0;
-  const loanDeduction = round2(Math.min(availableAdvanceBalance, requestedLoanDeduction));
 
   const grossBeforeDeductions = round2(
     struct.baseSalary +
@@ -300,10 +318,34 @@ export function computeEmployeePayrollLine({
     absenceDeduction + lateDeduction + unpaidLeaveDeduction + disciplinaryDeductions + otherDeductions
   );
   const netEarnings = round2(Math.max(0, grossBeforeDeductions - attendanceAndLeaveDeductions));
+  const maxAffordableLoan = Math.max(0, round2(netEarnings - employeeSiShare));
+  const loanDeduction = round2(Math.min(availableAdvanceBalance, maxAffordableLoan, requestedLoanDeduction));
   const netPay = round2(Math.max(0, netEarnings - employeeSiShare - loanDeduction));
 
-  const paymentMethod =
+  const defaultPaymentMethod =
     employee?.hrProfile?.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash';
+  const rawOverrideMethod = String(overrides?.paymentMethod || '').toLowerCase();
+  const hasMethodOverride = ['cash', 'bank_transfer', 'split'].includes(rawOverrideMethod);
+  let paymentMethod = hasMethodOverride ? rawOverrideMethod : defaultPaymentMethod;
+  let cashPayAmount = 0;
+  let bankPayAmount = 0;
+  if (paymentMethod === 'split') {
+    const rawBank =
+      overrides?.bankPayAmount !== undefined && overrides?.bankPayAmount !== null && overrides?.bankPayAmount !== ''
+        ? Number(overrides.bankPayAmount)
+        : Number(overrides?.cashPayAmount !== undefined ? netPay - Number(overrides.cashPayAmount) : netPay / 2);
+    bankPayAmount = round2(Math.max(0, Math.min(netPay, Number.isFinite(rawBank) ? rawBank : 0)));
+    cashPayAmount = round2(Math.max(0, netPay - bankPayAmount));
+    if (bankPayAmount <= 0) paymentMethod = 'cash';
+    else if (cashPayAmount <= 0) paymentMethod = 'bank_transfer';
+  } else if (paymentMethod === 'bank_transfer') {
+    bankPayAmount = netPay;
+    cashPayAmount = 0;
+  } else {
+    cashPayAmount = netPay;
+    bankPayAmount = 0;
+  }
+  const paymentOverridden = paymentMethod !== defaultPaymentMethod;
 
   return {
     employeeId: empId,
@@ -317,23 +359,39 @@ export function computeEmployeePayrollLine({
     ),
     expenseBucket: struct.expenseBucket,
     paymentMethod,
-    bankAccountSummary: paymentMethod === 'bank_transfer'
+    defaultPaymentMethod,
+    cashPayAmount,
+    bankPayAmount,
+    paymentOverridden,
+    bankAccountSummary: bankPayAmount > 0
       ? String(employee?.hrProfile?.bankAccount?.iban || employee?.hrProfile?.bankAccount?.accountNumber || '')
       : '',
+    hasActiveSi,
     baseSalary: struct.baseSalary,
     incentives: struct.incentives,
     bonuses: struct.bonuses,
     allowances: struct.allowances,
+    allowanceItems: struct.allowanceItems || [],
+    monthlyAllowancePay,
+    dailyAllowanceRate,
+    dailyAllowanceDays,
+    dailyAllowancePay,
+    workingDaysInMonth,
+    halfDaysCount,
+    allApprovedLeaveDays,
+    approvedLeaveDaysByType,
     awardsPay,
     bonusAdjustment,
     overtimeHours: att.effectiveOvertimeHours,
     overtimeMinutes: att.effectiveOvertimeMinutes ?? round2(att.effectiveOvertimeHours * 60),
+    overtimeDayEquivalent: round2(Number(att.overtimeDayEquivalent || 0)),
     overtimePay,
     extraDays: Number(att.effectiveExtraDays || 0),
     extraDayPay,
     unpaidAbsenceDays: att.unpaidAbsenceDays,
     absenceDeduction,
     lateMinutesNet: att.lateMinutesNet,
+    lateDayEquivalent: round2(Number(att.lateDayEquivalent || 0)),
     lateDeduction,
     unpaidLeaveDays,
     unpaidLeaveDeduction,
@@ -379,8 +437,15 @@ export function summarizePayrollLines(lines = []) {
     totalLoanDeductions += Number(l.loanDeduction || 0);
     const np = Number(l.netPay || 0);
     totalNetPay += np;
-    if (l.paymentMethod === 'bank_transfer') bankNetTotal += np;
-    else cashNetTotal += np;
+    const hasSplitAmounts = l.cashPayAmount !== undefined || l.bankPayAmount !== undefined;
+    if (hasSplitAmounts) {
+      bankNetTotal += Number(l.bankPayAmount || 0);
+      cashNetTotal += Number(l.cashPayAmount || 0);
+    } else if (l.paymentMethod === 'bank_transfer') {
+      bankNetTotal += np;
+    } else {
+      cashNetTotal += np;
+    }
   }
 
   return {

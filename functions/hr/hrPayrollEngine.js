@@ -499,9 +499,14 @@ export const hrSavePayrollDraft = onCall(
 
     let savedRun = null;
     await db.runTransaction(async (tx) => {
-      const [permsSnap, runSnap] = await Promise.all([
+      const loanCandidateIds = rawLines
+        .filter((l) => Number(l?.loanDeduction || 0) > 0)
+        .map((l) => String(l.employeeId || "").trim())
+        .filter(Boolean);
+      const [permsSnap, runSnap, ...ledgerSnaps] = await Promise.all([
         tx.get(db.collection("system_config").doc("permissions")),
         tx.get(db.collection("hr_payroll_runs").doc(runId)),
+        ...loanCandidateIds.map((empId) => tx.get(db.collection("custody_ledger").doc(`CUST-${empId}`))),
       ]);
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
       const canRun =
@@ -519,12 +524,57 @@ export const hrSavePayrollDraft = onCall(
         );
       }
 
-      savedRun = {
-        id: runId,
-        monthKey,
-        status: "draft",
-        isTaxOfficial,
-        lines: rawLines.map((l) => ({
+      const prevLoanByEmp = new Map();
+      (Array.isArray(prev?.lines) ? prev.lines : []).forEach((pl) => {
+        if (pl?.employeeId) prevLoanByEmp.set(String(pl.employeeId), round2(pl.loanDeduction || 0));
+      });
+      const liveAdvByEmp = new Map();
+      loanCandidateIds.forEach((empId, idx) => {
+        const s = ledgerSnaps[idx];
+        liveAdvByEmp.set(
+          empId,
+          s?.exists ? Math.max(0, round2(Number((s.data() || {}).currentAdvanceBalance || 0))) : 0
+        );
+      });
+
+      const normalizedLines = rawLines.map((l) => {
+        const empId = String(l.employeeId || "").trim();
+        const netEarnings = round2(l.netEarnings);
+        const employeeSiShare = round2(l.employeeSiShare);
+        const reqLoan = Math.max(0, round2(l.loanDeduction));
+        const prevLoan = prevLoanByEmp.has(empId) ? prevLoanByEmp.get(empId) : 0;
+
+        if (!caller.isGeneralAdmin && Math.abs(reqLoan - prevLoan) > 0.01) {
+          throw new HttpsError(
+            "permission-denied",
+            `Only General Admin can modify loan deductions (employee ${empId}).`
+          );
+        }
+
+        const liveAdv = liveAdvByEmp.has(empId) ? liveAdvByEmp.get(empId) : 0;
+        const maxAfford = Math.max(0, round2(netEarnings - employeeSiShare));
+        const safeLoan = reqLoan > 0 ? round2(Math.min(reqLoan, liveAdv, maxAfford)) : 0;
+        const netPay = round2(Math.max(0, netEarnings - employeeSiShare - safeLoan));
+
+        const rawMethod = String(l.paymentMethod || "cash").toLowerCase();
+        let paymentMethod = ["cash", "bank_transfer", "split"].includes(rawMethod) ? rawMethod : "cash";
+        let cashPayAmount = 0;
+        let bankPayAmount = 0;
+        if (paymentMethod === "split") {
+          const rawBank = l.bankPayAmount !== undefined ? Number(l.bankPayAmount) : netPay / 2;
+          bankPayAmount = round2(Math.max(0, Math.min(netPay, Number.isFinite(rawBank) ? rawBank : 0)));
+          cashPayAmount = round2(Math.max(0, netPay - bankPayAmount));
+          if (bankPayAmount <= 0) paymentMethod = "cash";
+          else if (cashPayAmount <= 0) paymentMethod = "bank_transfer";
+        } else if (paymentMethod === "bank_transfer") {
+          bankPayAmount = netPay;
+          cashPayAmount = 0;
+        } else {
+          cashPayAmount = netPay;
+          bankPayAmount = 0;
+        }
+
+        return {
           ...l,
           baseSalary: round2(l.baseSalary),
           incentives: round2(l.incentives),
@@ -536,14 +586,28 @@ export const hrSavePayrollDraft = onCall(
           lateDeduction: round2(l.lateDeduction),
           unpaidLeaveDeduction: round2(l.unpaidLeaveDeduction),
           otherDeductions: round2(l.otherDeductions),
-          netEarnings: round2(l.netEarnings),
+          netEarnings,
           companySiShare: round2(l.companySiShare),
-          employeeSiShare: round2(l.employeeSiShare),
-          totalSiPayable: round2(Number(l.companySiShare || 0) + Number(l.employeeSiShare || 0)),
-          loanDeduction: round2(l.loanDeduction),
-          netPay: round2(l.netPay),
-        })),
-        totals,
+          employeeSiShare,
+          totalSiPayable: round2(Number(l.companySiShare || 0) + employeeSiShare),
+          loanDeduction: safeLoan,
+          netPay,
+          paymentMethod,
+          cashPayAmount,
+          bankPayAmount,
+          paymentOverridden: Boolean(l.paymentOverridden),
+          hasActiveSi: Boolean(l.hasActiveSi || Number(l.companySiShare || 0) > 0 || employeeSiShare > 0 || Number(l.insurableWage || 0) > 0),
+        };
+      });
+
+      const normalizedTotals = summarizePayrollLines(normalizedLines);
+      savedRun = {
+        id: runId,
+        monthKey,
+        status: "draft",
+        isTaxOfficial,
+        lines: normalizedLines,
+        totals: normalizedTotals,
         notes,
         cashPaid: false,
         bankPaid: false,
@@ -643,7 +707,7 @@ export const hrApprovePayrollRun = onCall(
         empMap.set(String(l.employeeId), snap?.exists ? snap.data() || {} : {});
       });
 
-      // Build adjusted loan deductions capped against live custody_ledger balance
+      // Re-verify loan deductions against live custody_ledger balance so JE, chips, and loan ledger stay 100% consistent
       const appliedLoanDeductions = [];
       const ledgerMap = new Map();
       loanLines.forEach((l, idx) => {
@@ -652,9 +716,35 @@ export const hrApprovePayrollRun = onCall(
         ledgerMap.set(l.employeeId, { snap, ledger });
       });
 
+      const reconciledLines = lines.map((l) => {
+        const reqLoan = Math.max(0, round2(Number(l?.loanDeduction || 0)));
+        if (reqLoan <= 0) return l;
+        const entry = ledgerMap.get(l.employeeId);
+        const liveAdv = entry?.snap?.exists && entry.ledger
+          ? Math.max(0, round2(Number(entry.ledger.currentAdvanceBalance || 0)))
+          : 0;
+        const netEarnings = round2(Number(l?.netEarnings || 0));
+        const empSi = round2(Number(l?.employeeSiShare || 0));
+        const safeLoan = round2(Math.min(reqLoan, liveAdv, Math.max(0, round2(netEarnings - empSi))));
+        if (Math.abs(safeLoan - reqLoan) <= 0.009) return l;
+        const nextNetPay = round2(Math.max(0, netEarnings - empSi - safeLoan));
+        const hasSplit = l.cashPayAmount !== undefined || l.bankPayAmount !== undefined;
+        let nextBank = hasSplit ? round2(Number(l.bankPayAmount || 0)) : (l.paymentMethod === "bank_transfer" ? nextNetPay : 0);
+        if (nextBank > nextNetPay) nextBank = nextNetPay;
+        const nextCash = round2(Math.max(0, nextNetPay - nextBank));
+        return {
+          ...l,
+          loanDeduction: safeLoan,
+          netPay: nextNetPay,
+          bankPayAmount: nextBank,
+          cashPayAmount: nextCash,
+        };
+      });
+      const effectiveRun = { ...run, lines: reconciledLines, totals: summarizePayrollLines(reconciledLines) };
+
       const hrConfig = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
       const jeEntry = buildPayrollAccrualJournalEntry({
-        run,
+        run: effectiveRun,
         hrConfig,
         actorName: actor.effectiveUserName,
         entryDate: toIsoDate(data.entryDate) || getMonthBounds(run.monthKey).monthEnd,
@@ -705,9 +795,10 @@ export const hrApprovePayrollRun = onCall(
       }
 
       // Create employee-level payable payroll chips (hr_payroll_chips)
+      // Split employees (cashPayAmount > 0 && bankPayAmount > 0) produce 2 separate chips (-CASH and -BANK).
       const accruedCode = hrConfig.glLinks.accruedWagesAccountCode || "2020301";
       let createdChipCount = 0;
-      for (const l of lines) {
+      for (const l of reconciledLines) {
         const netPay = round2(Number(l?.netPay || 0));
         if (netPay <= 0) continue;
         const empId = String(l.employeeId);
@@ -724,39 +815,56 @@ export const hrApprovePayrollRun = onCall(
             empDoc?.collar ||
             (empDoc?.employeeType === "worker" || empDoc?.isWorker ? "basic" : "pro")
         ).toLowerCase() === "basic" ? "basic" : "pro";
-        const defaultChannel =
-          String(l.paymentMethod || empDoc?.hrProfile?.paymentMethod || "cash") === "bank_transfer"
-            ? "bank"
-            : "cash";
-        const chipId = `CHIP-${runId}-${empId}`;
-        tx.set(db.collection("hr_payroll_chips").doc(chipId), {
-          id: chipId,
-          runId,
-          monthKey: run.monthKey,
-          employeeId: empId,
-          employeeCode: String(l.employeeCode || empDoc.employeeCode || empId),
-          employeeNameAr: String(l.employeeNameAr || empDoc.nameAr || empDoc.nameEn || empId),
-          employeeNameEn: String(l.employeeNameEn || empDoc.nameEn || empDoc.nameAr || empId),
-          departmentId: deptId,
-          departmentNameAr: String(deptDoc.nameAr || deptDoc.name || deptId || "غير محدد"),
-          departmentNameEn: String(deptDoc.nameEn || deptDoc.name || deptId || "Unassigned"),
-          collar,
-          expenseBucket: String(l.expenseBucket || "cogs_labor"),
-          glAccountCode: accruedCode,
-          defaultChannel,
-          netPay,
-          status: "open",
-          isTaxOfficial: Boolean(run.isTaxOfficial),
-          paidChannel: null,
-          paidRefId: null,
-          paidJeId: null,
-          paidAt: null,
-          paidBy: null,
-          paidByName: null,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        });
-        createdChipCount += 1;
+
+        const hasExplicitSplit = l.cashPayAmount !== undefined || l.bankPayAmount !== undefined;
+        const cashAmt = hasExplicitSplit
+          ? round2(Math.max(0, Number(l.cashPayAmount || 0)))
+          : (String(l.paymentMethod || empDoc?.hrProfile?.paymentMethod || "cash") === "bank_transfer" ? 0 : netPay);
+        const bankAmt = hasExplicitSplit
+          ? round2(Math.max(0, Number(l.bankPayAmount || 0)))
+          : (String(l.paymentMethod || empDoc?.hrProfile?.paymentMethod || "cash") === "bank_transfer" ? netPay : 0);
+
+        const chipSpecs = [];
+        if (cashAmt > 0 && bankAmt > 0) {
+          chipSpecs.push({ id: `CHIP-${runId}-${empId}-CASH`, channel: "cash", amount: cashAmt, isSplitPart: true });
+          chipSpecs.push({ id: `CHIP-${runId}-${empId}-BANK`, channel: "bank", amount: bankAmt, isSplitPart: true });
+        } else if (bankAmt > 0) {
+          chipSpecs.push({ id: `CHIP-${runId}-${empId}`, channel: "bank", amount: bankAmt, isSplitPart: false });
+        } else {
+          chipSpecs.push({ id: `CHIP-${runId}-${empId}`, channel: "cash", amount: cashAmt || netPay, isSplitPart: false });
+        }
+
+        for (const spec of chipSpecs) {
+          tx.set(db.collection("hr_payroll_chips").doc(spec.id), {
+            id: spec.id,
+            runId,
+            monthKey: run.monthKey,
+            employeeId: empId,
+            employeeCode: String(l.employeeCode || empDoc.employeeCode || empId),
+            employeeNameAr: String(l.employeeNameAr || empDoc.nameAr || empDoc.nameEn || empId),
+            employeeNameEn: String(l.employeeNameEn || empDoc.nameEn || empDoc.nameAr || empId),
+            departmentId: deptId,
+            departmentNameAr: String(deptDoc.nameAr || deptDoc.name || deptId || "غير محدد"),
+            departmentNameEn: String(deptDoc.nameEn || deptDoc.name || deptId || "Unassigned"),
+            collar,
+            expenseBucket: String(l.expenseBucket || "cogs_labor"),
+            glAccountCode: accruedCode,
+            defaultChannel: spec.channel,
+            isSplitPart: spec.isSplitPart,
+            netPay: spec.amount,
+            status: "open",
+            isTaxOfficial: Boolean(run.isTaxOfficial),
+            paidChannel: null,
+            paidRefId: null,
+            paidJeId: null,
+            paidAt: null,
+            paidBy: null,
+            paidByName: null,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+          createdChipCount += 1;
+        }
       }
 
       approvedRun = {
@@ -1748,11 +1856,7 @@ export const hrBackfillPayrollChips = onCall(
       for (const l of lines) {
         const netPay = round2(Number(l?.netPay || 0));
         if (netPay <= 0) continue;
-        runChipTotal += 1;
         const empId = String(l.employeeId);
-        const chipId = `CHIP-${runId}-${empId}`;
-        if (existingChipIds.has(chipId)) continue;
-
         const empDoc = empMap.get(empId) || {};
         const deptId = String(
           l.departmentId ||
@@ -1769,45 +1873,67 @@ export const hrBackfillPayrollChips = onCall(
           ).toLowerCase() === "basic"
             ? "basic"
             : "pro";
-        const defaultChannel =
-          String(l.paymentMethod || empDoc?.hrProfile?.paymentMethod || "cash") === "bank_transfer"
-            ? "bank"
-            : "cash";
-        const alreadyPaid =
-          (defaultChannel === "cash" && Boolean(run.cashPaid)) ||
-          (defaultChannel === "bank" && Boolean(run.bankPaid));
 
-        batch.set(db.collection("hr_payroll_chips").doc(chipId), {
-          id: chipId,
-          runId,
-          monthKey: run.monthKey || runId.replace(/^PAY-/, ""),
-          employeeId: empId,
-          employeeCode: String(l.employeeCode || empDoc.employeeCode || empId),
-          employeeNameAr: String(l.employeeNameAr || empDoc.nameAr || empDoc.nameEn || empId),
-          employeeNameEn: String(l.employeeNameEn || empDoc.nameEn || empDoc.nameAr || empId),
-          departmentId: deptId,
-          departmentNameAr: String(deptDoc.nameAr || deptDoc.name || deptId || "غير محدد"),
-          departmentNameEn: String(deptDoc.nameEn || deptDoc.name || deptId || "Unassigned"),
-          collar,
-          expenseBucket: String(l.expenseBucket || "cogs_labor"),
-          glAccountCode: accruedCode,
-          defaultChannel,
-          netPay,
-          status: alreadyPaid ? "paid" : "open",
-          isTaxOfficial: Boolean(run.isTaxOfficial),
-          paidChannel: alreadyPaid ? defaultChannel : null,
-          paidRefId: alreadyPaid ? (defaultChannel === "cash" ? run.cashSettlementRef || null : run.bankSettlementRef || null) : null,
-          paidJeId: alreadyPaid ? (defaultChannel === "cash" ? run.cashJeId || null : run.bankJeId || null) : null,
-          paidAt: alreadyPaid ? nowIso : null,
-          paidBy: alreadyPaid ? actor.effectiveUserId : null,
-          paidByName: alreadyPaid ? actor.effectiveUserName : null,
-          backfilled: true,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        });
-        existingChipIds.add(chipId);
-        createdCount += 1;
-        runCreated += 1;
+        const hasExplicitSplit = l.cashPayAmount !== undefined || l.bankPayAmount !== undefined;
+        const cashAmt = hasExplicitSplit
+          ? round2(Math.max(0, Number(l.cashPayAmount || 0)))
+          : (String(l.paymentMethod || empDoc?.hrProfile?.paymentMethod || "cash") === "bank_transfer" ? 0 : netPay);
+        const bankAmt = hasExplicitSplit
+          ? round2(Math.max(0, Number(l.bankPayAmount || 0)))
+          : (String(l.paymentMethod || empDoc?.hrProfile?.paymentMethod || "cash") === "bank_transfer" ? netPay : 0);
+
+        const chipSpecs = [];
+        if (cashAmt > 0 && bankAmt > 0) {
+          chipSpecs.push({ id: `CHIP-${runId}-${empId}-CASH`, channel: "cash", amount: cashAmt, isSplitPart: true });
+          chipSpecs.push({ id: `CHIP-${runId}-${empId}-BANK`, channel: "bank", amount: bankAmt, isSplitPart: true });
+        } else if (bankAmt > 0) {
+          chipSpecs.push({ id: `CHIP-${runId}-${empId}`, channel: "bank", amount: bankAmt, isSplitPart: false });
+        } else {
+          chipSpecs.push({ id: `CHIP-${runId}-${empId}`, channel: "cash", amount: cashAmt || netPay, isSplitPart: false });
+        }
+
+        for (const spec of chipSpecs) {
+          runChipTotal += 1;
+          const chipId = spec.id;
+          if (existingChipIds.has(chipId)) continue;
+          const defaultChannel = spec.channel;
+          const alreadyPaid =
+            (defaultChannel === "cash" && Boolean(run.cashPaid)) ||
+            (defaultChannel === "bank" && Boolean(run.bankPaid));
+
+          batch.set(db.collection("hr_payroll_chips").doc(chipId), {
+            id: chipId,
+            runId,
+            monthKey: run.monthKey || runId.replace(/^PAY-/, ""),
+            employeeId: empId,
+            employeeCode: String(l.employeeCode || empDoc.employeeCode || empId),
+            employeeNameAr: String(l.employeeNameAr || empDoc.nameAr || empDoc.nameEn || empId),
+            employeeNameEn: String(l.employeeNameEn || empDoc.nameEn || empDoc.nameAr || empId),
+            departmentId: deptId,
+            departmentNameAr: String(deptDoc.nameAr || deptDoc.name || deptId || "غير محدد"),
+            departmentNameEn: String(deptDoc.nameEn || deptDoc.name || deptId || "Unassigned"),
+            collar,
+            expenseBucket: String(l.expenseBucket || "cogs_labor"),
+            glAccountCode: accruedCode,
+            defaultChannel,
+            isSplitPart: spec.isSplitPart,
+            netPay: spec.amount,
+            status: alreadyPaid ? "paid" : "open",
+            isTaxOfficial: Boolean(run.isTaxOfficial),
+            paidChannel: alreadyPaid ? defaultChannel : null,
+            paidRefId: alreadyPaid ? (defaultChannel === "cash" ? run.cashSettlementRef || null : run.bankSettlementRef || null) : null,
+            paidJeId: alreadyPaid ? (defaultChannel === "cash" ? run.cashJeId || null : run.bankJeId || null) : null,
+            paidAt: alreadyPaid ? nowIso : null,
+            paidBy: alreadyPaid ? actor.effectiveUserId : null,
+            paidByName: alreadyPaid ? actor.effectiveUserName : null,
+            backfilled: true,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+          existingChipIds.add(chipId);
+          createdCount += 1;
+          runCreated += 1;
+        }
       }
 
       if (runCreated > 0 || !run.chipCount) {

@@ -24,8 +24,14 @@ import {
   Check,
   X,
   Link2,
+  Eye,
+  Layers,
+  SplitSquareHorizontal,
 } from 'lucide-react';
 import PayrollChipsPickerModal from './PayrollChipsPickerModal';
+import PayrollEmployeeDetailsModal from './PayrollEmployeeDetailsModal';
+import PayrollSlipPrintModal from './PayrollSlipPrintModal';
+import FilterToggleButton from '../FilterToggleButton';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
 import { useNotification } from '../../context/NotificationContext';
@@ -97,6 +103,10 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     isGeneralAdmin || canAccessAction(permissions, 'hr_payroll', 'canExportBankSheet', currentUser);
   const canViewBankDetails =
     isGeneralAdmin || canAccessAction(permissions, 'employees', 'canViewBankDetails', currentUser);
+  const canManageAttendance =
+    isGeneralAdmin || canAccessAction(permissions, 'hr_attendance', 'canManageAttendance', currentUser);
+  const canManageAdjustments =
+    isGeneralAdmin || canAccessAction(permissions, 'hr_attendance', 'canManageAdjustments', currentUser);
 
   const [subTab, setSubTab] = useState(getInitialSubTab);
   const [monthKey, setMonthKey] = useState(() => getTodayIsoDate().slice(0, 7));
@@ -105,6 +115,17 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const [collarFilter, setCollarFilter] = useState('all');
   const [bucketFilter, setBucketFilter] = useState('all');
   const [payMethodFilter, setPayMethodFilter] = useState('all');
+
+  // Payroll Run tab filter & grouping state (collapsed by default)
+  const [runFiltersOpen, setRunFiltersOpen] = useState(false);
+  const [runSearch, setRunSearch] = useState('');
+  const [runGroupBy, setRunGroupBy] = useState('payment_channel'); // 'payment_channel' | 'department' | 'expense_bucket' | 'collar' | 'none'
+  const [runDeptFilter, setRunDeptFilter] = useState('all');
+  const [runBucketFilter, setRunBucketFilter] = useState('all');
+  const [runCollarFilter, setRunCollarFilter] = useState('all');
+  const [runChannelFilter, setRunChannelFilter] = useState('all');
+  const [detailsEmpId, setDetailsEmpId] = useState('');
+  const [departments, setDepartments] = useState([]);
   const [inlineDrafts, setInlineDrafts] = useState({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -180,11 +201,22 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     const uBank = onSnapshot(collection(db, 'corporate_banks'), (s) => {
       setBankAccounts(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
     }, () => {});
+    const uDepts = onSnapshot(collection(db, 'departments'), (s) => {
+      setDepartments(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
+    }, () => {});
 
     return () => {
-      uCfg(); uEmp(); uIns(); uAtt(); uLv(); uAdj(); uSalReq(); uCust(); uPay(); uSafe(); uBank();
+      uCfg(); uEmp(); uIns(); uAtt(); uLv(); uAdj(); uSalReq(); uCust(); uPay(); uSafe(); uBank(); uDepts();
     };
   }, []);
+
+  const departmentsMap = useMemo(() => {
+    const map = {};
+    departments.forEach((d) => {
+      map[d.id] = d;
+    });
+    return map;
+  }, [departments]);
 
   const activeEmployees = useMemo(
     () => employees.filter((e) => e.status !== 'inactive' && e.isActive !== false),
@@ -207,6 +239,9 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           bonusAdjustment: l.bonusAdjustment || 0,
           otherDeductions: l.otherDeductions || 0,
           loanDeduction: l.loanDeduction || 0,
+          paymentMethod: l.paymentMethod,
+          bankPayAmount: l.bankPayAmount,
+          cashPayAmount: l.cashPayAmount,
           notes: l.notes || '',
         };
       });
@@ -218,6 +253,28 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   }, [monthKey, currentRun?.id, currentRun?.updatedAt]);
 
   const runIsLocked = Boolean(currentRun && ['approved', 'partially_paid', 'paid'].includes(currentRun.status));
+
+  // Auto-recalculate active draft lines live when Attendance / Leaves / Adjustments / SI change
+  useEffect(() => {
+    if (runIsLocked || draftLines.length === 0 || activeEmployees.length === 0) return;
+    setDraftLines((prev) =>
+      prev.map((line) => {
+        const emp = activeEmployees.find((e) => e.id === line.employeeId);
+        if (!emp) return line;
+        return computeEmployeePayrollLine({
+          employee: emp,
+          hrConfig,
+          socialInsuranceRecords: insuranceRecords,
+          attendanceLogs,
+          leaveRequests,
+          salaryAdjustments,
+          custodyLedgerDoc: custodyLedgers[`CUST-${emp.id}`] || null,
+          monthKey,
+          overrides: draftOverrides[emp.id] || {},
+        });
+      })
+    );
+  }, [attendanceLogs, salaryAdjustments, leaveRequests, insuranceRecords, runIsLocked, monthKey]);
 
   const handleAutoCalculate = () => {
     const computed = activeEmployees
@@ -243,12 +300,12 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     );
   };
 
-  const updateLineOverride = (empId, field, value) => {
+  const patchLineOverrides = (empId, patch) => {
     const emp = activeEmployees.find((e) => e.id === empId);
     if (!emp) return;
     const nextOv = {
       ...(draftOverrides[empId] || {}),
-      [field]: value,
+      ...patch,
     };
     setDraftOverrides((prev) => ({ ...prev, [empId]: nextOv }));
     const recalc = computeEmployeePayrollLine({
@@ -645,17 +702,114 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     }
   };
 
-  // ---------- BANK TRANSFER REVIEW ----------
-  const bankTransferEmployees = useMemo(
-    () => activeEmployees.filter((e) => e?.hrProfile?.paymentMethod === 'bank_transfer'),
-    [activeEmployees]
-  );
+  // ---------- BANK TRANSFER REVIEW (includes split employees with bankPayAmount > 0) ----------
+  const bankTransferRows = useMemo(() => {
+    if (displayedLines.length > 0) {
+      return displayedLines
+        .map((line) => {
+          const emp = activeEmployees.find((e) => e.id === line.employeeId) || {};
+          const bankAmt =
+            line.bankPayAmount !== undefined
+              ? Number(line.bankPayAmount || 0)
+              : line.paymentMethod === 'bank_transfer'
+              ? Number(line.netPay || 0)
+              : 0;
+          if (bankAmt <= 0) return null;
+          return { emp, line, bankAmt };
+        })
+        .filter(Boolean);
+    }
+    return activeEmployees
+      .filter((e) => e?.hrProfile?.paymentMethod === 'bank_transfer')
+      .map((emp) => ({ emp, line: null, bankAmt: 0 }));
+  }, [displayedLines, activeEmployees]);
+
+  const bankTransferEmployees = useMemo(() => bankTransferRows.map((r) => r.emp), [bankTransferRows]);
+
+  const runActiveFilterCount =
+    (runSearch.trim() ? 1 : 0) +
+    (runDeptFilter !== 'all' ? 1 : 0) +
+    (runBucketFilter !== 'all' ? 1 : 0) +
+    (runCollarFilter !== 'all' ? 1 : 0) +
+    (runChannelFilter !== 'all' ? 1 : 0) +
+    (runGroupBy !== 'payment_channel' ? 1 : 0);
+
+  const filteredRunLines = useMemo(() => {
+    const q = runSearch.trim().toLowerCase();
+    return displayedLines.filter((l) => {
+      const emp = activeEmployees.find((e) => e.id === l.employeeId) || {};
+      const collar = String(emp?.hrProfile?.collar || emp?.collar || (emp?.employeeType === 'worker' || emp?.isWorker ? 'basic' : 'pro')).toLowerCase() === 'basic' ? 'basic' : 'pro';
+      const cashAmt = l.cashPayAmount !== undefined ? Number(l.cashPayAmount || 0) : (l.paymentMethod === 'bank_transfer' ? 0 : Number(l.netPay || 0));
+      const bankAmt = l.bankPayAmount !== undefined ? Number(l.bankPayAmount || 0) : (l.paymentMethod === 'bank_transfer' ? Number(l.netPay || 0) : 0);
+      const effChannel = cashAmt > 0 && bankAmt > 0 ? 'split' : bankAmt > 0 ? 'bank_transfer' : 'cash';
+
+      if (runDeptFilter !== 'all' && String(l.departmentId || '') !== runDeptFilter) return false;
+      if (runBucketFilter !== 'all' && String(l.expenseBucket || '') !== runBucketFilter) return false;
+      if (runCollarFilter !== 'all' && collar !== runCollarFilter) return false;
+      if (runChannelFilter !== 'all' && effChannel !== runChannelFilter) return false;
+      if (!q) return true;
+      return [l.employeeNameAr, l.employeeNameEn, l.employeeCode, l.employeeId].some((v) =>
+        String(v || '').toLowerCase().includes(q)
+      );
+    });
+  }, [displayedLines, activeEmployees, runSearch, runDeptFilter, runBucketFilter, runCollarFilter, runChannelFilter]);
+
+  const groupedRunLines = useMemo(() => {
+    if (runGroupBy === 'none') {
+      return [
+        {
+          key: 'all',
+          label: isAr ? 'جميع الموظفين' : 'All Employees',
+          items: filteredRunLines,
+        },
+      ];
+    }
+    const map = new Map();
+    const order = runGroupBy === 'payment_channel' ? ['bank_transfer', 'cash', 'split'] : null;
+    filteredRunLines.forEach((l) => {
+      const emp = activeEmployees.find((e) => e.id === l.employeeId) || {};
+      const cashAmt = l.cashPayAmount !== undefined ? Number(l.cashPayAmount || 0) : (l.paymentMethod === 'bank_transfer' ? 0 : Number(l.netPay || 0));
+      const bankAmt = l.bankPayAmount !== undefined ? Number(l.bankPayAmount || 0) : (l.paymentMethod === 'bank_transfer' ? Number(l.netPay || 0) : 0);
+      const effChannel = cashAmt > 0 && bankAmt > 0 ? 'split' : bankAmt > 0 ? 'bank_transfer' : 'cash';
+      let key = 'other';
+      let label = isAr ? 'أخرى' : 'Other';
+      if (runGroupBy === 'payment_channel') {
+        key = effChannel;
+        label =
+          effChannel === 'bank_transfer'
+            ? (isAr ? 'تحويل بنكي' : 'Bank Transfer')
+            : effChannel === 'split'
+            ? (isAr ? 'مقسّم (نقدي + بنك)' : 'Split (Cash + Bank)')
+            : (isAr ? 'نقدي (خزينة)' : 'Cash (Safe)');
+      } else if (runGroupBy === 'department') {
+        key = l.departmentId || 'unassigned';
+        const d = departmentsMap[key] || {};
+        label = isAr ? (d.nameAr || d.name || key || 'غير محدد') : (d.nameEn || d.name || key || 'Unassigned');
+      } else if (runGroupBy === 'expense_bucket') {
+        key = l.expenseBucket || 'cogs_labor';
+        const b = HR_EXPENSE_BUCKETS_MAP[key];
+        label = b ? `${isAr ? b.labelAr : b.labelEn}` : key;
+      } else if (runGroupBy === 'collar') {
+        const collar = String(emp?.hrProfile?.collar || emp?.collar || (emp?.employeeType === 'worker' || emp?.isWorker ? 'basic' : 'pro')).toLowerCase() === 'basic' ? 'basic' : 'pro';
+        key = collar;
+        label = collar === 'basic' ? (isAr ? 'عمال إنتاج (Basic)' : 'Blue Collar (Basic)') : (isAr ? 'موظفون (Pro)' : 'White Collar (Pro)');
+      }
+      if (!map.has(key)) map.set(key, { key, label, items: [] });
+      map.get(key).items.push(l);
+    });
+    const arr = Array.from(map.values());
+    if (order) {
+      arr.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+    } else {
+      arr.sort((a, b) => a.label.localeCompare(b.label));
+    }
+    return arr;
+  }, [filteredRunLines, runGroupBy, activeEmployees, departmentsMap, isAr]);
 
   const exportBankCsv = () => {
-    const header = ['Employee Code', 'Name (AR)', 'Name (EN)', 'Bank Name', 'Branch', 'Account Number', 'IBAN', 'Customer ID', 'Net Pay'];
-    const rows = bankTransferEmployees.map((e) => {
+    const header = ['Employee Code', 'Name (AR)', 'Name (EN)', 'Bank Name', 'Branch', 'Account Number', 'IBAN', 'Customer ID', 'Bank Transfer Amount'];
+    const rows = bankTransferRows.map(({ emp: e, line, bankAmt }) => {
       const b = e?.hrProfile?.bankAccount || {};
-      const line = displayedLines.find((l) => l.employeeId === e.id);
       return [
         e.employeeCode || e.id,
         e.nameAr || '',
@@ -665,7 +819,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
         b.accountNumber || '',
         b.iban || '',
         b.customerId || '',
-        line ? line.netPay : '',
+        line ? bankAmt : '',
       ]
         .map((c) => `"${String(c).replace(/"/g, '""')}"`)
         .join(',');
@@ -1130,14 +1284,27 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                     </label>
                   )}
                   {displayedLines.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setPayslipModal(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
-                    >
-                      <Printer className="w-4 h-4" />
-                      <span>{isAr ? 'قسائم الرواتب' : 'Payslips'}</span>
-                    </button>
+                    <>
+                      <FilterToggleButton
+                        isOpen={runFiltersOpen}
+                        onToggle={() => setRunFiltersOpen((v) => !v)}
+                        activeCount={runActiveFilterCount}
+                        isAr={isAr}
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPayslipModal({
+                            title: `طباعة قسائم مسير ${monthKey} (${filteredRunLines.length})`,
+                            lines: filteredRunLines,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                      >
+                        <Printer className="w-4 h-4" />
+                        <span>{isAr ? 'قسائم الرواتب' : 'Payslips'}</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -1196,92 +1363,200 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                   onAction={canRunPayroll ? handleAutoCalculate : null}
                 />
               ) : (
-                <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                  <table className="w-full text-xs">
-                    <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                      <tr>
-                        <th className="py-2 px-2.5 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                        <th className="py-2 px-2.5 text-start">{isAr ? 'أساسي+حوافز' : 'Fixed'}</th>
-                        <th className="py-2 px-2.5 text-start">{isAr ? 'إضافي' : 'OT'}</th>
-                        <th className="py-2 px-2.5 text-start">{isAr ? 'تسوية +' : 'Bonus ±'}</th>
-                        <th className="py-2 px-2.5 text-start">{isAr ? 'غياب/تأخير' : 'Abs/Late'}</th>
-                        <th className="py-2 px-2.5 text-start">{isAr ? 'خصم آخر' : 'Other Ded'}</th>
-                        <th className="py-2 px-2.5 text-start">{isAr ? 'تأمين موظف' : 'Emp SI'}</th>
-                        <th className="py-2 px-2.5 text-start">{isAr ? 'سلفة' : 'Loan Ded'}</th>
-                        <th className="py-2 px-2.5 text-start">{isAr ? 'الصافي' : 'Net Pay'}</th>
-                        <th className="py-2 px-2.5 text-start">{isAr ? 'الطريقة' : 'Method'}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {displayedLines.map((l) => (
-                        <tr key={l.employeeId} className="hover:bg-slate-50/70">
-                          <td className="py-2 px-2.5">
-                            <div className="font-bold text-slate-900">{isAr ? l.employeeNameAr : l.employeeNameEn}</div>
-                            <CopyableCode code={l.employeeCode || l.employeeId} />
-                          </td>
-                          <td className="py-2 px-2.5 font-mono">{fmtMoney(Number(l.baseSalary || 0) + Number(l.incentives || 0) + Number(l.bonuses || 0) + Number(l.allowances || 0))}</td>
-                          <td className="py-2 px-2.5 font-mono text-indigo-700">{fmtMoney(l.overtimePay)}</td>
-                          <td className="py-2 px-2.5">
-                            {runIsLocked || !canRunPayroll ? (
-                              <span className="font-mono">{fmtMoney(l.bonusAdjustment)}</span>
-                            ) : (
-                              <input
-                                type="number"
-                                className="w-20 px-1.5 py-1 border border-slate-200 rounded font-mono text-[11px]"
-                                value={l.bonusAdjustment ?? 0}
-                                onChange={(e) => updateLineOverride(l.employeeId, 'bonusAdjustment', e.target.value)}
-                              />
-                            )}
-                          </td>
-                          <td className="py-2 px-2.5 font-mono text-rose-600">{fmtMoney(Number(l.absenceDeduction || 0) + Number(l.lateDeduction || 0) + Number(l.unpaidLeaveDeduction || 0))}</td>
-                          <td className="py-2 px-2.5">
-                            {runIsLocked || !canRunPayroll ? (
-                              <span className="font-mono">{fmtMoney(l.otherDeductions)}</span>
-                            ) : (
-                              <input
-                                type="number"
-                                min="0"
-                                className="w-20 px-1.5 py-1 border border-slate-200 rounded font-mono text-[11px]"
-                                value={l.otherDeductions ?? 0}
-                                onChange={(e) => updateLineOverride(l.employeeId, 'otherDeductions', e.target.value)}
-                              />
-                            )}
-                          </td>
-                          <td className="py-2 px-2.5 font-mono text-sky-700">{fmtMoney(l.employeeSiShare)}</td>
-                          <td className="py-2 px-2.5">
-                            {runIsLocked || !canRunPayroll ? (
-                              <span className="font-mono">{fmtMoney(l.loanDeduction)}</span>
-                            ) : (
-                              <div className="space-y-0.5">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  max={l.availableAdvanceBalance || 0}
-                                  disabled={!(l.availableAdvanceBalance > 0)}
-                                  className="w-20 px-1.5 py-1 border border-slate-200 rounded font-mono text-[11px] disabled:bg-slate-100"
-                                  value={l.loanDeduction ?? 0}
-                                  onChange={(e) => updateLineOverride(l.employeeId, 'loanDeduction', e.target.value)}
-                                />
-                                {l.availableAdvanceBalance > 0 && (
-                                  <div className="text-[9px] text-amber-700 font-mono">max {fmtMoney(l.availableAdvanceBalance)}</div>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-2 px-2.5 font-mono font-black text-emerald-800">{fmtMoney(l.netPay)}</td>
-                          <td className="py-2 px-2.5">
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
-                              l.paymentMethod === 'bank_transfer'
-                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                : 'bg-amber-50 text-amber-800 border-amber-200'
-                            }`}>
-                              {l.paymentMethod === 'bank_transfer' ? (isAr ? 'بنك' : 'Bank') : (isAr ? 'نقدي' : 'Cash')}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="space-y-3">
+                  {/* Collapsible Filter & Grouping Bar */}
+                  {runFiltersOpen && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 text-xs">
+                      <div className="relative lg:col-span-2">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5" />
+                        <input
+                          type="text"
+                          value={runSearch}
+                          onChange={(e) => setRunSearch(e.target.value)}
+                          placeholder={isAr ? 'بحث بالاسم أو الكود...' : 'Search name or code...'}
+                          className="w-full ps-8 pe-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                        />
+                      </div>
+                      <select
+                        value={runGroupBy}
+                        onChange={(e) => setRunGroupBy(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold text-slate-700"
+                      >
+                        <option value="payment_channel">{isAr ? 'تجميع: قناة الصرف' : 'Group: Payment Channel'}</option>
+                        <option value="department">{isAr ? 'تجميع: القسم' : 'Group: Department'}</option>
+                        <option value="expense_bucket">{isAr ? 'تجميع: بند التكلفة' : 'Group: Expense Bucket'}</option>
+                        <option value="collar">{isAr ? 'تجميع: الفئة' : 'Group: Category'}</option>
+                        <option value="none">{isAr ? 'بدون تجميع' : 'No Grouping'}</option>
+                      </select>
+                      <select
+                        value={runChannelFilter}
+                        onChange={(e) => setRunChannelFilter(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                      >
+                        <option value="all">{isAr ? 'كل القنوات' : 'All Channels'}</option>
+                        <option value="bank_transfer">{isAr ? 'بنك' : 'Bank'}</option>
+                        <option value="cash">{isAr ? 'نقدي' : 'Cash'}</option>
+                        <option value="split">{isAr ? 'مقسّم' : 'Split'}</option>
+                      </select>
+                      <select
+                        value={runDeptFilter}
+                        onChange={(e) => setRunDeptFilter(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                      >
+                        <option value="all">{isAr ? 'كل الأقسام' : 'All Departments'}</option>
+                        {departments.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {isAr ? (d.nameAr || d.name || d.id) : (d.nameEn || d.name || d.id)}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={runBucketFilter}
+                        onChange={(e) => setRunBucketFilter(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                      >
+                        <option value="all">{isAr ? 'كل البنود' : 'All Buckets'}</option>
+                        {HR_EXPENSE_BUCKETS.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {isAr ? b.labelAr : b.labelEn}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {/* Grouped Read-Only Payroll Run Table */}
+                  <div className="space-y-3">
+                    {groupedRunLines.map((grp) => {
+                      const grpNet = grp.items.reduce((s, x) => s + Number(x.netPay || 0), 0);
+                      return (
+                        <div key={grp.key} className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
+                          <div className="px-3 py-2 bg-slate-100/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-2 font-black text-slate-800">
+                              <Layers className="w-3.5 h-3.5 text-slate-500" />
+                              <span>{grp.label}</span>
+                              <span className="px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-bold text-slate-600">
+                                {grp.items.length}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <span className="font-mono font-black text-emerald-800">
+                                {fmtMoney(grpNet)} EGP
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPayslipModal({
+                                    title: `طباعة قسائم (${grp.label}) — ${monthKey}`,
+                                    lines: grp.items,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-[11px] cursor-pointer"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>{isAr ? 'طباعة المجموعة' : 'Print Group'}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <table className="w-full text-xs">
+                            <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                              <tr>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'أساسي+بدلات' : 'Base+Allow'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'إضافي' : 'OT/Extra'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'مكافآت' : 'Awards'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'غياب/تأخير/خصم' : 'Deductions'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'تأمين موظف' : 'Emp SI'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'سلفة' : 'Loan'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'الصافي' : 'Net Pay'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'الطريقة' : 'Channel'}</th>
+                                <th className="py-2 px-2.5 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {grp.items.map((l) => {
+                                const cashAmt = l.cashPayAmount !== undefined ? Number(l.cashPayAmount || 0) : (l.paymentMethod === 'bank_transfer' ? 0 : Number(l.netPay || 0));
+                                const bankAmt = l.bankPayAmount !== undefined ? Number(l.bankPayAmount || 0) : (l.paymentMethod === 'bank_transfer' ? Number(l.netPay || 0) : 0);
+                                const isSplit = cashAmt > 0 && bankAmt > 0;
+                                const isBank = !isSplit && bankAmt > 0;
+                                return (
+                                  <tr
+                                    key={l.employeeId}
+                                    onClick={() => setDetailsEmpId(l.employeeId)}
+                                    className="hover:bg-blue-50/40 cursor-pointer transition"
+                                  >
+                                    <td className="py-2 px-2.5">
+                                      <div className="font-bold text-slate-900">{isAr ? l.employeeNameAr : l.employeeNameEn}</div>
+                                      <CopyableCode code={l.employeeCode || l.employeeId} />
+                                    </td>
+                                    <td className="py-2 px-2.5 font-mono">
+                                      {fmtMoney(Number(l.baseSalary || 0) + Number(l.incentives || 0) + Number(l.bonuses || 0) + Number(l.monthlyAllowancePay || 0) + Number(l.dailyAllowancePay || l.allowances || 0))}
+                                    </td>
+                                    <td className="py-2 px-2.5 font-mono text-indigo-700">
+                                      {fmtMoney(Number(l.overtimePay || 0) + Number(l.extraDayPay || 0))}
+                                    </td>
+                                    <td className="py-2 px-2.5 font-mono text-emerald-700">
+                                      {fmtMoney(Number(l.awardsPay || 0) + Number(l.bonusAdjustment || 0))}
+                                    </td>
+                                    <td className="py-2 px-2.5 font-mono text-rose-600">
+                                      {fmtMoney(Number(l.absenceDeduction || 0) + Number(l.lateDeduction || 0) + Number(l.unpaidLeaveDeduction || 0) + Number(l.disciplinaryDeductions || 0) + Number(l.otherDeductions || 0))}
+                                    </td>
+                                    <td className="py-2 px-2.5 font-mono text-sky-700">{fmtMoney(l.employeeSiShare)}</td>
+                                    <td className="py-2 px-2.5 font-mono text-amber-800">{fmtMoney(l.loanDeduction)}</td>
+                                    <td className="py-2 px-2.5 font-mono font-black text-emerald-800">{fmtMoney(l.netPay)}</td>
+                                    <td className="py-2 px-2.5">
+                                      {isSplit ? (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border bg-violet-50 text-violet-800 border-violet-200 whitespace-nowrap">
+                                          <SplitSquareHorizontal className="w-3 h-3" />
+                                          {isAr ? `بنك ${fmtMoney(bankAmt)} / نقدي ${fmtMoney(cashAmt)}` : `B ${fmtMoney(bankAmt)} / C ${fmtMoney(cashAmt)}`}
+                                        </span>
+                                      ) : isBank ? (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border bg-indigo-50 text-indigo-700 border-indigo-200">
+                                          <Landmark className="w-3 h-3" />
+                                          {isAr ? 'بنك' : 'Bank'}
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border bg-emerald-50 text-emerald-800 border-emerald-200">
+                                          <Banknote className="w-3 h-3" />
+                                          {isAr ? 'نقدي' : 'Cash'}
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-2 px-2.5 text-end" onClick={(e) => e.stopPropagation()}>
+                                      <div className="inline-flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => setDetailsEmpId(l.employeeId)}
+                                          className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 text-blue-700 cursor-pointer"
+                                          title={isAr ? 'التفاصيل والتعديل' : 'Details & Edit'}
+                                        >
+                                          <Eye className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setPayslipModal({
+                                              title: `قسيمة راتب — ${l.employeeNameAr || l.employeeNameEn} (${monthKey})`,
+                                              lines: [l],
+                                            })
+                                          }
+                                          className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                          title={isAr ? 'طباعة قسيمة' : 'Print Slip'}
+                                        >
+                                          <Printer className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </>
@@ -1342,9 +1617,8 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {bankTransferEmployees.map((e) => {
+                          {bankTransferRows.map(({ emp: e, line, bankAmt }) => {
                             const b = e?.hrProfile?.bankAccount || {};
-                            const line = displayedLines.find((l) => l.employeeId === e.id);
                             return (
                               <tr key={e.id} className="hover:bg-slate-50/70">
                                 <td className="py-2.5 px-3">
@@ -1356,7 +1630,12 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                 <td className="py-2.5 px-3 font-mono">{b.iban ? <CopyableCode code={b.iban} /> : '—'}</td>
                                 <td className="py-2.5 px-3 font-mono">{b.customerId || '—'}</td>
                                 <td className="py-2.5 px-3 font-mono font-black text-indigo-800">
-                                  {line ? fmtMoney(line.netPay) : '—'}
+                                  {line ? fmtMoney(bankAmt) : '—'}
+                                  {line?.paymentMethod === 'split' && (
+                                    <span className="ms-1.5 px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[9px] font-bold">
+                                      {isAr ? 'جزئي' : 'Split'}
+                                    </span>
+                                  )}
                                 </td>
                               </tr>
                             );
@@ -1782,44 +2061,47 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
         </ResponsiveModal>
       )}
 
-      {/* PRINTABLE PAYSLIPS MODAL */}
-      {payslipModal && (
-        <ResponsiveModal
-          isOpen
+      {/* EMPLOYEE DETAILS MODAL */}
+      {detailsEmpId && (
+        <PayrollEmployeeDetailsModal
+          isOpen={Boolean(detailsEmpId)}
+          onClose={() => setDetailsEmpId('')}
+          line={displayedLines.find((l) => l.employeeId === detailsEmpId) || null}
+          employee={activeEmployees.find((e) => e.id === detailsEmpId) || null}
+          monthKey={monthKey}
+          runIsLocked={runIsLocked}
+          hrConfig={hrConfig}
+          attendanceLogs={attendanceLogs}
+          leaveRequests={leaveRequests}
+          salaryAdjustments={salaryAdjustments}
+          canManageAttendance={canManageAttendance}
+          canManageAdjustments={canManageAdjustments}
+          isGeneralAdmin={isGeneralAdmin}
+          currentUser={currentUser}
+          onUpdateOverrides={patchLineOverrides}
+          onPrintSlip={(line) =>
+            setPayslipModal({
+              title: `قسيمة راتب — ${line.employeeNameAr || line.employeeNameEn} (${monthKey})`,
+              lines: [line],
+            })
+          }
           isAr={isAr}
+        />
+      )}
+
+      {/* PRINTABLE ARABIC A4 2-COPY PAYSLIPS MODAL */}
+      {payslipModal && (
+        <PayrollSlipPrintModal
+          isOpen={Boolean(payslipModal)}
           onClose={() => setPayslipModal(null)}
-          title={`${isAr ? 'قسائم الرواتب — ' : 'Payslips — '}${monthKey}`}
-          maxWidthClass="sm:max-w-3xl"
-        >
-          <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="flex justify-end print:hidden">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white font-bold cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{isAr ? 'طباعة' : 'Print'}</span>
-              </button>
-            </div>
-            <div className="space-y-2 max-h-[60vh] overflow-y-auto print:max-h-none">
-              {displayedLines.map((l) => (
-                <div key={l.employeeId} className="border border-slate-300 rounded-xl p-3 space-y-1.5 break-inside-avoid">
-                  <div className="flex justify-between font-black text-slate-900">
-                    <span>{isAr ? l.employeeNameAr : l.employeeNameEn} ({l.employeeCode})</span>
-                    <span className="font-mono text-emerald-800">{fmtMoney(l.netPay)} EGP</span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-slate-600">
-                    <span>{isAr ? 'الأساسي:' : 'Base:'} {fmtMoney(l.baseSalary)}</span>
-                    <span>{isAr ? 'الإضافي:' : 'OT:'} {fmtMoney(l.overtimePay)}</span>
-                    <span>{isAr ? 'تأمين موظف:' : 'Emp SI:'} -{fmtMoney(l.employeeSiShare)}</span>
-                    <span>{isAr ? 'سلف:' : 'Loan:'} -{fmtMoney(l.loanDeduction)}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </ResponsiveModal>
+          title={typeof payslipModal === 'object' ? payslipModal.title : ''}
+          lines={typeof payslipModal === 'object' && Array.isArray(payslipModal.lines) ? payslipModal.lines : displayedLines}
+          monthKey={monthKey}
+          departmentsMap={departmentsMap}
+          attendanceLogs={attendanceLogs}
+          leaveRequests={leaveRequests}
+          salaryAdjustments={salaryAdjustments}
+        />
       )}
 
       {/* READ-ONLY SALARY HISTORY & AUDIT TRAIL MODAL */}
