@@ -254,7 +254,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
 
   const runIsLocked = Boolean(currentRun && ['approved', 'partially_paid', 'paid'].includes(currentRun.status));
 
-  // Auto-recalculate active draft lines live when Attendance / Leaves / Adjustments / SI change
+  // Auto-recalculate active draft lines live when Attendance / Leaves / Adjustments / SI / Salary Structures change
   useEffect(() => {
     if (runIsLocked || draftLines.length === 0 || activeEmployees.length === 0) return;
     setDraftLines((prev) =>
@@ -274,7 +274,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
         });
       })
     );
-  }, [attendanceLogs, salaryAdjustments, leaveRequests, insuranceRecords, runIsLocked, monthKey]);
+  }, [activeEmployees, attendanceLogs, salaryAdjustments, leaveRequests, insuranceRecords, hrConfig, custodyLedgers, runIsLocked, monthKey]);
 
   const handleAutoCalculate = () => {
     const computed = activeEmployees
@@ -1287,7 +1287,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                     <>
                       <FilterToggleButton
                         isOpen={runFiltersOpen}
-                        onToggle={() => setRunFiltersOpen((v) => !v)}
+                        onClick={() => setRunFiltersOpen((v) => !v)}
                         activeCount={runActiveFilterCount}
                         isAr={isAr}
                       />
@@ -1463,12 +1463,12 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                             <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                               <tr>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                                <th className="py-2 px-2.5 text-start">{isAr ? 'أساسي+بدلات' : 'Base+Allow'}</th>
-                                <th className="py-2 px-2.5 text-start">{isAr ? 'إضافي' : 'OT/Extra'}</th>
-                                <th className="py-2 px-2.5 text-start">{isAr ? 'مكافآت' : 'Awards'}</th>
-                                <th className="py-2 px-2.5 text-start">{isAr ? 'غياب/تأخير/خصم' : 'Deductions'}</th>
-                                <th className="py-2 px-2.5 text-start">{isAr ? 'تأمين موظف' : 'Emp SI'}</th>
-                                <th className="py-2 px-2.5 text-start">{isAr ? 'سلفة' : 'Loan'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'الأساسي + البدلات' : 'Base + Allow.'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'الأيام المستحقة' : 'Paid Days'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'مكافآت - خصومات' : 'Awards - Ded.'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'وقت إضافي / تأخير صباحي' : 'OT / Late Arrival'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'التأمينات' : 'Social Ins.'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'خصم السلفة' : 'Loan Ded.'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'الصافي' : 'Net Pay'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'الطريقة' : 'Channel'}</th>
                                 <th className="py-2 px-2.5 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
@@ -1480,31 +1480,102 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                 const bankAmt = l.bankPayAmount !== undefined ? Number(l.bankPayAmount || 0) : (l.paymentMethod === 'bank_transfer' ? Number(l.netPay || 0) : 0);
                                 const isSplit = cashAmt > 0 && bankAmt > 0;
                                 const isBank = !isSplit && bankAmt > 0;
+
+                                const baseSal = Number(l.baseSalary || 0);
+                                const monthlyAlw = l.monthlyAllowancePay !== undefined ? Number(l.monthlyAllowancePay || 0) : Number(l.allowances || 0);
+                                const dailyAlw = Number(l.dailyAllowancePay || 0);
+                                const totalAlw = l.totalAllowancesEarned !== undefined ? Number(l.totalAllowancesEarned || 0) : (monthlyAlw + dailyAlw);
+                                const basePlusAlw = baseSal + totalAlw;
+
+                                const paidDays =
+                                  l.paidDays !== undefined
+                                    ? Number(l.paidDays || 0)
+                                    : Math.max(0, 30 - Number(l.unpaidAbsenceDays || 0) - Number(l.unpaidLeaveDays || 0) + Number(l.extraDays || 0));
+                                const paidDaysEgp =
+                                  l.paidDaysEgp !== undefined
+                                    ? Number(l.paidDaysEgp || 0)
+                                    : (paidDays * (baseSal / 30)) + totalAlw;
+
+                                const awardsAmt = Number(l.awardsPay || 0) + Number(l.bonusAdjustment || 0);
+                                const dedAmt = Number(l.disciplinaryDeductions || 0) + Number(l.otherDeductions || 0);
+                                const netAwardsDed = awardsAmt - dedAmt;
+
+                                const otAmt = Number(l.overtimePay || 0);
+                                const lateAmt = Number(l.lateDeduction || 0);
+                                const netOtLate = otAmt - lateAmt;
+
                                 return (
                                   <tr
                                     key={l.employeeId}
                                     onClick={() => setDetailsEmpId(l.employeeId)}
-                                    className="hover:bg-blue-50/40 cursor-pointer transition"
+                                    className="hover:bg-blue-50/40 cursor-pointer transition align-top"
                                   >
                                     <td className="py-2 px-2.5">
                                       <div className="font-bold text-slate-900">{isAr ? l.employeeNameAr : l.employeeNameEn}</div>
                                       <CopyableCode code={l.employeeCode || l.employeeId} />
                                     </td>
-                                    <td className="py-2 px-2.5 font-mono">
-                                      {fmtMoney(Number(l.baseSalary || 0) + Number(l.incentives || 0) + Number(l.bonuses || 0) + Number(l.monthlyAllowancePay || 0) + Number(l.dailyAllowancePay || l.allowances || 0))}
+
+                                    {/* 1. Base + Allowance */}
+                                    <td className="py-2 px-2.5 whitespace-nowrap">
+                                      <div className="font-mono font-black text-slate-900">{fmtMoney(basePlusAlw)}</div>
+                                      <div className="font-mono text-[10px] text-slate-500">
+                                        <strong className="text-slate-800">{fmtMoney(baseSal)}</strong>
+                                        <span> + {fmtMoney(totalAlw)}</span>
+                                        {Number(l.dailyAllowanceRate || 0) > 0 && (
+                                          <span className="text-sky-700 ms-1">
+                                            ({Number(l.dailyAllowanceDays || 0)}d×{fmtMoney(l.dailyAllowanceRate)})
+                                          </span>
+                                        )}
+                                      </div>
                                     </td>
-                                    <td className="py-2 px-2.5 font-mono text-indigo-700">
-                                      {fmtMoney(Number(l.overtimePay || 0) + Number(l.extraDayPay || 0))}
+
+                                    {/* 2. Paid Days (count + EGP equivalent) */}
+                                    <td className="py-2 px-2.5 whitespace-nowrap">
+                                      <div className="font-mono font-black text-slate-900">
+                                        {Number(paidDays.toFixed(2))} {isAr ? 'يوم' : 'd'}
+                                      </div>
+                                      <div className="font-mono text-[10px] text-slate-500">{fmtMoney(paidDaysEgp)}</div>
                                     </td>
-                                    <td className="py-2 px-2.5 font-mono text-emerald-700">
-                                      {fmtMoney(Number(l.awardsPay || 0) + Number(l.bonusAdjustment || 0))}
+
+                                    {/* 3. Awards - Deductions */}
+                                    <td className="py-2 px-2.5 whitespace-nowrap">
+                                      <div className={`font-mono font-black ${netAwardsDed > 0 ? 'text-emerald-700' : netAwardsDed < 0 ? 'text-rose-700' : 'text-slate-500'}`}>
+                                        {netAwardsDed > 0 ? '+' : ''}{fmtMoney(netAwardsDed)}
+                                      </div>
+                                      <div className="font-mono text-[10px]">
+                                        <span className="text-emerald-700 font-semibold">{fmtMoney(awardsAmt)}</span>
+                                        <span className="text-slate-400"> - </span>
+                                        <span className="text-rose-600 font-semibold">{fmtMoney(dedAmt)}</span>
+                                      </div>
                                     </td>
-                                    <td className="py-2 px-2.5 font-mono text-rose-600">
-                                      {fmtMoney(Number(l.absenceDeduction || 0) + Number(l.lateDeduction || 0) + Number(l.unpaidLeaveDeduction || 0) + Number(l.disciplinaryDeductions || 0) + Number(l.otherDeductions || 0))}
+
+                                    {/* 4. OT / Late Arrival */}
+                                    <td className="py-2 px-2.5 whitespace-nowrap">
+                                      <div className={`font-mono font-black ${netOtLate > 0 ? 'text-emerald-700' : netOtLate < 0 ? 'text-rose-700' : 'text-slate-500'}`}>
+                                        {netOtLate > 0 ? '+' : ''}{fmtMoney(netOtLate)}
+                                      </div>
+                                      <div className="font-mono text-[10px]">
+                                        <span className="text-emerald-700 font-semibold">{fmtMoney(otAmt)}</span>
+                                        <span className="text-slate-400"> - </span>
+                                        <span className="text-rose-600 font-semibold">{fmtMoney(lateAmt)}</span>
+                                      </div>
                                     </td>
-                                    <td className="py-2 px-2.5 font-mono text-sky-700">{fmtMoney(l.employeeSiShare)}</td>
-                                    <td className="py-2 px-2.5 font-mono text-amber-800">{fmtMoney(l.loanDeduction)}</td>
-                                    <td className="py-2 px-2.5 font-mono font-black text-emerald-800">{fmtMoney(l.netPay)}</td>
+
+                                    {/* 5. Social Insurance */}
+                                    <td className="py-2 px-2.5 font-mono text-sky-700 whitespace-nowrap">
+                                      {fmtMoney(l.employeeSiShare)}
+                                    </td>
+
+                                    {/* 6. Loan Deductions */}
+                                    <td className="py-2 px-2.5 font-mono text-amber-800 whitespace-nowrap">
+                                      {fmtMoney(l.loanDeduction)}
+                                    </td>
+
+                                    {/* 7. Net Pay */}
+                                    <td className="py-2 px-2.5 font-mono font-black text-emerald-800 whitespace-nowrap">
+                                      {fmtMoney(l.netPay)}
+                                    </td>
+
                                     <td className="py-2 px-2.5">
                                       {isSplit ? (
                                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border bg-violet-50 text-violet-800 border-violet-200 whitespace-nowrap">

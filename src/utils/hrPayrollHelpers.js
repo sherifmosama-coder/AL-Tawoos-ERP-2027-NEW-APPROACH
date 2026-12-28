@@ -322,6 +322,18 @@ export function computeEmployeePayrollLine({
   const loanDeduction = round2(Math.min(availableAdvanceBalance, maxAffordableLoan, requestedLoanDeduction));
   const netPay = round2(Math.max(0, netEarnings - employeeSiShare - loanDeduction));
 
+  const totalAllowancesEarned = round2(monthlyAllowancePay + dailyAllowancePay);
+  const paidDays = round2(
+    Math.max(
+      0,
+      PAYROLL_DAILY_RATE_DIVISOR -
+        Number(att.unpaidAbsenceDays || 0) -
+        unpaidLeaveDays +
+        Number(att.effectiveExtraDays || 0)
+    )
+  );
+  const paidDaysEgp = round2(paidDays * dailyRate + totalAllowancesEarned);
+
   const defaultPaymentMethod =
     employee?.hrProfile?.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash';
   const rawOverrideMethod = String(overrides?.paymentMethod || '').toLowerCase();
@@ -376,6 +388,9 @@ export function computeEmployeePayrollLine({
     dailyAllowanceRate,
     dailyAllowanceDays,
     dailyAllowancePay,
+    totalAllowancesEarned,
+    paidDays,
+    paidDaysEgp,
     workingDaysInMonth,
     halfDaysCount,
     allApprovedLeaveDays,

@@ -241,3 +241,54 @@ test('computeEmployeePayrollLine sets hasActiveSi true when active social insura
   assert.ok(line.employeeSiShare > 0);
   assert.ok(line.companySiShare > 0);
 });
+
+test('computeEmployeePayrollLine reconciles paidDays, paidDaysEgp, allowances, OT/late, awards/deductions into netPay', () => {
+  const emp = {
+    id: 'EMP-RECON',
+    hrProfile: {
+      collar: 'pro',
+      paymentMethod: 'cash',
+      salaryStructure: {
+        baseSalary: 9000, // 300/day
+        expenseBucket: 'admin',
+        allowanceItems: [
+          { id: 'a1', label: 'بدل انتقال', amount: 1000, frequency: 'monthly' },
+          { id: 'a2', label: 'بدل وجبة', amount: 50, frequency: 'daily' },
+        ],
+      },
+    },
+  };
+  const line = computeEmployeePayrollLine({
+    employee: emp,
+    hrConfig: {},
+    monthKey: '2026-12',
+    attendanceLogs: [
+      { employeeId: 'EMP-RECON', date: '2026-12-03', type: 'absent' }, // -1 day
+      { employeeId: 'EMP-RECON', date: '2026-12-06', type: 'half_day' }, // -0.5 day
+    ],
+    salaryAdjustments: [
+      { id: 'adj1', employeeId: 'EMP-RECON', monthKey: '2026-12', kind: 'award', valueMode: 'fixed_egp', value: 500, status: 'active' },
+      { id: 'adj2', employeeId: 'EMP-RECON', monthKey: '2026-12', kind: 'deduction', valueMode: 'fixed_egp', value: 200, status: 'active' },
+    ],
+    custodyLedgerDoc: { currentAdvanceBalance: 1000 },
+    overrides: { loanDeduction: 400 },
+  });
+
+  assert.equal(line.paidDays, 28.5);
+  assert.equal(line.monthlyAllowancePay, 1000);
+  assert.equal(line.totalAllowancesEarned, round2(1000 + line.dailyAllowancePay));
+  assert.equal(line.paidDaysEgp, round2(28.5 * 300 + 1000 + line.dailyAllowancePay));
+
+  const recomputedNet = round2(
+    line.paidDaysEgp +
+      (line.awardsPay - line.disciplinaryDeductions) +
+      (line.overtimePay - line.lateDeduction) -
+      line.employeeSiShare -
+      line.loanDeduction
+  );
+  assert.equal(line.netPay, recomputedNet);
+});
+
+function round2(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
