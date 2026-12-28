@@ -165,7 +165,35 @@ export default function CustodiesAdvancesMaster({
   }, []);
 
   // Sub-Tab Switcher: 'all_records' | 'roster' | 'custodies_registry' | 'installments_schedule' | 'drafts'
-  const [activeHubTab, setActiveHubTab] = useState('all_records');
+  const [activeHubTab, setActiveHubTab] = useState(() => {
+    if (typeof window === 'undefined') return 'all_records';
+    const hp = new URLSearchParams((window.location.hash || '').split('?')[1] || '');
+    const t = hp.get('tab');
+    if (t === 'installments' || t === 'installments_schedule') return 'installments_schedule';
+    if (t === 'roster' || t === 'custodies_registry' || t === 'drafts') return t;
+    return 'all_records';
+  });
+
+  useEffect(() => {
+    const applyDeepLink = () => {
+      if (typeof window === 'undefined') return;
+      const hp = new URLSearchParams((window.location.hash || '').split('?')[1] || '');
+      const t = hp.get('tab');
+      const q = hp.get('q');
+      if (t === 'installments' || t === 'installments_schedule') {
+        setActiveHubTab('installments_schedule');
+      } else if (t === 'roster' || t === 'custodies_registry' || t === 'drafts' || t === 'all_records') {
+        setActiveHubTab(t);
+      }
+      if (q) {
+        setSearchQuery(q);
+        setIsFiltersOpen(true);
+      }
+    };
+    applyDeepLink();
+    window.addEventListener('hashchange', applyDeepLink);
+    return () => window.removeEventListener('hashchange', applyDeepLink);
+  }, []);
   const [masterRegisterTypeFilter, setMasterRegisterTypeFilter] = useState('all'); // 'all' | 'custody' | 'advance'
   const [masterRegisterStatusFilter, setMasterRegisterStatusFilter] = useState('all'); // 'all' | 'active' | 'partially_settled' | 'settled'
   const [activeMenuRecordId, setActiveMenuRecordId] = useState(null);

@@ -27,10 +27,16 @@ import {
   Eye,
   Layers,
   SplitSquareHorizontal,
+  CreditCard,
+  ExternalLink,
+  User,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import PayrollChipsPickerModal from './PayrollChipsPickerModal';
 import PayrollEmployeeDetailsModal from './PayrollEmployeeDetailsModal';
 import PayrollSlipPrintModal from './PayrollSlipPrintModal';
+import EmployeeProfileModal from './EmployeeProfileModal';
 import FilterToggleButton from '../FilterToggleButton';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -69,7 +75,7 @@ function getInitialSubTab() {
   if (qIdx >= 0) {
     const sp = new URLSearchParams(hash.slice(qIdx + 1));
     const st = sp.get('subTab');
-    if (['structures', 'run', 'bank'].includes(st)) return st;
+    if (['structures', 'run', 'bank', 'installments'].includes(st)) return st;
   }
   return 'run';
 }
@@ -107,6 +113,20 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     isGeneralAdmin || canAccessAction(permissions, 'hr_attendance', 'canManageAttendance', currentUser);
   const canManageAdjustments =
     isGeneralAdmin || canAccessAction(permissions, 'hr_attendance', 'canManageAdjustments', currentUser);
+  const canViewFinanceCustodies =
+    isGeneralAdmin ||
+    permissions?.modules?.custodies_advances === true ||
+    permissions?.custodies_advances === true;
+
+  // Loans & Installments subtab state (read-only)
+  const [ssotAdvances, setSsotAdvances] = useState([]);
+  const [instFiltersOpen, setInstFiltersOpen] = useState(false);
+  const [instSearch, setInstSearch] = useState('');
+  const [instDeptFilter, setInstDeptFilter] = useState('all');
+  const [instStatusFilter, setInstStatusFilter] = useState('all'); // 'all' | 'scheduled' | 'deducted'
+  const [instMonthFilter, setInstMonthFilter] = useState('');
+  const [expandedInstEmpIds, setExpandedInstEmpIds] = useState(() => new Set());
+  const [profileEmp, setProfileEmp] = useState(null);
 
   const [subTab, setSubTab] = useState(getInitialSubTab);
   const [monthKey, setMonthKey] = useState(() => getTodayIsoDate().slice(0, 7));
@@ -204,9 +224,16 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     const uDepts = onSnapshot(collection(db, 'departments'), (s) => {
       setDepartments(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
     }, () => {});
+    const uAdvs = onSnapshot(collection(db, 'custodies_and_advances'), (s) => {
+      setSsotAdvances(
+        s.docs
+          .map((d) => ({ id: d.id, ...(d.data() || {}) }))
+          .filter((a) => a.type === 'salary_advance' && !String(a.id || '').startsWith('PLAN-') && a.status !== 'reversed')
+      );
+    }, () => {});
 
     return () => {
-      uCfg(); uEmp(); uIns(); uAtt(); uLv(); uAdj(); uSalReq(); uCust(); uPay(); uSafe(); uBank(); uDepts();
+      uCfg(); uEmp(); uIns(); uAtt(); uLv(); uAdj(); uSalReq(); uCust(); uPay(); uSafe(); uBank(); uDepts(); uAdvs();
     };
   }, []);
 
@@ -912,6 +939,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
             { id: 'structures', icon: Wallet, label: isAr ? 'هياكل الرواتب' : 'Salary Structures' },
             { id: 'run', icon: Calendar, label: isAr ? 'مسير الرواتب' : 'Payroll Run' },
             { id: 'bank', icon: Landmark, label: isAr ? 'التحويل البنكي' : 'Bank Transfer' },
+            { id: 'installments', icon: CreditCard, label: isAr ? 'السلف والأقساط' : 'Installments' },
           ]}
         />
 
@@ -1598,6 +1626,17 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                       <div className="inline-flex items-center gap-1">
                                         <button
                                           type="button"
+                                          onClick={() => {
+                                            const empObj = activeEmployees.find((e) => e.id === l.employeeId) || { id: l.employeeId, nameAr: l.employeeNameAr, nameEn: l.employeeNameEn, employeeCode: l.employeeCode };
+                                            setProfileEmp(empObj);
+                                          }}
+                                          className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 text-indigo-700 cursor-pointer"
+                                          title={isAr ? 'ملف الموظف' : 'Employee Profile'}
+                                        >
+                                          <User className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
                                           onClick={() => setDetailsEmpId(l.employeeId)}
                                           className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 text-blue-700 cursor-pointer"
                                           title={isAr ? 'التفاصيل والتعديل' : 'Details & Edit'}
@@ -1719,6 +1758,273 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
               )}
             </>
           )}
+
+          {/* READ-ONLY LOANS & INSTALLMENTS TAB (GROUPED BY EMPLOYEE) */}
+          {subTab === 'installments' && (() => {
+            const empMap = new Map(employees.map((e) => [e.id, e]));
+            const q = instSearch.trim().toLowerCase();
+            const groupedMap = new Map();
+            let totalOpenBalance = 0;
+            let totalScheduledAmount = 0;
+            let activeAdvanceCount = 0;
+
+            ssotAdvances.forEach((adv) => {
+              const empId = String(adv.workerId || '').trim();
+              if (!empId) return;
+              const emp = empMap.get(empId) || { id: empId, nameAr: adv.workerName || empId, nameEn: adv.workerName || empId };
+              const deptId = emp.departmentId || (Array.isArray(emp.departmentIds) ? emp.departmentIds[0] : '') || '';
+              if (instDeptFilter !== 'all' && deptId !== instDeptFilter) return;
+
+              const insts = Array.isArray(adv.installments) ? adv.installments : [];
+              const matchingInsts = insts.filter((ins) => {
+                if (instStatusFilter !== 'all' && String(ins.status || 'scheduled') !== instStatusFilter) return false;
+                if (instMonthFilter && String(ins.monthKey || ins.month || '').slice(0, 7) !== instMonthFilter) return false;
+                return true;
+              });
+              const hasFilterOnInst = instStatusFilter !== 'all' || Boolean(instMonthFilter);
+              if (hasFilterOnInst && matchingInsts.length === 0) return;
+
+              if (q) {
+                const hay = [emp.nameAr, emp.nameEn, emp.employeeCode, empId, adv.id].join(' ').toLowerCase();
+                if (!hay.includes(q)) return;
+              }
+
+              const rem = Math.max(0, Number(adv.remainingAmount ?? (Number(adv.originalAmount || 0) - Number(adv.settledAmount || 0))));
+              if (rem > 0.01) {
+                totalOpenBalance += rem;
+                activeAdvanceCount += 1;
+              }
+              matchingInsts.forEach((ins) => {
+                if (ins.status === 'scheduled') {
+                  totalScheduledAmount += Number(ins.plannedAmount ?? ins.amount ?? 0);
+                }
+              });
+
+              if (!groupedMap.has(empId)) {
+                groupedMap.set(empId, { emp, deptId, advances: [], totalRem: 0, totalInsts: 0, paidInsts: 0, nextDue: null });
+              }
+              const grp = groupedMap.get(empId);
+              grp.advances.push({ ...adv, remainingCalc: rem, matchingInsts });
+              grp.totalRem += rem;
+              grp.totalInsts += insts.length;
+              grp.paidInsts += insts.filter((i) => i.status === 'deducted').length;
+              insts
+                .filter((i) => i.status === 'scheduled')
+                .forEach((i) => {
+                  const mk = String(i.monthKey || i.month || '').slice(0, 7);
+                  if (!grp.nextDue || (mk && mk < grp.nextDue.monthKey)) {
+                    grp.nextDue = { monthKey: mk, amount: Number(i.plannedAmount ?? i.amount ?? 0) };
+                  }
+                });
+            });
+
+            const empGroups = Array.from(groupedMap.values()).sort((a, b) => b.totalRem - a.totalRem);
+            const instFilterCount =
+              (instSearch.trim() ? 1 : 0) +
+              (instDeptFilter !== 'all' ? 1 : 0) +
+              (instStatusFilter !== 'all' ? 1 : 0) +
+              (instMonthFilter ? 1 : 0);
+
+            return (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="rounded-xl border border-purple-200 bg-purple-50/60 p-3">
+                    <div className="text-[11px] font-bold text-purple-700">{isAr ? 'إجمالي السلف المفتوحة' : 'Total Open Advances'}</div>
+                    <div className="text-xl font-black font-mono text-purple-900 mt-0.5">{fmtMoney(totalOpenBalance)} EGP</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="text-[11px] font-bold text-slate-600">{isAr ? 'السلف النشطة' : 'Active Advances'}</div>
+                    <div className="text-xl font-black font-mono text-slate-900 mt-0.5">{activeAdvanceCount}</div>
+                  </div>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+                    <div className="text-[11px] font-bold text-amber-700">{isAr ? 'إجمالي الأقساط المجدولة' : 'Scheduled Installments'}</div>
+                    <div className="text-xl font-black font-mono text-amber-900 mt-0.5">{fmtMoney(totalScheduledAmount)} EGP</div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-600">
+                      {isAr ? 'عرض للقراءة فقط — الإدارة والتعديل من المالية' : 'Read-only view — manage schedules in Finance'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <FilterToggleButton
+                      isOpen={instFiltersOpen}
+                      onClick={() => setInstFiltersOpen((v) => !v)}
+                      activeCount={instFilterCount}
+                      isAr={isAr}
+                    />
+                    {canViewFinanceCustodies && (
+                      <a
+                        href="#custodies_advances?tab=installments"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-bold transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'فتح في المالية ← الأقساط' : 'Open in Finance → Installments'}</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {instFiltersOpen && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5" />
+                      <input
+                        type="text"
+                        value={instSearch}
+                        onChange={(e) => setInstSearch(e.target.value)}
+                        placeholder={isAr ? 'بحث بالاسم أو الكود...' : 'Search name or code...'}
+                        className="w-full ps-8 pe-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                      />
+                    </div>
+                    <select
+                      value={instDeptFilter}
+                      onChange={(e) => setInstDeptFilter(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                    >
+                      <option value="all">{isAr ? 'كل الأقسام' : 'All Departments'}</option>
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>{isAr ? (d.nameAr || d.name || d.id) : (d.nameEn || d.name || d.id)}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={instStatusFilter}
+                      onChange={(e) => setInstStatusFilter(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                    >
+                      <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+                      <option value="scheduled">{isAr ? 'مجدول' : 'Scheduled'}</option>
+                      <option value="deducted">{isAr ? 'مخصوم' : 'Deducted'}</option>
+                    </select>
+                    <input
+                      type="month"
+                      dir="ltr"
+                      value={instMonthFilter}
+                      onChange={(e) => setInstMonthFilter(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono"
+                    />
+                  </div>
+                )}
+
+                {empGroups.length === 0 ? (
+                  <HairlineEmptyState
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد سلف أو أقساط مطابقة للبحث' : 'No matching loans or installments found'}
+                  />
+                ) : (
+                  <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100">
+                    {empGroups.map((grp) => {
+                      const empId = grp.emp.id;
+                      const expanded = expandedInstEmpIds.has(empId);
+                      const dept = departmentsMap[grp.deptId] || {};
+                      const deptName = isAr ? (dept.nameAr || dept.name || '') : (dept.nameEn || dept.name || '');
+                      return (
+                        <div key={empId} className="bg-white">
+                          <div
+                            onClick={() =>
+                              setExpandedInstEmpIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(empId)) next.delete(empId);
+                                else next.add(empId);
+                                return next;
+                              })
+                            }
+                            className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {expanded ? (
+                                <ChevronDown className="w-4 h-4 text-slate-600 shrink-0" />
+                              ) : (
+                                <ChevronRight className={`w-4 h-4 text-slate-400 shrink-0 ${isAr ? 'rotate-180' : ''}`} />
+                              )}
+                              <div>
+                                <div className="font-black text-slate-900 text-xs">{isAr ? (grp.emp.nameAr || grp.emp.nameEn) : (grp.emp.nameEn || grp.emp.nameAr)}</div>
+                                <div className="text-[10px] text-slate-500 font-mono">
+                                  {grp.emp.employeeCode || empId}{deptName ? ` · ${deptName}` : ''}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3 text-xs">
+                              {grp.nextDue && (
+                                <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-mono text-[11px]">
+                                  {isAr ? 'التالي:' : 'Next:'} {grp.nextDue.monthKey} · {fmtMoney(grp.nextDue.amount)}
+                                </span>
+                              )}
+                              {grp.totalInsts > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-purple-50 border border-purple-200 text-purple-800 font-mono text-[10px] font-bold">
+                                  {grp.paidInsts}/{grp.totalInsts}
+                                </span>
+                              )}
+                              <span className="font-mono font-black text-purple-900">
+                                {fmtMoney(grp.totalRem)} EGP
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setProfileEmp(grp.emp);
+                                }}
+                                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 text-indigo-700 cursor-pointer"
+                                title={isAr ? 'ملف الموظف' : 'Employee Profile'}
+                              >
+                                <User className="w-3.5 h-3.5" />
+                              </button>
+                              {canViewFinanceCustodies && (
+                                <a
+                                  href={`#custodies_advances?tab=installments&q=${encodeURIComponent(grp.emp.employeeCode || grp.emp.nameAr || empId)}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="p-1.5 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700"
+                                  title={isAr ? 'فتح في المالية' : 'Open in Finance'}
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                          {expanded && (
+                            <div className="px-8 pb-3 pt-1 bg-slate-50/70 space-y-2 border-t border-slate-100">
+                              {grp.advances.map((adv) => (
+                                <div key={adv.id} className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                    <CopyableCode code={adv.id} />
+                                    <span className="font-mono text-slate-700">
+                                      {isAr ? 'المتبقي:' : 'Rem:'} <strong className="text-purple-800">{fmtMoney(adv.remainingCalc)}</strong> / {fmtMoney(adv.originalAmount)} EGP
+                                    </span>
+                                  </div>
+                                  {adv.matchingInsts.length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {adv.matchingInsts.map((ins, iIdx) => (
+                                        <span
+                                          key={ins.id || iIdx}
+                                          className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono inline-flex items-center gap-1.5 ${
+                                            ins.status === 'deducted'
+                                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                              : 'bg-purple-50 border-purple-200 text-purple-900'
+                                          }`}
+                                        >
+                                          <strong>{ins.monthKey || ins.month}</strong>
+                                          <span>{fmtMoney(ins.plannedAmount ?? ins.amount ?? 0)}</span>
+                                          <span className="font-sans font-bold">
+                                            ({ins.status === 'deducted' ? (isAr ? 'مخصوم' : 'Deducted') : (isAr ? 'مجدول' : 'Scheduled')})
+                                          </span>
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -2177,6 +2483,18 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
       )}
 
       {/* READ-ONLY SALARY HISTORY & AUDIT TRAIL MODAL */}
+      {profileEmp && (
+        <EmployeeProfileModal
+          isOpen={Boolean(profileEmp)}
+          onClose={() => setProfileEmp(null)}
+          employee={profileEmp}
+          currentUser={currentUser}
+          permissions={permissions}
+          employeesList={employees}
+          departmentsMap={departmentsMap}
+        />
+      )}
+
       {historyModal && (
         <ResponsiveModal
           isOpen

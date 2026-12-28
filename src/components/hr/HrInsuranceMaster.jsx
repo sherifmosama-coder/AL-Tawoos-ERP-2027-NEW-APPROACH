@@ -14,7 +14,9 @@ import {
   CheckCircle2,
   Download,
   Upload,
+  User,
 } from 'lucide-react';
+import EmployeeProfileModal from './EmployeeProfileModal';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
 import { useNotification } from '../../context/NotificationContext';
@@ -81,6 +83,7 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
   const [employees, setEmployees] = useState([]);
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [profileEmp, setProfileEmp] = useState(null);
 
   const [socialModal, setSocialModal] = useState(null);
   const [medicalModal, setMedicalModal] = useState(null);
@@ -637,6 +640,17 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
                               <div className="inline-flex items-center gap-1">
                                 <button
                                   type="button"
+                                  onClick={() => {
+                                    const empObj = employees.find((e) => e.id === r.employeeId) || { id: r.employeeId, nameAr: r.employeeNameAr, nameEn: r.employeeNameEn, employeeCode: r.employeeCode };
+                                    setProfileEmp(empObj);
+                                  }}
+                                  title={isAr ? 'ملف الموظف' : 'Employee Profile'}
+                                  className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+                                >
+                                  <User className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => openEditSocial(r)}
                                   className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
                                 >
@@ -1163,6 +1177,17 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
             </div>
           </div>
         </ResponsiveModal>
+      )}
+
+      {profileEmp && (
+        <EmployeeProfileModal
+          isOpen={Boolean(profileEmp)}
+          onClose={() => setProfileEmp(null)}
+          employee={profileEmp}
+          currentUser={currentUser}
+          permissions={permissions}
+          employeesList={employees}
+        />
       )}
     </div>
   );

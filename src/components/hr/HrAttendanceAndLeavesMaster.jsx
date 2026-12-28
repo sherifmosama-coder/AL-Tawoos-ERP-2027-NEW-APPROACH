@@ -22,7 +22,9 @@ import {
   FileCheck2,
   Upload,
   SlidersHorizontal,
+  User,
 } from 'lucide-react';
+import EmployeeProfileModal from './EmployeeProfileModal';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
 import { useNotification } from '../../context/NotificationContext';
@@ -122,6 +124,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   const [hrConfig, setHrConfig] = useState(() => normalizeHrConfig(DEFAULT_HR_CONFIG));
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [profileEmp, setProfileEmp] = useState(null);
   const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [kpiRecords, setKpiRecords] = useState([]);
@@ -1577,6 +1580,17 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                             </td>
                             <td className="py-2.5 px-3 text-end">
                               <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const empObj = employees.find((e) => e.id === l.employeeId) || { id: l.employeeId, nameAr: l.employeeNameAr, nameEn: l.employeeNameEn, employeeCode: l.employeeCode };
+                                    setProfileEmp(empObj);
+                                  }}
+                                  title={isAr ? 'ملف الموظف' : 'Employee Profile'}
+                                  className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+                                >
+                                  <User className="w-3.5 h-3.5" />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -3797,6 +3811,18 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             );
           })()}
         </ResponsiveModal>
+      )}
+
+      {profileEmp && (
+        <EmployeeProfileModal
+          isOpen={Boolean(profileEmp)}
+          onClose={() => setProfileEmp(null)}
+          employee={profileEmp}
+          currentUser={currentUser}
+          permissions={permissions}
+          employeesList={employees}
+          departmentsMap={Object.fromEntries(departments.map((d) => [d.id, d]))}
+        />
       )}
     </div>
   );

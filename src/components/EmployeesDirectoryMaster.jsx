@@ -31,7 +31,9 @@ import {
   KeyRound,
   Eye,
   EyeOff,
+  User,
 } from 'lucide-react';
+import EmployeeProfileModal from './hr/EmployeeProfileModal';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase.js';
 import { canAccessAction } from '../config/appArchitecture.js';
@@ -89,6 +91,7 @@ export default function EmployeesDirectoryMaster({
 
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [viewProfileEmp, setViewProfileEmp] = useState(null);
   const [users, setUsers] = useState([]);
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -1052,6 +1055,13 @@ export default function EmployeesDirectoryMaster({
                               onClick: () => setPermModalUserId(emp.linkedUserId),
                             },
                             {
+                              key: 'profile',
+                              label: isAr ? 'عرض الملف (قراءة فقط)' : 'View Profile',
+                              icon: User,
+                              tone: 'primary',
+                              onClick: () => setViewProfileEmp(emp),
+                            },
+                            {
                               key: 'edit',
                               label: isAr ? 'تعديل' : 'Edit',
                               icon: Edit2,
@@ -1191,6 +1201,19 @@ export default function EmployeesDirectoryMaster({
         employee={onboardingPrintEmp && onboardingPrintEmp.id ? onboardingPrintEmp : null}
         initialIsAr={isAr}
       />
+
+      {viewProfileEmp && (
+        <EmployeeProfileModal
+          isOpen={Boolean(viewProfileEmp)}
+          onClose={() => setViewProfileEmp(null)}
+          employee={viewProfileEmp}
+          currentUser={currentUser}
+          permissions={permissions}
+          employeesList={employees}
+          departmentsMap={Object.fromEntries(departments.map((d) => [d.id, d]))}
+          onEdit={canEdit ? (emp) => setSelectedProfileEmpId(emp.id) : undefined}
+        />
+      )}
     </div>
   );
 }
