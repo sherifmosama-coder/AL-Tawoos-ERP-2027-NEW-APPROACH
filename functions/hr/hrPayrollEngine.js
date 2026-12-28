@@ -38,6 +38,55 @@ function toIsoDate(val) {
   return String(val || "").trim().slice(0, 10);
 }
 
+function getPayrollLineStatus(line, runStatus = "draft") {
+  const ls = String(line?.lineStatus || "").toLowerCase();
+  if (ls === "draft" || ls === "approved" || ls === "paid") return ls;
+  const rs = String(runStatus || "draft").toLowerCase();
+  if (rs === "draft" || rs === "reversed") return "draft";
+  if (rs === "paid") return "paid";
+  return "approved";
+}
+
+function derivePayrollRunStatus(lines = [], openChipCount = 0, paidChipCount = 0) {
+  const list = Array.isArray(lines) ? lines : [];
+  if (list.length === 0) return "draft";
+  const hasDraft = list.some((l) => getPayrollLineStatus(l) === "draft");
+  const hasLocked = list.some((l) => getPayrollLineStatus(l) !== "draft");
+  if (!hasLocked) return "draft";
+  if (hasDraft) return "partially_approved";
+  if (openChipCount === 0 && paidChipCount > 0) return "paid";
+  if (paidChipCount > 0) return "partially_paid";
+  return "approved";
+}
+
+function buildSubsetReversalJe(baseJe, revId, reason, actorName) {
+  const nowIso = new Date().toISOString();
+  const invLines = (Array.isArray(baseJe.lines) ? baseJe.lines : []).map((l) => ({
+    ...l,
+    debit: round2(l.credit || 0),
+    credit: round2(l.debit || 0),
+    nature: Number(l.debit || 0) > 0 ? "credit" : "debit",
+    notes: `${reason} (${l.notes || ""})`.trim(),
+  }));
+  return {
+    ...baseJe,
+    id: revId,
+    entryNumber: revId,
+    sourceDocType: "hr_payroll_reversal",
+    entryDate: nowIso.slice(0, 10),
+    descriptionAr: reason,
+    descriptionEn: reason,
+    status: "posted",
+    isReversal: true,
+    reversalOfJeId: baseJe.id || "",
+    lines: invLines,
+    totalDebit: round2(invLines.reduce((s, x) => s + Number(x.debit || 0), 0)),
+    totalCredit: round2(invLines.reduce((s, x) => s + Number(x.credit || 0), 0)),
+    createdAt: nowIso,
+    createdByName: actorName,
+  };
+}
+
 /**
  * Helper: apply a continuous salary structure update inside a Firestore transaction.
  * Closes the previous active history entry with `endDate = dayBefore(effectiveDate)`.
@@ -515,11 +564,23 @@ export const hrSavePayrollDraft = onCall(
       }
 
       const prev = runSnap.exists ? runSnap.data() || null : null;
-      if (prev && ["approved", "partially_paid", "paid"].includes(String(prev.status || "").toLowerCase())) {
+      const prevStatus = String(prev?.status || "draft").toLowerCase();
+      if (prev && ["approved", "partially_paid", "paid"].includes(prevStatus)) {
         throw new HttpsError(
           "failed-precondition",
           `Payroll run ${runId} is already ${prev.status} and cannot be edited as draft.`
         );
+      }
+
+      // Preserve already approved/paid lines when run is partially_approved
+      const lockedLineByEmp = new Map();
+      if (prev && prevStatus === "partially_approved") {
+        (Array.isArray(prev.lines) ? prev.lines : []).forEach((pl) => {
+          const st = getPayrollLineStatus(pl, prevStatus);
+          if (st === "approved" || st === "paid") {
+            lockedLineByEmp.set(String(pl.employeeId), pl);
+          }
+        });
       }
 
       const prevLoanByEmp = new Map();
@@ -537,6 +598,9 @@ export const hrSavePayrollDraft = onCall(
 
       const normalizedLines = rawLines.map((l) => {
         const empId = String(l.employeeId || "").trim();
+        if (lockedLineByEmp.has(empId)) {
+          return lockedLineByEmp.get(empId);
+        }
         const netEarnings = round2(l.netEarnings);
         const employeeSiShare = round2(l.employeeSiShare);
         const reqLoan = Math.max(0, round2(l.loanDeduction));
@@ -595,23 +659,29 @@ export const hrSavePayrollDraft = onCall(
           bankPayAmount,
           paymentOverridden: Boolean(l.paymentOverridden),
           hasActiveSi: Boolean(l.hasActiveSi || Number(l.companySiShare || 0) > 0 || employeeSiShare > 0 || Number(l.insurableWage || 0) > 0),
+          lineStatus: "draft",
         };
       });
 
       const normalizedTotals = summarizePayrollLines(normalizedLines);
+      const nextStatus = prevStatus === "partially_approved"
+        ? derivePayrollRunStatus(normalizedLines, Number(prev?.openChipCount || 0), Number(prev?.paidChipCount || 0))
+        : "draft";
       savedRun = {
+        ...(prev || {}),
         id: runId,
         monthKey,
-        status: "draft",
+        status: nextStatus,
         isTaxOfficial,
         lines: normalizedLines,
         totals: normalizedTotals,
         notes,
-        cashPaid: false,
-        bankPaid: false,
-        cashSettlementRef: "",
-        bankSettlementRef: "",
-        journalEntryId: "",
+        cashPaid: Boolean(prev?.cashPaid),
+        bankPaid: Boolean(prev?.bankPaid),
+        cashSettlementRef: prev?.cashSettlementRef || "",
+        bankSettlementRef: prev?.bankSettlementRef || "",
+        journalEntryId: prev?.journalEntryId || "",
+        journalEntryIds: Array.isArray(prev?.journalEntryIds) ? prev.journalEntryIds : (prev?.journalEntryId ? [prev.journalEntryId] : []),
         updatedAt: nowIso,
         updatedBy: actor.effectiveUserId,
         updatedByName: actor.effectiveUserName,
@@ -654,16 +724,20 @@ export const hrApprovePayrollRun = onCall(
     if (!runId) {
       throw new HttpsError("invalid-argument", "runId is required.");
     }
+    const requestedEmpIds = Array.isArray(data.employeeIds)
+      ? Array.from(new Set(data.employeeIds.map((x) => String(x || "").trim()).filter(Boolean)))
+      : null;
     const nowIso = new Date().toISOString();
     let approvedRun = null;
     let postedJeId = "";
 
     await db.runTransaction(async (tx) => {
       // ALL READS FIRST
-      const [permsSnap, cfgSnap, runSnap] = await Promise.all([
+      const [permsSnap, cfgSnap, runSnap, existingChipsSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("permissions")),
         tx.get(db.collection("system_config").doc("hr_config")),
         tx.get(db.collection("hr_payroll_runs").doc(runId)),
+        tx.get(db.collection("hr_payroll_chips").where("runId", "==", runId)),
       ]);
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
       const canApprove =
@@ -676,14 +750,26 @@ export const hrApprovePayrollRun = onCall(
         throw new HttpsError("not-found", `Payroll run ${runId} not found.`);
       }
       const run = runSnap.data() || {};
-      if (String(run.status || "").toLowerCase() !== "draft") {
+      const runStatus = String(run.status || "").toLowerCase();
+      if (!["draft", "partially_approved", "approved", "partially_paid", "reversed"].includes(runStatus)) {
         throw new HttpsError(
           "failed-precondition",
-          `Only draft payroll runs can be approved (current status: ${run.status}).`
+          `Payroll run ${runId} cannot be approved in status: ${run.status}.`
         );
       }
 
-      const lines = Array.isArray(run.lines) ? run.lines : [];
+      const allLines = Array.isArray(run.lines) ? run.lines : [];
+      const draftLines = allLines.filter((l) => getPayrollLineStatus(l, runStatus) === "draft");
+      const lines = requestedEmpIds && requestedEmpIds.length > 0
+        ? draftLines.filter((l) => requestedEmpIds.includes(String(l.employeeId)))
+        : draftLines;
+      if (lines.length === 0) {
+        throw new HttpsError(
+          "failed-precondition",
+          "No draft employee lines selected to approve."
+        );
+      }
+      const targetEmpIdSet = new Set(lines.map((l) => String(l.employeeId)));
       const loanLines = lines.filter((l) => Number(l?.loanDeduction || 0) > 0);
       const [ledgerSnaps, advQuerySnaps, empSnaps, deptsSnap] = await Promise.all([
         Promise.all(
@@ -750,6 +836,14 @@ export const hrApprovePayrollRun = onCall(
       });
       const effectiveRun = { ...run, lines: reconciledLines, totals: summarizePayrollLines(reconciledLines) };
 
+      const prevJeIds = Array.isArray(run.journalEntryIds)
+        ? run.journalEntryIds.filter(Boolean)
+        : (run.journalEntryId ? [run.journalEntryId] : []);
+      const isFullFirstBatch = prevJeIds.length === 0 && reconciledLines.length === allLines.length;
+      const batchJeId = isFullFirstBatch
+        ? `JE-PAY-${run.monthKey}`
+        : `JE-PAY-${run.monthKey}-B${prevJeIds.length + 1}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
+
       const hrConfig = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
       const jeEntry = buildPayrollAccrualJournalEntry({
         run: effectiveRun,
@@ -757,6 +851,8 @@ export const hrApprovePayrollRun = onCall(
         actorName: actor.effectiveUserName,
         entryDate: toIsoDate(data.entryDate) || getMonthBounds(run.monthKey).monthEnd,
       });
+      jeEntry.id = batchJeId;
+      jeEntry.entryNumber = batchJeId;
 
       try {
         assertBalancedJournalEntryServer(jeEntry);
@@ -967,16 +1063,52 @@ export const hrApprovePayrollRun = onCall(
         }
       }
 
+      const reconciledByEmp = new Map(reconciledLines.map((l) => [String(l.employeeId), l]));
+      const nextAllLines = allLines.map((l) => {
+        const eid = String(l.employeeId);
+        if (!targetEmpIdSet.has(eid)) {
+          return { ...l, lineStatus: getPayrollLineStatus(l, runStatus) };
+        }
+        const rec = reconciledByEmp.get(eid) || l;
+        return {
+          ...rec,
+          lineStatus: "approved",
+          approvedJeId: jeEntry.id,
+          approvedBy: actor.effectiveUserId,
+          approvedByName: actor.effectiveUserName,
+          approvedAt: nowIso,
+        };
+      });
+
+      const prevLoans = Array.isArray(run.appliedLoanDeductions) ? run.appliedLoanDeductions : [];
+      const prevAllocs = Array.isArray(run.appliedAdvanceAllocations) ? run.appliedAdvanceAllocations : [];
+      const nextLoans = [...prevLoans, ...appliedLoanDeductions.map((x) => ({ ...x, approvedJeId: jeEntry.id }))];
+      const nextAllocs = [...prevAllocs, ...appliedAdvanceAllocations.map((x) => ({ ...x, approvedJeId: jeEntry.id }))];
+      const nextJeIds = [...prevJeIds, jeEntry.id];
+
+      const existingOpenChips = existingChipsSnap.docs.filter((d) => {
+        const c = d.data() || {};
+        return String(c.status || "").toLowerCase() === "open" && !targetEmpIdSet.has(String(c.employeeId || ""));
+      }).length;
+      const existingPaidChips = existingChipsSnap.docs.filter(
+        (d) => String((d.data() || {}).status || "").toLowerCase() === "paid"
+      ).length;
+      const nextOpenChipCount = existingOpenChips + createdChipCount;
+      const nextStatus = derivePayrollRunStatus(nextAllLines, nextOpenChipCount, existingPaidChips);
+
       approvedRun = {
         ...run,
-        status: "approved",
+        lines: nextAllLines,
+        totals: summarizePayrollLines(nextAllLines),
+        status: nextStatus,
         journalEntryId: jeEntry.id,
-        appliedLoanDeductions,
-        appliedAdvanceAllocations,
-        chipCount: createdChipCount,
-        openChipCount: createdChipCount,
-        paidChipCount: 0,
-        paidTotal: 0,
+        journalEntryIds: nextJeIds,
+        appliedLoanDeductions: nextLoans,
+        appliedAdvanceAllocations: nextAllocs,
+        chipCount: nextOpenChipCount + existingPaidChips,
+        openChipCount: nextOpenChipCount,
+        paidChipCount: existingPaidChips,
+        paidTotal: Number(run.paidTotal || 0),
         approvedBy: actor.effectiveUserId,
         approvedByName: actor.effectiveUserName,
         approvedAt: nowIso,
@@ -985,14 +1117,14 @@ export const hrApprovePayrollRun = onCall(
       tx.set(db.collection("hr_payroll_runs").doc(runId), approvedRun, { merge: true });
 
       writeAuditLogInTx(tx, db, {
-        action: "hr_payroll_approved",
+        action: isFullFirstBatch ? "hr_payroll_approved" : "hr_payroll_batch_approved",
         module: "hr",
         collectionName: "hr_payroll_runs",
         docId: runId,
         actor,
-        summary: `Approved payroll ${runId}, posted ${jeEntry.id} (Dr/Cr=${jeEntry.totalDebit}), created ${createdChipCount} chip(s), deducted ${appliedLoanDeductions.length} loan(s)`,
-        before: { status: "draft" },
-        after: { status: "approved", journalEntryId: jeEntry.id, totalDebit: jeEntry.totalDebit, chipCount: createdChipCount },
+        summary: `Approved ${reconciledLines.length}/${allLines.length} employee line(s) in ${runId}, posted ${jeEntry.id} (Dr/Cr=${jeEntry.totalDebit}), created ${createdChipCount} chip(s), deducted ${appliedLoanDeductions.length} loan(s)`,
+        before: { status: runStatus },
+        after: { status: nextStatus, journalEntryId: jeEntry.id, totalDebit: jeEntry.totalDebit, chipCount: createdChipCount, employeeIds: Array.from(targetEmpIdSet) },
       });
     });
 
@@ -1292,6 +1424,9 @@ export const hrReversePayrollRun = onCall(
 
     const runId = String(data.runId || "").trim();
     const reason = String(data.reason || "").trim();
+    const requestedEmpIds = Array.isArray(data.employeeIds)
+      ? Array.from(new Set(data.employeeIds.map((x) => String(x || "").trim()).filter(Boolean)))
+      : null;
     if (!runId) {
       throw new HttpsError("invalid-argument", "runId is required.");
     }
@@ -1299,8 +1434,9 @@ export const hrReversePayrollRun = onCall(
     let reversalJeId = "";
 
     await db.runTransaction(async (tx) => {
-      const [permsSnap, runSnap] = await Promise.all([
+      const [permsSnap, cfgSnap, runSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("system_config").doc("hr_config")),
         tx.get(db.collection("hr_payroll_runs").doc(runId)),
       ]);
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
@@ -1314,36 +1450,53 @@ export const hrReversePayrollRun = onCall(
         throw new HttpsError("not-found", `Payroll run ${runId} not found.`);
       }
       const run = runSnap.data() || {};
-      if (String(run.status || "").toLowerCase() !== "approved") {
+      const runStatus = String(run.status || "").toLowerCase();
+      if (!["approved", "partially_approved", "partially_paid"].includes(runStatus)) {
         throw new HttpsError(
           "failed-precondition",
-          `Only approved unpaid payroll runs can be reversed (current status: ${run.status}).`
-        );
-      }
-      if (run.cashPaid || run.bankPaid || Number(run.paidChipCount || 0) > 0) {
-        throw new HttpsError(
-          "failed-precondition",
-          "Cannot reverse a payroll run after cash/bank disbursement has occurred."
+          `Only approved or partially approved/paid runs can be reversed (current status: ${run.status}).`
         );
       }
 
+      const allLines = Array.isArray(run.lines) ? run.lines : [];
+      const allApprovedLines = allLines.filter((l) => getPayrollLineStatus(l, runStatus) === "approved");
+      const targetLines = requestedEmpIds && requestedEmpIds.length > 0
+        ? allApprovedLines.filter((l) => requestedEmpIds.includes(String(l.employeeId)))
+        : allApprovedLines;
+      if (targetLines.length === 0) {
+        throw new HttpsError("failed-precondition", "No reversible approved unpaid employee lines found.");
+      }
+      const targetEmpIdSet = new Set(targetLines.map((l) => String(l.employeeId)));
+      const isFullLegacyReverse =
+        !requestedEmpIds &&
+        allLines.every((l) => getPayrollLineStatus(l, runStatus) === "approved") &&
+        (Array.isArray(run.journalEntryIds) ? run.journalEntryIds.length <= 1 : true);
+
       const [jeSnap, chipsSnap] = await Promise.all([
-        run.journalEntryId
+        isFullLegacyReverse && run.journalEntryId
           ? tx.get(db.collection("journal_entries").doc(run.journalEntryId))
           : Promise.resolve(null),
         tx.get(db.collection("hr_payroll_chips").where("runId", "==", runId)),
       ]);
-      const hasPaidChip = chipsSnap.docs.some(
+
+      const targetChips = chipsSnap.docs.filter((d) => targetEmpIdSet.has(String((d.data() || {}).employeeId || "")));
+      const hasPaidTargetChip = targetChips.some(
         (d) => String((d.data() || {}).status || "").toLowerCase() === "paid"
       );
-      if (hasPaidChip) {
+      if (hasPaidTargetChip) {
         throw new HttpsError(
           "failed-precondition",
-          "Cannot reverse a payroll run that already has disbursed employee chips."
+          "Cannot reverse employee(s) who already have disbursed/paid payroll chips."
         );
       }
-      const applied = Array.isArray(run.appliedLoanDeductions) ? run.appliedLoanDeductions : [];
-      const appliedAllocs = Array.isArray(run.appliedAdvanceAllocations) ? run.appliedAdvanceAllocations : [];
+
+      const allApplied = Array.isArray(run.appliedLoanDeductions) ? run.appliedLoanDeductions : [];
+      const allAppliedAllocs = Array.isArray(run.appliedAdvanceAllocations) ? run.appliedAdvanceAllocations : [];
+      const applied = allApplied.filter((a) => targetEmpIdSet.has(String(a.employeeId)));
+      const appliedAllocs = allAppliedAllocs.filter((al) => targetEmpIdSet.has(String(al.employeeId)));
+      const remainingLoans = allApplied.filter((a) => !targetEmpIdSet.has(String(a.employeeId)));
+      const remainingAllocs = allAppliedAllocs.filter((al) => !targetEmpIdSet.has(String(al.employeeId)));
+
       const [ledgerSnaps, allocAdvSnaps] = await Promise.all([
         Promise.all(
           applied.map((a) => tx.get(db.collection("custody_ledger").doc(`CUST-${a.employeeId}`)))
@@ -1353,7 +1506,7 @@ export const hrReversePayrollRun = onCall(
         ),
       ]);
 
-      if (jeSnap?.exists) {
+      if (isFullLegacyReverse && jeSnap?.exists) {
         const revJe = buildServerReversalJournalEntry(
           jeSnap.data(),
           reason || `عكس مسير رواتب ${run.monthKey}`,
@@ -1363,6 +1516,26 @@ export const hrReversePayrollRun = onCall(
           reversalJeId = revJe.id;
           tx.set(db.collection("journal_entries").doc(revJe.id), revJe);
         }
+      } else {
+        const hrConfig = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
+        const subsetJe = buildPayrollAccrualJournalEntry({
+          run: { ...run, lines: targetLines, totals: summarizePayrollLines(targetLines) },
+          hrConfig,
+          actorName: actor.effectiveUserName,
+          entryDate: nowIso.slice(0, 10),
+        });
+        const tag = targetLines.length === 1
+          ? String(targetLines[0].employeeCode || targetLines[0].employeeId).replace(/[^A-Za-z0-9]/g, "")
+          : "PART";
+        const revId = `JE-REV-PAY-${run.monthKey}-${tag}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
+        const revJe = buildSubsetReversalJe(
+          subsetJe,
+          revId,
+          reason || `عكس استحقاق راتب (${targetLines.length === 1 ? targetLines[0].employeeNameAr || targetLines[0].employeeId : `${targetLines.length} موظف`}) - ${run.monthKey}`,
+          actor.effectiveUserName
+        );
+        reversalJeId = revJe.id;
+        tx.set(db.collection("journal_entries").doc(revJe.id), revJe);
       }
 
       applied.forEach((a, idx) => {
@@ -1427,19 +1600,50 @@ export const hrReversePayrollRun = onCall(
         );
       });
 
-      chipsSnap.docs.forEach((d) => {
-        tx.set(
-          d.ref,
-          { status: "reversed", reversedAt: nowIso, updatedAt: nowIso },
-          { merge: true }
-        );
+      targetChips.forEach((d) => {
+        if (String((d.data() || {}).status || "").toLowerCase() === "open") {
+          tx.set(
+            d.ref,
+            { status: "reversed", reversedAt: nowIso, reversalJeId, updatedAt: nowIso },
+            { merge: true }
+          );
+        }
       });
+
+      const nextLines = allLines.map((l) => {
+        if (!targetEmpIdSet.has(String(l.employeeId))) {
+          return { ...l, lineStatus: getPayrollLineStatus(l, runStatus) };
+        }
+        return {
+          ...l,
+          lineStatus: "draft",
+          approvedJeId: null,
+          approvedAt: null,
+          approvedBy: null,
+          approvedByName: null,
+        };
+      });
+
+      const remainingOpenChips = chipsSnap.docs.filter((d) => {
+        const c = d.data() || {};
+        return String(c.status || "").toLowerCase() === "open" && !targetEmpIdSet.has(String(c.employeeId || ""));
+      }).length;
+      const remainingPaidChips = chipsSnap.docs.filter(
+        (d) => String((d.data() || {}).status || "").toLowerCase() === "paid"
+      ).length;
+      const nextStatus = isFullLegacyReverse
+        ? "reversed"
+        : derivePayrollRunStatus(nextLines, remainingOpenChips, remainingPaidChips);
 
       tx.set(
         db.collection("hr_payroll_runs").doc(runId),
         {
-          status: "reversed",
-          openChipCount: 0,
+          lines: nextLines,
+          status: nextStatus,
+          appliedLoanDeductions: remainingLoans,
+          appliedAdvanceAllocations: remainingAllocs,
+          openChipCount: remainingOpenChips,
+          chipCount: remainingOpenChips + remainingPaidChips,
           reversalJeId,
           reversedBy: actor.effectiveUserId,
           reversedByName: actor.effectiveUserName,
@@ -1451,14 +1655,14 @@ export const hrReversePayrollRun = onCall(
       );
 
       writeAuditLogInTx(tx, db, {
-        action: "hr_payroll_reversed",
+        action: isFullLegacyReverse ? "hr_payroll_reversed" : "hr_payroll_employee_reversed",
         module: "hr",
         collectionName: "hr_payroll_runs",
         docId: runId,
         actor,
-        summary: `Reversed payroll ${runId} (reversalJE=${reversalJeId})`,
-        before: { status: "approved", journalEntryId: run.journalEntryId },
-        after: { status: "reversed", reversalJeId, reason },
+        summary: `Reversed ${targetLines.length} employee line(s) in ${runId} (reversalJE=${reversalJeId})`,
+        before: { status: runStatus, employeeIds: Array.from(targetEmpIdSet) },
+        after: { status: nextStatus, reversalJeId, reason },
       });
     });
 
@@ -1768,10 +1972,30 @@ export const hrDisbursePayrollChips = onCall(
             else bankOpen += 1;
           }
         });
-        const nextRunStatus = openCount === 0 && paidCount > 0 ? "paid" : paidCount > 0 ? "partially_paid" : "approved";
+        const runData = runSnap.data() || {};
+        const empChipStatus = new Map();
+        allChips.forEach((c) => {
+          const eid = String(c.employeeId || "");
+          if (!eid) return;
+          const st = paidChipIdSet.has(c.id) ? "paid" : String(c.status || "").toLowerCase();
+          if (st === "reversed") return;
+          if (!empChipStatus.has(eid)) empChipStatus.set(eid, { total: 0, paid: 0 });
+          const rec = empChipStatus.get(eid);
+          rec.total += 1;
+          if (st === "paid") rec.paid += 1;
+        });
+        const nextLines = (Array.isArray(runData.lines) ? runData.lines : []).map((l) => {
+          const info = empChipStatus.get(String(l.employeeId || ""));
+          if (info && info.total > 0 && info.paid === info.total) {
+            return { ...l, lineStatus: "paid" };
+          }
+          return l;
+        });
+        const nextRunStatus = derivePayrollRunStatus(nextLines, openCount, paidCount);
         tx.set(
           db.collection("hr_payroll_runs").doc(rid),
           {
+            lines: nextLines,
             status: nextRunStatus,
             chipCount: allChips.length,
             openChipCount: openCount,
@@ -1976,10 +2200,30 @@ export const hrLinkVoucherToPayrollChips = onCall(
             else bankOpen += 1;
           }
         });
-        const nextRunStatus = openCount === 0 && paidCount > 0 ? "paid" : paidCount > 0 ? "partially_paid" : "approved";
+        const runData = runSnap.data() || {};
+        const empChipStatus = new Map();
+        allChips.forEach((c) => {
+          const eid = String(c.employeeId || "");
+          if (!eid) return;
+          const st = paidChipIdSet.has(c.id) ? "paid" : String(c.status || "").toLowerCase();
+          if (st === "reversed") return;
+          if (!empChipStatus.has(eid)) empChipStatus.set(eid, { total: 0, paid: 0 });
+          const rec = empChipStatus.get(eid);
+          rec.total += 1;
+          if (st === "paid") rec.paid += 1;
+        });
+        const nextLines = (Array.isArray(runData.lines) ? runData.lines : []).map((l) => {
+          const info = empChipStatus.get(String(l.employeeId || ""));
+          if (info && info.total > 0 && info.paid === info.total) {
+            return { ...l, lineStatus: "paid" };
+          }
+          return l;
+        });
+        const nextRunStatus = derivePayrollRunStatus(nextLines, openCount, paidCount);
         tx.set(
           db.collection("hr_payroll_runs").doc(rid),
           {
+            lines: nextLines,
             status: nextRunStatus,
             chipCount: allChips.length,
             openChipCount: openCount,

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { collection, doc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
   Wallet,
@@ -146,6 +146,8 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const [runCollarFilter, setRunCollarFilter] = useState('all');
   const [runChannelFilter, setRunChannelFilter] = useState('all');
   const [detailsEmpId, setDetailsEmpId] = useState('');
+  const [monthChips, setMonthChips] = useState([]);
+  const [inlineConfirm, setInlineConfirm] = useState(null); // { kind: 'approve'|'reverse', scope: 'employee'|'group'|'all', key, employeeIds, label, reason }
   const [departments, setDepartments] = useState([]);
   const [inlineDrafts, setInlineDrafts] = useState({});
   const [loading, setLoading] = useState(true);
@@ -256,6 +258,41 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     [payrollRuns, monthKey]
   );
 
+  // Live subscription to employee payroll chips for this month
+  useEffect(() => {
+    const q = query(collection(db, 'hr_payroll_chips'), where('runId', '==', `PAY-${monthKey}`));
+    const unsub = onSnapshot(
+      q,
+      (s) => setMonthChips(s.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => setMonthChips([])
+    );
+    return () => unsub();
+  }, [monthKey]);
+
+  const paidChipEmpIds = useMemo(() => {
+    const set = new Set();
+    monthChips.forEach((c) => {
+      if (String(c.status || '').toLowerCase() === 'paid' && c.employeeId) {
+        set.add(String(c.employeeId));
+      }
+    });
+    return set;
+  }, [monthChips]);
+
+  const getLineStatus = (line) => {
+    const empId = String(line?.employeeId || '');
+    if (paidChipEmpIds.has(empId) || String(line?.lineStatus || '').toLowerCase() === 'paid') {
+      return 'paid';
+    }
+    const ls = String(line?.lineStatus || '').toLowerCase();
+    if (ls === 'draft' || ls === 'approved') return ls;
+    if (!currentRun) return 'draft';
+    const rs = String(currentRun.status || 'draft').toLowerCase();
+    if (rs === 'draft' || rs === 'reversed') return 'draft';
+    if (rs === 'paid') return 'paid';
+    return 'approved';
+  };
+
   // Hydrate draftLines when switching months or when a saved run updates
   useEffect(() => {
     if (currentRun && Array.isArray(currentRun.lines)) {
@@ -282,14 +319,16 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
 
   const runIsLocked = Boolean(currentRun && ['approved', 'partially_paid', 'paid'].includes(currentRun.status));
 
-  // Auto-recalculate active draft lines live when Attendance / Leaves / Adjustments / SI / Salary Structures change
+  // Auto-recalculate ONLY draft lines live (never overwrite already approved/paid lines)
   useEffect(() => {
     if (runIsLocked || draftLines.length === 0 || activeEmployees.length === 0) return;
     setDraftLines((prev) =>
       prev.map((line) => {
+        const ls = String(line?.lineStatus || '').toLowerCase();
+        if (ls === 'approved' || ls === 'paid') return line;
         const emp = activeEmployees.find((e) => e.id === line.employeeId);
         if (!emp) return line;
-        return computeEmployeePayrollLine({
+        const calc = computeEmployeePayrollLine({
           employee: emp,
           hrConfig,
           socialInsuranceRecords: insuranceRecords,
@@ -300,14 +339,23 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           monthKey,
           overrides: draftOverrides[emp.id] || {},
         });
+        return { ...calc, lineStatus: 'draft' };
       })
     );
   }, [activeEmployees, attendanceLogs, salaryAdjustments, leaveRequests, insuranceRecords, hrConfig, custodyLedgers, runIsLocked, monthKey]);
 
   const handleAutoCalculate = () => {
+    const lockedByEmp = new Map();
+    if (currentRun && currentRun.status === 'partially_approved') {
+      (Array.isArray(currentRun.lines) ? currentRun.lines : []).forEach((l) => {
+        const ls = String(l?.lineStatus || '').toLowerCase();
+        if (ls === 'approved' || ls === 'paid') lockedByEmp.set(String(l.employeeId), l);
+      });
+    }
     const computed = activeEmployees
-      .map((emp) =>
-        computeEmployeePayrollLine({
+      .map((emp) => {
+        if (lockedByEmp.has(String(emp.id))) return lockedByEmp.get(String(emp.id));
+        const calc = computeEmployeePayrollLine({
           employee: emp,
           hrConfig,
           socialInsuranceRecords: insuranceRecords,
@@ -317,8 +365,9 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           custodyLedgerDoc: custodyLedgers[`CUST-${emp.id}`] || null,
           monthKey,
           overrides: draftOverrides[emp.id] || {},
-        })
-      )
+        });
+        return { ...calc, lineStatus: 'draft' };
+      })
       .sort((a, b) => String(a.employeeNameAr).localeCompare(String(b.employeeNameAr)));
     setDraftLines(computed);
     toast.info(
@@ -331,6 +380,8 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const patchLineOverrides = (empId, patch) => {
     const emp = activeEmployees.find((e) => e.id === empId);
     if (!emp) return;
+    const existingLine = draftLines.find((l) => l.employeeId === empId);
+    if (existingLine && getLineStatus(existingLine) !== 'draft') return;
     const nextOv = {
       ...(draftOverrides[empId] || {}),
       ...patch,
@@ -347,11 +398,19 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
       monthKey,
       overrides: nextOv,
     });
-    setDraftLines((prev) => prev.map((l) => (l.employeeId === empId ? recalc : l)));
+    setDraftLines((prev) => prev.map((l) => (l.employeeId === empId ? { ...recalc, lineStatus: 'draft' } : l)));
   };
 
   const displayedLines = runIsLocked ? currentRun?.lines || [] : draftLines;
   const runTotals = useMemo(() => summarizePayrollLines(displayedLines), [displayedLines]);
+  const draftEmpIdsAll = useMemo(
+    () => displayedLines.filter((l) => getLineStatus(l) === 'draft').map((l) => String(l.employeeId)),
+    [displayedLines, paidChipEmpIds, currentRun?.status]
+  );
+  const reversibleEmpIdsAll = useMemo(
+    () => displayedLines.filter((l) => getLineStatus(l) === 'approved' && !paidChipEmpIds.has(String(l.employeeId))).map((l) => String(l.employeeId)),
+    [displayedLines, paidChipEmpIds, currentRun?.status]
+  );
 
   // ---------- SALARY STRUCTURES ----------
   const filteredStructureEmployees = useMemo(() => {
@@ -633,6 +692,58 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
       toast.success(isAr ? 'تم حفظ مسودة مسير الرواتب.' : 'Payroll draft saved.');
     } catch (err) {
       toast.error(err?.message || (isAr ? 'فشل حفظ المسودة.' : 'Failed to save draft.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const executeInlineConfirm = async () => {
+    if (!inlineConfirm) return;
+    const targetIds = Array.isArray(inlineConfirm.employeeIds) ? inlineConfirm.employeeIds : [];
+    if (targetIds.length === 0) return;
+    setBusy(true);
+    try {
+      const runId = `PAY-${monthKey}`;
+      if (inlineConfirm.kind === 'approve') {
+        // Ensure latest draft lines are persisted before approving
+        if (!currentRun || !runIsLocked) {
+          const saveFn = httpsCallable(functions, 'hrSavePayrollDraft');
+          await saveFn({ monthKey, lines: draftLines, isTaxOfficial, currentUser });
+        }
+        const fn = httpsCallable(functions, 'hrApprovePayrollRun');
+        const res = await fn({ runId, employeeIds: targetIds, currentUser });
+        const jeId = res?.data?.journalEntryId || '';
+        if (res?.data?.run?.status === 'approved') {
+          await completeActionRequired({
+            actionType: 'hr_payroll_pending_approval',
+            docId: runId,
+            completedBy: currentUser?.id || 'system',
+            completedByName: currentUser?.nameAr || currentUser?.name || 'System',
+            resolutionNote: `Approved & posted ${jeId}`,
+          }).catch(() => {});
+        }
+        toast.success(
+          isAr
+            ? `تم اعتماد ${targetIds.length} موظف وترحيل ${jeId}`
+            : `Approved ${targetIds.length} employee(s) & posted ${jeId}`
+        );
+      } else {
+        const fn = httpsCallable(functions, 'hrReversePayrollRun');
+        const res = await fn({
+          runId,
+          employeeIds: targetIds,
+          reason: String(inlineConfirm.reason || '').trim(),
+          currentUser,
+        });
+        toast.success(
+          isAr
+            ? `تم عكس ${targetIds.length} موظف وترحيل ${res?.data?.reversalJeId || 'القيد العكسي'}`
+            : `Reversed ${targetIds.length} employee(s) (${res?.data?.reversalJeId || 'JE'})`
+        );
+      }
+      setInlineConfirm(null);
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'فشل تنفيذ العملية.' : 'Operation failed.'));
     } finally {
       setBusy(false);
     }
@@ -1258,18 +1369,31 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                       <span>{isAr ? 'حفظ المسودة' : 'Save Draft'}</span>
                     </button>
                   )}
-                  {currentRun?.status === 'draft' && canApprovePayroll && (
+                  {draftEmpIdsAll.length > 0 && canApprovePayroll && (
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={handleApproveRun}
+                      onClick={() =>
+                        setInlineConfirm((prev) =>
+                          prev?.scope === 'all' && prev?.kind === 'approve'
+                            ? null
+                            : {
+                                kind: 'approve',
+                                scope: 'all',
+                                key: 'all_approve',
+                                employeeIds: draftEmpIdsAll,
+                                label: isAr ? `اعتماد كافة المتبقين (${draftEmpIdsAll.length})` : `Approve All Remaining (${draftEmpIdsAll.length})`,
+                                reason: '',
+                              }
+                        )
+                      }
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                     >
                       <CheckCircle2 className="w-4 h-4" />
-                      <span>{isAr ? 'اعتماد وترحيل GL' : 'Approve & Post GL'}</span>
+                      <span>{isAr ? `اعتماد الكل (${draftEmpIdsAll.length})` : `Approve All (${draftEmpIdsAll.length})`}</span>
                     </button>
                   )}
-                  {['approved', 'partially_paid'].includes(currentRun?.status) && canDisbursePayroll && (
+                  {['partially_approved', 'approved', 'partially_paid'].includes(currentRun?.status) && canDisbursePayroll && (
                     <>
                       <button
                         type="button"
@@ -1289,14 +1413,28 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                       </button>
                     </>
                   )}
-                  {currentRun?.status === 'approved' && canReversePayroll && !currentRun.cashPaid && !currentRun.bankPaid && Number(currentRun.paidChipCount || 0) === 0 && (
+                  {reversibleEmpIdsAll.length > 0 && canReversePayroll && (
                     <button
                       type="button"
-                      onClick={() => setReverseModal({ reason: '' })}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold cursor-pointer"
+                      disabled={busy}
+                      onClick={() =>
+                        setInlineConfirm((prev) =>
+                          prev?.scope === 'all' && prev?.kind === 'reverse'
+                            ? null
+                            : {
+                                kind: 'reverse',
+                                scope: 'all',
+                                key: 'all_reverse',
+                                employeeIds: reversibleEmpIdsAll,
+                                label: isAr ? `عكس كافة غير المدفوعين (${reversibleEmpIdsAll.length})` : `Reverse All Unpaid (${reversibleEmpIdsAll.length})`,
+                                reason: '',
+                              }
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold cursor-pointer disabled:opacity-60"
                     >
                       <RotateCcw className="w-4 h-4" />
-                      <span>{isAr ? 'عكس القيد' : 'Reverse'}</span>
+                      <span>{isAr ? `عكس غير المدفوعين (${reversibleEmpIdsAll.length})` : `Reverse Unpaid (${reversibleEmpIdsAll.length})`}</span>
                     </button>
                   )}
                 </div>
@@ -1454,10 +1592,63 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                     </div>
                   )}
 
+                  {/* Top-bar Inline Expandable Confirmation */}
+                  {inlineConfirm?.scope === 'all' && (
+                    <div
+                      className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                        inlineConfirm.kind === 'approve'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : 'bg-rose-50 border-rose-200 text-rose-900'
+                      }`}
+                    >
+                      <span className="font-bold">
+                        {inlineConfirm.kind === 'approve'
+                          ? (isAr
+                              ? `تأكيد ${inlineConfirm.label} وترحيل قيد استحقاق متوازن؟`
+                              : `Confirm ${inlineConfirm.label} & post balanced accrual JE?`)
+                          : (isAr
+                              ? `تأكيد ${inlineConfirm.label} وترحيل قيد عكسي وإرجاع أقساط السلف؟`
+                              : `Confirm ${inlineConfirm.label} & post reversal JE?`)}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {inlineConfirm.kind === 'reverse' && (
+                          <input
+                            type="text"
+                            value={inlineConfirm.reason || ''}
+                            onChange={(e) => setInlineConfirm((p) => (p ? { ...p, reason: e.target.value } : null))}
+                            placeholder={isAr ? 'السبب (اختياري)...' : 'Reason (optional)...'}
+                            className="px-2.5 py-1 rounded-lg border border-rose-200 bg-white text-[11px] w-48"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={executeInlineConfirm}
+                          className={`p-1.5 rounded-lg text-white cursor-pointer disabled:opacity-50 ${
+                            inlineConfirm.kind === 'approve' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+                          }`}
+                          title={isAr ? 'تأكيد' : 'Confirm'}
+                        >
+                          <Check className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInlineConfirm(null)}
+                          className="p-1.5 rounded-lg bg-white border border-slate-300 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                          title={isAr ? 'إلغاء' : 'Cancel'}
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Grouped Read-Only Payroll Run Table */}
                   <div className="space-y-3">
                     {groupedRunLines.map((grp) => {
                       const grpNet = grp.items.reduce((s, x) => s + Number(x.netPay || 0), 0);
+                      const grpDraftIds = grp.items.filter((x) => getLineStatus(x) === 'draft').map((x) => String(x.employeeId));
+                      const grpConfirmOpen = inlineConfirm?.scope === 'group' && inlineConfirm?.key === grp.key;
                       return (
                         <div key={grp.key} className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
                           <div className="px-3 py-2 bg-slate-100/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1468,10 +1659,34 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                 {grp.items.length}
                               </span>
                             </div>
-                            <div className="flex items-center gap-3">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className="font-mono font-black text-emerald-800">
                                 {fmtMoney(grpNet)} EGP
                               </span>
+                              {grpDraftIds.length > 0 && canApprovePayroll && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setInlineConfirm(
+                                      grpConfirmOpen
+                                        ? null
+                                        : {
+                                            kind: 'approve',
+                                            scope: 'group',
+                                            key: grp.key,
+                                            employeeIds: grpDraftIds,
+                                            label: `${grp.label} (${grpDraftIds.length})`,
+                                            reason: '',
+                                          }
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>{isAr ? `اعتماد المجموعة (${grpDraftIds.length})` : `Approve Group (${grpDraftIds.length})`}</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1487,6 +1702,34 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                               </button>
                             </div>
                           </div>
+                          {grpConfirmOpen && (
+                            <div className="px-3 py-2 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+                              <span className="font-bold">
+                                {isAr
+                                  ? `تأكيد اعتماد مجموعة ${grp.label} (${grpDraftIds.length} موظف) وترحيل قيد استحقاق مستقل؟`
+                                  : `Approve ${grp.label} (${grpDraftIds.length} employee(s)) and post a batch accrual JE?`}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={executeInlineConfirm}
+                                  className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50"
+                                  title={isAr ? 'تأكيد الاعتماد' : 'Confirm Approve'}
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setInlineConfirm(null)}
+                                  className="p-1.5 rounded-lg bg-white border border-slate-300 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                  title={isAr ? 'إلغاء' : 'Cancel'}
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
                           <table className="w-full text-xs">
                             <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
@@ -1533,14 +1776,31 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                 const lateAmt = Number(l.lateDeduction || 0);
                                 const netOtLate = otAmt - lateAmt;
 
+                                const lineStatus = getLineStatus(l);
+                                const hasPaidChip = paidChipEmpIds.has(String(l.employeeId));
+                                const rowConfirmOpen = inlineConfirm?.scope === 'employee' && inlineConfirm?.key === l.employeeId;
+
                                 return (
+                                  <React.Fragment key={l.employeeId}>
                                   <tr
-                                    key={l.employeeId}
                                     onClick={() => setDetailsEmpId(l.employeeId)}
                                     className="hover:bg-blue-50/40 cursor-pointer transition align-top"
                                   >
                                     <td className="py-2 px-2.5">
-                                      <div className="font-bold text-slate-900">{isAr ? l.employeeNameAr : l.employeeNameEn}</div>
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-bold text-slate-900">{isAr ? l.employeeNameAr : l.employeeNameEn}</span>
+                                        <span
+                                          className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold border ${
+                                            lineStatus === 'paid'
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                              : lineStatus === 'approved'
+                                                ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                                          }`}
+                                        >
+                                          {lineStatus === 'paid' ? (isAr ? 'مدفوع' : 'Paid') : lineStatus === 'approved' ? (isAr ? 'معتمد' : 'Approved') : (isAr ? 'مسودة' : 'Draft')}
+                                        </span>
+                                      </div>
                                       <CopyableCode code={l.employeeCode || l.employeeId} />
                                     </td>
 
@@ -1625,6 +1885,54 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                     </td>
                                     <td className="py-2 px-2.5 text-end" onClick={(e) => e.stopPropagation()}>
                                       <div className="inline-flex items-center gap-1">
+                                        {lineStatus === 'draft' && canApprovePayroll && (
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() =>
+                                              setInlineConfirm(
+                                                rowConfirmOpen && inlineConfirm.kind === 'approve'
+                                                  ? null
+                                                  : {
+                                                      kind: 'approve',
+                                                      scope: 'employee',
+                                                      key: l.employeeId,
+                                                      employeeIds: [l.employeeId],
+                                                      label: isAr ? l.employeeNameAr || l.employeeNameEn : l.employeeNameEn || l.employeeNameAr,
+                                                      reason: '',
+                                                    }
+                                              )
+                                            }
+                                            className="p-1.5 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 cursor-pointer disabled:opacity-50"
+                                            title={isAr ? 'اعتماد راتب الموظف' : 'Approve Employee Payroll'}
+                                          >
+                                            <Check className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                        {lineStatus === 'approved' && !hasPaidChip && canReversePayroll && (
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() =>
+                                              setInlineConfirm(
+                                                rowConfirmOpen && inlineConfirm.kind === 'reverse'
+                                                  ? null
+                                                  : {
+                                                      kind: 'reverse',
+                                                      scope: 'employee',
+                                                      key: l.employeeId,
+                                                      employeeIds: [l.employeeId],
+                                                      label: isAr ? l.employeeNameAr || l.employeeNameEn : l.employeeNameEn || l.employeeNameAr,
+                                                      reason: '',
+                                                    }
+                                              )
+                                            }
+                                            className="p-1.5 rounded-lg bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 cursor-pointer disabled:opacity-50"
+                                            title={isAr ? 'عكس اعتماد راتب الموظف (غير مدفوع)' : 'Reverse Approved Unpaid Salary'}
+                                          >
+                                            <RotateCcw className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
                                         <button
                                           type="button"
                                           onClick={() => {
@@ -1660,6 +1968,54 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                       </div>
                                     </td>
                                   </tr>
+                                  {rowConfirmOpen && (
+                                    <tr className={inlineConfirm.kind === 'approve' ? 'bg-emerald-50/70' : 'bg-rose-50/70'}>
+                                      <td colSpan={10} className="px-3 py-2">
+                                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                          <span className={`font-bold ${inlineConfirm.kind === 'approve' ? 'text-emerald-900' : 'text-rose-900'}`}>
+                                            {inlineConfirm.kind === 'approve'
+                                              ? (isAr
+                                                  ? `تأكيد اعتماد راتب ${inlineConfirm.label} (${fmtMoney(l.netPay)} EGP) وترحيل قيد استحقاق؟`
+                                                  : `Approve ${inlineConfirm.label} (${fmtMoney(l.netPay)} EGP) & post accrual JE?`)
+                                              : (isAr
+                                                  ? `تأكيد عكس راتب ${inlineConfirm.label} (${fmtMoney(l.netPay)} EGP) وإرجاعه لمسودة؟`
+                                                  : `Reverse ${inlineConfirm.label} (${fmtMoney(l.netPay)} EGP) back to draft?`)}
+                                          </span>
+                                          <div className="flex items-center gap-1.5">
+                                            {inlineConfirm.kind === 'reverse' && (
+                                              <input
+                                                type="text"
+                                                value={inlineConfirm.reason || ''}
+                                                onChange={(e) => setInlineConfirm((p) => (p ? { ...p, reason: e.target.value } : null))}
+                                                placeholder={isAr ? 'السبب (اختياري)...' : 'Reason (optional)...'}
+                                                className="px-2.5 py-1 rounded-lg border border-rose-200 bg-white text-[11px] w-48"
+                                              />
+                                            )}
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={executeInlineConfirm}
+                                              className={`p-1.5 rounded-lg text-white cursor-pointer disabled:opacity-50 ${
+                                                inlineConfirm.kind === 'approve' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+                                              }`}
+                                              title={isAr ? 'تأكيد' : 'Confirm'}
+                                            >
+                                              <Check className="w-3.5 h-3.5" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setInlineConfirm(null)}
+                                              className="p-1.5 rounded-lg bg-white border border-slate-300 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                              title={isAr ? 'إلغاء' : 'Cancel'}
+                                            >
+                                              <X className="w-3.5 h-3.5" />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </React.Fragment>
                                 );
                               })}
                             </tbody>
@@ -2440,14 +2796,16 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
       )}
 
       {/* EMPLOYEE DETAILS MODAL */}
-      {detailsEmpId && (
+      {detailsEmpId && (() => {
+        const selectedLine = displayedLines.find((l) => l.employeeId === detailsEmpId) || null;
+        return (
         <PayrollEmployeeDetailsModal
           isOpen={Boolean(detailsEmpId)}
           onClose={() => setDetailsEmpId('')}
-          line={displayedLines.find((l) => l.employeeId === detailsEmpId) || null}
+          line={selectedLine}
           employee={activeEmployees.find((e) => e.id === detailsEmpId) || null}
           monthKey={monthKey}
-          runIsLocked={runIsLocked}
+          runIsLocked={selectedLine ? getLineStatus(selectedLine) !== 'draft' : runIsLocked}
           hrConfig={hrConfig}
           attendanceLogs={attendanceLogs}
           leaveRequests={leaveRequests}
@@ -2465,7 +2823,8 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           }
           isAr={isAr}
         />
-      )}
+        );
+      })()}
 
       {/* PRINTABLE ARABIC A4 2-COPY PAYSLIPS MODAL */}
       {payslipModal && (

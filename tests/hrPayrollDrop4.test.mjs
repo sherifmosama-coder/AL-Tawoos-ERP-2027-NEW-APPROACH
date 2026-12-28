@@ -369,3 +369,20 @@ test('normalizeContinuousSalaryHistory deduplicates same effectiveDate, fixes en
   assert.equal(out[1].endDate, '2026-12-26');
   assert.equal(out[1].baseSalary, 19000);
 });
+
+test('hrReverseLeaveEncashment & employee/group payroll approve/reverse contracts are wired', async () => {
+  const { readFileSync } = await import('node:fs');
+  const indexSrc = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
+  assert.ok(indexSrc.includes('hrReverseLeaveEncashment'));
+
+  const engineSrc = readFileSync(new URL('../functions/hr/hrPayrollEngine.js', import.meta.url), 'utf8');
+  assert.ok(engineSrc.includes('getPayrollLineStatus'));
+  assert.ok(engineSrc.includes('derivePayrollRunStatus'));
+  assert.ok(engineSrc.includes('buildSubsetReversalJe'));
+  assert.ok(engineSrc.includes('hr_payroll_employee_reversed'));
+  assert.ok(engineSrc.includes('partially_approved'));
+
+  const configSrc = readFileSync(new URL('../functions/hr/hrConfigAndInsuranceEngine.js', import.meta.url), 'utf8');
+  assert.ok(configSrc.includes('export const hrReverseLeaveEncashment'));
+  assert.ok(configSrc.includes('Reverse the employee\'s payroll first.'));
+});

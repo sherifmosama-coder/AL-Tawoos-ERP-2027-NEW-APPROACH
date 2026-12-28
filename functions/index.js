@@ -130,6 +130,7 @@ import {
   hrRequestLeaveEncashment,
   hrDecideLeaveEncashment,
   hrUploadEncashmentSignedReceipt,
+  hrReverseLeaveEncashment,
 } from "./hr/hrConfigAndInsuranceEngine.js";
 import { openingBalancesPostStaffLeaves } from "./hr/openingBalancesStaffLeavesEngine.js";
 import {
@@ -346,6 +347,7 @@ export {
   hrRequestLeaveEncashment,
   hrDecideLeaveEncashment,
   hrUploadEncashmentSignedReceipt,
+  hrReverseLeaveEncashment,
   openingBalancesPostStaffLeaves,
   hrUpsertAttendanceLog,
   hrBatchUpsertAttendanceLogs,

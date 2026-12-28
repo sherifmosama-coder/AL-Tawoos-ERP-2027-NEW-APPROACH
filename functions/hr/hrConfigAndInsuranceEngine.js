@@ -1364,3 +1364,154 @@ export const hrUploadEncashmentSignedReceipt = onCall(
     return { success: true, encashmentId, signedReceipt };
   }
 );
+
+/**
+ * General Admin ONLY: Reverse an approved-but-unpaid Annual leave encashment.
+ * Blocked if that employee's payroll line for `paymentMonthKey` is already approved or paid.
+ * Restores encashed days to the source period / opening carryover & removes the linked Award.
+ */
+export const hrReverseLeaveEncashment = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError("permission-denied", "Only General Admin can reverse leave encashments.");
+    }
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const encashmentId = String(data.encashmentId || "").trim();
+    const reason = String(data.reason || "").trim().slice(0, 400);
+    if (!encashmentId) {
+      throw new HttpsError("invalid-argument", "encashmentId is required.");
+    }
+
+    const nowIso = new Date().toISOString();
+
+    await db.runTransaction(async (tx) => {
+      const encRef = db.collection("hr_leave_encashments").doc(encashmentId);
+      const encSnap = await tx.get(encRef);
+      if (!encSnap.exists) {
+        throw new HttpsError("not-found", `Encashment ${encashmentId} not found.`);
+      }
+      const enc = encSnap.data() || {};
+      if (String(enc.status || "").toLowerCase() !== "approved") {
+        throw new HttpsError("failed-precondition", `Only approved encashments can be reversed (status: ${enc.status}).`);
+      }
+      if (String(enc.paymentStatus || "").toLowerCase() === "paid") {
+        throw new HttpsError("failed-precondition", "Cannot reverse an encashment that has already been paid.");
+      }
+
+      const empRef = db.collection("employees").doc(String(enc.employeeId || ""));
+      const runRef = db.collection("hr_payroll_runs").doc(`PAY-${String(enc.paymentMonthKey || "").slice(0, 7)}`);
+      const adjRef = enc.adjustmentId ? db.collection("hr_salary_adjustments").doc(String(enc.adjustmentId)) : null;
+
+      const [empSnap, runSnap, adjSnap] = await Promise.all([
+        tx.get(empRef),
+        tx.get(runRef),
+        adjRef ? tx.get(adjRef) : Promise.resolve(null),
+      ]);
+
+      // Payroll guard: block if employee's payroll line for that month is already approved or paid
+      if (runSnap.exists) {
+        const run = runSnap.data() || {};
+        const runStatus = String(run.status || "").toLowerCase();
+        if (runStatus !== "draft" && runStatus !== "reversed") {
+          const empLine = (Array.isArray(run.lines) ? run.lines : []).find(
+            (l) => String(l?.employeeId || "") === String(enc.employeeId || "")
+          );
+          if (empLine) {
+            const lineStatus = String(
+              empLine.lineStatus || (runStatus === "draft" ? "draft" : "approved")
+            ).toLowerCase();
+            if (lineStatus === "approved" || lineStatus === "paid") {
+              throw new HttpsError(
+                "failed-precondition",
+                `Cannot reverse encashment because this employee's payroll for ${enc.paymentMonthKey} is already ${lineStatus}. Reverse the employee's payroll first.`
+              );
+            }
+          }
+        }
+      }
+
+      if (empSnap.exists) {
+        const empData = empSnap.data() || {};
+        const days = round2(Number(enc.days || 0));
+        if (enc.sourceType === "opening_carryover") {
+          const co = normalizeOpeningLeaveCarryover(empData);
+          tx.set(
+            empRef,
+            {
+              hrProfile: {
+                openingLeaveCarryover: {
+                  year: co.year,
+                  days: co.days,
+                  encashedDays: round2(Math.max(0, co.encashedDays - days)),
+                  pendingEncashDays: co.pendingEncashDays,
+                  note: co.note,
+                  postedAt: co.postedAt,
+                  postedByName: co.postedByName,
+                },
+              },
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        } else {
+          const allPeriods = normalizeLeaveEntitlementPeriods(empData);
+          const nextPeriods = allPeriods.map((p) => {
+            const { isLegacyFallback, ...rest } = p;
+            if (p.id !== enc.sourcePeriodId) return rest;
+            return {
+              ...rest,
+              encashedAnnualDays: round2(Math.max(0, p.encashedAnnualDays - days)),
+              updatedAt: nowIso,
+              updatedByName: actor.effectiveUserName,
+            };
+          });
+          tx.set(empRef, { hrProfile: { leaveEntitlementPeriods: nextPeriods }, updatedAt: nowIso }, { merge: true });
+        }
+      }
+
+      if (adjRef && adjSnap?.exists) {
+        tx.delete(adjRef);
+      }
+
+      tx.set(
+        encRef,
+        {
+          status: "reversed",
+          reversedAt: nowIso,
+          reversedByUserId: actor.effectiveUserId,
+          reversedByName: actor.effectiveUserName,
+          reversalReason: reason,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      writeAuditLogInTx(tx, db, {
+        action: "hr_leave_encashment_reversed",
+        module: "hr",
+        collectionName: "hr_leave_encashments",
+        docId: encashmentId,
+        actor,
+        summary: `Reversed unpaid leave encashment ${encashmentId} (${enc.days}d, ${enc.amountEgp} EGP)${reason ? ` — ${reason}` : ""}`,
+        before: { status: enc.status, paymentStatus: enc.paymentStatus, adjustmentId: enc.adjustmentId },
+        after: { status: "reversed", reversalReason: reason },
+      });
+      writeAuditLogInTx(tx, db, {
+        action: "hr_leave_encashment_reversed",
+        module: "hr",
+        collectionName: "employees",
+        docId: String(enc.employeeId || ""),
+        actor,
+        summary: `Restored ${enc.days}d from reversed encashment ${encashmentId}`,
+        after: { encashmentId, restoredDays: enc.days, sourceType: enc.sourceType },
+      });
+    });
+
+    return { success: true, encashmentId, status: "reversed" };
+  }
+);
