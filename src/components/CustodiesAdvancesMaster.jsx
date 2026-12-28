@@ -368,17 +368,14 @@ export default function CustodiesAdvancesMaster({
   const handlePrintRecord = (record) => {
     if (!record) return;
     const worker = workersList.find((w) => w.id === record.workerId);
-    const safeObj = allSafes.find((s) => s.id === (record.sourceSafeId || record.safeId));
-    const safeName = safeObj
-      ? (isAr ? safeObj.nameAr : (safeObj.nameEn || safeObj.nameAr))
-      : (record.sourceSafeId || record.safeId || (isAr ? 'الخزينة الرئيسية' : 'Main Vault'));
+    const safeName = resolveSourceDisplayName(record.sourceSafeId || record.safeId);
 
     setActivePrintDocument({
       id: record.id,
       type: record.type || (record.id.startsWith('ADV-') ? 'salary_advance' : 'custody_issue'),
       workerId: record.workerId,
       workerName: record.workerName || (isAr ? (worker?.nameAr || worker?.name) : (worker?.name || worker?.nameAr)),
-      workerRole: worker?.role || record.workerRole || '',
+      workerRole: resolveWorkerSubline(worker) || '',
       amount: Number(record.originalAmount || record.amount || 0),
       currency: record.currency || 'EGP',
       sourceSafeId: record.sourceSafeId || record.safeId || 'SAFE-01',
@@ -534,8 +531,8 @@ export default function CustodiesAdvancesMaster({
     return workersList.map((w) => ({
       value: w.id,
       label: isAr ? (w.nameAr || w.name) : (w.name || w.nameAr),
-      sublabel: w.role || (isAr ? 'موظف' : 'Staff'),
-      badgeText: w.role || (isAr ? 'عامل' : 'Worker')
+      sublabel: resolveWorkerSubline(w) || (isAr ? 'موظف' : 'Staff'),
+      badgeText: w.employeeCode || ''
     }));
   }, [workersList, isAr]);
 
@@ -548,9 +545,9 @@ export default function CustodiesAdvancesMaster({
           value: w.id,
           label: isAr ? (w.nameAr || w.name) : (w.name || w.nameAr),
           sublabel: bal > 0
-            ? (isAr ? `عهدة معلقة: ${bal.toLocaleString()} ج.م • ${w.role || ''}` : `Custody Bal: ${bal.toLocaleString()} EGP • ${w.role || ''}`)
-            : (w.role || (isAr ? 'موظف' : 'Staff')),
-          badgeText: bal > 0 ? (isAr ? `${bal.toLocaleString()} ج.م` : `${bal.toLocaleString()} EGP`) : (w.role || '')
+            ? (isAr ? `عهدة معلقة: ${bal.toLocaleString()} ج.م${resolveWorkerSubline(w) ? ` • ${resolveWorkerSubline(w)}` : ''}` : `Custody Bal: ${bal.toLocaleString()} EGP${resolveWorkerSubline(w) ? ` • ${resolveWorkerSubline(w)}` : ''}`)
+            : (resolveWorkerSubline(w) || (isAr ? 'موظف' : 'Staff')),
+          badgeText: bal > 0 ? (isAr ? `${bal.toLocaleString()} ج.م` : `${bal.toLocaleString()} EGP`) : (w.employeeCode || '')
         };
       })
       .sort((a, b) => {
@@ -569,9 +566,9 @@ export default function CustodiesAdvancesMaster({
           value: w.id,
           label: isAr ? (w.nameAr || w.name) : (w.name || w.nameAr),
           sublabel: bal > 0
-            ? (isAr ? `سلفة مستحقة: ${bal.toLocaleString()} ج.م • ${w.role || ''}` : `Advance Bal: ${bal.toLocaleString()} EGP • ${w.role || ''}`)
-            : (w.role || (isAr ? 'موظف' : 'Staff')),
-          badgeText: bal > 0 ? (isAr ? `${bal.toLocaleString()} ج.م` : `${bal.toLocaleString()} EGP`) : (w.role || '')
+            ? (isAr ? `سلفة مستحقة: ${bal.toLocaleString()} ج.م${resolveWorkerSubline(w) ? ` • ${resolveWorkerSubline(w)}` : ''}` : `Advance Bal: ${bal.toLocaleString()} EGP${resolveWorkerSubline(w) ? ` • ${resolveWorkerSubline(w)}` : ''}`)
+            : (resolveWorkerSubline(w) || (isAr ? 'موظف' : 'Staff')),
+          badgeText: bal > 0 ? (isAr ? `${bal.toLocaleString()} ج.م` : `${bal.toLocaleString()} EGP`) : (w.employeeCode || '')
         };
       })
       .sort((a, b) => {
@@ -708,7 +705,7 @@ export default function CustodiesAdvancesMaster({
       type: issueModal.type,
       workerId: issueWorkerId,
       workerName: selectedIssueWorkerName,
-      workerRole: selectedIssueWorker?.role || '',
+      workerRole: resolveWorkerSubline(selectedIssueWorker) || '',
       amount: numIssueAmount,
       currency: 'EGP',
       sourceSafeId: issueSourceId,
@@ -790,9 +787,10 @@ export default function CustodiesAdvancesMaster({
     return list.sort((a, b) => new Date(b.issuedAt || 0) - new Date(a.issuedAt || 0));
   }, [custodyRecords, isAr]);
 
-  // 3. Extract all active advances across all workers
+      // 3. Extract all active advances across all workers (merged with live SSOT!)
   const allActiveAdvances = useMemo(() => {
     const list = [];
+    const seenAdv = new Set();
     custodyRecords.forEach((r) => {
       const activeMap = r.activeAdvances || {};
       const activeKeys = Object.keys(activeMap);
@@ -800,10 +798,16 @@ export default function CustodiesAdvancesMaster({
       if (activeKeys.length > 0) {
         activeKeys.forEach((k) => {
           const item = activeMap[k];
-          const rem = Number(item.remainingAmount) || 0;
+          if (!item || !item.id || String(item.id).startsWith('PLAN-')) return;
+          seenAdv.add(item.id);
+          const merged = { ...item, ...(ssotRecordsMap[item.id] || {}) };
+          if (merged.status === 'reversed') return;
+          const orig = Number(merged.originalAmount || merged.amount || 0);
+          const stld = Number(merged.settledAmount || 0);
+          const rem = merged.remainingAmount !== undefined ? Number(merged.remainingAmount) : Math.max(0, orig - stld);
           indexedRemainingSum += rem;
-          if (item.status !== 'settled' && rem > 0.005) {
-            list.push({ ...item, workerName: r.workerName, workerId: r.workerId });
+          if (merged.status !== 'settled' && rem > 0.005) {
+            list.push({ ...merged, workerName: r.workerName, workerId: r.workerId, remainingAmount: rem, settledAmount: stld, originalAmount: orig });
           }
         });
       }
@@ -826,24 +830,36 @@ export default function CustodiesAdvancesMaster({
         });
       }
     });
+    Object.values(ssotRecordsMap).forEach((s) => {
+      if (!s || !s.id || seenAdv.has(s.id) || String(s.id).startsWith('PLAN-')) return;
+      if (s.type !== 'salary_advance' || s.status === 'reversed' || s.status === 'settled') return;
+      const orig = Number(s.originalAmount || s.amount || 0);
+      const stld = Number(s.settledAmount || 0);
+      const rem = s.remainingAmount !== undefined ? Number(s.remainingAmount) : Math.max(0, orig - stld);
+      if (rem > 0.005) {
+        list.push({ ...s, remainingAmount: rem, settledAmount: stld, originalAmount: orig });
+      }
+    });
     return list.sort((a, b) => new Date(b.issuedAt || 0) - new Date(a.issuedAt || 0));
-  }, [custodyRecords, isAr]);
+  }, [custodyRecords, ssotRecordsMap, isAr]);
 
-  // 4. Extract all future installments and scheduled deductions across all workers
+  // 4. Extract all future installments and scheduled/deducted deductions across all advances
   const allScheduledDeductions = useMemo(() => {
     const list = [];
     allActiveAdvances.forEach((adv) => {
       if (adv.installments && Array.isArray(adv.installments) && adv.installments.length > 0) {
-        adv.installments.forEach((inst) => {
+        adv.installments.forEach((inst, idx) => {
           list.push({
-            id: inst.id || `${adv.id}-INS`,
+            id: inst.id || `${adv.id}-INS-${idx + 1}`,
             parentAdvanceId: adv.id,
             workerId: adv.workerId,
             workerName: adv.workerName,
-            month: inst.month,
-            amount: Number(inst.amount) || 0,
+            month: String(inst.monthKey || inst.month || '').slice(0, 7),
+            amount: Number(inst.plannedAmount ?? inst.amount ?? 0),
+            deductedAmount: Number(inst.deductedAmount || 0),
             status: inst.status || 'scheduled',
-            installmentNumber: inst.installmentNumber || 1,
+            payrollRunId: inst.payrollRunId || null,
+            installmentNumber: inst.installmentNumber || idx + 1,
             notes: inst.notes || ''
           });
         });
@@ -853,8 +869,9 @@ export default function CustodiesAdvancesMaster({
           parentAdvanceId: adv.id,
           workerId: adv.workerId,
           workerName: adv.workerName,
-          month: adv.payrollMonth,
+          month: String(adv.payrollMonth).slice(0, 7),
           amount: Number(adv.remainingAmount) || 0,
+          deductedAmount: 0,
           status: 'scheduled',
           notes: adv.notes || ''
         });
@@ -2992,7 +3009,7 @@ export default function CustodiesAdvancesMaster({
                           {r.workerName || r.workerId}
                         </td>
                         <td className="py-3 px-4 text-center text-slate-600 font-medium text-xs">
-                          {workersList.find((w) => w.id === r.workerId)?.role || (isAr ? 'عامل تشغيل' : 'Staff')}
+                          {resolveWorkerSubline(workersList.find((w) => w.id === r.workerId)) || (isAr ? 'موظف' : 'Staff')}
                         </td>
                         <td className="py-3 px-4 text-center font-mono font-black text-amber-700">
                           {hasCustody ? `${Number(r.currentCustodyBalance).toLocaleString()} ${isAr ? 'ج.م' : 'EGP'}` : '—'}
@@ -3102,15 +3119,14 @@ export default function CustodiesAdvancesMaster({
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-extrabold text-slate-900">{c.workerName || c.workerId}</div>
-                          {workersList.find((w) => w.id === c.workerId)?.role && (
-                            <div className="text-[10px] text-slate-500 font-medium">{workersList.find((w) => w.id === c.workerId)?.role}</div>
+                          {resolveWorkerSubline(workersList.find((w) => w.id === c.workerId)) && (
+                            <div className="text-[10px] text-slate-500 font-medium">{resolveWorkerSubline(workersList.find((w) => w.id === c.workerId))}</div>
                           )}
                         </td>
                         <td className="py-3 px-4 text-center">
-                          <CopyableCode
-                            code={c.sourceSafeId || 'SAFE-01'}
-                            className="justify-center text-slate-600"
-                          />
+                          <span className="text-[11px] text-slate-700 bg-slate-50 px-2 py-1 rounded-md border border-slate-200 font-semibold inline-block max-w-[160px] truncate" title={resolveSourceDisplayName(c.sourceSafeId)}>
+                            {resolveSourceDisplayName(c.sourceSafeId)}
+                          </span>
                         </td>
                         <td className="py-3 px-4 text-end font-mono font-bold text-slate-700">
                           {original.toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
@@ -3246,8 +3262,8 @@ export default function CustodiesAdvancesMaster({
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-extrabold text-slate-900">{d.workerName || d.workerId}</div>
-                        {workersList.find((w) => w.id === d.workerId)?.role && (
-                          <div className="text-[10px] text-slate-500 font-medium">{workersList.find((w) => w.id === d.workerId)?.role}</div>
+                        {resolveWorkerSubline(workersList.find((w) => w.id === d.workerId)) && (
+                          <div className="text-[10px] text-slate-500 font-medium">{resolveWorkerSubline(workersList.find((w) => w.id === d.workerId))}</div>
                         )}
                       </td>
                       <td className="py-3 px-4 text-center">
@@ -3265,10 +3281,15 @@ export default function CustodiesAdvancesMaster({
                       </td>
                       <td className="py-3 px-4 text-center">
                         <span
-                          className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800"
-                          title={isAr ? 'بانتظار مسير الرواتب' : 'Pending Payroll'}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            d.status === 'deducted'
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                              : 'bg-amber-100 text-amber-800 border border-amber-200'
+                          }`}
                         >
-                          {isAr ? 'مجدول' : 'Scheduled'}
+                          {d.status === 'deducted'
+                            ? (isAr ? 'تم الخصم' : 'Deducted')
+                            : (isAr ? 'مجدول' : 'Scheduled')}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-center">
@@ -3403,15 +3424,14 @@ export default function CustodiesAdvancesMaster({
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-extrabold text-slate-900">{d.workerName || d.workerId}</div>
-                          {workersList.find((w) => w.id === d.workerId)?.role && (
-                            <div className="text-[10px] text-slate-500 font-medium">{workersList.find((w) => w.id === d.workerId)?.role}</div>
+                          {resolveWorkerSubline(workersList.find((w) => w.id === d.workerId)) && (
+                            <div className="text-[10px] text-slate-500 font-medium">{resolveWorkerSubline(workersList.find((w) => w.id === d.workerId))}</div>
                           )}
                         </td>
                         <td className="py-3 px-4 text-center">
-                          <CopyableCode
-                            code={d.sourceSafeId || 'SAFE-01'}
-                            className="justify-center text-slate-600"
-                          />
+                          <span className="text-[11px] text-slate-700 bg-slate-50 px-2 py-1 rounded-md border border-slate-200 font-semibold inline-block max-w-[160px] truncate" title={resolveSourceDisplayName(d.sourceSafeId)}>
+                            {resolveSourceDisplayName(d.sourceSafeId)}
+                          </span>
                         </td>
                         <td className="py-3 px-4 text-end font-mono font-black text-slate-900 text-sm">
                           {Number(d.amount || 0).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
@@ -3604,7 +3624,7 @@ export default function CustodiesAdvancesMaster({
                   <optgroup label={isAr ? 'الحسابات البنكية الجارية المعتمدة فقط' : 'Eligible Current Bank Accounts Only'}>
                     {selectableBankAccounts.map((b) => (
                       <option key={b.id} value={b.id}>
-                        {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
+                        {getAccountDisplayName(b, isAr)}{b.accountNumber ? ` — (${b.accountNumber})` : ''}
                       </option>
                     ))}
                   </optgroup>
@@ -4505,7 +4525,7 @@ export default function CustodiesAdvancesMaster({
                             <optgroup label={isAr ? "الحسابات البنكية الجارية المعتمدة فقط" : "Eligible Current Bank Accounts"}>
                               {selectableBankAccounts.map((b) => (
                                 <option key={b.id} value={b.id}>
-                                  {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
+                                  {getAccountDisplayName(b, isAr)}{b.accountNumber ? ` — (${b.accountNumber})` : ''}
                                 </option>
                               ))}
                             </optgroup>
@@ -4626,7 +4646,7 @@ export default function CustodiesAdvancesMaster({
                               <optgroup label={isAr ? "الحسابات البنكية الجارية المعتمدة فقط" : "Eligible Current Bank Accounts"}>
                                 {selectableBankAccounts.map((b) => (
                                   <option key={b.id} value={b.id}>
-                                    {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
+                                    {getAccountDisplayName(b, isAr)}{b.accountNumber ? ` — (${b.accountNumber})` : ''}
                                   </option>
                                 ))}
                               </optgroup>
@@ -5057,7 +5077,7 @@ export default function CustodiesAdvancesMaster({
                       <optgroup label={isAr ? 'الحسابات البنكية المعتمدة (تحويل أو إيداع بنكي)' : 'Corporate Bank Accounts'}>
                         {selectableBankAccounts.map((b) => (
                           <option key={b.id} value={b.id}>
-                            {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
+                            {getAccountDisplayName(b, isAr)}{b.accountNumber ? ` — (${b.accountNumber})` : ''}
                           </option>
                         ))}
                       </optgroup>
