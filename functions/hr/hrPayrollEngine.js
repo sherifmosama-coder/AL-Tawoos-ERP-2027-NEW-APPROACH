@@ -1689,3 +1689,145 @@ export const hrLinkVoucherToPayrollChips = onCall(
     return { success: true, voucherId, channel, count: chipIds.length, totalChipsAmount };
   }
 );
+
+/**
+ * 8. Idempotent backfill: creates missing `hr_payroll_chips` for already-approved payroll runs.
+ */
+export const hrBackfillPayrollChips = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+    const targetRunId = String(data.runId || "").trim();
+    const nowIso = new Date().toISOString();
+
+    const [permsSnap, cfgSnap, runsSnap, empsSnap, deptsSnap, chipsSnap] = await Promise.all([
+      db.collection("system_config").doc("permissions").get(),
+      db.collection("system_config").doc("hr_config").get(),
+      targetRunId
+        ? db.collection("hr_payroll_runs").doc(targetRunId).get().then((s) => (s.exists ? [s] : []))
+        : db.collection("hr_payroll_runs").where("status", "in", ["approved", "partially_paid"]).get().then((s) => s.docs),
+      db.collection("employees").get(),
+      db.collection("departments").get(),
+      targetRunId
+        ? db.collection("hr_payroll_chips").where("runId", "==", targetRunId).get()
+        : db.collection("hr_payroll_chips").get(),
+    ]);
+
+    const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+    const allowed =
+      caller.isGeneralAdmin ||
+      hasServerModuleAction(permsData, caller, "hr_payroll", ["canApprovePayroll", "canDisbursePayroll", "canRunPayroll"]);
+    if (!allowed) {
+      throw new HttpsError("permission-denied", "Missing hr_payroll permission to backfill payroll chips.");
+    }
+
+    const hrConfig = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
+    const accruedCode = hrConfig.glLinks.accruedWagesAccountCode || "2020301";
+    const empMap = new Map();
+    empsSnap.docs.forEach((d) => empMap.set(d.id, d.data() || {}));
+    const deptMap = new Map();
+    deptsSnap.docs.forEach((d) => deptMap.set(d.id, d.data() || {}));
+    const existingChipIds = new Set(chipsSnap.docs.map((d) => d.id));
+
+    let createdCount = 0;
+    let touchedRuns = 0;
+    const batch = db.batch();
+
+    for (const runDoc of runsSnap) {
+      const run = runDoc.data() || {};
+      const status = String(run.status || "").toLowerCase();
+      if (!["approved", "partially_paid"].includes(status)) continue;
+      const runId = runDoc.id;
+      const lines = Array.isArray(run.lines) ? run.lines : [];
+      let runChipTotal = 0;
+      let runCreated = 0;
+
+      for (const l of lines) {
+        const netPay = round2(Number(l?.netPay || 0));
+        if (netPay <= 0) continue;
+        runChipTotal += 1;
+        const empId = String(l.employeeId);
+        const chipId = `CHIP-${runId}-${empId}`;
+        if (existingChipIds.has(chipId)) continue;
+
+        const empDoc = empMap.get(empId) || {};
+        const deptId = String(
+          l.departmentId ||
+            empDoc.departmentId ||
+            (Array.isArray(empDoc.departmentIds) ? empDoc.departmentIds[0] : "") ||
+            ""
+        );
+        const deptDoc = deptMap.get(deptId) || {};
+        const collar =
+          String(
+            empDoc?.hrProfile?.collar ||
+              empDoc?.collar ||
+              (empDoc?.employeeType === "worker" || empDoc?.isWorker ? "basic" : "pro")
+          ).toLowerCase() === "basic"
+            ? "basic"
+            : "pro";
+        const defaultChannel =
+          String(l.paymentMethod || empDoc?.hrProfile?.paymentMethod || "cash") === "bank_transfer"
+            ? "bank"
+            : "cash";
+        const alreadyPaid =
+          (defaultChannel === "cash" && Boolean(run.cashPaid)) ||
+          (defaultChannel === "bank" && Boolean(run.bankPaid));
+
+        batch.set(db.collection("hr_payroll_chips").doc(chipId), {
+          id: chipId,
+          runId,
+          monthKey: run.monthKey || runId.replace(/^PAY-/, ""),
+          employeeId: empId,
+          employeeCode: String(l.employeeCode || empDoc.employeeCode || empId),
+          employeeNameAr: String(l.employeeNameAr || empDoc.nameAr || empDoc.nameEn || empId),
+          employeeNameEn: String(l.employeeNameEn || empDoc.nameEn || empDoc.nameAr || empId),
+          departmentId: deptId,
+          departmentNameAr: String(deptDoc.nameAr || deptDoc.name || deptId || "غير محدد"),
+          departmentNameEn: String(deptDoc.nameEn || deptDoc.name || deptId || "Unassigned"),
+          collar,
+          expenseBucket: String(l.expenseBucket || "cogs_labor"),
+          glAccountCode: accruedCode,
+          defaultChannel,
+          netPay,
+          status: alreadyPaid ? "paid" : "open",
+          isTaxOfficial: Boolean(run.isTaxOfficial),
+          paidChannel: alreadyPaid ? defaultChannel : null,
+          paidRefId: alreadyPaid ? (defaultChannel === "cash" ? run.cashSettlementRef || null : run.bankSettlementRef || null) : null,
+          paidJeId: alreadyPaid ? (defaultChannel === "cash" ? run.cashJeId || null : run.bankJeId || null) : null,
+          paidAt: alreadyPaid ? nowIso : null,
+          paidBy: alreadyPaid ? actor.effectiveUserId : null,
+          paidByName: alreadyPaid ? actor.effectiveUserName : null,
+          backfilled: true,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        existingChipIds.add(chipId);
+        createdCount += 1;
+        runCreated += 1;
+      }
+
+      if (runCreated > 0 || !run.chipCount) {
+        batch.set(
+          db.collection("hr_payroll_runs").doc(runId),
+          {
+            chipCount: runChipTotal,
+            openChipCount: runChipTotal - Number(run.paidChipCount || 0),
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+        touchedRuns += 1;
+      }
+    }
+
+    if (createdCount > 0 || touchedRuns > 0) {
+      await batch.commit();
+    }
+
+    return { success: true, createdCount, touchedRuns };
+  }
+);

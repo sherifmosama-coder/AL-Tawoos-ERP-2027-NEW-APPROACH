@@ -1090,18 +1090,18 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                     <>
                       <button
                         type="button"
-                        onClick={() => setChipsModal({ mode: 'disburse', channel: 'cash' })}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        onClick={() => setChipsModal({ mode: 'disburse', channel: 'bank', lockChannel: true })}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 text-xs font-semibold cursor-pointer transition"
                       >
-                        <Banknote className="w-4 h-4" />
-                        <span>{isAr ? 'صرف شرائح الرواتب' : 'Disburse Chips'}</span>
+                        <Landmark className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'صرف رواتب البنك' : 'Disburse Bank'}</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => setChipsModal({ mode: 'link_existing', channel: 'cash' })}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 text-xs font-bold cursor-pointer"
+                        onClick={() => setChipsModal({ mode: 'link_existing', channel: 'cash', lockChannel: false })}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer transition"
                       >
-                        <Link2 className="w-4 h-4" />
+                        <Link2 className="w-3.5 h-3.5" />
                         <span>{isAr ? 'ربط سند 2020301' : 'Link 2020301 Voucher'}</span>
                       </button>
                     </>
@@ -1903,6 +1903,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           onClose={() => setChipsModal(null)}
           mode={chipsModal.mode}
           initialChannel={chipsModal.channel}
+          lockChannel={Boolean(chipsModal.lockChannel)}
           initialRunId={currentRun?.id || ''}
           initialMonthKey={monthKey}
           cashSafes={cashSafes}

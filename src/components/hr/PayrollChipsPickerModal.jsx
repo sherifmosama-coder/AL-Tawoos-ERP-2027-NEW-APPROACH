@@ -360,6 +360,32 @@ export default function PayrollChipsPickerModal({
     }
   };
 
+  const handleBackfillChips = async () => {
+    setBusy(true);
+    try {
+      const fn = httpsCallable(functions, 'hrBackfillPayrollChips');
+      const res = await fn({ runId: initialRunId || '' });
+      const created = Number(res?.data?.createdCount || 0);
+      if (created > 0) {
+        toast.success(
+          isAr
+            ? `تم إنشاء ${created} شريحة من مسيرات الرواتب المعتمدة.`
+            : `Generated ${created} chip(s) from approved payroll runs.`
+        );
+      } else {
+        toast.info(
+          isAr
+            ? 'لا توجد شرائح مفقودة في المسيرات المعتمدة.'
+            : 'No missing chips found in approved payroll runs.'
+        );
+      }
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذّر مزامنة الشرائح.' : 'Failed to sync chips.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -609,8 +635,19 @@ export default function PayrollChipsPickerModal({
               {isAr ? 'جارٍ تحميل الشرائح المفتوحة...' : 'Loading open payroll chips...'}
             </div>
           ) : filteredChips.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">
-              {isAr ? 'لا توجد شرائح رواتب مفتوحة متاحة للصرف.' : 'No open payroll chips available.'}
+            <div className="p-8 text-center text-xs text-slate-500 space-y-2.5">
+              <div>
+                {isAr ? 'لا توجد شرائح رواتب مفتوحة متاحة للصرف.' : 'No open payroll chips available.'}
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleBackfillChips}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <Layers className="w-3.5 h-3.5 text-blue-600" />
+                {isAr ? 'مزامنة الشرائح من المسيرات المعتمدة' : 'Sync Chips from Approved Runs'}
+              </button>
             </div>
           ) : (
             groupedChips.map((grp) => {
