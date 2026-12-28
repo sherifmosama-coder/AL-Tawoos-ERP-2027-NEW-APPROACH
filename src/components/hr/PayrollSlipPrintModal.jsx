@@ -3,7 +3,72 @@ import { Printer, Eye, EyeOff, Scissors } from 'lucide-react';
 import ResponsiveModal from '../ResponsiveModal';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { getCompanyLogoSrc } from '../../utils/brandLogos';
-import { getMonthBounds } from '../../utils/hrDrop2And3Helpers';
+import { getMonthBounds, HR_LEAVE_TYPES_MAP } from '../../utils/hrDrop2And3Helpers';
+
+const ARABIC_WEEKDAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+
+const CHIP_STYLES = {
+  absent: {
+    bg: '#fff1f2',
+    border: '#fecdd3',
+    text: '#9f1239',
+    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></svg>`,
+  },
+  half_day: {
+    bg: '#fff7ed',
+    border: '#fed7aa',
+    text: '#9a3412',
+    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>`,
+  },
+  extra_day: {
+    bg: '#f5f3ff',
+    border: '#ddd6fe',
+    text: '#5b21b6',
+    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>`,
+  },
+  leave_annual: {
+    bg: '#f0f9ff',
+    border: '#bae6fd',
+    text: '#075985',
+    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
+  },
+  leave_casual: {
+    bg: '#eef2ff',
+    border: '#c7d2fe',
+    text: '#3730a3',
+    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
+  },
+  leave_sick: {
+    bg: '#fffbeb',
+    border: '#fde68a',
+    text: '#92400e',
+    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  },
+  leave_unpaid: {
+    bg: '#fff1f2',
+    border: '#fecdd3',
+    text: '#be123c',
+    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 14l6 4"/></svg>`,
+  },
+  leave_maternity_paternity: {
+    bg: '#faf5ff',
+    border: '#e9d5ff',
+    text: '#6b21a8',
+    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
+  },
+  leave_bereavement: {
+    bg: '#f8fafc',
+    border: '#cbd5e1',
+    text: '#334155',
+    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
+  },
+  holiday: {
+    bg: '#ecfdf5',
+    border: '#a7f3d0',
+    text: '#065f46',
+    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 5.2L20 8l-4 4 1 5.6L12 15l-5 2.6L8 12 4 8l5.6-.8L12 2z"/></svg>`,
+  },
+};
 
 function fmtMoney(n) {
   return Number(n || 0).toLocaleString('en-US', {
@@ -28,7 +93,131 @@ function getAllowanceLabel(a, fallback) {
   return String(a?.label || a?.nameAr || a?.name || a?.nameEn || fallback).trim();
 }
 
-function buildCopyData({ line, empAdjustments, empAttNotes, empLeaves }) {
+function getArabicWeekday(isoDate) {
+  const dt = new Date(`${String(isoDate || '').slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return '';
+  return ARABIC_WEEKDAYS[dt.getUTCDay()] || '';
+}
+
+function addDaysIso(isoDate, delta) {
+  const dt = new Date(`${String(isoDate || '').slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return '';
+  dt.setUTCDate(dt.getUTCDate() + delta);
+  return dt.toISOString().slice(0, 10);
+}
+
+function expandDatesInRange(startIso, endIso) {
+  const out = [];
+  let cur = String(startIso || '').slice(0, 10);
+  const end = String(endIso || startIso || '').slice(0, 10);
+  let guard = 0;
+  while (cur && end && cur <= end && guard < 40) {
+    out.push(cur);
+    cur = addDaysIso(cur, 1);
+    guard += 1;
+  }
+  return out;
+}
+
+function normalizeHolidayBaseName(name) {
+  return String(name || '')
+    .replace(/\s*\(\d+\)\s*$/g, '')
+    .replace(/\s*-\s*اليوم\s*\d+\s*$/g, '')
+    .trim();
+}
+
+/**
+ * Builds grouped event chips for the bottom strip of a payslip:
+ * - Excludes regular weekly weekends.
+ * - Includes: absent, half_day, extra_day, all approved leaves, and official holidays (with name).
+ * - Groups consecutive calendar days sharing the same event type (and holiday base name).
+ */
+function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, monthStart, monthEnd }) {
+  const entries = [];
+  const seenKey = new Set();
+
+  const pushEntry = (date, groupKey, styleKey, label) => {
+    if (!date || date < monthStart || date > monthEnd) return;
+    const dedup = `${date}::${groupKey}`;
+    if (seenKey.has(dedup)) return;
+    seenKey.add(dedup);
+    entries.push({ date, groupKey, styleKey, label });
+  };
+
+  // Attendance exceptions: absent, half_day, extra_day
+  (empAttLogs || []).forEach((log) => {
+    const t = String(log?.type || '').toLowerCase();
+    if (t === 'absent') pushEntry(log.date, 'absent', 'absent', 'غياب');
+    else if (t === 'half_day') pushEntry(log.date, 'half_day', 'half_day', 'نصف يوم');
+    else if (t === 'extra_day') pushEntry(log.date, 'extra_day', 'extra_day', 'يوم إضافي');
+  });
+
+  // Approved leaves (expanded day by day inside target month)
+  (empLeaves || []).forEach((lv) => {
+    const lvType = String(lv?.leaveType || 'annual').toLowerCase();
+    const meta = HR_LEAVE_TYPES_MAP[lvType];
+    const label = meta ? `إجازة ${meta.labelAr}` : 'إجازة معتمدة';
+    const styleKey = CHIP_STYLES[`leave_${lvType}`] ? `leave_${lvType}` : 'leave_annual';
+    const s = String(lv.startDate || '').slice(0, 10);
+    const e = String(lv.endDate || lv.startDate || '').slice(0, 10);
+    const overlapStart = s < monthStart ? monthStart : s;
+    const overlapEnd = e > monthEnd ? monthEnd : e;
+    expandDatesInRange(overlapStart, overlapEnd).forEach((d) => {
+      pushEntry(d, `leave_${lvType}`, styleKey, label);
+    });
+  });
+
+  // Official holidays (specific name/label)
+  (officialHolidays || []).forEach((h) => {
+    const d = String(h?.date || '').slice(0, 10);
+    if (!d || d < monthStart || d > monthEnd) return;
+    const rawName = String(h?.nameAr || h?.nameEn || 'عطلة رسمية').trim();
+    const baseName = normalizeHolidayBaseName(rawName) || 'عطلة رسمية';
+    pushEntry(d, `holiday_${baseName}`, 'holiday', baseName);
+  });
+
+  // Group consecutive dates per groupKey
+  const byGroup = new Map();
+  entries.forEach((ev) => {
+    if (!byGroup.has(ev.groupKey)) byGroup.set(ev.groupKey, []);
+    byGroup.get(ev.groupKey).push(ev);
+  });
+
+  const grouped = [];
+  byGroup.forEach((list) => {
+    list.sort((a, b) => a.date.localeCompare(b.date));
+    let cur = null;
+    list.forEach((ev) => {
+      if (cur && addDaysIso(cur.endDate, 1) === ev.date) {
+        cur.endDate = ev.date;
+        cur.dayCount += 1;
+      } else {
+        if (cur) grouped.push(cur);
+        cur = {
+          startDate: ev.date,
+          endDate: ev.date,
+          dayCount: 1,
+          groupKey: ev.groupKey,
+          styleKey: ev.styleKey,
+          label: ev.label,
+        };
+      }
+    });
+    if (cur) grouped.push(cur);
+  });
+
+  grouped.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.label.localeCompare(b.label));
+  return grouped.map((g) => ({
+    ...g,
+    style: CHIP_STYLES[g.styleKey] || CHIP_STYLES.leave_annual,
+    dateText:
+      g.dayCount === 1
+        ? `${getArabicWeekday(g.startDate)} ${g.startDate}`
+        : `${getArabicWeekday(g.startDate)} ${g.startDate} ← ${getArabicWeekday(g.endDate)} ${g.endDate} (${g.dayCount} أيام)`,
+  }));
+}
+
+function buildCopyData({ line, empAttLogs, empAdjustments, empAttNotes, empLeaves, officialHolidays, monthStart, monthEnd }) {
   const baseSalary = Number(line.baseSalary || 0);
   const dailyRate = baseSalary / 30;
   const allowanceItems = Array.isArray(line.allowanceItems) ? line.allowanceItems : [];
@@ -62,6 +251,14 @@ function buildCopyData({ line, empAdjustments, empAttNotes, empLeaves }) {
       ? Number(line.paidDays || 0)
       : round2(Math.max(0, 30 - Number(line.unpaidAbsenceDays || 0) - Number(line.unpaidLeaveDays || 0) + Number(line.extraDays || 0)));
 
+  const eventChips = buildGroupedEventChips({
+    empAttLogs,
+    empLeaves,
+    officialHolidays,
+    monthStart,
+    monthEnd,
+  });
+
   return {
     baseSalary,
     dailyRate,
@@ -76,6 +273,7 @@ function buildCopyData({ line, empAdjustments, empAttNotes, empLeaves }) {
     totalDeductionsDisplay,
     remLoan,
     paidDays,
+    eventChips,
     empAttNotes: empAttNotes || [],
     empLeaves: empLeaves || [],
   };
@@ -248,21 +446,20 @@ function renderCopyHtml({
     deductionRows.push(`<div class="empty-ded">لا توجد استقطاعات</div>`);
   }
 
-  const lt = data.leaveByType;
-  const hasLeaves =
-    Number(lt.annual || 0) > 0 ||
-    Number(lt.sick || 0) > 0 ||
-    Number(lt.emergency || 0) > 0 ||
-    Number(lt.unpaid || 0) > 0;
-  const leavesBar = hasLeaves
-    ? `<div class="leaves-bar">
-        <strong>الإجازات المعتمدة:</strong>
-        ${Number(lt.annual || 0) > 0 ? `<span>سنوي: ${lt.annual} يوم</span>` : ''}
-        ${Number(lt.sick || 0) > 0 ? `<span>مرضي: ${lt.sick} يوم</span>` : ''}
-        ${Number(lt.emergency || 0) > 0 ? `<span>عارضة: ${lt.emergency} يوم</span>` : ''}
-        ${Number(lt.unpaid || 0) > 0 ? `<span class="red">بدون أجر: ${lt.unpaid} يوم</span>` : ''}
-      </div>`
-    : '';
+  const chipsHtml =
+    data.eventChips.length > 0
+      ? `<div class="chips-strip">
+          ${data.eventChips
+            .map(
+              (c) => `<span class="ev-chip" style="background:${c.style.bg};border-color:${c.style.border};color:${c.style.text};">
+                <span class="ev-ico">${c.style.icon}</span>
+                <strong>${escHtml(c.label)}</strong>
+                <span class="ev-date">${escHtml(c.dateText)}</span>
+              </span>`
+            )
+            .join('')}
+        </div>`
+      : '';
 
   const notesBar =
     showNotesAndReasons && (data.empAttNotes.length > 0 || line.notes)
@@ -300,8 +497,6 @@ function renderCopyHtml({
           <div><div class="lbl">يوم إضافي</div><div class="val mono green">${Number(line.extraDays || 0)}</div></div>
         </div>
 
-        ${leavesBar}
-
         <div class="cols">
           <div class="box">
             <div class="box-hdr green-bg">
@@ -323,6 +518,7 @@ function renderCopyHtml({
       </div>
 
       <div class="copy-footer">
+        ${chipsHtml}
         <div class="net-bar">
           <span>صافي المستحق للصرف</span>
           <span class="mono">${fmtMoney(line.netPay)} ج.م</span>
@@ -343,6 +539,7 @@ function buildStandalonePrintHtml({
   attendanceLogs,
   leaveRequests,
   salaryAdjustments,
+  officialHolidays,
   monthStart,
   monthEnd,
   companyNameAr,
@@ -360,12 +557,13 @@ function buildStandalonePrintHtml({
           Number(line.employeeSiShare || 0) > 0 ||
           Number(line.insurableWage || 0) > 0
       );
+      const empAttLogs = (attendanceLogs || []).filter(
+        (l) => l && String(l.employeeId) === empId && l.date >= monthStart && l.date <= monthEnd
+      );
       const empAdj = (salaryAdjustments || []).filter(
         (a) => a && String(a.employeeId) === empId && String(a.monthKey || '').slice(0, 7) === monthKey
       );
-      const empAttNotes = (attendanceLogs || []).filter(
-        (l) => l && String(l.employeeId) === empId && l.date >= monthStart && l.date <= monthEnd && String(l.notes || '').trim()
-      );
+      const empAttNotes = empAttLogs.filter((l) => String(l.notes || '').trim());
       const empLeaves = (leaveRequests || []).filter((r) => {
         if (!r || String(r.employeeId) !== empId) return false;
         if (String(r.status || '').toLowerCase() !== 'approved') return false;
@@ -373,7 +571,16 @@ function buildStandalonePrintHtml({
         const e = String(r.endDate || r.startDate || '').slice(0, 10);
         return s && e && s <= monthEnd && e >= monthStart;
       });
-      const data = buildCopyData({ line, empAdjustments: empAdj, empAttNotes, empLeaves });
+      const data = buildCopyData({
+        line,
+        empAttLogs,
+        empAdjustments: empAdj,
+        empAttNotes,
+        empLeaves,
+        officialHolidays,
+        monthStart,
+        monthEnd,
+      });
 
       return `
         <section class="sheet">
@@ -442,13 +649,13 @@ function buildStandalonePrintHtml({
       height: 136mm;
       border: 1px solid #64748b;
       border-radius: 6px;
-      padding: 8px 10px;
+      padding: 7px 10px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       overflow: hidden;
-      font-size: 9.5px;
-      line-height: 1.3;
+      font-size: 9.2px;
+      line-height: 1.28;
     }
     .cut-line {
       height: 7mm;
@@ -464,19 +671,19 @@ function buildStandalonePrintHtml({
       align-items: center;
       justify-content: space-between;
       border-bottom: 1px solid #cbd5e1;
-      padding-bottom: 5px;
-      margin-bottom: 5px;
+      padding-bottom: 4px;
+      margin-bottom: 4px;
     }
     .brand { display: flex; align-items: center; gap: 7px; }
-    .logo { width: 32px; height: 32px; object-fit: contain; border-radius: 4px; }
-    .company-name { font-size: 12px; font-weight: 900; }
-    .doc-subtitle { font-size: 9px; font-weight: 700; color: #475569; }
+    .logo { width: 30px; height: 30px; object-fit: contain; border-radius: 4px; }
+    .company-name { font-size: 11.5px; font-weight: 900; }
+    .doc-subtitle { font-size: 8.8px; font-weight: 700; color: #475569; }
     .copy-badge {
       border: 1px solid #94a3b8;
       background: #f8fafc;
       border-radius: 4px;
       padding: 2px 7px;
-      font-size: 8.5px;
+      font-size: 8.3px;
       font-weight: 800;
     }
     .emp-grid {
@@ -486,9 +693,9 @@ function buildStandalonePrintHtml({
       background: #f8fafc;
       border: 1px solid #cbd5e1;
       border-radius: 4px;
-      padding: 4px 6px;
-      margin-bottom: 5px;
-      font-size: 9px;
+      padding: 3px 6px;
+      margin-bottom: 4px;
+      font-size: 8.8px;
     }
     .days-grid {
       display: grid;
@@ -498,76 +705,88 @@ function buildStandalonePrintHtml({
       border: 1px solid #cbd5e1;
       border-radius: 4px;
       padding: 3px 4px;
-      margin-bottom: 5px;
-    }
-    .days-grid .lbl { font-size: 8px; color: #64748b; }
-    .days-grid .val { font-size: 9.5px; font-weight: 800; }
-    .leaves-bar {
-      display: flex;
-      gap: 10px;
-      font-size: 8.5px;
-      color: #334155;
       margin-bottom: 4px;
-      padding: 0 2px;
     }
+    .days-grid .lbl { font-size: 7.8px; color: #64748b; }
+    .days-grid .val { font-size: 9.2px; font-weight: 800; }
     .cols {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 6px;
-      margin-bottom: 4px;
+      margin-bottom: 3px;
     }
     .box { border: 1px solid #94a3b8; border-radius: 4px; overflow: hidden; }
     .box-hdr {
       display: flex;
       justify-content: space-between;
-      padding: 3px 6px;
+      padding: 2.5px 6px;
       font-weight: 900;
-      font-size: 9px;
+      font-size: 8.8px;
       border-bottom: 1px solid #94a3b8;
     }
     .green-bg { background: #ecfdf5; color: #064e3b; }
     .red-bg { background: #fff1f2; color: #881337; }
-    .box-body { padding: 2px 6px; }
+    .box-body { padding: 1.5px 6px; }
     .row {
       display: flex;
       justify-content: space-between;
       gap: 6px;
-      padding: 2px 0;
+      padding: 1.5px 0;
       border-bottom: 1px solid #f1f5f9;
     }
     .row:last-child { border-bottom: none; }
     .item-block { border-bottom: 1px solid #f1f5f9; }
     .item-block .row { border-bottom: none; }
-    .reason { font-size: 8px; color: #64748b; padding: 0 4px 2px 0; }
-    .empty-ded { padding: 6px 0; text-align: center; color: #94a3b8; }
+    .reason { font-size: 7.8px; color: #64748b; padding: 0 4px 1.5px 0; }
+    .empty-ded { padding: 5px 0; text-align: center; color: #94a3b8; }
     .notes-bar {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
-      font-size: 8px;
+      gap: 5px;
+      font-size: 7.8px;
       color: #475569;
       background: #f8fafc;
       border: 1px solid #cbd5e1;
       border-radius: 4px;
-      padding: 3px 6px;
+      padding: 2.5px 6px;
+      margin-bottom: 3px;
+    }
+    .chips-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
       margin-bottom: 4px;
     }
+    .ev-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      border: 1px solid #cbd5e1;
+      font-size: 7.6px;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    .ev-ico { display: inline-flex; align-items: center; flex-shrink: 0; }
+    .ev-date { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 7.3px; opacity: 0.9; }
     .net-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      background: #0f172a;
-      color: #fff;
-      border-radius: 4px;
-      padding: 5px 10px;
+      background: #f1f5f9;
+      color: #0f172a;
+      border: 1.5px solid #94a3b8;
+      border-radius: 5px;
+      padding: 4px 10px;
       font-weight: 900;
       font-size: 11px;
-      margin-bottom: 6px;
+      margin-bottom: 5px;
     }
     .sig-row {
       display: flex;
       justify-content: space-between;
-      font-size: 9px;
+      font-size: 8.8px;
       color: #334155;
       padding: 0 2px;
     }
@@ -732,7 +951,23 @@ function PayslipCopyPreview({
         </div>
       )}
 
-      <div className="flex items-center justify-between bg-slate-900 text-white rounded px-3 py-1.5 mb-2">
+      {data.eventChips.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mb-2">
+          {data.eventChips.map((c, idx) => (
+            <span
+              key={`${c.groupKey}-${idx}`}
+              style={{ backgroundColor: c.style.bg, borderColor: c.style.border, color: c.style.text }}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[8.5px] whitespace-nowrap"
+            >
+              <span className="inline-flex items-center shrink-0" dangerouslySetInnerHTML={{ __html: c.style.icon }} />
+              <strong>{c.label}</strong>
+              <span className="font-mono text-[8px] opacity-90">{c.dateText}</span>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-center justify-between bg-slate-100 text-slate-900 border border-slate-400 rounded px-3 py-1.5 mb-2">
         <span className="font-black text-[11px]">صافي المستحق للصرف</span>
         <span className="font-mono font-black text-xs">{fmtMoney(line.netPay)} ج.م</span>
       </div>
@@ -754,6 +989,7 @@ export default function PayrollSlipPrintModal({
   attendanceLogs = [],
   leaveRequests = [],
   salaryAdjustments = [],
+  hrConfig = {},
 }) {
   const { companyProfile } = useCompanyProfile();
   const [showNotesAndReasons, setShowNotesAndReasons] = useState(true);
@@ -762,15 +998,30 @@ export default function PayrollSlipPrintModal({
   const companyNameAr = String(companyProfile?.nameAr || companyProfile?.companyNameAr || companyProfile?.name || '').trim();
   const { monthStart, monthEnd } = useMemo(() => getMonthBounds(monthKey), [monthKey]);
 
+  const officialHolidays = useMemo(() => {
+    if (Array.isArray(hrConfig?.workPolicies?.officialHolidays)) return hrConfig.workPolicies.officialHolidays;
+    if (Array.isArray(hrConfig?.officialHolidays)) return hrConfig.officialHolidays;
+    return [];
+  }, [hrConfig]);
+
+  // For bulk printing (>1 employee), exclude employees with netPay <= 0
+  const isBulk = lines.length > 1;
+  const printableLines = useMemo(
+    () => (isBulk ? lines.filter((l) => Number(l?.netPay || 0) > 0) : lines),
+    [lines, isBulk]
+  );
+  const excludedZeroCount = isBulk ? lines.length - printableLines.length : 0;
+
   const handlePrint = () => {
-    if (typeof document === 'undefined' || lines.length === 0) return;
+    if (typeof document === 'undefined' || printableLines.length === 0) return;
     const html = buildStandalonePrintHtml({
-      lines,
+      lines: printableLines,
       monthKey,
       departmentsMap,
       attendanceLogs,
       leaveRequests,
       salaryAdjustments,
+      officialHolidays,
       monthStart,
       monthEnd,
       companyNameAr,
@@ -846,91 +1097,115 @@ export default function PayrollSlipPrintModal({
       onClose={onClose}
       isAr={true}
       maxWidthClass="sm:max-w-4xl"
-      title={title || `طباعة قسائم الرواتب — ${monthKey} (${lines.length})`}
+      title={title || `طباعة قسائم الرواتب — ${monthKey} (${printableLines.length})`}
       subtitle="صفحة A4 عمودية واحدة لكل موظف مقسّمة إلى نصفين متطابقين"
     >
       <div className="space-y-3" dir="rtl">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setShowNotesAndReasons((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
-              showNotesAndReasons
-                ? 'bg-indigo-50 border-indigo-400 text-indigo-800'
-                : 'bg-white border-slate-300 text-slate-600'
-            }`}
-          >
-            {showNotesAndReasons ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            <span>{showNotesAndReasons ? 'الملاحظات والأسباب: ظاهرة' : 'الملاحظات والأسباب: مخفية'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowNotesAndReasons((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                showNotesAndReasons
+                  ? 'bg-indigo-50 border-indigo-400 text-indigo-800'
+                  : 'bg-white border-slate-300 text-slate-600'
+              }`}
+            >
+              {showNotesAndReasons ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span>{showNotesAndReasons ? 'الملاحظات والأسباب: ظاهرة' : 'الملاحظات والأسباب: مخفية'}</span>
+            </button>
+            {excludedZeroCount > 0 && (
+              <span className="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
+                تم استبعاد {excludedZeroCount} موظف بصافي 0.00 ج.م
+              </span>
+            )}
+          </div>
 
           <button
             type="button"
+            disabled={printableLines.length === 0}
             onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
           >
             <Printer className="w-4 h-4" />
-            <span>طباعة (صفحة A4 واحدة — نسختان)</span>
+            <span>طباعة ({printableLines.length} صفحة A4 — نسختان)</span>
           </button>
         </div>
 
         <div className="space-y-6 max-h-[65vh] overflow-y-auto">
-          {lines.map((line) => {
-            const empId = String(line.employeeId || '');
-            const dept = departmentsMap[line.departmentId] || {};
-            const deptName = dept.nameAr || dept.name || line.departmentId || '';
-            const showBranding = Boolean(
-              line.hasActiveSi ||
-                Number(line.companySiShare || 0) > 0 ||
-                Number(line.employeeSiShare || 0) > 0 ||
-                Number(line.insurableWage || 0) > 0
-            );
-            const empAdj = (salaryAdjustments || []).filter(
-              (a) => a && String(a.employeeId) === empId && String(a.monthKey || '').slice(0, 7) === monthKey
-            );
-            const empAttNotes = (attendanceLogs || []).filter(
-              (l) => l && String(l.employeeId) === empId && l.date >= monthStart && l.date <= monthEnd && String(l.notes || '').trim()
-            );
-            const empLeaves = (leaveRequests || []).filter((r) => {
-              if (!r || String(r.employeeId) !== empId) return false;
-              if (String(r.status || '').toLowerCase() !== 'approved') return false;
-              const s = String(r.startDate || '').slice(0, 10);
-              const e = String(r.endDate || r.startDate || '').slice(0, 10);
-              return s && e && s <= monthEnd && e >= monthStart;
-            });
-            const data = buildCopyData({ line, empAdjustments: empAdj, empAttNotes, empLeaves });
+          {printableLines.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">
+              لا توجد قسائم ذات صافي أكبر من صفر للطباعة.
+            </div>
+          ) : (
+            printableLines.map((line) => {
+              const empId = String(line.employeeId || '');
+              const dept = departmentsMap[line.departmentId] || {};
+              const deptName = dept.nameAr || dept.name || line.departmentId || '';
+              const showBranding = Boolean(
+                line.hasActiveSi ||
+                  Number(line.companySiShare || 0) > 0 ||
+                  Number(line.employeeSiShare || 0) > 0 ||
+                  Number(line.insurableWage || 0) > 0
+              );
+              const empAttLogs = (attendanceLogs || []).filter(
+                (l) => l && String(l.employeeId) === empId && l.date >= monthStart && l.date <= monthEnd
+              );
+              const empAdj = (salaryAdjustments || []).filter(
+                (a) => a && String(a.employeeId) === empId && String(a.monthKey || '').slice(0, 7) === monthKey
+              );
+              const empAttNotes = empAttLogs.filter((l) => String(l.notes || '').trim());
+              const empLeaves = (leaveRequests || []).filter((r) => {
+                if (!r || String(r.employeeId) !== empId) return false;
+                if (String(r.status || '').toLowerCase() !== 'approved') return false;
+                const s = String(r.startDate || '').slice(0, 10);
+                const e = String(r.endDate || r.startDate || '').slice(0, 10);
+                return s && e && s <= monthEnd && e >= monthStart;
+              });
+              const data = buildCopyData({
+                line,
+                empAttLogs,
+                empAdjustments: empAdj,
+                empAttNotes,
+                empLeaves,
+                officialHolidays,
+                monthStart,
+                monthEnd,
+              });
 
-            return (
-              <div key={empId} className="border border-dashed border-slate-300 rounded-xl p-3 space-y-3 bg-slate-50/40">
-                <PayslipCopyPreview
-                  copyLabel="نسخة الموظف"
-                  line={line}
-                  monthKey={monthKey}
-                  departmentName={deptName}
-                  showCompanyBranding={showBranding}
-                  companyNameAr={companyNameAr}
-                  companyLogo={companyLogo}
-                  showNotesAndReasons={showNotesAndReasons}
-                  data={data}
-                />
-                <div className="flex items-center gap-2 text-slate-400 my-1">
-                  <Scissors className="w-3.5 h-3.5 shrink-0" />
-                  <div className="flex-1 border-t border-dashed border-slate-400" />
+              return (
+                <div key={empId} className="border border-dashed border-slate-300 rounded-xl p-3 space-y-3 bg-slate-50/40">
+                  <PayslipCopyPreview
+                    copyLabel="نسخة الموظف"
+                    line={line}
+                    monthKey={monthKey}
+                    departmentName={deptName}
+                    showCompanyBranding={showBranding}
+                    companyNameAr={companyNameAr}
+                    companyLogo={companyLogo}
+                    showNotesAndReasons={showNotesAndReasons}
+                    data={data}
+                  />
+                  <div className="flex items-center gap-2 text-slate-400 my-1">
+                    <Scissors className="w-3.5 h-3.5 shrink-0" />
+                    <div className="flex-1 border-t border-dashed border-slate-400" />
+                  </div>
+                  <PayslipCopyPreview
+                    copyLabel="نسخة الإدارة / الحسابات"
+                    line={line}
+                    monthKey={monthKey}
+                    departmentName={deptName}
+                    showCompanyBranding={showBranding}
+                    companyNameAr={companyNameAr}
+                    companyLogo={companyLogo}
+                    showNotesAndReasons={showNotesAndReasons}
+                    data={data}
+                  />
                 </div>
-                <PayslipCopyPreview
-                  copyLabel="نسخة الإدارة / الحسابات"
-                  line={line}
-                  monthKey={monthKey}
-                  departmentName={deptName}
-                  showCompanyBranding={showBranding}
-                  companyNameAr={companyNameAr}
-                  companyLogo={companyLogo}
-                  showNotesAndReasons={showNotesAndReasons}
-                  data={data}
-                />
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </div>
     </ResponsiveModal>

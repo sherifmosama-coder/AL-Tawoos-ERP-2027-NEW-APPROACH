@@ -2172,6 +2172,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           attendanceLogs={attendanceLogs}
           leaveRequests={leaveRequests}
           salaryAdjustments={salaryAdjustments}
+          hrConfig={hrConfig}
         />
       )}
 
