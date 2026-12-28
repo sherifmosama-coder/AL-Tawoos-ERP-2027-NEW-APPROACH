@@ -29,6 +29,10 @@ import {
 } from "./finance/cashSafesEngine.js";
 import {
   financeApplyCustodySettlementOrDeduction,
+  financeSaveAdvanceInstallmentPlan,
+  financeReverseCustodyOrAdvance,
+  financeReverseCustodySettlement,
+  financeRepairLegacyInstallmentPlan,
   financeUpdateCustodyOrAdvanceRecord,
   financeToggleWhtNoteDelivered,
   financeRecalculateSafeBalance,
@@ -264,6 +268,10 @@ export {
   financeExecuteChangeExchange,
   financeExecuteSafeCountAudit,
   financeApplyCustodySettlementOrDeduction,
+  financeSaveAdvanceInstallmentPlan,
+  financeReverseCustodyOrAdvance,
+  financeReverseCustodySettlement,
+  financeRepairLegacyInstallmentPlan,
   financeUpdateCustodyOrAdvanceRecord,
   financeToggleWhtNoteDelivered,
   financeRecalculateSafeBalance,

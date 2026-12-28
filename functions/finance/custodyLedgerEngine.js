@@ -22,6 +22,7 @@ import {
 } from "./glRoutingEngine.js";
 import { prepareSequentialCounterFromSnap } from "../shared/serverAuthAndAudit.js";
 import { EGP_DENOMINATIONS, round2 } from "./financeValidators.js";
+import { buildServerReversalJournalEntry } from "./journalEngine.js";
 
 const VALID_CUSTODY_TYPES = new Set([
   "custody_issue",
@@ -221,12 +222,47 @@ export function applyCustodyMutationPure(
     ssotUpdate = { id: finalId, data: itemData };
   }
 
-  // 4. Advance Settle (Cash, Single Month Deduction, or Installments Plan)
-  if (
-    type === "advance_settle" ||
-    type === "salary_deduction_month" ||
-    type === "advance_installments_plan"
-  ) {
+  // 4. Advance Settle (Cash or Single Month Deduction) vs Installments Plan (non-settling schedule!)
+  if (type === "advance_installments_plan") {
+    if (!targetAdvanceId) {
+      throw new HttpsError("invalid-argument", "targetAdvanceId is required to attach an installment plan.");
+    }
+    const prior = activeAdvances[targetAdvanceId] || existingSsot || null;
+    if (!prior) {
+      throw new HttpsError("not-found", `Parent advance ${targetAdvanceId} not found.`);
+    }
+    const alreadySettled = round2(Number(prior.settledAmount) || 0);
+    const origAmt = round2(Number(prior.originalAmount) || 0);
+    const remAmt = Math.max(0, round2(origAmt - alreadySettled));
+    const existingDeducted = (Array.isArray(prior.installments) ? prior.installments : []).filter(
+      (x) => x && x.status === "deducted"
+    );
+    const newScheduled = (Array.isArray(installments) ? installments : [])
+      .filter((x) => x && Number(x.plannedAmount ?? x.amount ?? 0) > 0 && String(x.monthKey || x.month || "").trim())
+      .map((x, idx) => ({
+        id: String(x.id || `INST-${targetAdvanceId}-${Date.now().toString(36)}-${idx + 1}`),
+        monthKey: String(x.monthKey || x.month || "").trim().slice(0, 7),
+        plannedAmount: round2(Number(x.plannedAmount ?? x.amount ?? 0)),
+        deductedAmount: 0,
+        status: "scheduled",
+        payrollRunId: null,
+        deductedAt: null,
+      }));
+    const updatedAdvance = {
+      ...prior,
+      remainingAmount: remAmt,
+      status: remAmt <= 0.01 ? "settled" : alreadySettled > 0.01 ? "partially_settled" : "active",
+      settlementMethod: newScheduled.length > 0 || existingDeducted.length > 0 ? "installments" : prior.settlementMethod || null,
+      installments: [...existingDeducted, ...newScheduled].sort((x, y) =>
+        String(x.monthKey || "").localeCompare(String(y.monthKey || ""))
+      ),
+      updatedAt: nowIso,
+    };
+    activeAdvances[targetAdvanceId] = updatedAdvance;
+    ssotUpdate = { id: targetAdvanceId, data: updatedAdvance };
+  }
+
+  if (type === "advance_settle" || type === "salary_deduction_month") {
     currentAdvance = Math.max(0, round2(currentAdvance - numAmount));
 
     if (targetAdvanceId) {
@@ -259,9 +295,6 @@ export function applyCustodyMutationPure(
         a.settlementMethod = "payroll_deduction";
         a.payrollMonth = payrollMonth;
         a.deductionId = finalId;
-      } else if (type === "advance_installments_plan") {
-        a.settlementMethod = "installments";
-        a.installments = Array.isArray(installments) ? installments : [];
       }
 
       a.settlements.push({
@@ -269,6 +302,7 @@ export function applyCustodyMutationPure(
         date: nowIso,
         amount: numAmount,
         type,
+        status: "active",
         payrollMonth: payrollMonth || null,
         notes: description || "",
         attachments: Array.isArray(attachments) ? attachments : [],
@@ -1142,5 +1176,525 @@ export const financeRecalculateSafeBalance = onCall(
       denominations: replayed.denominations,
       updatedTxCount: replayed.txPatches.length,
     };
+  }
+);
+
+/**
+ * Dedicated callable: Save, update, or clear an installment schedule directly on an open Advance.
+ * Does NOT reduce `remainingAmount` or `currentAdvanceBalance` — balance is reduced ONLY when
+ * HR Payroll is approved (or when a Cash Return settlement is posted).
+ */
+export const financeSaveAdvanceInstallmentPlan = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const advanceId = String(data.advanceId || "").trim();
+    const rawInstallments = Array.isArray(data.installments) ? data.installments : [];
+    const clearPlan = Boolean(data.clearPlan);
+    if (!advanceId) {
+      throw new HttpsError("invalid-argument", "advanceId is required.");
+    }
+    const nowIso = new Date().toISOString();
+
+    return db.runTransaction(async (tx) => {
+      const ssotRef = db.collection("custodies_and_advances").doc(advanceId);
+      const ssotSnap = await tx.get(ssotRef);
+      if (!ssotSnap.exists) {
+        throw new HttpsError("not-found", `Advance ${advanceId} not found.`);
+      }
+      const adv = ssotSnap.data() || {};
+      if (String(adv.type || "") !== "salary_advance") {
+        throw new HttpsError("failed-precondition", "Installment schedules can only be attached to Salary Advances.");
+      }
+      if (String(adv.status || "") === "reversed") {
+        throw new HttpsError("failed-precondition", "Cannot attach an installment plan to a reversed advance.");
+      }
+
+      const workerId = String(adv.workerId || "").trim();
+      const ledgerRef = db.collection("custody_ledger").doc(`CUST-${workerId}`);
+      const ledgerSnap = await tx.get(ledgerRef);
+      const existingDeducted = (Array.isArray(adv.installments) ? adv.installments : []).filter(
+        (x) => x && x.status === "deducted"
+      );
+      const remaining = Math.max(0, round2(Number(adv.originalAmount || 0) - Number(adv.settledAmount || 0)));
+
+      let nextScheduled = [];
+      if (!clearPlan && rawInstallments.length > 0) {
+        nextScheduled = rawInstallments
+          .map((it, idx) => ({
+            id: String(it.id || `INST-${advanceId}-${Date.now().toString(36)}-${idx + 1}`),
+            monthKey: String(it.monthKey || it.month || "").trim().slice(0, 7),
+            plannedAmount: round2(Number(it.plannedAmount ?? it.amount ?? 0)),
+            deductedAmount: 0,
+            status: "scheduled",
+            payrollRunId: null,
+            deductedAt: null,
+          }))
+          .filter((it) => /^\d{4}-\d{2}$/.test(it.monthKey) && it.plannedAmount > 0);
+
+        const sumScheduled = round2(nextScheduled.reduce((s, it) => s + it.plannedAmount, 0));
+        if (Math.abs(sumScheduled - remaining) > 0.05) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Installment total (${sumScheduled}) must equal remaining balance (${remaining}).`
+          );
+        }
+      }
+
+      const nextInstallments = [...existingDeducted, ...nextScheduled].sort((a, b) =>
+        String(a.monthKey || "").localeCompare(String(b.monthKey || ""))
+      );
+      const nextPatch = {
+        installments: nextInstallments,
+        settlementMethod: nextInstallments.length > 0 ? "installments" : null,
+        updatedAt: nowIso,
+      };
+      tx.set(ssotRef, nextPatch, { merge: true });
+
+      if (ledgerSnap.exists) {
+        const ledger = ledgerSnap.data() || {};
+        const activeAdvances = { ...(ledger.activeAdvances || {}) };
+        if (activeAdvances[advanceId]) {
+          activeAdvances[advanceId] = { ...activeAdvances[advanceId], ...nextPatch };
+          tx.set(ledgerRef, { activeAdvances, updatedAt: nowIso }, { merge: true });
+        }
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: clearPlan ? "advance_installment_plan_cleared" : "advance_installment_plan_saved",
+        module: "finance",
+        collectionName: "custodies_and_advances",
+        docId: advanceId,
+        actor,
+        summary: clearPlan
+          ? `Cleared scheduled installments on advance ${advanceId}`
+          : `Saved ${nextScheduled.length} installment(s) totaling ${remaining} EGP on advance ${advanceId}`,
+        before: { installmentCount: (adv.installments || []).length },
+        after: { installmentCount: nextInstallments.length, remainingAmount: remaining },
+      });
+
+      return { success: true, advanceId, installments: nextInstallments, remainingAmount: remaining };
+    });
+  }
+);
+
+/**
+ * Reverse a posted Custody or Advance issuance (ONLY when zero active settlements exist).
+ * Posts balanced reversal JE, restores Safe/Bank balance, updates `custody_ledger`,
+ * and keeps an immutable audit trail.
+ */
+export const financeReverseCustodyOrAdvance = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const ssotId = String(data.ssotId || "").trim();
+    const reason = String(data.reason || "").trim() || "عكس إصدار عهدة / سلفة";
+    if (!ssotId) {
+      throw new HttpsError("invalid-argument", "ssotId is required.");
+    }
+    const nowIso = new Date().toISOString();
+
+    return db.runTransaction(async (tx) => {
+      const ssotRef = db.collection("custodies_and_advances").doc(ssotId);
+      const ssotSnap = await tx.get(ssotRef);
+      if (!ssotSnap.exists) {
+        throw new HttpsError("not-found", `Record ${ssotId} not found.`);
+      }
+      const rec = ssotSnap.data() || {};
+      if (String(rec.status || "") === "reversed") {
+        throw new HttpsError("failed-precondition", "Record is already reversed.");
+      }
+      const activeSettlements = (Array.isArray(rec.settlements) ? rec.settlements : []).filter(
+        (s) => s && String(s.status || "active") !== "reversed"
+      );
+      if (activeSettlements.length > 0) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Cannot reverse issuance with ${activeSettlements.length} active settlement(s). Reverse settlements first.`
+        );
+      }
+
+      const workerId = String(rec.workerId || "").trim();
+      const isAdvance = String(rec.type || "") === "salary_advance";
+      const amt = round2(Number(rec.originalAmount || 0));
+      const srcId = String(rec.sourceSafeId || rec.sourceId || "").trim();
+      const isBankSrc = srcId.startsWith("BANK-");
+
+      const ledgerRef = db.collection("custody_ledger").doc(`CUST-${workerId}`);
+      const [ledgerSnap, jeQuerySnap, cashTxQuerySnap, bankTxQuerySnap, srcSnap] = await Promise.all([
+        tx.get(ledgerRef),
+        tx.get(db.collection("journal_entries").where("sourceDocId", "==", ssotId)),
+        tx.get(db.collection("cash_transactions").where("linkedCustodySsotId", "==", ssotId)),
+        tx.get(db.collection("bank_transactions").where("linkedCustodySsotId", "==", ssotId)),
+        srcId ? tx.get(db.collection(isBankSrc ? "corporate_banks" : "cash_safes").doc(srcId)) : Promise.resolve(null),
+      ]);
+
+      // Reverse any linked posted JEs
+      const reversedJeIds = [];
+      jeQuerySnap.docs.forEach((jd) => {
+        const je = jd.data() || {};
+        if (je.status === "reversed" || je.isReversal) return;
+        const revJe = buildServerReversalJournalEntry(je, reason, actor.effectiveUserName);
+        if (revJe) {
+          tx.set(db.collection("journal_entries").doc(revJe.id), revJe);
+          tx.set(jd.ref, { status: "reversed", reversedAt: nowIso, reversalJeId: revJe.id }, { merge: true });
+          reversedJeIds.push(revJe.id);
+        }
+      });
+
+      // Reverse linked Cash/Bank transaction & restore balance
+      let restoredSource = false;
+      cashTxQuerySnap.docs.forEach((cd) => {
+        const c = cd.data() || {};
+        if (c.status === "reversed") return;
+        tx.set(cd.ref, { status: "reversed", reversedAt: nowIso, reversalReason: reason, updatedAt: nowIso }, { merge: true });
+        if (srcSnap?.exists && !isBankSrc) {
+          const sd = srcSnap.data() || {};
+          const prevBal = Number(sd.balances?.EGP?.currentBalance ?? sd.currentBalance ?? 0) || 0;
+          const nextBal = round2(prevBal + Number(c.amountInEGP ?? c.amount ?? amt));
+          tx.set(
+            srcSnap.ref,
+            { currentBalance: nextBal, balance: nextBal, "balances.EGP.currentBalance": nextBal, updatedAt: nowIso },
+            { merge: true }
+          );
+          restoredSource = true;
+        }
+      });
+
+      bankTxQuerySnap.docs.forEach((bd) => {
+        const b = bd.data() || {};
+        if (b.isReversed || b.status === "reversed") return;
+        tx.set(bd.ref, { isReversed: true, status: "reversed", reversedAt: nowIso, reversalReason: reason, updatedAt: nowIso }, { merge: true });
+        if (srcSnap?.exists && isBankSrc && b.status === "done") {
+          const sd = srcSnap.data() || {};
+          const prevBal = Number(sd.currentBalance ?? sd.balance ?? 0) || 0;
+          const nextBal = round2(prevBal + Number(b.credit ?? amt));
+          tx.set(srcSnap.ref, { currentBalance: nextBal, balance: nextBal, updatedAt: nowIso }, { merge: true });
+          restoredSource = true;
+        }
+      });
+
+      // Also check direct cash_transactions doc with id === ssotId (legacy format)
+      if (!restoredSource && srcSnap?.exists && !isBankSrc && amt > 0) {
+        const sd = srcSnap.data() || {};
+        const prevBal = Number(sd.balances?.EGP?.currentBalance ?? sd.currentBalance ?? 0) || 0;
+        const nextBal = round2(prevBal + amt);
+        tx.set(
+          srcSnap.ref,
+          { currentBalance: nextBal, balance: nextBal, "balances.EGP.currentBalance": nextBal, updatedAt: nowIso },
+          { merge: true }
+        );
+      }
+
+      // Update custody_ledger
+      if (ledgerSnap.exists) {
+        const ledger = ledgerSnap.data() || {};
+        const activeCustodies = { ...(ledger.activeCustodies || {}) };
+        const activeAdvances = { ...(ledger.activeAdvances || {}) };
+        let nextCust = round2(Number(ledger.currentCustodyBalance || 0));
+        let nextAdv = round2(Number(ledger.currentAdvanceBalance || 0));
+        if (isAdvance) {
+          nextAdv = Math.max(0, round2(nextAdv - amt));
+          delete activeAdvances[ssotId];
+        } else {
+          nextCust = Math.max(0, round2(nextCust - amt));
+          delete activeCustodies[ssotId];
+        }
+        tx.set(
+          ledgerRef,
+          { currentCustodyBalance: nextCust, currentAdvanceBalance: nextAdv, activeCustodies, activeAdvances, updatedAt: nowIso },
+          { merge: true }
+        );
+      }
+
+      tx.set(
+        ssotRef,
+        {
+          status: "reversed",
+          remainingAmount: 0,
+          reversedAt: nowIso,
+          reversedBy: actor.effectiveUserId,
+          reversedByName: actor.effectiveUserName,
+          reversalReason: reason,
+          reversalJeIds: reversedJeIds,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      writeAuditLogInTx(tx, db, {
+        action: isAdvance ? "advance_issuance_reversed" : "custody_issuance_reversed",
+        module: "finance",
+        collectionName: "custodies_and_advances",
+        docId: ssotId,
+        actor,
+        summary: `Reversed ${isAdvance ? "advance" : "custody"} ${ssotId} (${amt} EGP): ${reason}`,
+        before: { status: rec.status, originalAmount: amt, remainingAmount: rec.remainingAmount },
+        after: { status: "reversed", reversedJeIds },
+      });
+
+      return { success: true, ssotId, reversedJeIds };
+    });
+  }
+);
+
+/**
+ * Reverse a single non-payroll settlement sub-record inside a Custody or Advance issuance.
+ * Payroll-linked deductions must be reversed via `hrReversePayrollRun`.
+ */
+export const financeReverseCustodySettlement = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const ssotId = String(data.ssotId || "").trim();
+    const settlementId = String(data.settlementId || "").trim();
+    const reason = String(data.reason || "").trim() || "عكس تسوية عهدة / سلفة";
+    if (!ssotId || !settlementId) {
+      throw new HttpsError("invalid-argument", "ssotId and settlementId are required.");
+    }
+    const nowIso = new Date().toISOString();
+
+    return db.runTransaction(async (tx) => {
+      const ssotRef = db.collection("custodies_and_advances").doc(ssotId);
+      const ssotSnap = await tx.get(ssotRef);
+      if (!ssotSnap.exists) {
+        throw new HttpsError("not-found", `Record ${ssotId} not found.`);
+      }
+      const rec = ssotSnap.data() || {};
+      const settlements = Array.isArray(rec.settlements) ? rec.settlements : [];
+      const targetIdx = settlements.findIndex((s) => String(s?.settlementId || "") === settlementId);
+      if (targetIdx < 0) {
+        throw new HttpsError("not-found", `Settlement ${settlementId} not found on ${ssotId}.`);
+      }
+      const target = settlements[targetIdx];
+      if (String(target.status || "active") === "reversed") {
+        throw new HttpsError("failed-precondition", "Settlement is already reversed.");
+      }
+      if (String(target.type || "") === "payroll_deduction" || target.payrollRunId) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Payroll deductions cannot be reversed here. Reverse the payroll run in HR Payroll."
+        );
+      }
+
+      const workerId = String(rec.workerId || "").trim();
+      const isAdvance = String(rec.type || "") === "salary_advance";
+      const restoreAmt = round2(Number(target.custodyApplied ?? target.amount ?? 0));
+      const ledgerRef = db.collection("custody_ledger").doc(`CUST-${workerId}`);
+      const csetJeRef = db.collection("journal_entries").doc(`JE-CSET-${settlementId}`);
+      const [ledgerSnap, csetJeSnap] = await Promise.all([
+        tx.get(ledgerRef),
+        tx.get(csetJeRef),
+      ]);
+
+      let reversalJeId = "";
+      if (csetJeSnap.exists) {
+        const je = csetJeSnap.data() || {};
+        if (je.status !== "reversed") {
+          const revJe = buildServerReversalJournalEntry(je, reason, actor.effectiveUserName);
+          if (revJe) {
+            reversalJeId = revJe.id;
+            tx.set(db.collection("journal_entries").doc(revJe.id), revJe);
+            tx.set(csetJeRef, { status: "reversed", reversedAt: nowIso, reversalJeId: revJe.id }, { merge: true });
+          }
+        }
+      }
+
+      const nextSettlements = settlements.map((s, idx) =>
+        idx === targetIdx
+          ? { ...s, status: "reversed", reversedAt: nowIso, reversedByName: actor.effectiveUserName, reversalReason: reason, reversalJeId }
+          : s
+      );
+      const nextSettled = round2(
+        nextSettlements
+          .filter((s) => String(s.status || "active") !== "reversed")
+          .reduce((sum, s) => sum + Number(s.custodyApplied ?? s.amount ?? 0), 0)
+      );
+      const nextRemaining = Math.max(0, round2(Number(rec.originalAmount || 0) - nextSettled));
+      const nextStatus = nextRemaining <= 0.01 ? "settled" : nextSettled > 0.01 ? "partially_settled" : "active";
+
+      tx.set(
+        ssotRef,
+        { settlements: nextSettlements, settledAmount: nextSettled, remainingAmount: nextRemaining, status: nextStatus, updatedAt: nowIso },
+        { merge: true }
+      );
+
+      if (ledgerSnap.exists) {
+        const ledger = ledgerSnap.data() || {};
+        const activeCustodies = { ...(ledger.activeCustodies || {}) };
+        const activeAdvances = { ...(ledger.activeAdvances || {}) };
+        let nextCust = round2(Number(ledger.currentCustodyBalance || 0));
+        let nextAdv = round2(Number(ledger.currentAdvanceBalance || 0));
+        if (isAdvance) {
+          nextAdv = round2(nextAdv + restoreAmt);
+          activeAdvances[ssotId] = {
+            ...(activeAdvances[ssotId] || rec),
+            settlements: nextSettlements,
+            settledAmount: nextSettled,
+            remainingAmount: nextRemaining,
+            status: nextStatus,
+          };
+        } else {
+          nextCust = round2(nextCust + restoreAmt);
+          activeCustodies[ssotId] = {
+            ...(activeCustodies[ssotId] || rec),
+            settlements: nextSettlements,
+            settledAmount: nextSettled,
+            remainingAmount: nextRemaining,
+            status: nextStatus,
+          };
+        }
+        tx.set(
+          ledgerRef,
+          { currentCustodyBalance: nextCust, currentAdvanceBalance: nextAdv, activeCustodies, activeAdvances, updatedAt: nowIso },
+          { merge: true }
+        );
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: "custody_settlement_reversed",
+        module: "finance",
+        collectionName: "custodies_and_advances",
+        docId: ssotId,
+        actor,
+        summary: `Reversed settlement ${settlementId} (${restoreAmt} EGP) on ${ssotId}: ${reason}`,
+        before: { settledAmount: rec.settledAmount, remainingAmount: rec.remainingAmount },
+        after: { settledAmount: nextSettled, remainingAmount: nextRemaining, status: nextStatus, reversalJeId },
+      });
+
+      return { success: true, ssotId, settlementId, remainingAmount: nextRemaining, status: nextStatus, reversalJeId };
+    });
+  }
+);
+
+/**
+ * General-Admin repair tool: cleans up a legacy duplicate `PLAN-ADV-*` record created
+ * by the old installment flow and restores the parent Advance's open balance.
+ */
+export const financeRepairLegacyInstallmentPlan = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError("permission-denied", "Only General Admin can repair legacy installment plan records.");
+    }
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const planDocId = String(data.planDocId || "").trim();
+    if (!planDocId || !planDocId.startsWith("PLAN-")) {
+      throw new HttpsError("invalid-argument", "Valid legacy PLAN-* document ID is required.");
+    }
+    const nowIso = new Date().toISOString();
+
+    return db.runTransaction(async (tx) => {
+      const planRef = db.collection("custodies_and_advances").doc(planDocId);
+      const planSnap = await tx.get(planRef);
+      if (!planSnap.exists) {
+        throw new HttpsError("not-found", `Legacy plan ${planDocId} not found.`);
+      }
+      const plan = planSnap.data() || {};
+      const parentId = planDocId.replace(/^PLAN-/, "");
+      const parentRef = db.collection("custodies_and_advances").doc(parentId);
+      const workerId = String(plan.workerId || "").trim();
+      const ledgerRef = db.collection("custody_ledger").doc(`CUST-${workerId}`);
+      const [parentSnap, ledgerSnap] = await Promise.all([
+        tx.get(parentRef),
+        workerId ? tx.get(ledgerRef) : Promise.resolve(null),
+      ]);
+
+      const planInsts = (Array.isArray(plan.installments) ? plan.installments : []).map((it, idx) => ({
+        id: String(it.id || `INST-${parentId}-${idx + 1}`),
+        monthKey: String(it.monthKey || it.month || "").trim().slice(0, 7),
+        plannedAmount: round2(Number(it.plannedAmount ?? it.amount ?? 0)),
+        deductedAmount: 0,
+        status: "scheduled",
+        payrollRunId: null,
+        deductedAt: null,
+      })).filter((it) => /^\d{4}-\d{2}$/.test(it.monthKey) && it.plannedAmount > 0);
+
+      if (parentSnap.exists) {
+        const parent = parentSnap.data() || {};
+        const cleanSettlements = (Array.isArray(parent.settlements) ? parent.settlements : []).filter(
+          (s) => s && s.type !== "advance_installments_plan" && !String(s.settlementId || "").startsWith("PLAN-")
+        );
+        const realSettled = round2(
+          cleanSettlements
+            .filter((s) => String(s.status || "active") !== "reversed")
+            .reduce((sum, s) => sum + Number(s.amount || 0), 0)
+        );
+        const orig = round2(Number(parent.originalAmount || 0));
+        const nextRem = Math.max(0, round2(orig - realSettled));
+        const nextStatus = nextRem <= 0.01 ? "settled" : realSettled > 0.01 ? "partially_settled" : "active";
+        const mergedInsts = (Array.isArray(parent.installments) && parent.installments.length > 0 ? parent.installments : planInsts);
+
+        tx.set(
+          parentRef,
+          {
+            settlements: cleanSettlements,
+            settledAmount: realSettled,
+            remainingAmount: nextRem,
+            status: nextStatus,
+            installments: mergedInsts,
+            settlementMethod: mergedInsts.length > 0 ? "installments" : null,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+
+        if (ledgerSnap?.exists) {
+          const ledger = ledgerSnap.data() || {};
+          const activeAdvances = { ...(ledger.activeAdvances || {}) };
+          delete activeAdvances[planDocId];
+          activeAdvances[parentId] = {
+            ...(activeAdvances[parentId] || parent),
+            settlements: cleanSettlements,
+            settledAmount: realSettled,
+            remainingAmount: nextRem,
+            status: nextStatus,
+            installments: mergedInsts,
+          };
+          const recomputedAdvBal = round2(
+            Object.values(activeAdvances).reduce(
+              (sum, a) => sum + (a && a.status !== "reversed" ? Number(a.remainingAmount || 0) : 0),
+              0
+            )
+          );
+          tx.set(
+            ledgerRef,
+            { activeAdvances, currentAdvanceBalance: recomputedAdvBal, updatedAt: nowIso },
+            { merge: true }
+          );
+        }
+      }
+
+      tx.delete(planRef);
+
+      writeAuditLogInTx(tx, db, {
+        action: "legacy_installment_plan_repaired",
+        module: "finance",
+        collectionName: "custodies_and_advances",
+        docId: planDocId,
+        actor,
+        summary: `Removed duplicate legacy plan ${planDocId} and restored parent advance ${parentId}`,
+        before: { planDocId, parentId },
+        after: { deleted: true, parentId },
+      });
+
+      return { success: true, deletedPlanId: planDocId, parentId };
+    });
   }
 );

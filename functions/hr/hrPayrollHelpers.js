@@ -284,11 +284,33 @@ export function computeEmployeePayrollLine({
     }
   }
 
-  // Staff Loans / Advances available in custody_ledger
+  // Staff Loans / Advances available in custody_ledger + scheduled installments due in this monthKey
   const availableAdvanceBalance = Math.max(
     0,
     round2(Number(custodyLedgerDoc?.currentAdvanceBalance || 0))
   );
+  const scheduledInstallmentRefs = [];
+  let scheduledInstallmentTotal = 0;
+  const activeAdvancesMap =
+    custodyLedgerDoc?.activeAdvances && typeof custodyLedgerDoc.activeAdvances === 'object'
+      ? custodyLedgerDoc.activeAdvances
+      : {};
+  for (const [advId, adv] of Object.entries(activeAdvancesMap)) {
+    if (!adv || String(adv.status || '') === 'reversed' || String(adv.status || '') === 'settled') continue;
+    const insts = Array.isArray(adv.installments) ? adv.installments : [];
+    for (const inst of insts) {
+      if (!inst || String(inst.status || '') !== 'scheduled') continue;
+      if (String(inst.monthKey || '').trim().slice(0, 7) !== cleanMonth) continue;
+      const amt = Math.max(0, round2(Number(inst.plannedAmount ?? inst.amount ?? 0)));
+      if (amt <= 0) continue;
+      scheduledInstallmentRefs.push({
+        advanceId: String(adv.id || advId),
+        installmentId: String(inst.id || ''),
+        plannedAmount: amt,
+      });
+      scheduledInstallmentTotal = round2(scheduledInstallmentTotal + amt);
+    }
+  }
 
   // Active (non-rejected) Salary Deductions & Awards for this employee/month
   const adjSummary = summarizeEmployeeMonthlyAdjustments(salaryAdjustments, empId, cleanMonth, dailyRate);
@@ -298,10 +320,13 @@ export function computeEmployeePayrollLine({
   // Manual overrides (draft adjustments — bonusAdjustment/otherDeductions kept for backward compatibility only)
   const bonusAdjustment = round2(Number(overrides?.bonusAdjustment ?? 0));
   const otherDeductions = Math.max(0, round2(Number(overrides?.otherDeductions ?? 0)));
-  const requestedLoanDeduction =
-    overrides?.loanDeduction !== undefined && overrides?.loanDeduction !== null && overrides?.loanDeduction !== ''
-      ? Math.max(0, round2(Number(overrides.loanDeduction)))
-      : 0;
+  const hasExplicitLoanOverride =
+    overrides?.loanDeduction !== undefined &&
+    overrides?.loanDeduction !== null &&
+    overrides?.loanDeduction !== '';
+  const requestedLoanDeduction = hasExplicitLoanOverride
+    ? Math.max(0, round2(Number(overrides.loanDeduction)))
+    : scheduledInstallmentTotal;
 
   const grossBeforeDeductions = round2(
     struct.baseSalary +
@@ -420,6 +445,8 @@ export function computeEmployeePayrollLine({
     employeeSiShare,
     totalSiPayable: round2(companySiShare + employeeSiShare),
     availableAdvanceBalance,
+    scheduledInstallmentTotal,
+    scheduledInstallmentRefs,
     loanDeduction,
     netPay,
     notes: String(overrides?.notes || '').trim(),

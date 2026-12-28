@@ -45,11 +45,14 @@ import {
   ShieldCheck,
   MoreVertical,
   FileSpreadsheet,
-  Search
+  Search,
+  ChevronRight,
+  Wrench,
 } from 'lucide-react';
 import FilterToggleButton from './FilterToggleButton';
 import { collection, onSnapshot, doc, setDoc, deleteDoc } from 'firebase/firestore';
-import { db, fileToDataUrl } from '../firebase.js';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions, fileToDataUrl } from '../firebase.js';
 import {
   EGP_DENOMINATIONS,
   CORPORATE_BANK_ACCOUNTS,
@@ -141,6 +144,19 @@ export default function CustodiesAdvancesMaster({
   const [selectedAttachmentForView, setSelectedAttachmentForView] = useState(null);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [expandedRowIds, setExpandedRowIds] = useState(() => new Set());
+  const [busyAction, setBusyAction] = useState(false);
+  const isGeneralAdmin = Boolean(
+    currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin'
+  );
+  const toggleRowExpanded = (id) => {
+    setExpandedRowIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const upcomingMonths = useMemo(() => getUpcomingMonths(18), []);
   const currentMonthValue = useMemo(() => {
@@ -177,8 +193,10 @@ export default function CustodiesAdvancesMaster({
     };
   }, [activeMenuRecordId]);
 
-  // Live Drafts & COA Collection Subscription
+  // Live Drafts, SSOT Records, Departments & COA Collection Subscription
   const [draftsList, setDraftsList] = useState([]);
+  const [ssotRecordsMap, setSsotRecordsMap] = useState({});
+  const [departmentsList, setDepartmentsList] = useState([]);
   const [liveCorporateBanks, setLiveCorporateBanks] = useState([]);
   const [liveCoaAccounts, setLiveCoaAccounts] = useState([]);
   useEffect(() => {
@@ -187,6 +205,16 @@ export default function CustodiesAdvancesMaster({
       list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
       setDraftsList(list);
     });
+    const unsubSsot = onSnapshot(collection(db, 'custodies_and_advances'), (snap) => {
+      const map = {};
+      snap.docs.forEach((d) => {
+        map[d.id] = { id: d.id, ...(d.data() || {}) };
+      });
+      setSsotRecordsMap(map);
+    }, () => {});
+    const unsubDepts = onSnapshot(collection(db, 'departments'), (snap) => {
+      setDepartmentsList(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })));
+    }, () => {});
     const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
       const list = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
@@ -198,10 +226,45 @@ export default function CustodiesAdvancesMaster({
     });
     return () => {
       unsub();
+      unsubSsot();
+      unsubDepts();
       unsubBanks();
       unsubCoa();
     };
   }, []);
+
+  const departmentsMap = useMemo(() => {
+    const m = {};
+    departmentsList.forEach((d) => {
+      m[d.id] = d;
+    });
+    return m;
+  }, [departmentsList]);
+
+  const resolveSourceDisplayName = (sourceId) => {
+    const id = String(sourceId || '').trim();
+    if (!id) return '—';
+    const safeObj = allSafes.find((s) => s.id === id);
+    if (safeObj) return isAr ? (safeObj.nameAr || safeObj.name || id) : (safeObj.nameEn || safeObj.name || id);
+    const bankObj =
+      liveCorporateBanks.find((b) => b.id === id) ||
+      CORPORATE_BANK_ACCOUNTS.find((b) => b.id === id);
+    if (bankObj) return getAccountDisplayName(bankObj, isAr);
+    return id;
+  };
+
+  const resolveWorkerSubline = (workerMeta) => {
+    if (!workerMeta) return '';
+    const code = workerMeta.employeeCode || '';
+    const deptId =
+      workerMeta.departmentId ||
+      (Array.isArray(workerMeta.departmentIds) ? workerMeta.departmentIds[0] : '') ||
+      '';
+    const dept = departmentsMap[deptId];
+    const deptName = dept ? (isAr ? (dept.nameAr || dept.name || '') : (dept.nameEn || dept.name || '')) : '';
+    const parts = [code, deptName].filter(Boolean);
+    return parts.join(' · ');
+  };
 
   const selectableBankAccounts = useMemo(() => {
     const pool = liveCorporateBanks.length > 0 ? liveCorporateBanks : CORPORATE_BANK_ACCOUNTS;
@@ -838,7 +901,7 @@ export default function CustodiesAdvancesMaster({
       const resolvedWorkerName = isAr
         ? (workerMeta?.nameAr || workerMeta?.name || r.workerName || r.workerId)
         : (workerMeta?.name || workerMeta?.nameAr || r.workerName || r.workerId);
-      const workerRole = workerMeta?.role || '';
+      const workerRole = resolveWorkerSubline(workerMeta);
 
       // A. Extract all records from activeCustodies map (active, partially_settled, settled)
       const activeMap = r.activeCustodies || {};
@@ -882,17 +945,19 @@ export default function CustodiesAdvancesMaster({
         const item = advMap[k];
         if (item && item.id && !seenIds.has(item.id)) {
           seenIds.add(item.id);
-          const orig = Number(item.originalAmount || item.amount || 0);
-          const stld = Number(item.settledAmount || 0);
-          const rem = item.remainingAmount !== undefined ? Number(item.remainingAmount) : Math.max(0, orig - stld);
-          indexedAdvanceRem += rem;
-          let status = item.status;
+          const ssotOverride = ssotRecordsMap[item.id] || {};
+          const merged = { ...item, ...ssotOverride };
+          const orig = Number(merged.originalAmount || merged.amount || 0);
+          const stld = Number(merged.settledAmount || 0);
+          const rem = merged.remainingAmount !== undefined ? Number(merged.remainingAmount) : Math.max(0, orig - stld);
+          if (merged.status !== 'reversed') indexedAdvanceRem += rem;
+          let status = merged.status;
           if (!status) {
             status = rem <= 0.005 ? 'settled' : stld > 0 ? 'partially_settled' : 'active';
           }
           list.push({
-            ...item,
-            id: item.id,
+            ...merged,
+            id: merged.id,
             type: 'salary_advance',
             workerId: r.workerId,
             workerName: resolvedWorkerName,
@@ -991,8 +1056,29 @@ export default function CustodiesAdvancesMaster({
       }
     });
 
+    // Include any reversed / SSOT-only records not present in activeCustodies/activeAdvances
+    Object.values(ssotRecordsMap).forEach((s) => {
+      if (!s || !s.id || seenIds.has(s.id)) return;
+      seenIds.add(s.id);
+      const workerMeta = workersList.find((w) => w.id === s.workerId);
+      const resolvedWorkerName = isAr
+        ? (workerMeta?.nameAr || workerMeta?.name || s.workerName || s.workerId)
+        : (workerMeta?.name || workerMeta?.nameAr || s.workerName || s.workerId);
+      list.push({
+        ...s,
+        workerName: resolvedWorkerName,
+        workerRole: resolveWorkerSubline(workerMeta),
+        originalAmount: Number(s.originalAmount || s.amount || 0),
+        settledAmount: Number(s.settledAmount || 0),
+        remainingAmount: s.status === 'reversed' ? 0 : Number(s.remainingAmount ?? Math.max(0, Number(s.originalAmount || 0) - Number(s.settledAmount || 0))),
+        attachments: Array.isArray(s.attachments) ? s.attachments : [],
+        signedDocument: s.signedDocument || null,
+        notes: s.notes || s.description || '',
+      });
+    });
+
     return list.sort((a, b) => new Date(b.issuedAt || 0) - new Date(a.issuedAt || 0));
-  }, [custodyRecords, workersList, isAr]);
+  }, [custodyRecords, ssotRecordsMap, departmentsMap, workersList, isAr]);
 
   // 7. Filtered master register records (type filter, status filter, search query)
   const filteredAllRecords = useMemo(() => {
@@ -1837,21 +1923,23 @@ export default function CustodiesAdvancesMaster({
           return;
         }
 
-        const validInstallments = advanceInstallmentRows.filter((r) => (Number(r.amount) || 0) > 0);
-        const planId = `PLAN-${targetAdvanceId || Date.now().toString().slice(-6)}`;
-
-        await updateCustodyLedgerAfterVoucher({
-          workerId: advanceSettleModal.workerId,
-          workerName,
-          voucherId: planId,
-          ssotId: planId,
-          targetAdvanceId,
-          type: 'advance_installments_plan',
-          amount: totalAdvanceInstallmentsSum,
+        const validInstallments = advanceInstallmentRows
+          .filter((r) => (Number(r.amount) || 0) > 0 && r.month)
+          .map((r, idx) => ({
+            id: `INST-${targetAdvanceId}-${Date.now().toString(36)}-${idx + 1}`,
+            monthKey: String(r.month).slice(0, 7),
+            plannedAmount: Number(r.amount) || 0,
+          }));
+        if (!targetAdvanceId) {
+          setAdvanceSettleError(isAr ? 'يرجى اختيار السلفة المراد جدولتها' : 'Please select an advance to schedule');
+          setIsSubmittingAdvanceSettle(false);
+          return;
+        }
+        const fnSavePlan = httpsCallable(functions, 'financeSaveAdvanceInstallmentPlan');
+        await fnSavePlan({
+          advanceId: targetAdvanceId,
           installments: validInstallments,
-          description: advanceSettleNotes || (isAr ? `جدولة تقسيط سلفة على ${validInstallments.length} أشهر` : `Installment plan across ${validInstallments.length} months`),
-          attachments: advanceSettleAttachments,
-          currentUser
+          currentUser,
         });
       }
 
@@ -1864,6 +1952,76 @@ export default function CustodiesAdvancesMaster({
       setAdvanceSettleError(err.message || (isAr ? 'فشلت عملية تسوية السلفة' : 'Advance settlement failed'));
     } finally {
       setIsSubmittingAdvanceSettle(false);
+    }
+  };
+
+  const handleReverseIssuance = async (record) => {
+    const ok = await showConfirm({
+      title: isAr ? 'عكس إصدار عهدة / سلفة' : 'Reverse Issuance',
+      message: isAr
+        ? `سيتم إنشاء قيد عكسي وإعادة ${Number(record.originalAmount || 0).toLocaleString()} ج.م إلى المصدر (${resolveSourceDisplayName(record.sourceSafeId)}) وإلغاء الرصيد المعلق. متابعة؟`
+        : `This will post a reversal JE, restore ${Number(record.originalAmount || 0).toLocaleString()} EGP to ${resolveSourceDisplayName(record.sourceSafeId)}, and mark the record reversed. Continue?`,
+      confirmLabel: isAr ? 'تأكيد العكس' : 'Confirm Reverse',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setBusyAction(true);
+    try {
+      const fn = httpsCallable(functions, 'financeReverseCustodyOrAdvance');
+      await fn({ ssotId: record.id, reason: isAr ? 'عكس من سجل العهد والسلف' : 'Reversed from Custodies & Advances', currentUser });
+      await showAlert(isAr ? 'تم عكس الإصدار وإنشاء القيد العكسي بنجاح.' : 'Issuance reversed successfully.', 'success');
+    } catch (err) {
+      await showAlert(err?.message || (isAr ? 'تعذر عكس الإصدار.' : 'Failed to reverse issuance.'), 'error');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleReverseSettlement = async (record, settlement) => {
+    const ok = await showConfirm({
+      title: isAr ? 'عكس التسوية' : 'Reverse Settlement',
+      message: isAr
+        ? `سيتم عكس التسوية (${Number(settlement.amount || 0).toLocaleString()} ج.م) وإعادة المبلغ للرصيد المفتوح للسجل ${record.id}. متابعة؟`
+        : `Reverse settlement (${Number(settlement.amount || 0).toLocaleString()} EGP) and restore the open balance on ${record.id}?`,
+      confirmLabel: isAr ? 'تأكيد العكس' : 'Confirm Reverse',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setBusyAction(true);
+    try {
+      const fn = httpsCallable(functions, 'financeReverseCustodySettlement');
+      await fn({
+        ssotId: record.id,
+        settlementId: settlement.settlementId,
+        reason: isAr ? 'عكس تسوية من سجل العهد والسلف' : 'Settlement reversed from Custodies & Advances',
+        currentUser,
+      });
+      await showAlert(isAr ? 'تم عكس التسوية بنجاح.' : 'Settlement reversed successfully.', 'success');
+    } catch (err) {
+      await showAlert(err?.message || (isAr ? 'تعذر عكس التسوية.' : 'Failed to reverse settlement.'), 'error');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRepairLegacyPlan = async (record) => {
+    const ok = await showConfirm({
+      title: isAr ? 'إصلاح خطة تقسيط قديمة مكررة' : 'Repair Legacy Duplicate Plan',
+      message: isAr
+        ? `سيتم حذف السجل المكرر (${record.id}) ونقل جدول الأقساط إلى السلفة الأصلية وإعادة فتح رصيدها المعلق.`
+        : `This will remove duplicate record (${record.id}), move its installments onto the parent Advance, and restore the Advance's open balance.`,
+      confirmLabel: isAr ? 'إصلاح الآن' : 'Repair Now',
+    });
+    if (!ok) return;
+    setBusyAction(true);
+    try {
+      const fn = httpsCallable(functions, 'financeRepairLegacyInstallmentPlan');
+      await fn({ planDocId: record.id, currentUser });
+      await showAlert(isAr ? 'تم إصلاح السجل وإعادة فتح رصيد السلفة الأصلية.' : 'Legacy plan repaired and parent advance restored.', 'success');
+    } catch (err) {
+      await showAlert(err?.message || (isAr ? 'تعذر الإصلاح.' : 'Repair failed.'), 'error');
+    } finally {
+      setBusyAction(false);
     }
   };
 
@@ -1956,51 +2114,24 @@ export default function CustodiesAdvancesMaster({
         return (
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              {/* Action Button Stacks: Custodies (Amber) & Advances (Purple) */}
-              <div className="flex flex-wrap items-center gap-3">
-                {/* Custody Stack: Issue (Top) + Settle (Beneath, subtle tone) */}
-                <div className="flex flex-col gap-1.5 min-w-[170px]">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenIssue('custody_issue')}
-                    className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-sm active:scale-[0.98]"
-                    title={isAr ? 'صرف عهدة نقدية جديدة' : 'Issue new operational custody'}
-                  >
-                    <PlusCircle className="h-4 w-4" />
-                    <span>{isAr ? 'صرف عهدة +' : '+ Issue Custody'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSettleCustody()}
-                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100/90 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs active:scale-[0.98]"
-                    title={isAr ? 'تسوية عهدة نقدية (رد نقدية أو تسوية بمصروفات وفواتير)' : 'Settle custody (cash return or expense bills)'}
-                  >
-                    <FileCheck className="h-3.5 w-3.5 text-amber-700" />
-                    <span>{isAr ? 'تسوية عهدة' : 'Settle Custody'}</span>
-                  </button>
-                </div>
-
-                {/* Advance Stack: Issue (Top) + Settle (Beneath, subtle tone) */}
-                <div className="flex flex-col gap-1.5 min-w-[170px]">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenIssue('salary_advance')}
-                    className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-sm active:scale-[0.98]"
-                    title={isAr ? 'صرف سلفة شخصية للعاملين' : 'Issue staff salary advance'}
-                  >
-                    <PlusCircle className="h-4 w-4" />
-                    <span>{isAr ? 'صرف سلفة +' : '+ Issue Advance'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSettleAdvance()}
-                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-50 hover:bg-purple-100/90 text-purple-900 border border-purple-300 rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs active:scale-[0.98]"
-                    title={isAr ? 'سداد أو جدولة تسوية سلفة (نقدي / خصم راتب / أقساط)' : 'Settle salary advance (cash / single deduction / installments)'}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5 text-purple-700" />
-                    <span>{isAr ? 'سداد سلفة' : 'Settle Advance'}</span>
-                  </button>
-                </div>
+              {/* Streamlined Action Buttons: Issue Custody & Issue Advance only (Settle / Schedule / Reverse live on each row) */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleOpenIssue('custody_issue')}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-sm active:scale-[0.98]"
+                >
+                  <PlusCircle className="h-4 w-4" />
+                  <span>{isAr ? 'صرف عهدة' : '+ Issue Custody'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenIssue('salary_advance')}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-sm active:scale-[0.98]"
+                >
+                  <PlusCircle className="h-4 w-4" />
+                  <span>{isAr ? 'صرف سلفة' : '+ Issue Advance'}</span>
+                </button>
               </div>
 
               <div className="flex items-center gap-2 ms-auto">
@@ -2241,7 +2372,8 @@ export default function CustodiesAdvancesMaster({
                     { id: 'all', labelAr: 'الكل', labelEn: 'All', tipAr: 'كافة الحالات', tipEn: 'All statuses' },
                     { id: 'active', labelAr: 'نشطة', labelEn: 'Open', tipAr: 'معلقة / نشطة', tipEn: 'Active open' },
                     { id: 'partially_settled', labelAr: 'جزئية', labelEn: 'Partial', tipAr: 'مسددة جزئياً', tipEn: 'Partially settled' },
-                    { id: 'settled', labelAr: 'مسواة', labelEn: 'Settled', tipAr: 'مسواة بالكامل', tipEn: 'Fully settled' }
+                    { id: 'settled', labelAr: 'مسواة', labelEn: 'Settled', tipAr: 'مسواة بالكامل', tipEn: 'Fully settled' },
+                    { id: 'reversed', labelAr: 'معكوسة', labelEn: 'Reversed', tipAr: 'سجلات معكوسة', tipEn: 'Reversed records' }
                   ].map((st) => (
                     <button
                       key={st.id}
@@ -2284,12 +2416,13 @@ export default function CustodiesAdvancesMaster({
                 <table className={`w-full text-xs ${isAr ? 'text-right' : 'text-left'}`}>
                   <thead className="bg-slate-50 text-slate-700 border-b border-slate-200 font-bold">
                     <tr>
-                      <th className="py-3 px-4 min-w-[150px]" title={isAr ? 'تاريخ الصرف وكود السند الموحد (SSOT ID)' : 'Issue date and SSOT record ID'}>{isAr ? 'التاريخ والكود' : 'Date & ID'}</th>
+                      <th className="py-3 px-2 w-8"></th>
+                      <th className="py-3 px-4 min-w-[140px]">{isAr ? 'التاريخ' : 'Date'}</th>
                       <th className="py-3 px-3 text-center">{isAr ? 'النوع' : 'Type'}</th>
-                      <th className="py-3 px-4 min-w-[160px]">{isAr ? 'المستفيد' : 'Beneficiary'}</th>
-                      <th className="py-3 px-3 text-end" title={isAr ? 'المبلغ الأصلي عند الصرف' : 'Original disbursed amount'}>{isAr ? 'الأصلي' : 'Original'}</th>
+                      <th className="py-3 px-4 min-w-[160px]">{isAr ? 'الموظف' : 'Employee'}</th>
+                      <th className="py-3 px-3 text-end">{isAr ? 'الأصلي' : 'Original'}</th>
                       <th className="py-3 px-3 text-end">{isAr ? 'المسدد' : 'Settled'}</th>
-                      <th className="py-3 px-3 text-end" title={isAr ? 'الرصيد المتبقي المعلق' : 'Remaining open balance'}>{isAr ? 'المتبقي' : 'Remaining'}</th>
+                      <th className="py-3 px-3 text-end">{isAr ? 'المتبقي' : 'Remaining'}</th>
                       <th className="py-3 px-3 text-center">{isAr ? 'المصدر' : 'Source'}</th>
                       <th className="py-3 px-3 text-center">{isAr ? 'المرفقات' : 'Files'}</th>
                       <th className="py-3 px-3 text-center">{isAr ? 'الحالة' : 'Status'}</th>
@@ -2299,7 +2432,7 @@ export default function CustodiesAdvancesMaster({
                   <tbody className="divide-y divide-slate-100">
                     {filteredAllRecords.length === 0 ? (
                       <tr>
-                        <td colSpan={10} className="p-4">
+                        <td colSpan={11} className="p-4">
                           <HairlineEmptyState
                             compact
                             isAr={isAr}
@@ -2308,23 +2441,39 @@ export default function CustodiesAdvancesMaster({
                         </td>
                       </tr>
                     ) : (
-                      filteredAllRecords.map((r, idx) => {
+                      filteredAllRecords.map((r) => {
                         const original = Number(r.originalAmount || 0);
                         const settled = Number(r.settledAmount || 0);
                         const remaining = Number(r.remainingAmount || 0);
-                        const isSettled = remaining <= 0.005 || r.status === 'settled';
-                        const isPartiallySettled = !isSettled && (settled > 0.005 || r.status === 'partially_settled');
+                        const isReversed = r.status === 'reversed';
+                        const isSettled = !isReversed && (remaining <= 0.005 || r.status === 'settled');
+                        const isPartiallySettled = !isReversed && !isSettled && (settled > 0.005 || r.status === 'partially_settled');
                         const isCustody = r.type === 'custody_issue';
+                        const isLegacyPlan = String(r.id || '').startsWith('PLAN-');
                         const attachmentsCount = (r.attachments?.length || 0) + (r.signedDocument ? 1 : 0);
-                        const safeName = allSafes.find((s) => s.id === r.sourceSafeId)?.nameAr || r.sourceSafeId || 'SAFE-01';
+                        const safeName = resolveSourceDisplayName(r.sourceSafeId);
+                        const settlements = Array.isArray(r.settlements) ? r.settlements : [];
+                        const installments = Array.isArray(r.installments) ? r.installments : [];
+                        const paidInstCount = installments.filter((x) => x && x.status === 'deducted').length;
+                        const isExpanded = expandedRowIds.has(r.id);
 
                         return (
+                          <React.Fragment key={r.id}>
                           <tr
-                            key={r.id}
                             id={r.id}
                             data-row-id={r.id}
-                            className="hover:bg-slate-50/80 transition group"
+                            onClick={() => toggleRowExpanded(r.id)}
+                            className={`hover:bg-slate-50/80 transition group cursor-pointer ${isReversed ? 'opacity-60' : ''}`}
                           >
+                            {/* Expand Chevron */}
+                            <td className="py-3 px-2 text-center text-slate-400">
+                              {isExpanded ? (
+                                <ChevronDown className="h-4 w-4 text-slate-700 mx-auto" />
+                              ) : (
+                                <ChevronRight className={`h-4 w-4 mx-auto ${isAr ? 'rotate-180' : ''}`} />
+                              )}
+                            </td>
+
                             {/* Date (Prominent) & Record ID (Subtle below) */}
                             <td className="py-3 px-4">
                               <div className="font-extrabold text-slate-900 text-xs">
@@ -2333,7 +2482,7 @@ export default function CustodiesAdvancesMaster({
                               <CopyableCode
                                 code={r.id}
                                 className="mt-0.5"
-                                title={isAr ? `نسخ كود السند: ${r.id}` : `Copy ID: ${r.id}`}
+                                title={isAr ? `نسخ الكود: ${r.id}` : `Copy ID: ${r.id}`}
                               />
                             </td>
 
@@ -2425,32 +2574,36 @@ export default function CustodiesAdvancesMaster({
 
                             {/* Status */}
                             <td className="py-3 px-3 text-center">
-                              <span
-                                className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                  isSettled
-                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                              <div className="inline-flex flex-col items-center gap-1">
+                                <span
+                                  className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                    isReversed
+                                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                      : isSettled
+                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                      : isPartiallySettled
+                                      ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                                      : 'bg-amber-100 text-amber-800 border border-amber-200'
+                                  }`}
+                                >
+                                  {isReversed
+                                    ? (isAr ? 'معكوس' : 'Reversed')
+                                    : isSettled
+                                    ? (isAr ? 'مسواة' : 'Settled')
                                     : isPartiallySettled
-                                    ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                                    : 'bg-amber-100 text-amber-800 border border-amber-200'
-                                }`}
-                                title={
-                                  isSettled
-                                    ? (isAr ? 'مسواة بالكامل' : 'Fully Settled')
-                                    : isPartiallySettled
-                                    ? (isAr ? 'مسددة جزئياً' : 'Partially Settled')
-                                    : (isAr ? 'نشطة معلقة' : 'Active Open')
-                                }
-                              >
-                                {isSettled
-                                  ? (isAr ? 'مسواة' : 'Settled')
-                                  : isPartiallySettled
-                                  ? (isAr ? 'جزئية' : 'Partial')
-                                  : (isAr ? 'معلقة' : 'Open')}
-                              </span>
+                                    ? (isAr ? 'جزئية' : 'Partial')
+                                    : (isAr ? 'معلقة' : 'Open')}
+                                </span>
+                                {installments.length > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-bold font-mono">
+                                    {paidInstCount}/{installments.length} {isAr ? 'أقساط' : 'inst'}
+                                  </span>
+                                )}
+                              </div>
                             </td>
 
                             {/* Actions Grouped under 3 Vertical Dots */}
-                            <td className="py-3 px-3 text-center relative">
+                            <td className="py-3 px-3 text-center relative" onClick={(e) => e.stopPropagation()}>
                               <div className="flex items-center justify-center gap-1">
                                 {/* Quick Row Comment Button */}
                                 <RowCommentButton
@@ -2584,7 +2737,39 @@ export default function CustodiesAdvancesMaster({
                                           <span>{isAr ? 'كشف الحساب' : 'Statement'}</span>
                                         </button>
 
-                                        {/* 6. Copy SSOT ID */}
+                                        {/* 6. Reverse Issuance (when 0 active settlements) */}
+                                        {!isReversed && !isLegacyPlan && settlements.filter((s) => String(s?.status || 'active') !== 'reversed').length === 0 && (
+                                          <button
+                                            type="button"
+                                            disabled={busyAction}
+                                            onClick={() => {
+                                              closeRecordMenu();
+                                              handleReverseIssuance(r);
+                                            }}
+                                            className="w-full text-start px-3 py-2 text-rose-700 hover:bg-rose-50 flex items-center gap-2 font-bold cursor-pointer disabled:opacity-50"
+                                          >
+                                            <RotateCcw className="h-3.5 w-3.5 text-rose-600" />
+                                            <span>{isAr ? 'عكس الإصدار' : 'Reverse Issuance'}</span>
+                                          </button>
+                                        )}
+
+                                        {/* 7. General Admin Legacy Duplicate PLAN-ADV Repair */}
+                                        {isLegacyPlan && isGeneralAdmin && (
+                                          <button
+                                            type="button"
+                                            disabled={busyAction}
+                                            onClick={() => {
+                                              closeRecordMenu();
+                                              handleRepairLegacyPlan(r);
+                                            }}
+                                            className="w-full text-start px-3 py-2 text-amber-800 hover:bg-amber-50 flex items-center gap-2 font-bold cursor-pointer disabled:opacity-50"
+                                          >
+                                            <Wrench className="h-3.5 w-3.5 text-amber-700" />
+                                            <span>{isAr ? 'إصلاح السجل المكرر' : 'Repair Legacy Plan'}</span>
+                                          </button>
+                                        )}
+
+                                        {/* 8. Copy SSOT ID */}
                                         <button
                                           type="button"
                                           onClick={(e) => {
@@ -2605,6 +2790,162 @@ export default function CustodiesAdvancesMaster({
                               </div>
                             </td>
                           </tr>
+
+                          {/* Expandable Nested Sub-Records Row: Settlements & Installment Schedule */}
+                          {isExpanded && (
+                            <tr className="bg-slate-50/70">
+                              <td colSpan={11} className="px-6 py-4 space-y-3 border-t border-slate-200/70">
+                                {/* Quick inline actions bar */}
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="text-[11px] font-bold text-slate-600">
+                                    {isAr ? 'التفاصيل الفرعية والتسويات المرتبطة' : 'Linked Sub-Records & Settlements'}
+                                    {r.notes && <span className="ms-2 font-normal text-slate-500">— {r.notes}</span>}
+                                  </div>
+                                  {!isReversed && !isSettled && !isLegacyPlan && (
+                                    <div className="flex items-center gap-2">
+                                      {isCustody ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenSettleCustody(r.workerId, 'expense_bill', r.id)}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer"
+                                        >
+                                          <FileCheck className="h-3 w-3" />
+                                          <span>{isAr ? 'تسوية العهدة' : 'Settle Custody'}</span>
+                                        </button>
+                                      ) : (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOpenSettleAdvance(r.workerId, 'cash', r.id)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold cursor-pointer"
+                                          >
+                                            <RotateCcw className="h-3 w-3" />
+                                            <span>{isAr ? 'سداد / تقسيط' : 'Repay / Schedule'}</span>
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Settlements Sub-Table */}
+                                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                                  <div className="px-3 py-1.5 bg-slate-100/80 border-b border-slate-200 text-[11px] font-black text-slate-700">
+                                    {isAr ? `التسويات المسجلة (${settlements.length})` : `Settlements (${settlements.length})`}
+                                  </div>
+                                  {settlements.length === 0 ? (
+                                    <div className="px-3 py-3 text-[11px] text-slate-400 text-center">
+                                      {isAr ? 'لا توجد تسويات مسجلة بعد.' : 'No settlements recorded yet.'}
+                                    </div>
+                                  ) : (
+                                    <table className="w-full text-[11px]">
+                                      <thead className="bg-slate-50 text-slate-500 border-b border-slate-100 font-bold">
+                                        <tr>
+                                          <th className="py-1.5 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                                          <th className="py-1.5 px-3 text-start">{isAr ? 'النوع' : 'Type'}</th>
+                                          <th className="py-1.5 px-3 text-end">{isAr ? 'المبلغ' : 'Amount'}</th>
+                                          <th className="py-1.5 px-3 text-start">{isAr ? 'ملاحظات / مرجع' : 'Notes / Ref'}</th>
+                                          <th className="py-1.5 px-3 text-center">{isAr ? 'الحالة' : 'Status'}</th>
+                                          <th className="py-1.5 px-3 text-end">{isAr ? 'إجراء' : 'Action'}</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-100">
+                                        {settlements.map((s) => {
+                                          const sRev = String(s.status || 'active') === 'reversed';
+                                          const isPayrollDed = s.type === 'payroll_deduction' || Boolean(s.payrollRunId);
+                                          return (
+                                            <tr key={s.settlementId} className={sRev ? 'opacity-50 line-through' : ''}>
+                                              <td className="py-1.5 px-3 font-mono text-slate-700">
+                                                {s.date ? String(s.date).slice(0, 10) : '—'}
+                                              </td>
+                                              <td className="py-1.5 px-3 font-bold text-slate-800">
+                                                {isPayrollDed
+                                                  ? (isAr ? `استقطاع راتب (${s.payrollMonth || s.payrollRunId || ''})` : `Payroll Deduction (${s.payrollMonth || s.payrollRunId || ''})`)
+                                                  : s.type === 'settlement_expense'
+                                                  ? (isAr ? 'تسوية مصروفات' : 'Expense Liquidation')
+                                                  : (isAr ? 'رد نقدي' : 'Cash Return')}
+                                              </td>
+                                              <td className="py-1.5 px-3 text-end font-mono font-bold text-emerald-700">
+                                                {Number(s.amount || 0).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
+                                              </td>
+                                              <td className="py-1.5 px-3 text-slate-600">
+                                                {s.notes || s.settlementId}
+                                              </td>
+                                              <td className="py-1.5 px-3 text-center">
+                                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${sRev ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                                                  {sRev ? (isAr ? 'معكوسة' : 'Reversed') : (isAr ? 'نشطة' : 'Active')}
+                                                </span>
+                                              </td>
+                                              <td className="py-1.5 px-3 text-end">
+                                                {!sRev && !isPayrollDed && (
+                                                  <button
+                                                    type="button"
+                                                    disabled={busyAction}
+                                                    onClick={() => handleReverseSettlement(r, s)}
+                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[10px] cursor-pointer disabled:opacity-50"
+                                                  >
+                                                    <RotateCcw className="h-2.5 w-2.5" />
+                                                    <span>{isAr ? 'عكس' : 'Reverse'}</span>
+                                                  </button>
+                                                )}
+                                                {!sRev && isPayrollDed && (
+                                                  <span className="text-[10px] text-slate-400">
+                                                    {isAr ? 'عكس من الرواتب' : 'Via HR Payroll'}
+                                                  </span>
+                                                )}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  )}
+                                </div>
+
+                                {/* Installment Schedule Sub-Table (for Advances with installments) */}
+                                {!isCustody && installments.length > 0 && (
+                                  <div className="bg-white rounded-xl border border-purple-200 overflow-hidden">
+                                    <div className="px-3 py-1.5 bg-purple-50/80 border-b border-purple-200 flex items-center justify-between text-[11px] font-black text-purple-900">
+                                      <span>{isAr ? `جدول الأقساط الشهرية (${paidInstCount}/${installments.length})` : `Installment Schedule (${paidInstCount}/${installments.length})`}</span>
+                                      {!isReversed && !isSettled && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenSettleAdvance(r.workerId, 'installments', r.id)}
+                                          className="text-[10px] font-bold text-purple-700 hover:underline cursor-pointer"
+                                        >
+                                          {isAr ? 'تعديل الجدول' : 'Edit Schedule'}
+                                        </button>
+                                      )}
+                                    </div>
+                                    <div className="p-2.5 flex flex-wrap gap-2">
+                                      {installments.map((ins, iIdx) => {
+                                        const isDed = ins.status === 'deducted';
+                                        return (
+                                          <div
+                                            key={ins.id || iIdx}
+                                            className={`px-3 py-1.5 rounded-xl border text-[11px] flex items-center gap-2 ${
+                                              isDed
+                                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                                : 'bg-purple-50/60 border-purple-200 text-purple-900'
+                                            }`}
+                                          >
+                                            <span className="font-mono font-bold">{ins.monthKey || ins.month}</span>
+                                            <span className="font-mono font-black">
+                                              {Number(ins.plannedAmount ?? ins.amount ?? 0).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
+                                            </span>
+                                            <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${isDed ? 'bg-emerald-200/80 text-emerald-900' : 'bg-white border border-purple-200 text-purple-700'}`}>
+                                              {isDed ? (isAr ? 'تم الخصم' : 'Deducted') : (isAr ? 'مجدول' : 'Scheduled')}
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                          </React.Fragment>
                         );
                       })
                     )}

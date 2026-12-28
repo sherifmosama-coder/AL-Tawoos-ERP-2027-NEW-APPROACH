@@ -687,9 +687,19 @@ export const hrApprovePayrollRun = onCall(
 
       const lines = Array.isArray(run.lines) ? run.lines : [];
       const loanLines = lines.filter((l) => Number(l?.loanDeduction || 0) > 0);
-      const [ledgerSnaps, empSnaps, deptsSnap] = await Promise.all([
+      const [ledgerSnaps, advQuerySnaps, empSnaps, deptsSnap] = await Promise.all([
         Promise.all(
           loanLines.map((l) => tx.get(db.collection("custody_ledger").doc(`CUST-${l.employeeId}`)))
+        ),
+        Promise.all(
+          loanLines.map((l) =>
+            tx.get(
+              db
+                .collection("custodies_and_advances")
+                .where("workerId", "==", String(l.employeeId))
+                .where("type", "==", "salary_advance")
+            )
+          )
         ),
         Promise.all(
           lines.map((l) => tx.get(db.collection("employees").doc(String(l.employeeId))))
@@ -760,7 +770,9 @@ export const hrApprovePayrollRun = onCall(
       // WRITES
       tx.set(db.collection("journal_entries").doc(jeEntry.id), jeEntry);
 
-      for (const l of loanLines) {
+      const appliedAdvanceAllocations = [];
+      for (let i = 0; i < loanLines.length; i += 1) {
+        const l = loanLines[i];
         const entry = ledgerMap.get(l.employeeId);
         if (!entry?.snap?.exists || !entry.ledger) continue;
         const currAdv = Math.max(0, round2(Number(entry.ledger.currentAdvanceBalance || 0)));
@@ -782,10 +794,100 @@ export const hrApprovePayrollRun = onCall(
           createdAt: nowIso,
           createdBy: actor.effectiveUserName,
         };
+
+        // Allocate actualDed across open Advances in `custodies_and_advances` (scheduled for monthKey first, then FIFO)
+        const activeAdvances = { ...(entry.ledger.activeAdvances || {}) };
+        const openAdvDocs = (advQuerySnaps[i]?.docs || [])
+          .map((d) => ({ ref: d.ref, id: d.id, data: d.data() || {} }))
+          .filter((a) => !["reversed", "settled", "draft"].includes(String(a.data.status || "")))
+          .sort((a, b) => {
+            const aHas = (Array.isArray(a.data.installments) ? a.data.installments : []).some(
+              (ins) => ins && ins.status === "scheduled" && ins.monthKey === run.monthKey
+            );
+            const bHas = (Array.isArray(b.data.installments) ? b.data.installments : []).some(
+              (ins) => ins && ins.status === "scheduled" && ins.monthKey === run.monthKey
+            );
+            if (aHas !== bHas) return aHas ? -1 : 1;
+            return String(a.data.issuedAt || "").localeCompare(String(b.data.issuedAt || ""));
+          });
+
+        let toAllocate = actualDed;
+        for (const advWrap of openAdvDocs) {
+          if (toAllocate <= 0.005) break;
+          const adv = advWrap.data;
+          const origAmt = round2(Number(adv.originalAmount || 0));
+          const settledSoFar = round2(Number(adv.settledAmount || 0));
+          const remAmt = Math.max(0, round2(origAmt - settledSoFar));
+          if (remAmt <= 0.005) continue;
+
+          const alloc = round2(Math.min(toAllocate, remAmt));
+          toAllocate = round2(toAllocate - alloc);
+
+          const settlementId = `PAYDED-${run.monthKey}-${l.employeeId}`;
+          const prevSettlements = Array.isArray(adv.settlements) ? adv.settlements : [];
+          const nextSettlements = [
+            ...prevSettlements,
+            {
+              settlementId,
+              type: "payroll_deduction",
+              status: "active",
+              amount: alloc,
+              payrollRunId: runId,
+              payrollMonth: run.monthKey,
+              jeId: jeEntry.id,
+              date: nowIso,
+              notes: `استقطاع من مسير رواتب ${run.monthKey}`,
+            },
+          ];
+
+          const prevInsts = Array.isArray(adv.installments) ? adv.installments : [];
+          let matchedInstId = null;
+          const nextInsts = prevInsts.map((ins) => {
+            if (
+              !matchedInstId &&
+              ins &&
+              ins.status === "scheduled" &&
+              String(ins.monthKey || "").slice(0, 7) === run.monthKey
+            ) {
+              matchedInstId = ins.id || "";
+              return {
+                ...ins,
+                status: "deducted",
+                deductedAmount: alloc,
+                payrollRunId: runId,
+                deductedAt: nowIso,
+              };
+            }
+            return ins;
+          });
+
+          const nextSettled = round2(settledSoFar + alloc);
+          const nextRem = Math.max(0, round2(origAmt - nextSettled));
+          const nextAdvStatus = nextRem <= 0.01 ? "settled" : "partially_settled";
+          const advPatch = {
+            settlements: nextSettlements,
+            installments: nextInsts,
+            settledAmount: nextSettled,
+            remainingAmount: nextRem,
+            status: nextAdvStatus,
+            updatedAt: nowIso,
+          };
+          tx.set(advWrap.ref, advPatch, { merge: true });
+          activeAdvances[advWrap.id] = { ...(activeAdvances[advWrap.id] || adv), ...advPatch };
+          appliedAdvanceAllocations.push({
+            employeeId: l.employeeId,
+            advanceId: advWrap.id,
+            settlementId,
+            installmentId: matchedInstId,
+            amount: alloc,
+          });
+        }
+
         tx.set(
           db.collection("custody_ledger").doc(`CUST-${l.employeeId}`),
           {
             currentAdvanceBalance: nextAdv,
+            activeAdvances,
             transactions: [newTxItem, ...existingTx].slice(0, 300),
             updatedAt: nowIso,
           },
@@ -872,6 +974,7 @@ export const hrApprovePayrollRun = onCall(
         status: "approved",
         journalEntryId: jeEntry.id,
         appliedLoanDeductions,
+        appliedAdvanceAllocations,
         chipCount: createdChipCount,
         openChipCount: createdChipCount,
         paidChipCount: 0,
@@ -1203,9 +1306,15 @@ export const hrReversePayrollRun = onCall(
         );
       }
       const applied = Array.isArray(run.appliedLoanDeductions) ? run.appliedLoanDeductions : [];
-      const ledgerSnaps = await Promise.all(
-        applied.map((a) => tx.get(db.collection("custody_ledger").doc(`CUST-${a.employeeId}`)))
-      );
+      const appliedAllocs = Array.isArray(run.appliedAdvanceAllocations) ? run.appliedAdvanceAllocations : [];
+      const [ledgerSnaps, allocAdvSnaps] = await Promise.all([
+        Promise.all(
+          applied.map((a) => tx.get(db.collection("custody_ledger").doc(`CUST-${a.employeeId}`)))
+        ),
+        Promise.all(
+          appliedAllocs.map((al) => tx.get(db.collection("custodies_and_advances").doc(String(al.advanceId))))
+        ),
+      ]);
 
       if (jeSnap?.exists) {
         const revJe = buildServerReversalJournalEntry(
@@ -1248,6 +1357,35 @@ export const hrReversePayrollRun = onCall(
             ].slice(0, 300),
             updatedAt: nowIso,
           },
+          { merge: true }
+        );
+      });
+
+      // Revert nested payroll_deduction settlement sub-records & scheduled installments on `custodies_and_advances`
+      appliedAllocs.forEach((al, idx) => {
+        const snap = allocAdvSnaps[idx];
+        if (!snap?.exists) return;
+        const adv = snap.data() || {};
+        const nextSettlements = (Array.isArray(adv.settlements) ? adv.settlements : []).map((s) =>
+          s && s.payrollRunId === runId && s.settlementId === al.settlementId
+            ? { ...s, status: "reversed", reversedAt: nowIso, reversalReason: reason || `Reversed ${runId}` }
+            : s
+        );
+        const nextInsts = (Array.isArray(adv.installments) ? adv.installments : []).map((ins) =>
+          ins && (ins.id === al.installmentId || (ins.payrollRunId === runId && ins.status === "deducted"))
+            ? { ...ins, status: "scheduled", deductedAmount: 0, payrollRunId: null, deductedAt: null }
+            : ins
+        );
+        const nextSettled = round2(
+          nextSettlements
+            .filter((s) => String(s.status || "active") !== "reversed")
+            .reduce((sum, s) => sum + Number(s.amount || 0), 0)
+        );
+        const nextRem = Math.max(0, round2(Number(adv.originalAmount || 0) - nextSettled));
+        const nextStatus = nextRem <= 0.01 ? "settled" : nextSettled > 0.01 ? "partially_settled" : "active";
+        tx.set(
+          snap.ref,
+          { settlements: nextSettlements, installments: nextInsts, settledAmount: nextSettled, remainingAmount: nextRem, status: nextStatus, updatedAt: nowIso },
           { merge: true }
         );
       });

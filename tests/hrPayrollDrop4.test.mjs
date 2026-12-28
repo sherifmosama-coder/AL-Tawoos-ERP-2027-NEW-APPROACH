@@ -292,3 +292,58 @@ test('computeEmployeePayrollLine reconciles paidDays, paidDaysEgp, allowances, O
 function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
+
+test('computeEmployeePayrollLine auto-populates loanDeduction from scheduled installments due in monthKey', () => {
+  const emp = {
+    id: 'EMP-INST',
+    hrProfile: {
+      paymentMethod: 'cash',
+      salaryStructure: { baseSalary: 12000, expenseBucket: 'admin' },
+    },
+  };
+  const custodyLedgerDoc = {
+    currentAdvanceBalance: 30000,
+    activeAdvances: {
+      'ADV-001': {
+        id: 'ADV-001',
+        status: 'active',
+        installments: [
+          { id: 'i1', monthKey: '2026-11', plannedAmount: 10000, status: 'deducted' },
+          { id: 'i2', monthKey: '2026-12', plannedAmount: 5000, status: 'scheduled' },
+          { id: 'i3', monthKey: '2027-01', plannedAmount: 5000, status: 'scheduled' },
+        ],
+      },
+      'ADV-002': {
+        id: 'ADV-002',
+        status: 'partially_settled',
+        installments: [
+          { id: 'i4', monthKey: '2026-12', plannedAmount: 2500, status: 'scheduled' },
+        ],
+      },
+    },
+  };
+
+  // No explicit override -> auto-fills 5000 + 2500 = 7500
+  const autoLine = computeEmployeePayrollLine({
+    employee: emp,
+    hrConfig: {},
+    monthKey: '2026-12',
+    custodyLedgerDoc,
+  });
+  assert.equal(autoLine.scheduledInstallmentTotal, 7500);
+  assert.equal(autoLine.scheduledInstallmentRefs.length, 2);
+  assert.equal(autoLine.loanDeduction, 7500);
+  assert.equal(autoLine.netPay, 4500);
+
+  // Explicit General Admin override -> 0 wins over auto-filled schedule
+  const overriddenLine = computeEmployeePayrollLine({
+    employee: emp,
+    hrConfig: {},
+    monthKey: '2026-12',
+    custodyLedgerDoc,
+    overrides: { loanDeduction: 0 },
+  });
+  assert.equal(overriddenLine.scheduledInstallmentTotal, 7500);
+  assert.equal(overriddenLine.loanDeduction, 0);
+  assert.equal(overriddenLine.netPay, 12000);
+});

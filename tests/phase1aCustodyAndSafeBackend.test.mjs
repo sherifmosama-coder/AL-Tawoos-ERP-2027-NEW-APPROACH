@@ -125,10 +125,15 @@ test('applyCustodyMutationPure handles salary_advance, payroll deduction & insta
     },
     NOW
   );
-  assert.equal(planned.ledger.currentAdvanceBalance, 0);
-  assert.equal(planned.ssotUpdate.data.status, 'settled');
+  // Attaching an installment plan does NOT reduce remaining balance or prematurely settle the advance
+  assert.equal(planned.ledger.currentAdvanceBalance, 2000);
+  assert.equal(planned.ssotUpdate.data.remainingAmount, 2000);
+  assert.equal(planned.ssotUpdate.data.status, 'partially_settled');
   assert.equal(planned.ssotUpdate.data.settlementMethod, 'installments');
   assert.equal(planned.ssotUpdate.data.installments.length, 2);
+  assert.equal(planned.ssotUpdate.data.installments[0].status, 'scheduled');
+  assert.equal(planned.ssotUpdate.data.installments[0].monthKey, '2027-01');
+  assert.equal(planned.ssotUpdate.data.installments[0].plannedAmount, 1000);
 });
 
 test('applyCustodyMutationPure rejects invalid type, missing workerId, or non-positive amount', () => {
