@@ -75,9 +75,10 @@ export const openingBalancesPostStaffLeaves = onCall(
     let totalDays = 0;
 
     await db.runTransaction(async (tx) => {
-      const [cfgSnap, sessionSnap] = await Promise.all([
+      const [cfgSnap, sessionSnap, recsSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("opening_balances_config")),
         tx.get(db.collection("opening_balance_sessions").doc("staff_leaves")),
+        tx.get(db.collection("opening_balance_records").where("tabId", "==", "staff_leaves")),
       ]);
 
       const cfgData = cfgSnap.exists ? cfgSnap.data() || {} : {};
@@ -92,11 +93,16 @@ export const openingBalancesPostStaffLeaves = onCall(
       }
 
       const sessionData = sessionSnap.exists ? sessionSnap.data() || {} : {};
+      const recordRows = recsSnap.docs
+        .map((d) => d.data() || {})
+        .filter((r) => r.recordKind === "staff_leave_carryover" && !r.isDeleted && r.employeeId);
       const inputRows = Array.isArray(data.rows)
         ? data.rows
-        : Array.isArray(sessionData.draftRows)
-          ? sessionData.draftRows
-          : [];
+        : recordRows.length > 0
+          ? recordRows
+          : Array.isArray(sessionData.draftRows)
+            ? sessionData.draftRows
+            : [];
 
       const validRows = inputRows
         .map((r) => ({

@@ -1,12 +1,16 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, query, where, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../../firebase';
-import { Save, Search, Send, Info, CalendarClock } from 'lucide-react';
+import { Save, Search, Send, Info, CalendarClock, Lock, Unlock } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import { useNotification } from '../../context/NotificationContext';
-import { OPENING_SESSIONS_COLLECTION } from '../../utils/openingBalancesSchema';
+import {
+  OPENING_SESSIONS_COLLECTION,
+  OPENING_RECORDS_COLLECTION,
+  isOpeningAdmin,
+} from '../../utils/openingBalancesSchema';
 import {
   computeLeaveEncashmentAmount,
   normalizeOpeningLeaveCarryover,
@@ -32,8 +36,11 @@ export default function OpeningStaffLeavesTab({
   currentUser,
   isAr = true,
   isLocked = false,
+  isGloballyLocked = false,
 }) {
   const { showAlert, showConfirm, showToast } = useNotification();
+  const isAdmin = isOpeningAdmin(currentUser);
+  const [unlocking, setUnlocking] = useState(false);
   const defaultPriorYear = useMemo(() => {
     const cut = String(openingConfig?.cutoverDate || '');
     const y = Number(cut.slice(0, 4));
@@ -55,13 +62,25 @@ export default function OpeningStaffLeavesTab({
     : currentUser?.name || currentUser?.nameAr || actorId;
 
   useEffect(() => {
-    Promise.all([getDocs(collection(db, 'employees')), getDocs(collection(db, 'departments'))])
-      .then(([empSnap, deptSnap]) => {
+    Promise.all([
+      getDocs(collection(db, 'employees')),
+      getDocs(collection(db, 'departments')),
+      getDocs(query(collection(db, OPENING_RECORDS_COLLECTION), where('tabId', '==', 'staff_leaves'))),
+    ])
+      .then(([empSnap, deptSnap, recSnap]) => {
         const dMap = {};
         deptSnap.docs.forEach((d) => {
           dMap[d.id] = { id: d.id, ...(d.data() || {}) };
         });
         setDepartmentsMap(dMap);
+
+        const recRowsMap = {};
+        recSnap.docs.forEach((d) => {
+          const r = d.data() || {};
+          if (r.recordKind === 'staff_leave_carryover' && r.employeeId && !r.isDeleted) {
+            recRowsMap[r.employeeId] = r;
+          }
+        });
 
         const list = empSnap.docs
           .map((d) => ({ id: d.id, ...(d.data() || {}) }))
@@ -83,7 +102,7 @@ export default function OpeningStaffLeavesTab({
         const initDrafts = {};
         list.forEach((emp) => {
           const co = normalizeOpeningLeaveCarryover(emp);
-          const sRow = sessionRowsMap[emp.id];
+          const sRow = recRowsMap[emp.id] || sessionRowsMap[emp.id];
           initDrafts[emp.id] = {
             year: Number(sRow?.year || co.year || defaultPriorYear) || defaultPriorYear,
             days: sRow !== undefined ? String(sRow.days ?? '') : co.days > 0 ? String(co.days) : '',
@@ -97,7 +116,7 @@ export default function OpeningStaffLeavesTab({
         console.warn('Could not load employees for opening leave carryover:', err?.message);
       })
       .finally(() => setLoading(false));
-  }, [session?.postedAt, defaultPriorYear]);
+  }, [session?.postedAt, session?.status, defaultPriorYear]);
 
   const setField = (empId, key, val) => {
     if (isLocked) return;
@@ -156,21 +175,61 @@ export default function OpeningStaffLeavesTab({
     if (isLocked || saving) return;
     setSaving(true);
     try {
-      const rows = buildRowsPayload().filter((r) => r.days > 0 || r.note);
-      await setDoc(
+      const allRows = buildRowsPayload();
+      const nonEmptyRows = allRows.filter((r) => r.days > 0 || r.note);
+      const empById = new Map(employees.map((e) => [e.id, e]));
+      const batch = writeBatch(db);
+
+      batch.set(
         doc(db, OPENING_SESSIONS_COLLECTION, 'staff_leaves'),
         {
           tabId: 'staff_leaves',
           status: session?.status === 'posted_locked' ? 'posted_locked' : 'in_progress',
-          draftRows: rows,
+          draftRows: nonEmptyRows,
           updatedAt: new Date().toISOString(),
           updatedBy: actorId,
           updatedByName: actorName,
         },
         { merge: true }
       );
+
+      allRows.forEach((r) => {
+        const emp = empById.get(r.employeeId);
+        if (!emp) return;
+        const base = normalizeSalaryStructure(emp?.hrProfile?.salaryStructure).baseSalary;
+        const recId = `OBREC-staff_leaves-${r.employeeId}`;
+        batch.set(
+          doc(db, OPENING_RECORDS_COLLECTION, recId),
+          {
+            id: recId,
+            tabId: 'staff_leaves',
+            recordKind: 'staff_leave_carryover',
+            entityId: r.employeeId,
+            employeeId: r.employeeId,
+            employeeNameAr: String(emp.nameAr || emp.nameEn || r.employeeId),
+            employeeNameEn: String(emp.nameEn || emp.nameAr || r.employeeId),
+            employeeCode: String(emp.employeeCode || r.employeeId),
+            year: r.year,
+            days: r.days,
+            amount: r.days,
+            estValue: computeLeaveEncashmentAmount(base, r.days),
+            note: r.note,
+            isDeleted: r.days <= 0,
+            updatedBy: actorId,
+            updatedByName: actorName,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      });
+
+      await batch.commit();
       setDirty(false);
-      showToast(isAr ? 'تم حفظ مسودة الإجازات المرحّلة' : 'Saved leave carryover draft');
+      showToast(
+        isAr
+          ? `تم حفظ المسودة (${nonEmptyRows.length} سجل)`
+          : `Saved draft (${nonEmptyRows.length} row${nonEmptyRows.length === 1 ? '' : 's'})`
+      );
     } catch (err) {
       showAlert({
         title: isAr ? 'تعذر حفظ المسودة' : 'Save Failed',
@@ -179,6 +238,27 @@ export default function OpeningStaffLeavesTab({
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleUnlockTab = async () => {
+    if (!isAdmin || isGloballyLocked || unlocking) return;
+    setUnlocking(true);
+    try {
+      const fn = httpsCallable(functions, 'openingBalancesPostStaffLeaves');
+      await fn({
+        action: 'unlock',
+        currentUser: { id: currentUser?.id, uid: currentUser?.uid, name: currentUser?.name, nameAr: currentUser?.nameAr },
+      });
+      showToast(isAr ? 'تم فتح التبويب للتعديل' : 'Tab unlocked for editing');
+    } catch (err) {
+      showAlert({
+        title: isAr ? 'تعذر فتح التبويب' : 'Unlock Failed',
+        message: err?.message || 'Failed to unlock tab.',
+        variant: 'error',
+      });
+    } finally {
+      setUnlocking(false);
     }
   };
 
@@ -275,16 +355,20 @@ export default function OpeningStaffLeavesTab({
               className="ps-8 pe-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs w-52"
             />
           </div>
-          {!isLocked && (
+          {!isLocked ? (
             <>
               <button
                 type="button"
-                disabled={saving || !dirty}
+                disabled={saving}
                 onClick={handleSaveDraft}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold cursor-pointer disabled:opacity-45"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-bold cursor-pointer disabled:opacity-45 ${
+                  dirty
+                    ? 'border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                    : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-800'
+                }`}
               >
                 {saving ? <PeacockLoader size="xxs" inline /> : <Save className="w-3.5 h-3.5" />}
-                <span>{isAr ? 'حفظ المسودة' : 'Save Draft'}</span>
+                <span>{saving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ المسودة' : 'Save Draft')}</span>
               </button>
               <button
                 type="button"
@@ -296,6 +380,24 @@ export default function OpeningStaffLeavesTab({
                 <span>{isAr ? 'اعتماد وترحيل' : 'Post Carryover'}</span>
               </button>
             </>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
+                <Lock className="w-3.5 h-3.5" />
+                <span>{isGloballyLocked ? (isAr ? 'مقفل نهائياً' : 'Globally Locked') : (isAr ? 'مُرحّل ومقفل' : 'Posted & Locked')}</span>
+              </span>
+              {isAdmin && !isGloballyLocked && (
+                <button
+                  type="button"
+                  disabled={unlocking}
+                  onClick={handleUnlockTab}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold cursor-pointer disabled:opacity-45"
+                >
+                  {unlocking ? <PeacockLoader size="xxs" inline /> : <Unlock className="w-3.5 h-3.5" />}
+                  <span>{isAr ? 'فتح للتعديل' : 'Unlock to Edit'}</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>

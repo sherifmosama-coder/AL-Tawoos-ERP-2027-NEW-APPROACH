@@ -583,6 +583,7 @@ export default function OpeningBalancesHub({
               currentUser={currentUser}
               isAr={isAr}
               isLocked={isLocked}
+              isGloballyLocked={isGloballyLocked}
             />
           ) : (
             <OpeningBalanceSheetTab
