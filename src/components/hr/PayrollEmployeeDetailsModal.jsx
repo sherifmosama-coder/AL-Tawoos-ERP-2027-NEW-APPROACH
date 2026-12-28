@@ -156,8 +156,8 @@ export default function PayrollEmployeeDetailsModal({
       .filter((x) => x.date === attForm.date && x.id !== attForm.previousLogId)
       .map((x) => x.type);
     const conflict = checkAttendanceConflict(attForm.type, sameDayTypes);
-    if (conflict) {
-      toast.error(isAr ? conflict.messageAr : conflict.messageEn);
+    if (conflict?.conflict) {
+      toast.error(isAr ? conflict.reasonAr : conflict.reasonEn);
       return;
     }
     const needsMins = attForm.type === 'late' || attForm.type === 'overtime';
@@ -596,49 +596,51 @@ export default function PayrollEmployeeDetailsModal({
           <div className="p-3 space-y-2.5">
             {adjForm && canEditAdj && (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 space-y-2.5">
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    { k: 'award', label: isAr ? 'مكافأة' : 'Award', cls: 'emerald' },
-                    { k: 'deduction', label: isAr ? 'خصم' : 'Deduction', cls: 'rose' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.k}
-                      type="button"
-                      onClick={() => setAdjForm((p) => ({ ...p, kind: opt.k }))}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-bold cursor-pointer ${
-                        adjForm.kind === opt.k
-                          ? opt.cls === 'emerald'
-                            ? 'bg-emerald-50 border-emerald-500 text-emerald-800'
-                            : 'bg-rose-50 border-rose-500 text-rose-800'
-                          : 'bg-white border-slate-200 text-slate-600'
-                      }`}
-                    >
-                      <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${adjForm.kind === opt.k ? (opt.cls === 'emerald' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-rose-600 border-rose-600 text-white') : 'border-slate-300'}`}>
-                        {adjForm.kind === opt.k && <Check className="w-2.5 h-2.5" />}
-                      </span>
-                      {opt.label}
-                    </button>
-                  ))}
-                  {[
-                    { k: 'fixed_egp', label: isAr ? 'مبلغ ثابت (ج.م)' : 'Fixed EGP' },
-                    { k: 'days', label: isAr ? 'بالأيام' : 'Days' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.k}
-                      type="button"
-                      onClick={() => setAdjForm((p) => ({ ...p, valueMode: opt.k }))}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-bold cursor-pointer ${
-                        adjForm.valueMode === opt.k
-                          ? 'bg-indigo-50 border-indigo-500 text-indigo-800'
-                          : 'bg-white border-slate-200 text-slate-600'
-                      }`}
-                    >
-                      <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${adjForm.valueMode === opt.k ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300'}`}>
-                        {adjForm.valueMode === opt.k && <Check className="w-2.5 h-2.5" />}
-                      </span>
-                      {opt.label}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {/* Pill 1: Deduction | Award */}
+                  <div className="inline-flex rounded-full border border-slate-200 bg-slate-100 p-0.5 shadow-2xs overflow-hidden">
+                    {[
+                      { k: 'deduction', label: isAr ? 'خصم' : 'Deduction', activeCls: 'bg-rose-600 text-white shadow-xs' },
+                      { k: 'award', label: isAr ? 'مكافأة' : 'Award', activeCls: 'bg-emerald-600 text-white shadow-xs' },
+                    ].map((opt) => {
+                      const active = adjForm.kind === opt.k;
+                      return (
+                        <button
+                          key={opt.k}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setAdjForm((p) => ({ ...p, kind: opt.k }))}
+                          className={`inline-flex items-center justify-center px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                            active ? opt.activeCls : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {/* Pill 2: Days | Fixed EGP */}
+                  <div className="inline-flex rounded-full border border-slate-200 bg-slate-100 p-0.5 shadow-2xs overflow-hidden">
+                    {[
+                      { k: 'days', label: isAr ? 'أيام' : 'Days', activeCls: 'bg-indigo-600 text-white shadow-xs' },
+                      { k: 'fixed_egp', label: isAr ? 'مبلغ (EGP)' : 'Fixed EGP', activeCls: 'bg-sky-600 text-white shadow-xs' },
+                    ].map((opt) => {
+                      const active = adjForm.valueMode === opt.k;
+                      return (
+                        <button
+                          key={opt.k}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setAdjForm((p) => ({ ...p, valueMode: opt.k }))}
+                          className={`inline-flex items-center justify-center px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                            active ? opt.activeCls : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div>

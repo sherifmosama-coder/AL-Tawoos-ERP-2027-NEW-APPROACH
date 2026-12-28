@@ -3228,10 +3228,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label className="font-bold text-slate-700">{isAr ? 'النوع' : 'Kind'}</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 rounded-full border border-slate-200 bg-slate-100 p-0.5 shadow-2xs overflow-hidden">
                   {[
-                    { value: 'deduction', labelAr: 'خصم', labelEn: 'Deduction', dot: 'bg-rose-600', ring: 'border-rose-600 bg-rose-50/70 text-rose-900' },
-                    { value: 'award', labelAr: 'مكافأة', labelEn: 'Award', dot: 'bg-emerald-600', ring: 'border-emerald-600 bg-emerald-50/70 text-emerald-900' },
+                    { value: 'deduction', labelAr: 'خصم', labelEn: 'Deduction', activeCls: 'bg-rose-600 text-white shadow-xs' },
+                    { value: 'award', labelAr: 'مكافأة', labelEn: 'Award', activeCls: 'bg-emerald-600 text-white shadow-xs' },
                   ].map((opt) => {
                     const active = adjModal.kind === opt.value;
                     return (
@@ -3240,14 +3240,11 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                         type="button"
                         aria-pressed={active}
                         onClick={() => setAdjModal((p) => ({ ...p, kind: opt.value }))}
-                        className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
-                          active ? `${opt.ring} ring-1 ring-inset shadow-xs` : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        className={`inline-flex items-center justify-center px-3 py-2 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                          active ? opt.activeCls : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        <span className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${active ? `${opt.dot} text-white` : 'border-2 border-slate-300 bg-white'}`}>
-                          {active && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
-                        </span>
-                        <span>{isAr ? opt.labelAr : opt.labelEn}</span>
+                        {isAr ? opt.labelAr : opt.labelEn}
                       </button>
                     );
                   })}
@@ -3255,10 +3252,10 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               </div>
               <div className="space-y-1.5">
                 <label className="font-bold text-slate-700">{isAr ? 'الوحدة' : 'Mode'}</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 rounded-full border border-slate-200 bg-slate-100 p-0.5 shadow-2xs overflow-hidden">
                   {[
-                    { value: 'days', labelAr: 'أيام', labelEn: 'Days', dot: 'bg-indigo-600', ring: 'border-indigo-600 bg-indigo-50/70 text-indigo-900' },
-                    { value: 'fixed_egp', labelAr: 'مبلغ (EGP)', labelEn: 'Fixed EGP', dot: 'bg-sky-600', ring: 'border-sky-600 bg-sky-50/70 text-sky-900' },
+                    { value: 'days', labelAr: 'أيام', labelEn: 'Days', activeCls: 'bg-indigo-600 text-white shadow-xs' },
+                    { value: 'fixed_egp', labelAr: 'مبلغ (EGP)', labelEn: 'Fixed EGP', activeCls: 'bg-sky-600 text-white shadow-xs' },
                   ].map((opt) => {
                     const active = adjModal.valueMode === opt.value;
                     return (
@@ -3267,14 +3264,11 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                         type="button"
                         aria-pressed={active}
                         onClick={() => setAdjModal((p) => ({ ...p, valueMode: opt.value }))}
-                        className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
-                          active ? `${opt.ring} ring-1 ring-inset shadow-xs` : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        className={`inline-flex items-center justify-center px-3 py-2 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                          active ? opt.activeCls : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        <span className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${active ? `${opt.dot} text-white` : 'border-2 border-slate-300 bg-white'}`}>
-                          {active && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
-                        </span>
-                        <span>{isAr ? opt.labelAr : opt.labelEn}</span>
+                        {isAr ? opt.labelAr : opt.labelEn}
                       </button>
                     );
                   })}
@@ -3440,11 +3434,11 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 font-bold text-slate-900">
               {adjEditModal.employeeName} — {adjEditModal.monthKey}
             </div>
-            <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 rounded-full border border-slate-200 bg-slate-100 p-0.5 shadow-2xs overflow-hidden">
                 {[
-                  { value: 'deduction', labelAr: 'خصم', labelEn: 'Deduction', dot: 'bg-rose-600', ring: 'border-rose-600 bg-rose-50/70 text-rose-900' },
-                  { value: 'award', labelAr: 'مكافأة', labelEn: 'Award', dot: 'bg-emerald-600', ring: 'border-emerald-600 bg-emerald-50/70 text-emerald-900' },
+                  { value: 'deduction', labelAr: 'خصم', labelEn: 'Deduction', activeCls: 'bg-rose-600 text-white shadow-xs' },
+                  { value: 'award', labelAr: 'مكافأة', labelEn: 'Award', activeCls: 'bg-emerald-600 text-white shadow-xs' },
                 ].map((opt) => {
                   const active = adjEditModal.kind === opt.value;
                   return (
@@ -3453,22 +3447,19 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                       type="button"
                       aria-pressed={active}
                       onClick={() => setAdjEditModal((p) => ({ ...p, kind: opt.value }))}
-                      className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
-                        active ? `${opt.ring} ring-1 ring-inset shadow-xs` : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      className={`inline-flex items-center justify-center px-3 py-2 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                        active ? opt.activeCls : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      <span className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${active ? `${opt.dot} text-white` : 'border-2 border-slate-300 bg-white'}`}>
-                        {active && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
-                      </span>
-                      <span>{isAr ? opt.labelAr : opt.labelEn}</span>
+                      {isAr ? opt.labelAr : opt.labelEn}
                     </button>
                   );
                 })}
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 rounded-full border border-slate-200 bg-slate-100 p-0.5 shadow-2xs overflow-hidden">
                 {[
-                  { value: 'days', labelAr: 'أيام', labelEn: 'Days', dot: 'bg-indigo-600', ring: 'border-indigo-600 bg-indigo-50/70 text-indigo-900' },
-                  { value: 'fixed_egp', labelAr: 'مبلغ (EGP)', labelEn: 'Fixed EGP', dot: 'bg-sky-600', ring: 'border-sky-600 bg-sky-50/70 text-sky-900' },
+                  { value: 'days', labelAr: 'أيام', labelEn: 'Days', activeCls: 'bg-indigo-600 text-white shadow-xs' },
+                  { value: 'fixed_egp', labelAr: 'مبلغ (EGP)', labelEn: 'Fixed EGP', activeCls: 'bg-sky-600 text-white shadow-xs' },
                 ].map((opt) => {
                   const active = adjEditModal.valueMode === opt.value;
                   return (
@@ -3477,14 +3468,11 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                       type="button"
                       aria-pressed={active}
                       onClick={() => setAdjEditModal((p) => ({ ...p, valueMode: opt.value }))}
-                      className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
-                        active ? `${opt.ring} ring-1 ring-inset shadow-xs` : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      className={`inline-flex items-center justify-center px-3 py-2 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                        active ? opt.activeCls : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      <span className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${active ? `${opt.dot} text-white` : 'border-2 border-slate-300 bg-white'}`}>
-                        {active && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
-                      </span>
-                      <span>{isAr ? opt.labelAr : opt.labelEn}</span>
+                      {isAr ? opt.labelAr : opt.labelEn}
                     </button>
                   );
                 })}
