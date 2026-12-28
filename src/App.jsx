@@ -972,6 +972,13 @@ export default function App() {
   useEffect(() => {
     if (activeTab === 'landing') return;
 
+    if (activeTab === 'admin_panel') {
+      if (!currentUser.isGeneralAdmin && currentUser.role !== 'general_admin') {
+        handleSelectModule(activeModule === 'landing' ? 'purchases' : activeModule);
+      }
+      return;
+    }
+
     if (isOpeningRouteTab(activeTab) || activeModule === 'opening_balances') {
       if (!canSeeOpeningBalances || assignedOpeningRouteTabIds.length === 0) {
         setActiveModule('landing');
@@ -992,13 +999,6 @@ export default function App() {
       if (!assignedOpeningRouteTabIds.includes(activeTab)) {
         setActiveModule('opening_balances');
         setActiveTab(assignedOpeningRouteTabIds[0]);
-      }
-      return;
-    }
-
-    if (activeTab === 'admin_panel') {
-      if (!currentUser.isGeneralAdmin && currentUser.role !== 'general_admin') {
-        handleSelectModule(activeModule === 'landing' ? 'purchases' : activeModule);
       }
       return;
     }
