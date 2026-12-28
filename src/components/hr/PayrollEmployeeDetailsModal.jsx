@@ -381,7 +381,7 @@ export default function PayrollEmployeeDetailsModal({
             </div>
           </div>
           <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-2">
-            <div className="text-[10px] font-bold text-indigo-700">{isAr ? 'إضافي/عمل إضافي' : 'OT / Extra'}</div>
+            <div className="text-[10px] font-bold text-indigo-700">{isAr ? 'وقت إضافي / يوم إضافي' : 'OT / Extra'}</div>
             <div className="font-mono font-black text-indigo-800">
               {fmtMoney(Number(line.overtimePay || 0) + Number(line.extraDayPay || 0))}
             </div>

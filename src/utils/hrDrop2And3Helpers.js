@@ -193,7 +193,7 @@ export const HR_WEEKDAYS = [
 
 export const HR_ATTENDANCE_TYPES = [
   { value: 'late', labelAr: 'تأخير', labelEn: 'Late Arrival', requiresMinutes: true, badgeCls: 'bg-amber-50 text-amber-800 border-amber-200', activeBtnCls: 'bg-amber-500 text-white border-amber-600 shadow-xs' },
-  { value: 'overtime', labelAr: 'عمل إضافي', labelEn: 'Overtime', requiresMinutes: true, badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200', activeBtnCls: 'bg-indigo-600 text-white border-indigo-700 shadow-xs' },
+  { value: 'overtime', labelAr: 'وقت إضافي', labelEn: 'Overtime', requiresMinutes: true, badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200', activeBtnCls: 'bg-indigo-600 text-white border-indigo-700 shadow-xs' },
   { value: 'absent', labelAr: 'غياب', labelEn: 'Absence', requiresMinutes: false, badgeCls: 'bg-rose-50 text-rose-700 border-rose-200', activeBtnCls: 'bg-rose-600 text-white border-rose-700 shadow-xs' },
   { value: 'approved_leave', labelAr: 'إجازة معتمدة', labelEn: 'Approved Leave', requiresMinutes: false, badgeCls: 'bg-sky-50 text-sky-700 border-sky-200', activeBtnCls: 'bg-sky-600 text-white border-sky-700 shadow-xs' },
   { value: 'half_day', labelAr: 'نصف يوم', labelEn: 'Half Day', requiresMinutes: false, badgeCls: 'bg-orange-50 text-orange-800 border-orange-200', activeBtnCls: 'bg-orange-500 text-white border-orange-600 shadow-xs' },

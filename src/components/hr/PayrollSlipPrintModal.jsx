@@ -117,20 +117,21 @@ function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, workP
 
   const iconForEvent = (attType) => resolveEventAppearance(attType, workPolicies)?.icon || 'Clock';
 
-  const pushEntry = (date, groupKey, styleKey, iconKey, label) => {
+  const pushEntry = (date, groupKey, styleKey, iconKey, label, note = '') => {
     if (!date || date < monthStart || date > monthEnd) return;
     const dedup = `${date}::${groupKey}`;
     if (seenKey.has(dedup)) return;
     seenKey.add(dedup);
-    entries.push({ date, groupKey, styleKey, iconKey, label });
+    entries.push({ date, groupKey, styleKey, iconKey, label, note: String(note || '').trim() });
   };
 
   // Attendance exceptions using icons configured in #hr_config → Work Policies
   (empAttLogs || []).forEach((log) => {
     const t = String(log?.type || '').toLowerCase();
-    if (t === 'absent') pushEntry(log.date, 'absent', 'absent', iconForEvent('absent'), 'غياب');
-    else if (t === 'half_day') pushEntry(log.date, 'half_day', 'half_day', iconForEvent('half_day'), 'نصف يوم');
-    else if (t === 'extra_day') pushEntry(log.date, 'extra_day', 'extra_day', iconForEvent('extra_day'), 'يوم إضافي');
+    const note = String(log?.notes || '').trim();
+    if (t === 'absent') pushEntry(log.date, 'absent', 'absent', iconForEvent('absent'), 'غياب', note);
+    else if (t === 'half_day') pushEntry(log.date, 'half_day', 'half_day', iconForEvent('half_day'), 'نصف يوم', note);
+    else if (t === 'extra_day') pushEntry(log.date, 'extra_day', 'extra_day', iconForEvent('extra_day'), 'يوم إضافي', note);
   });
 
   // Approved leaves (expanded day by day inside target month)
@@ -140,12 +141,13 @@ function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, workP
     const meta = HR_LEAVE_TYPES_MAP[lvType];
     const label = meta ? `إجازة ${meta.labelAr}` : 'إجازة معتمدة';
     const styleKey = CHIP_STYLES[`leave_${lvType}`] ? `leave_${lvType}` : 'leave_annual';
+    const note = String(lv?.reason || lv?.notes || '').trim();
     const s = String(lv.startDate || '').slice(0, 10);
     const e = String(lv.endDate || lv.startDate || '').slice(0, 10);
     const overlapStart = s < monthStart ? monthStart : s;
     const overlapEnd = e > monthEnd ? monthEnd : e;
     expandDatesInRange(overlapStart, overlapEnd).forEach((d) => {
-      pushEntry(d, `leave_${lvType}`, styleKey, leaveIconKey, label);
+      pushEntry(d, `leave_${lvType}`, styleKey, leaveIconKey, label, note);
     });
   });
 
@@ -173,6 +175,7 @@ function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, workP
       if (cur && addDaysIso(cur.endDate, 1) === ev.date) {
         cur.endDate = ev.date;
         cur.dayCount += 1;
+        if (ev.note && !cur.notesList.includes(ev.note)) cur.notesList.push(ev.note);
       } else {
         if (cur) grouped.push(cur);
         cur = {
@@ -183,6 +186,7 @@ function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, workP
           styleKey: ev.styleKey,
           iconKey: ev.iconKey,
           label: ev.label,
+          notesList: ev.note ? [ev.note] : [],
         };
       }
     });
@@ -202,6 +206,7 @@ function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, workP
     ...g,
     style: CHIP_STYLES[g.styleKey] || CHIP_STYLES.leave_annual,
     iconSvg: buildPrintIconSvg(g.iconKey),
+    notesText: g.notesList.join(' • '),
     dateText:
       g.dayCount === 1
         ? `${getArabicWeekday(g.startDate)} ${g.startDate}`
@@ -337,7 +342,7 @@ function renderCopyHtml({
   if (Number(line.overtimePay || 0) > 0) {
     earningsRows.push(`
       <div class="row">
-        <span>عمل إضافي (${Number(line.overtimeMinutes || 0)} د)</span>
+        <span>وقت إضافي (${Number(line.overtimeMinutes || 0)} د)</span>
         <span class="mono">${fmtMoney(line.overtimePay)}</span>
       </div>
     `);
@@ -439,17 +444,23 @@ function renderCopyHtml({
     deductionRows.push(`<div class="empty-ded">لا توجد استقطاعات</div>`);
   }
 
+  const showSignature = copyLabel !== 'نسخة الإدارة / الحسابات';
+
   const chipsHtml =
     data.eventChips.length > 0
       ? `<div class="chips-strip">
           ${data.eventChips
-            .map(
-              (c) => `<span class="ev-chip" style="background:${c.style.bg};border-color:${c.style.border};color:${c.style.text};">
-                <span class="ev-ico">${c.iconSvg}</span>
-                <strong>${escHtml(c.label)}</strong>
-                <span class="ev-date">${escHtml(c.dateText)}</span>
-              </span>`
-            )
+            .map((c) => {
+              const hasNote = showNotesAndReasons && Boolean(c.notesText);
+              return `<span class="ev-chip ${hasNote ? 'ev-chip-noted' : ''}" style="background:${c.style.bg};border-color:${c.style.border};color:${c.style.text};">
+                <span class="ev-top">
+                  <span class="ev-ico">${c.iconSvg}</span>
+                  <strong>${escHtml(c.label)}</strong>
+                  <span class="ev-date">${escHtml(c.dateText)}</span>
+                </span>
+                ${hasNote ? `<span class="ev-note">${escHtml(c.notesText)}</span>` : ''}
+              </span>`;
+            })
             .join('')}
         </div>`
       : '';
@@ -485,8 +496,8 @@ function renderCopyHtml({
           <div><div class="lbl">الأيام المستحقة</div><div class="val mono">${Number(data.paidDays.toFixed(2))}</div></div>
           <div><div class="lbl">غياب بدون أجر</div><div class="val mono red">${Number(line.unpaidAbsenceDays || 0)}</div></div>
           <div><div class="lbl">نصف يوم</div><div class="val mono">${Number(line.halfDaysCount || 0)}</div></div>
-          <div><div class="lbl">تأخير (د)</div><div class="val mono amber">${Number(line.lateMinutesNet || 0)}${line.lateDayEquivalent ? ` (${round2(line.lateDayEquivalent)}ي)` : ''}</div></div>
-          <div><div class="lbl">إضافي (د)</div><div class="val mono indigo">${Number(line.overtimeMinutes || 0)}${line.overtimeDayEquivalent ? ` (${round2(line.overtimeDayEquivalent)}ي)` : ''}</div></div>
+          <div><div class="lbl">تأخير (د)</div><div class="val mono amber">${Number(line.lateMinutesNet || 0)}</div></div>
+          <div><div class="lbl">وقت إضافي (د)</div><div class="val mono indigo">${Number(line.overtimeMinutes || 0)}</div></div>
           <div><div class="lbl">يوم إضافي</div><div class="val mono green">${Number(line.extraDays || 0)}</div></div>
         </div>
 
@@ -516,10 +527,10 @@ function renderCopyHtml({
           <span>صافي المستحق للصرف</span>
           <span class="mono">${fmtMoney(line.netPay)} ج.م</span>
         </div>
-        <div class="sig-row">
+        ${showSignature ? `<div class="sig-row">
           <span>توقيع الموظف بالاستلام: ________________________</span>
           <span>التاريخ: ____ / ____ / ________</span>
-        </div>
+        </div>` : ''}
       </div>
     </div>
   `;
@@ -670,9 +681,9 @@ function buildStandalonePrintHtml({
       margin-bottom: 4px;
     }
     .brand { display: flex; align-items: center; gap: 7px; }
-    .logo { width: 30px; height: 30px; object-fit: contain; border-radius: 4px; }
-    .company-name { font-size: 11.5px; font-weight: 900; }
-    .doc-subtitle { font-size: 8.8px; font-weight: 700; color: #475569; }
+    .logo { width: 60px; height: 60px; object-fit: contain; border-radius: 6px; }
+    .company-name { font-size: 12px; font-weight: 900; }
+    .doc-subtitle { font-size: 9px; font-weight: 700; color: #475569; }
     .copy-badge {
       border: 1px solid #94a3b8;
       background: #f8fafc;
@@ -684,13 +695,14 @@ function buildStandalonePrintHtml({
     .emp-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 4px;
+      gap: 6px;
       background: #f8fafc;
       border: 1px solid #cbd5e1;
       border-radius: 4px;
-      padding: 3px 6px;
+      padding: 5px 8px;
       margin-bottom: 4px;
-      font-size: 8.8px;
+      font-size: 11.8px;
+      line-height: 1.3;
     }
     .days-grid {
       display: grid;
@@ -754,8 +766,9 @@ function buildStandalonePrintHtml({
     }
     .ev-chip {
       display: inline-flex;
-      align-items: center;
-      gap: 5px;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
       padding: 3px 8px;
       border-radius: 999px;
       border: 1px solid #cbd5e1;
@@ -763,6 +776,13 @@ function buildStandalonePrintHtml({
       line-height: 1.25;
       white-space: nowrap;
     }
+    .ev-chip-noted {
+      border-radius: 8px;
+      padding: 4px 9px;
+      white-space: normal;
+    }
+    .ev-top { display: inline-flex; align-items: center; gap: 5px; }
+    .ev-note { font-size: 7.8px; opacity: 0.9; padding-right: 18px; line-height: 1.25; }
     .ev-ico { display: inline-flex; align-items: center; flex-shrink: 0; color: #000000; }
     .ev-date { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 8px; opacity: 0.92; }
     .net-bar {
@@ -776,14 +796,14 @@ function buildStandalonePrintHtml({
       padding: 4px 10px;
       font-weight: 900;
       font-size: 11px;
-      margin-bottom: 5px;
+      margin-bottom: 0;
     }
     .sig-row {
       display: flex;
       justify-content: space-between;
-      font-size: 8.8px;
+      font-size: 9px;
       color: #334155;
-      padding: 0 2px;
+      padding: 14px 2px 2px;
     }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     .bold { font-weight: 800; }
@@ -809,21 +829,22 @@ function PayslipCopyPreview({
   showNotesAndReasons,
   data,
 }) {
+  const showSignature = copyLabel !== 'نسخة الإدارة / الحسابات';
   return (
     <div dir="rtl" className="border border-slate-400 rounded-lg p-3 bg-white text-slate-900 text-[10px] leading-snug">
       <div className="flex items-center justify-between border-b border-slate-300 pb-2 mb-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           {showCompanyBranding && companyLogo && (
-            <img src={companyLogo} alt={companyNameAr} className="h-9 w-9 object-contain rounded" />
+            <img src={companyLogo} alt={companyNameAr} className="h-[72px] w-[72px] object-contain rounded-md" />
           )}
           <div>
             {showCompanyBranding && companyNameAr ? (
               <>
-                <div className="text-xs font-black text-slate-900">{companyNameAr}</div>
-                <div className="text-[10px] font-bold text-slate-600">بيان راتب شهري — {monthKey}</div>
+                <div className="text-sm font-black text-slate-900">{companyNameAr}</div>
+                <div className="text-[11px] font-bold text-slate-600">بيان راتب شهري — {monthKey}</div>
               </>
             ) : (
-              <div className="text-xs font-black text-slate-900">بيان مستحقات شهري — {monthKey}</div>
+              <div className="text-sm font-black text-slate-900">بيان مستحقات شهري — {monthKey}</div>
             )}
           </div>
         </div>
@@ -832,7 +853,7 @@ function PayslipCopyPreview({
         </span>
       </div>
 
-      <div className="grid grid-cols-4 gap-1.5 bg-slate-50 border border-slate-200 rounded p-1.5 mb-2">
+      <div className="grid grid-cols-4 gap-2 bg-slate-50 border border-slate-200 rounded p-2 mb-2 text-[13px] leading-snug">
         <div><span className="text-slate-500">الموظف: </span><strong>{line.employeeNameAr || line.employeeNameEn}</strong></div>
         <div><span className="text-slate-500">الكود: </span><strong className="font-mono">{line.employeeCode || line.employeeId}</strong></div>
         <div><span className="text-slate-500">القسم: </span><strong>{departmentName || '—'}</strong></div>
@@ -850,8 +871,8 @@ function PayslipCopyPreview({
         <div><div className="text-[8.5px] text-slate-500">الأيام المستحقة</div><div className="font-mono font-bold">{Number(data.paidDays.toFixed(2))}</div></div>
         <div><div className="text-[8.5px] text-slate-500">غياب بدون أجر</div><div className="font-mono font-bold text-rose-700">{line.unpaidAbsenceDays || 0}</div></div>
         <div><div className="text-[8.5px] text-slate-500">نصف يوم</div><div className="font-mono font-bold">{line.halfDaysCount || 0}</div></div>
-        <div><div className="text-[8.5px] text-slate-500">تأخير (د)</div><div className="font-mono font-bold text-amber-700">{line.lateMinutesNet || 0}{line.lateDayEquivalent ? ` (${round2(line.lateDayEquivalent)}ي)` : ''}</div></div>
-        <div><div className="text-[8.5px] text-slate-500">إضافي (د)</div><div className="font-mono font-bold text-indigo-700">{line.overtimeMinutes || 0}{line.overtimeDayEquivalent ? ` (${round2(line.overtimeDayEquivalent)}ي)` : ''}</div></div>
+        <div><div className="text-[8.5px] text-slate-500">تأخير (د)</div><div className="font-mono font-bold text-amber-700">{line.lateMinutesNet || 0}</div></div>
+        <div><div className="text-[8.5px] text-slate-500">وقت إضافي (د)</div><div className="font-mono font-bold text-indigo-700">{line.overtimeMinutes || 0}</div></div>
         <div><div className="text-[8.5px] text-slate-500">يوم إضافي</div><div className="font-mono font-bold text-emerald-700">{line.extraDays || 0}</div></div>
       </div>
 
@@ -879,7 +900,7 @@ function PayslipCopyPreview({
               <div className="flex justify-between py-0.5"><span>البدلات</span><span className="font-mono">{fmtMoney(line.allowances)}</span></div>
             )}
             {Number(line.overtimePay || 0) > 0 && (
-              <div className="flex justify-between py-0.5"><span>عمل إضافي ({line.overtimeMinutes || 0} د)</span><span className="font-mono">{fmtMoney(line.overtimePay)}</span></div>
+              <div className="flex justify-between py-0.5"><span>وقت إضافي ({line.overtimeMinutes || 0} د)</span><span className="font-mono">{fmtMoney(line.overtimePay)}</span></div>
             )}
             {Number(line.extraDayPay || 0) > 0 && (
               <div className="flex justify-between py-0.5"><span>أيام إضافية ({line.extraDays})</span><span className="font-mono">{fmtMoney(line.extraDayPay)}</span></div>
@@ -948,28 +969,40 @@ function PayslipCopyPreview({
 
       {data.eventChips.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mt-1.5 mb-2">
-          {data.eventChips.map((c, idx) => (
-            <span
-              key={`${c.groupKey}-${idx}`}
-              style={{ backgroundColor: c.style.bg, borderColor: c.style.border, color: c.style.text }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] whitespace-nowrap"
-            >
-              <HrEventIcon iconKey={c.iconKey} className="w-3.5 h-3.5 text-black shrink-0" />
-              <strong>{c.label}</strong>
-              <span className="font-mono text-[9px] opacity-90">{c.dateText}</span>
-            </span>
-          ))}
+          {data.eventChips.map((c, idx) => {
+            const hasNote = showNotesAndReasons && Boolean(c.notesText);
+            return (
+              <span
+                key={`${c.groupKey}-${idx}`}
+                style={{ backgroundColor: c.style.bg, borderColor: c.style.border, color: c.style.text }}
+                className={`inline-flex flex-col items-start gap-0.5 border text-[10px] ${
+                  hasNote ? 'px-2.5 py-1.5 rounded-lg' : 'px-2.5 py-1 rounded-full whitespace-nowrap'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <HrEventIcon iconKey={c.iconKey} className="w-3.5 h-3.5 text-black shrink-0" />
+                  <strong>{c.label}</strong>
+                  <span className="font-mono text-[9px] opacity-90">{c.dateText}</span>
+                </span>
+                {hasNote && (
+                  <span className="text-[9px] opacity-90 pr-5 leading-snug">{c.notesText}</span>
+                )}
+              </span>
+            );
+          })}
         </div>
       )}
 
-      <div className="flex items-center justify-between bg-slate-100 text-slate-900 border border-slate-400 rounded px-3 py-1.5 mb-2">
+      <div className="flex items-center justify-between bg-slate-100 text-slate-900 border border-slate-400 rounded px-3 py-1.5">
         <span className="font-black text-[11px]">صافي المستحق للصرف</span>
         <span className="font-mono font-black text-xs">{fmtMoney(line.netPay)} ج.م</span>
       </div>
-      <div className="flex items-center justify-between pt-1 text-[9.5px] text-slate-700">
-        <span>توقيع الموظف بالاستلام: ________________________</span>
-        <span>التاريخ: ____ / ____ / ________</span>
-      </div>
+      {showSignature && (
+        <div className="flex items-center justify-between pt-4 pb-1 text-[9.5px] text-slate-700">
+          <span>توقيع الموظف بالاستلام: ________________________</span>
+          <span>التاريخ: ____ / ____ / ________</span>
+        </div>
+      )}
     </div>
   );
 }
