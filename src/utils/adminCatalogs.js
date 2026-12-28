@@ -65,7 +65,6 @@ export const STATIC_GRAPH_METADATA = {
   bom_recipes: { labelAr: 'شجرة وقوائم المكونات (BOM)', labelEn: 'Finished Goods BOM', category: 'Master Data', color: '#b45309' },
   intermediate_recipes: { labelAr: 'تركيبات الخامات الوسيطة (IBOM)', labelEn: 'Intermediate Recipes', category: 'Master Data', color: '#d97706' },
   production_processes: { labelAr: 'مسارات وعمليات التشغيل (SOPs)', labelEn: 'Production Processes & SOPs', category: 'Master Data', color: '#6366f1' },
-  production_workers: { labelAr: 'سجل عمالة الإنتاج والورديات', labelEn: 'Production Workers Master', category: 'Master Data', color: '#8b5cf6' },
   system_config: { labelAr: 'إعدادات وتهيئة النظام', labelEn: 'System Configuration', category: 'Master Data', color: '#64748b' },
   cash_safes: { labelAr: 'سجل الخزائن والخزن النقدية', labelEn: 'Safes & Cash Vaults Master', category: 'Master Data', color: '#059669' },
   corporate_banks: { labelAr: 'سجل الحسابات والودائع البنكية', labelEn: 'Corporate Bank Accounts Master', category: 'Master Data', color: '#0d6cba' },
@@ -215,6 +214,11 @@ export const BACKUP_COLLECTIONS_REGISTRY = Array.from(
   new Set([
     ...MASTER_COLLECTIONS_REGISTRY,
     ...OPERATIONAL_COLLECTIONS_REGISTRY,
+    'hr_insurance_records',
+    'hr_kpi_records',
+    'hr_payroll_runs',
+    'hr_payroll_chips',
+    'hr_salary_change_requests',
   ])
 );
 
@@ -234,10 +238,8 @@ export const COLLECTION_DISPLAY_NAMES = {
   bom_recipes: { ar: 'شجرة وقوائم المكونات (BOM)', en: 'BOM Recipes' },
   intermediate_recipes: { ar: 'خلطات الخامات الوسيطة (IBOM)', en: 'Intermediate Recipes' },
   production_processes: { ar: 'مسارات ومراحل التشغيل (SOP)', en: 'Production Processes' },
-  production_workers: { ar: 'سجل عمالة الإنتاج والورديات', en: 'Production Workers' },
   cash_safes: { ar: 'سجل الخزائن والخزن النقدية', en: 'Safes & Cash Vaults Master' },
   corporate_banks: { ar: 'سجل الحسابات والودائع البنكية', en: 'Corporate Bank Accounts Master' },
-  bank_accounts: { ar: 'سجل الحسابات البنكية', en: 'Bank Accounts Master' },
   vehicles: { ar: 'سجل أسطول الشاحنات والمركبات', en: 'Vehicles & Logistics Fleet' },
   chart_of_accounts: { ar: 'دليل شجرة الحسابات وإعدادات التوجيه المالي', en: 'Chart of Accounts & Statement Routing Setup' },
   floor_liquid_vessels: { ar: 'إعدادات خزانات السوائل بالصالة', en: 'Floor Liquid Vessels Master Config' },
@@ -283,6 +285,20 @@ export const COLLECTION_DISPLAY_NAMES = {
   sales_invoices: { ar: 'فواتير المبيعات وأذون التسليم', en: 'Sales Invoices & Delivery Notes' },
   opening_balance_sessions: { ar: 'جلسات الأرصدة الافتتاحية', en: 'Opening Balance Sessions' },
   opening_balance_records: { ar: 'سجلات ومرفقات الأرصدة الافتتاحية', en: 'Opening Balance Records & Attachments' },
+  hr_insurance_records: { ar: 'سجلات التأمينات الاجتماعية للموظفين', en: 'HR Social Insurance Records' },
+  hr_attendance_logs: { ar: 'سجلات الحضور والانصراف والاستثناءات', en: 'HR Attendance Logs' },
+  hr_leave_requests: { ar: 'طلبات الإجازات وسجلاتها', en: 'HR Leave Requests' },
+  hr_kpi_records: { ar: 'سجلات مؤشرات الأداء (KPIs)', en: 'HR KPI Scorecards' },
+  hr_payroll_runs: { ar: 'مسيّرات الرواتب الشهرية', en: 'HR Payroll Runs' },
+  hr_payroll_chips: { ar: 'شرائح صرف الرواتب للموظفين', en: 'HR Payroll Disbursement Chips' },
+  hr_salary_adjustments: { ar: 'الخصومات والمكافآت', en: 'HR Salary Deductions & Awards' },
+  hr_salary_change_requests: { ar: 'طلبات تعديل هياكل الرواتب', en: 'HR Salary Change Requests' },
+  hr_leave_encashments: { ar: 'طلبات تعويض رصيد الإجازات السنوية', en: 'HR Annual Leave Encashments' },
+  eta_portal_documents: { ar: 'مستندات بوابة الفاتورة الإلكترونية (ETA)', en: 'ETA Portal Documents' },
+  eta_pdf_archives: { ar: 'أرشيف ملفات PDF للفاتورة الإلكترونية', en: 'ETA PDF Archives' },
+  client_advances: { ar: 'الدفعات المقدمة من العملاء', en: 'Client Advances' },
+  aggregates: { ar: 'التجميعات والملخصات التحليلية', en: 'System Rollup Aggregates' },
+  mobile_upload_sessions: { ar: 'جلسات الرفع المؤقتة عبر الموبايل (QR)', en: 'Mobile QR Upload Sessions' },
   record_comments: { ar: 'التعليقات والمهام التشغيلية على السجلات', en: 'Record Comments & Tasks' },
   user_actions_queue: { ar: 'طابور المهام والاعتمادات المعلقة', en: 'Pending User Actions Queue' },
   system_notifications: { ar: 'سجل التنبيهات والإشعارات', en: 'System Notifications' },
@@ -955,9 +971,9 @@ export const PURGE_TARGETS_CATALOG = [
   {
     key: 'opening_balances_only',
     category: 'operational',
-    labelAr: 'الأرصدة الافتتاحية المخزنية والمالية فقط (Opening Stock & Financial Balances)',
-    labelEn: 'Opening Stock & Financial Opening Balances Only',
-    collectionsLabel: 'opening_balance_* + stock_ledger (OB-*) + journal_entries (JE-OB-*) + OB sub-ledgers (preserves opening_balances_config)',
+    labelAr: 'الأرصدة الافتتاحية المخزنية والمالية وإجازات الموظفين المرحّلة فقط (Opening Balances)',
+    labelEn: 'Opening Balances Only (Stock, Treasury, Sub-Ledgers & Staff Leave Carryover)',
+    collectionsLabel: 'opening_balance_* + OB stock/JEs/sub-ledgers + openingLeaveCarryover + Safe/Bank opening = 0',
     primaryCollections: ['opening_balance_sessions', 'opening_balance_records'],
     relatedCascades: [
       {
@@ -1010,6 +1026,12 @@ export const PURGE_TARGETS_CATALOG = [
         predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
       },
       {
+        collection: 'custody_ledger',
+        labelAr: 'أرصدة دفتر العهد الافتتاحية (custody_ledger: isOpeningBalance)',
+        labelEn: 'Opening custody ledger records (custody_ledger)',
+        predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
+      {
         collection: 'liquid_tanks',
         labelAr: 'أرصدة السوائل الافتتاحية تحت التشغيل (liquid_tanks)',
         labelEn: 'Opening WIP liquid tanks (liquid_tanks)',
@@ -1019,9 +1041,69 @@ export const PURGE_TARGETS_CATALOG = [
     recalculate: {
       clearOpeningFieldsOnItems: true,
       recalcItemsStock: true,
+      clearOpeningLeaveCarryover: true,
+      zeroSafeAndBankOpeningBalances: true,
+      unlockOpeningBalancesConfig: true,
     },
-    descAr: 'يمسح جميع جلسات وسجلات الأرصدة الافتتاحية، وحركات المخزون الافتتاحية، وقيود JE-OB-*، والفواتير/الشيكات/العهد الافتتاحية مع الحفاظ التام (100%) على إعدادات وتفويضات الأرصدة الافتتاحية (opening_balances_config).',
-    descEn: 'Wipes Opening Balances sessions/records, OB-* stock movements, JE-OB-* journal entries, and opening sub-ledger entries while 100% preserving system_config/opening_balances_config.',
+    descAr: 'يمسح جميع جلسات وسجلات الأرصدة الافتتاحية، وحركات المخزون الافتتاحية، وقيود JE-OB-*، والفواتير/الشيكات/العهد الافتتاحية، والرصيد المرحّل للإجازات السنوية (openingLeaveCarryover)، ويصفر الأرصدة الافتتاحية والحالية للخزائن والبنوك ويفك قفل الإعدادات (opening_balances_config).',
+    descEn: 'Wipes Opening Balances sessions/records, OB-* stock movements, JE-OB-* journal entries, opening sub-ledger entries, and staff openingLeaveCarryover; resets Safe/Bank opening & current balances to 0; and unlocks opening_balances_config.',
+  },
+  {
+    key: 'sales_and_eta',
+    category: 'operational',
+    labelAr: 'المبيعات والتوزيع والفاتورة الإلكترونية (Sales, Dispatches & ETA)',
+    labelEn: 'Sales Orders, Dispatches, Invoices, Client Advances & ETA Portal',
+    collectionsLabel: 'sales_orders + truck_dispatches + dispatch_documents + sales_invoices + client_advances + eta_*',
+    primaryCollections: [
+      'sales_orders',
+      'truck_dispatches',
+      'dispatch_documents',
+      'sales_invoices',
+      'client_advances',
+      'client_settlements',
+      'eta_portal_documents',
+      'eta_pdf_archives',
+    ],
+    relatedCascades: [
+      {
+        collection: 'journal_entries',
+        labelAr: 'قيود اليومية التلقائية للمبيعات وتكلفة البضاعة والتحصيلات (journal_entries)',
+        labelEn: 'Auto-generated Sales, COGS & Client Advance JEs (journal_entries)',
+        predicate: (d, docId) => {
+          const idStr = String(docId || d.id || '');
+          return (
+            ['sales_invoices', 'sales_orders', 'truck_dispatches', 'client_advances', 'client_settlements'].includes(d.sourceCollection) ||
+            idStr.startsWith('JE-INV-') ||
+            idStr.startsWith('JE-COGS-') ||
+            idStr.startsWith('JE-RET-') ||
+            idStr.startsWith('JE-CADV-') ||
+            idStr.startsWith('JE-CS-')
+          );
+        },
+      },
+      {
+        collection: 'cash_transactions',
+        labelAr: 'سندات التحصيل المرتبطة بفواتير المبيعات والعملاء (cash_transactions)',
+        labelEn: 'Cash vouchers linked to Sales Invoices / Advances',
+        predicate: (d) => ['sales_invoices', 'client_advances', 'client_settlements'].includes(d.originModule) || Boolean(d.invoiceId),
+      },
+      {
+        collection: 'bank_transactions',
+        labelAr: 'حركات البنوك المرتبطة بفواتير المبيعات والعملاء (bank_transactions)',
+        labelEn: 'Bank transactions linked to Sales Invoices / Advances',
+        predicate: (d) => ['sales_invoices', 'client_advances', 'client_settlements'].includes(d.originModule) || Boolean(d.invoiceId),
+      },
+      ...makeCollabCascadeEntries(
+        ['sales_orders', 'truck_dispatches', 'dispatch_documents', 'sales_invoices', 'client_advances', 'client_settlements'],
+        ['sales_orders', 'truck_dispatches', 'sales_invoices', 'eta_portal'],
+        ['SO-', 'DSP-', 'INV-', 'DN-', 'CADV-']
+      ),
+    ],
+    recalculate: {
+      recalcSafesAndBanks: true,
+    },
+    descAr: 'يمسح أوامر البيع ورحلات التوزيع وأذون الصرف والفواتير والدفعات المقدمة وتسويات العملاء ومستندات بوابة ETA مع حذف قيودها المحاسبية وإعادة احتساب أرصدة الخزائن والبنوك.',
+    descEn: 'Wipes Sales Orders, Truck Dispatches, Dispatch Docs, Sales Invoices, Client Advances/Settlements, and ETA portal archives along with their linked JEs and vouchers.',
   },
   {
     key: 'all_inventory_movements',
@@ -1043,20 +1125,22 @@ export const PURGE_TARGETS_CATALOG = [
   {
     key: 'hr_daily_records',
     category: 'operational',
-    labelAr: 'سجلات الموارد البشرية اليومية فقط (الحضور، الإجازات، الخصومات والمكافآت)',
-    labelEn: 'HR Daily Records Only (Attendance, Leaves, Deductions & Awards)',
-    collectionsLabel: 'hr_attendance_logs + hr_leave_requests + hr_salary_adjustments',
-    primaryCollections: ['hr_attendance_logs', 'hr_leave_requests', 'hr_salary_adjustments'],
+    labelAr: 'سجلات الموارد البشرية اليومية فقط (الحضور، الإجازات، التعويضات، الخصومات والمكافآت)',
+    labelEn: 'HR Daily Records Only (Attendance, Leaves, Encashments, Deductions & Awards)',
+    collectionsLabel: 'hr_attendance_logs + hr_leave_requests + hr_leave_encashments + hr_salary_adjustments',
+    primaryCollections: ['hr_attendance_logs', 'hr_leave_requests', 'hr_leave_encashments', 'hr_salary_adjustments'],
     relatedCascades: [
       ...makeCollabCascadeEntries(
-        ['hr_attendance_logs', 'hr_leave_requests', 'hr_salary_adjustments'],
+        ['hr_attendance_logs', 'hr_leave_requests', 'hr_leave_encashments', 'hr_salary_adjustments'],
         ['hr_attendance'],
-        ['ATT-', 'LV-', 'ADJ-']
+        ['ATT-', 'LV-', 'ENC-', 'ADJ-']
       ),
     ],
-    recalculate: {},
-    descAr: 'يمسح سجلات الحضور اليومية وطلبات الإجازات وبنود الخصومات والمكافآت فقط. تبقى بيانات الموظفين، الإعدادات، التأمينات، مؤشرات الأداء، ومسيّرات الرواتب محصّنة بالكامل.',
-    descEn: 'Wipes daily HR records only (attendance logs, leave requests, and salary deductions/awards). Employees, HR config, insurance records, KPIs, and payroll runs stay immune.',
+    recalculate: {
+      resetEmployeeEncashmentCounters: true,
+    },
+    descAr: 'يمسح سجلات الحضور اليومية وطلبات الإجازات وطلبات تعويض الإجازات وبنود الخصومات والمكافآت فقط ويعيد تصفير عدادات التعويض في فترات الموظفين. تبقى بيانات الموظفين، الإعدادات، التأمينات، مؤشرات الأداء، ومسيّرات الرواتب محصّنة بالكامل.',
+    descEn: 'Wipes daily HR records only (attendance logs, leave requests, leave encashments, and salary deductions/awards) and resets encashed counters on employee leave periods. Employees, HR config, insurance records, KPIs, and payroll runs stay immune.',
   },
   {
     key: 'comments_and_notifications',
@@ -1151,12 +1235,35 @@ export const PURGE_TARGETS_CATALOG = [
     category: 'master',
     labelAr: 'تعريفات الخزائن النقدية والحسابات البنكية (Safes & Corporate Banks Master)',
     labelEn: 'Cash Safes & Corporate Banks Master Definitions (cash_safes & corporate_banks)',
-    collectionsLabel: 'cash_safes + corporate_banks + bank_accounts',
-    primaryCollections: ['cash_safes', 'corporate_banks', 'bank_accounts'],
+    collectionsLabel: 'cash_safes + corporate_banks',
+    primaryCollections: ['cash_safes', 'corporate_banks'],
     relatedCascades: [],
     recalculate: {},
     descAr: 'تحذير: يحذف بطاقات تعريف الخزائن النقدية والحسابات البنكية نفسها. (إذا كنت تريد تصفير الحركات والأرصدة فقط مع بقاء الخزائن والبنوك، اختر "حركات وسندات الخزائن والبنوك" من القائمة التشغيلية أعلاه).',
     descEn: 'WARNING: Deletes the Master Safe & Bank definitions themselves. (To wipe vouchers and zero balances while keeping safes/banks, choose "Cash & Bank Vouchers" from the Operational group above).',
+  },
+  {
+    key: 'hr_payroll_runs_and_chips',
+    category: 'master',
+    labelAr: 'مسيّرات الرواتب وشرائح الصرف التجريبية (HR Payroll Runs & Chips)',
+    labelEn: 'HR Payroll Runs & Disbursement Chips (hr_payroll_runs & hr_payroll_chips)',
+    collectionsLabel: 'hr_payroll_runs + hr_payroll_chips + JE-PAY-*',
+    primaryCollections: ['hr_payroll_runs', 'hr_payroll_chips'],
+    relatedCascades: [
+      {
+        collection: 'journal_entries',
+        labelAr: 'قيود استحقاق وعكس الرواتب (journal_entries: JE-PAY-* / JE-REV-PAY-*)',
+        labelEn: 'Payroll accrual & reversal journal entries (JE-PAY-* / JE-REV-PAY-*)',
+        predicate: (d, docId) => {
+          const idStr = String(docId || d.id || '');
+          return ['hr_payroll', 'hr_payroll_reversal', 'hr_payroll_payment'].includes(d.sourceDocType) || idStr.startsWith('JE-PAY-') || idStr.startsWith('JE-REV-PAY-');
+        },
+      },
+      ...makeCollabCascadeEntries(['hr_payroll_runs', 'hr_payroll_chips'], ['hr_payroll'], ['PAY-', 'CHIP-']),
+    ],
+    recalculate: {},
+    descAr: 'تحذير: يحذف مسيّرات الرواتب وشرائح صرف الموظفين وقيود استحقاق الرواتب (محمي من المسح التشغيلي العادي ولا يُمسح إلا باختيار هذا النطاق صراحةً).',
+    descEn: 'WARNING: Deletes HR Payroll Runs, Disbursement Chips, and JE-PAY-* journal entries (immune to normal Operational Wipe — only purged when explicitly selected here).',
   },
   {
     key: 'master_chart_of_accounts',

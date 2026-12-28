@@ -22,6 +22,8 @@ export const MASTER_IMMUNE_COLLECTIONS = new Set([
   "hr_insurance_records",
   "hr_kpi_records",
   "hr_payroll_runs",
+  "hr_payroll_chips",
+  "hr_salary_change_requests",
   "system_config",
   "system_secrets",
   "system_private_config",
@@ -368,6 +370,132 @@ export const systemExecuteFactoryReset = onCall(
               { merge: true }
             );
           });
+        await commitServerBatchOps(db, ops);
+      }
+    }
+
+    // 8. Clear Opening Balances Annual Leave Carryover (`hrProfile.openingLeaveCarryover`)
+    if (recalcFlags.shouldClearOpeningLeaveCarryover) {
+      const empsSnap = await db.collection("employees").get();
+      if (!empsSnap.empty) {
+        const ops = empsSnap.docs
+          .filter((d) => Boolean(d.data()?.hrProfile?.openingLeaveCarryover))
+          .map((d) => (batch) => {
+            batch.update(d.ref, {
+              "hrProfile.openingLeaveCarryover": FieldValue.delete(),
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          });
+        await commitServerBatchOps(db, ops);
+      }
+    }
+
+    // 9. Zero Safe & Bank Opening Balances (for Opening Balances wipe / full reset)
+    if (recalcFlags.shouldZeroSafeAndBankOpeningBalances) {
+      const [safesSnap, banksSnap] = await Promise.all([
+        db.collection("cash_safes").get(),
+        db.collection("corporate_banks").get(),
+      ]);
+
+      if (!safesSnap.empty) {
+        const ops = safesSnap.docs.map((safeDoc) => (batch) => {
+          const sData = safeDoc.data() || {};
+          const existingBalances = sData.balances && typeof sData.balances === "object" ? sData.balances : {};
+          const resetBalances = {
+            EGP: { ...(existingBalances.EGP || {}), openingBalance: 0, currentBalance: 0, denominations: { ...zeroDenominations } },
+          };
+          Object.keys(existingBalances).forEach((currKey) => {
+            if (currKey === "EGP") return;
+            resetBalances[currKey] = {
+              ...(existingBalances[currKey] || {}),
+              openingBalance: 0,
+              currentBalance: 0,
+              denominations: { ...zeroDenominations },
+            };
+          });
+          batch.set(
+            safeDoc.ref,
+            {
+              openingBalance: 0,
+              currentBalance: 0,
+              balance: 0,
+              denominations: { ...zeroDenominations },
+              balances: resetBalances,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        });
+        await commitServerBatchOps(db, ops);
+      }
+
+      if (!banksSnap.empty) {
+        const ops = banksSnap.docs.map((bankDoc) => (batch) => {
+          const bData = bankDoc.data() || {};
+          const payload = {
+            openingBalance: 0,
+            currentBalance: 0,
+            balance: 0,
+            updatedAt: FieldValue.serverTimestamp(),
+          };
+          if (bData.balances && typeof bData.balances === "object") {
+            const resetBankBalances = {};
+            Object.keys(bData.balances).forEach((currKey) => {
+              resetBankBalances[currKey] = {
+                ...(bData.balances[currKey] || {}),
+                openingBalance: 0,
+                currentBalance: 0,
+              };
+            });
+            payload.balances = resetBankBalances;
+          }
+          batch.set(bankDoc.ref, payload, { merge: true });
+        });
+        await commitServerBatchOps(db, ops);
+      }
+    }
+
+    // 10. Unlock Opening Balances cutover config after wiping Opening Balances
+    if (recalcFlags.shouldUnlockOpeningBalancesConfig) {
+      await db.collection("system_config").doc("opening_balances_config").set(
+        {
+          isGloballyLocked: false,
+          unlockedAfterWipeAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
+    // 11. Reset encashment counters on employee leave periods & opening carryover when encashments are wiped
+    if (recalcFlags.shouldResetEmployeeEncashmentCounters) {
+      const empsSnap = await db.collection("employees").get();
+      if (!empsSnap.empty) {
+        const ops = [];
+        empsSnap.docs.forEach((d) => {
+          const hr = d.data()?.hrProfile || {};
+          const periods = Array.isArray(hr.leaveEntitlementPeriods) ? hr.leaveEntitlementPeriods : [];
+          const hasDirtyPeriod = periods.some((p) => Number(p?.encashedAnnualDays || 0) > 0 || Number(p?.pendingEncashDays || 0) > 0);
+          const co = hr.openingLeaveCarryover || null;
+          const hasDirtyCo = Boolean(co && (Number(co.encashedDays || 0) > 0 || Number(co.pendingEncashDays || 0) > 0));
+          if (!hasDirtyPeriod && !hasDirtyCo) return;
+          const patch = { updatedAt: FieldValue.serverTimestamp() };
+          if (hasDirtyPeriod) {
+            patch["hrProfile.leaveEntitlementPeriods"] = periods.map((p) => ({
+              ...p,
+              encashedAnnualDays: 0,
+              pendingEncashDays: 0,
+            }));
+          }
+          if (hasDirtyCo) {
+            patch["hrProfile.openingLeaveCarryover"] = {
+              ...co,
+              encashedDays: 0,
+              pendingEncashDays: 0,
+            };
+          }
+          ops.push((batch) => batch.update(d.ref, patch));
+        });
         await commitServerBatchOps(db, ops);
       }
     }

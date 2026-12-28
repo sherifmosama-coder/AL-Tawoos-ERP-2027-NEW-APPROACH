@@ -103,20 +103,34 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
   const { r, g, b } = hexToRgb(tabColor);
 
   const [activeSubTab, setActiveSubTab] = useState(() => {
-    if (initialSubTab) return initialSubTab;
+    if (initialSubTab) return initialSubTab === 'system_restore' ? 'backup_restore' : initialSubTab;
     if (typeof window !== 'undefined') {
       const s = getScopedHashParams(['admin_panel']).get('subTab');
-      if (s && ['users', 'permissions', 'notifications', 'tab_appearance', 'import', 'backup_restore', 'system_restore', 'audit_logs', 'factory_reset', 'db_inspector'].includes(s)) {
+      if (s === 'system_restore') return 'backup_restore';
+      if (s && ['users', 'permissions', 'notifications', 'tab_appearance', 'import', 'backup_restore', 'audit_logs', 'factory_reset', 'db_inspector'].includes(s)) {
         return s;
       }
     }
     return 'users';
   });
+  const [backupViewMode, setBackupViewMode] = useState(() => {
+    if (initialSubTab === 'system_restore') return 'time_machine';
+    if (typeof window !== 'undefined') {
+      const s = getScopedHashParams(['admin_panel']).get('subTab');
+      if (s === 'system_restore') return 'time_machine';
+    }
+    return 'time_machine';
+  });
 
   // Sync active subtab when opened externally with specific intent (e.g., tab customizer)
   useEffect(() => {
     if (initialSubTab) {
-      setActiveSubTab(initialSubTab);
+      if (initialSubTab === 'system_restore') {
+        setActiveSubTab('backup_restore');
+        setBackupViewMode('time_machine');
+      } else {
+        setActiveSubTab(initialSubTab);
+      }
     }
   }, [initialSubTab]);
 
@@ -2046,8 +2060,8 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
           </button>
         )}
 
-        {/* 4 Sub-Tabs Bar */}
-        <div className="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 text-xs font-bold">
+        {/* Sub-Tabs Bar */}
+        <div className="flex flex-wrap items-center bg-slate-800 p-1 rounded-xl border border-slate-700 text-xs font-bold gap-0.5">
           <button
             type="button"
             onClick={() => setActiveSubTab('users')}
@@ -2110,19 +2124,8 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
               activeSubTab === 'backup_restore' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-300 hover:text-indigo-300'
             }`}
           >
-            <Archive className="h-3.5 w-3.5" />
-            <span>{isAr ? 'النسخ الاحتياطي والاستعادة' : 'Backup & Restore'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('system_restore')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition cursor-pointer ${
-              activeSubTab === 'system_restore' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-300 hover:text-indigo-300'
-            }`}
-          >
             <History className="h-3.5 w-3.5" />
-            <span>{isAr ? 'الاستعادة الزمنية' : 'System Restore'}</span>
+            <span>{isAr ? 'النسخ الاحتياطي والاستعادة الزمنية' : 'Backup & Time Machine'}</span>
           </button>
 
           <button
@@ -2173,6 +2176,29 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       {/* ========================================================================= */}
       {activeSubTab === 'users' && (
         <div className="space-y-4 animate-in fade-in duration-200">
+          <div className="p-3.5 bg-indigo-50/80 border border-indigo-200 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-950">
+            <div className="flex items-start gap-2">
+              <Users className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold">
+                  {isAr
+                    ? 'إنشاء وتعديل حسابات الموظفين المرتبطة يتم من شاشة الموارد البشرية (مستخدمو النظام)'
+                    : 'Employee-linked user accounts are canonically managed in HR → System Users'}
+                </div>
+                <div className="text-[11px] text-indigo-800">
+                  {isAr
+                    ? 'تضمن شاشة الموارد البشرية المزامنة التلقائية بين جدولي employees و users. استخدم هذه الشاشة لإعدادات البريد وإعادة تعيين كلمات المرور والصلاحيات.'
+                    : 'HR → System Users keeps `employees` and `users` synced server-side. Use this panel for SMTP, password resets, and permission overrides.'}
+                </div>
+              </div>
+            </div>
+            <a
+              href="#hr_org"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-2xs"
+            >
+              <span>{isAr ? 'فتح الموارد البشرية ← مستخدمو النظام' : 'Open HR → System Users'}</span>
+            </a>
+          </div>
           <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
             <div className="flex flex-wrap items-center justify-end gap-2">
               <FilterToggleButton
@@ -3309,17 +3335,38 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       )}
 
       {/* ========================================================================= */}
-      {/* SUB-TAB: FULL SCHEMA-DRIVEN BACKUP & CHUNKED RESTORE HUB                  */}
+      {/* CONSOLIDATED SUB-TAB: TIME MACHINE & MANUAL JSON BACKUP / RESTORE         */}
       {/* ========================================================================= */}
       {activeSubTab === 'backup_restore' && (
-        <BackupRestoreHub isAr={isAr} currentUser={currentUser} />
-      )}
-
-      {/* ========================================================================= */}
-      {/* SUB-TAB: AUTOMATED SYSTEM RESTORE (TIME MACHINE)                         */}
-      {/* ========================================================================= */}
-      {activeSubTab === 'system_restore' && (
-        <SystemRestoreHub currentUser={currentUser} isAr={isAr} />
+        <div className="space-y-4">
+          <div className="inline-flex items-center gap-1 bg-slate-100 border border-slate-200 p-1 rounded-xl text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setBackupViewMode('time_machine')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg transition cursor-pointer ${
+                backupViewMode === 'time_machine' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>{isAr ? 'الاستعادة الزمنية التلقائية (Time Machine)' : 'Time Machine (Automated Restore)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBackupViewMode('manual_json')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg transition cursor-pointer ${
+                backupViewMode === 'manual_json' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Archive className="h-3.5 w-3.5" />
+              <span>{isAr ? 'النسخ الاحتياطي والاستعادة اليدوية (JSON)' : 'Manual JSON Backup / Restore'}</span>
+            </button>
+          </div>
+          {backupViewMode === 'time_machine' ? (
+            <SystemRestoreHub currentUser={currentUser} isAr={isAr} />
+          ) : (
+            <BackupRestoreHub isAr={isAr} currentUser={currentUser} />
+          )}
+        </div>
       )}
 
       {/* ========================================================================= */}

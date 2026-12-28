@@ -36,8 +36,6 @@ import { useNotification } from '../../context/NotificationContext';
 
 export default function FactoryResetHub({ isAr = true, currentUser = {}, warehousesList = [], allTabsList = [] }) {
   const { showAlert } = useNotification();
-  const [isPatchingLots, setIsPatchingLots] = useState(false);
-  const [patchSummaryMsg, setPatchSummaryMsg] = useState('');
 
   const [selectedPurgeTargetKey, setSelectedPurgeTargetKey] = useState('operational_only');
   const [preserveOpeningBalances, setPreserveOpeningBalances] = useState(true);
@@ -45,61 +43,6 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
   const [confirmationPhrase, setConfirmationPhrase] = useState('');
   const [isPurging, setIsPurging] = useState(false);
   const [purgeSuccessMsg, setPurgeSuccessMsg] = useState('');
-
-  // 1-CLICK LOT AUDIT & DIAGNOSTIC PATCHER
-  // ==========================================
-  const handleAuditAndPatchHistoricalLots = async () => {
-    setIsPatchingLots(true);
-    try {
-      const snap = await getDocs(collection(db, 'goods_receipts'));
-      let patchedCount = 0;
-      const batch = writeBatch(db);
-
-      snap.docs.forEach((docSnap) => {
-        const grn = docSnap.data();
-        const lines = grn.lines || [];
-        let modified = false;
-
-        const updatedLines = lines.map((l, lIdx) => {
-          if (!l.lotNumber) {
-            modified = true;
-            patchedCount++;
-            return {
-              ...l,
-              lotNumber: l.linkedGrnId ? `${l.linkedGrnId}-${String(lIdx + 1).padStart(2, '0')}` : `${grn.id}-${String(lIdx + 1).padStart(2, '0')}`,
-            };
-          }
-          return l;
-        });
-
-        if (modified) {
-          batch.set(docSnap.ref, { lines: updatedLines, updatedAt: serverTimestamp() }, { merge: true });
-        }
-      });
-
-      if (patchedCount > 0) {
-        await batch.commit();
-        setPatchSummaryMsg(
-          isAr
-            ? `اكتمل الفحص: تم تدقيق ومطابقة (${snap.docs.length}) إذن، ومعالجة وتعيين أرقام اللوطات لـ (${patchedCount}) بند تاريخي بنجاح!`
-            : `Audit complete: Scanned ${snap.docs.length} receipts, backfilled ${patchedCount} historical lot numbers successfully!`
-        );
-      } else {
-        setPatchSummaryMsg(
-          isAr
-            ? `فحص سليم 100%: جميع أذون الاستلام وسجلات المخزن (${snap.docs.length}) تحتوي على أرقام لوطات مطابقة ومعتمدة.`
-            : `100% verified: All ${snap.docs.length} inventory documents have valid structured lot numbers.`
-        );
-      }
-
-      setTimeout(() => setPatchSummaryMsg(''), 5000);
-    } catch (err) {
-      console.error('Error auditing lots:', err);
-      showAlert({ message: isAr ? 'حدث خطأ أثناء تدقيق اللوطات.' : 'Error auditing historical lots.', variant: 'error' });
-    } finally {
-      setIsPatchingLots(false);
-    }
-  };
 
   // ==========================================
   // SUB-TAB 4: TARGETED FACTORY RESET & RELATIONAL CASCADE PURGE ENGINE
@@ -269,6 +212,7 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
               ? 'master_target'
               : 'operational_target';
 
+      const recalc = targetCatalogEntry?.recalculate || {};
       const resetFn = httpsCallable(functions, 'systemExecuteFactoryReset');
       const resetRes = await resetFn({
         mode: resetMode,
@@ -283,6 +227,21 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
           shouldResetPoReceivedQuantities,
           shouldUnlinkGrnPoRefs,
           shouldResetStagedPalletsToFloor,
+          shouldClearOpeningLeaveCarryover:
+            Boolean(recalc.clearOpeningLeaveCarryover) ||
+            (selectedPurgeTargetKey === 'operational_only' && !preserveOpeningBalances) ||
+            selectedPurgeTargetKey === 'all',
+          shouldZeroSafeAndBankOpeningBalances:
+            Boolean(recalc.zeroSafeAndBankOpeningBalances) ||
+            selectedPurgeTargetKey === 'all',
+          shouldUnlockOpeningBalancesConfig:
+            Boolean(recalc.unlockOpeningBalancesConfig) ||
+            (selectedPurgeTargetKey === 'operational_only' && !preserveOpeningBalances) ||
+            selectedPurgeTargetKey === 'all',
+          shouldResetEmployeeEncashmentCounters:
+            Boolean(recalc.resetEmployeeEncashmentCounters) ||
+            selectedPurgeTargetKey === 'operational_only' ||
+            selectedPurgeTargetKey === 'all',
         },
         currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
@@ -567,41 +526,6 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
           <span>{purgeSuccessMsg}</span>
         </div>
       )}
-      {/* 1-Click Diagnostic & Historical Lot Number Patcher */}
-          <div className="p-5 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-indigo-950">
-                <ShieldCheck className="h-5 w-5 text-indigo-600 shrink-0" />
-                <div>
-                  <h3
-                    className="text-sm font-bold"
-                    title={isAr
-                      ? 'فحص كافة أذون الاستلام التاريخية وتوليد أرقام اللوطات التلقائية لضمان عمل محرك FIFO بنسبة 100% بدون أي مساس بالكميات أو الأسعار.'
-                      : 'Audit all historical receipts and backfill structured lot numbers to guarantee 100% FIFO compatibility.'}
-                  >
-                    {isAr ? 'تدقيق أرقام التشغيلات واللوطات (FIFO)' : 'Lot Integrity & Patcher (FIFO)'}
-                  </h3>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleAuditAndPatchHistoricalLots}
-                disabled={isPatchingLots}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {isPatchingLots ? <PeacockLoader size="xxs" inline variant="white" /> : <Tag className="h-4 w-4" />}
-                <span>{isAr ? 'بدء فحص وتدقيق اللوطات' : 'Run Lot Audit Now'}</span>
-              </button>
-            </div>
-
-            {patchSummaryMsg && (
-              <div className="p-3 bg-white border border-indigo-200 text-indigo-900 rounded-xl text-xs font-bold flex items-center gap-2 animate-in fade-in">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                <span>{patchSummaryMsg}</span>
-              </div>
-            )}
-          </div>
 
           <div className="p-5 bg-rose-50/60 border border-rose-200 rounded-2xl">
             <div
@@ -791,6 +715,26 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
                             {selectedCatalogItem.recalculate.resetStagedPalletsToFloor && (
                               <span className="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-[10px] font-bold text-indigo-900">
                                 {isAr ? '🏷️ إعادة حالة الباليتات إلى (مشدودة بصالة الإنتاج)' : '🏷️ Resets staged pallets back to floor status'}
+                              </span>
+                            )}
+                            {selectedCatalogItem.recalculate.clearOpeningLeaveCarryover && (
+                              <span className="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-[10px] font-bold text-indigo-900">
+                                {isAr ? '📅 مسح رصيد الإجازات السنوية المرحّل (openingLeaveCarryover)' : '📅 Clears staff openingLeaveCarryover'}
+                              </span>
+                            )}
+                            {selectedCatalogItem.recalculate.zeroSafeAndBankOpeningBalances && (
+                              <span className="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-[10px] font-bold text-indigo-900">
+                                {isAr ? '💰 تصفير الأرصدة الافتتاحية والحالية للخزائن والبنوك إلى 0' : '💰 Resets Safe & Bank opening/current balances to 0'}
+                              </span>
+                            )}
+                            {selectedCatalogItem.recalculate.unlockOpeningBalancesConfig && (
+                              <span className="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-[10px] font-bold text-indigo-900">
+                                {isAr ? '🔓 فك قفل وحدة الأرصدة الافتتاحية (opening_balances_config)' : '🔓 Unlocks opening_balances_config'}
+                              </span>
+                            )}
+                            {selectedCatalogItem.recalculate.resetEmployeeEncashmentCounters && (
+                              <span className="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-[10px] font-bold text-indigo-900">
+                                {isAr ? '🔄 تصفير عدادات الأيام المعوَّضة في فترات إجازات الموظفين' : '🔄 Resets encashed counters on employee leave periods'}
                               </span>
                             )}
                           </div>
