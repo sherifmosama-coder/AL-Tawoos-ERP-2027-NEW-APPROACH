@@ -3,71 +3,50 @@ import { Printer, Eye, EyeOff, Scissors } from 'lucide-react';
 import ResponsiveModal from '../ResponsiveModal';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { getCompanyLogoSrc } from '../../utils/brandLogos';
-import { getMonthBounds, HR_LEAVE_TYPES_MAP } from '../../utils/hrDrop2And3Helpers';
+import {
+  getMonthBounds,
+  HR_LEAVE_TYPES_MAP,
+  resolveEventAppearance,
+} from '../../utils/hrDrop2And3Helpers';
+import { HrEventIcon } from './HrEventAppearance';
 
 const ARABIC_WEEKDAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
+// Crisp 13x13 black SVG icons matching HR_EVENT_ICON_COMPONENTS for standalone print iframe
+const PRINT_ICON_SVGS = {
+  Clock: `<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/>`,
+  Timer: `<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>`,
+  AlarmClock: `<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3 2 6M22 6l-3-3"/>`,
+  UserX: `<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" x2="22" y1="8" y2="13"/><line x1="22" x2="17" y1="8" y2="13"/>`,
+  UserMinus: `<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="22" x2="16" y1="11" y2="11"/>`,
+  CalendarCheck2: `<path d="M8 2v4M16 2v4M21 14V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8M3 10h18"/><path d="m16 20 2 2 4-4"/>`,
+  CalendarPlus: `<path d="M8 2v4M16 2v4M21 13V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8M3 10h18M16 19h6M19 16v6"/>`,
+  CalendarClock: `<path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5M16 2v4M8 2v4M3 10h5"/><circle cx="16" cy="16" r="6"/><path d="M16 14v2l1 1"/>`,
+  PieChart: `<path d="M21.21 15.89A10 10 0 1 1 8 2.83M22 12A10 10 0 0 0 12 2v10z"/>`,
+  Star: `<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>`,
+  Sparkles: `<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>`,
+  AlertTriangle: `<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/>`,
+  Ban: `<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>`,
+  Hourglass: `<path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>`,
+  Sun: `<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.66 6.34-1.41 1.41M19.07 4.93l-1.41 1.41"/>`,
+};
+
+function buildPrintIconSvg(iconKey) {
+  const inner = PRINT_ICON_SVGS[iconKey] || PRINT_ICON_SVGS.Clock;
+  return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;flex-shrink:0;">${inner}</svg>`;
+}
+
 const CHIP_STYLES = {
-  absent: {
-    bg: '#fff1f2',
-    border: '#fecdd3',
-    text: '#9f1239',
-    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></svg>`,
-  },
-  half_day: {
-    bg: '#fff7ed',
-    border: '#fed7aa',
-    text: '#9a3412',
-    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>`,
-  },
-  extra_day: {
-    bg: '#f5f3ff',
-    border: '#ddd6fe',
-    text: '#5b21b6',
-    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>`,
-  },
-  leave_annual: {
-    bg: '#f0f9ff',
-    border: '#bae6fd',
-    text: '#075985',
-    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
-  },
-  leave_casual: {
-    bg: '#eef2ff',
-    border: '#c7d2fe',
-    text: '#3730a3',
-    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
-  },
-  leave_sick: {
-    bg: '#fffbeb',
-    border: '#fde68a',
-    text: '#92400e',
-    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>`,
-  },
-  leave_unpaid: {
-    bg: '#fff1f2',
-    border: '#fecdd3',
-    text: '#be123c',
-    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 14l6 4"/></svg>`,
-  },
-  leave_maternity_paternity: {
-    bg: '#faf5ff',
-    border: '#e9d5ff',
-    text: '#6b21a8',
-    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
-  },
-  leave_bereavement: {
-    bg: '#f8fafc',
-    border: '#cbd5e1',
-    text: '#334155',
-    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
-  },
-  holiday: {
-    bg: '#ecfdf5',
-    border: '#a7f3d0',
-    text: '#065f46',
-    icon: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 5.2L20 8l-4 4 1 5.6L12 15l-5 2.6L8 12 4 8l5.6-.8L12 2z"/></svg>`,
-  },
+  absent: { bg: '#fff1f2', border: '#fecdd3', text: '#881337', order: 1 },
+  half_day: { bg: '#fff7ed', border: '#fed7aa', text: '#9a3412', order: 2 },
+  extra_day: { bg: '#f5f3ff', border: '#ddd6fe', text: '#5b21b6', order: 3 },
+  leave_annual: { bg: '#f0f9ff', border: '#bae6fd', text: '#075985', order: 4 },
+  leave_casual: { bg: '#eef2ff', border: '#c7d2fe', text: '#3730a3', order: 5 },
+  leave_sick: { bg: '#fffbeb', border: '#fde68a', text: '#92400e', order: 6 },
+  leave_unpaid: { bg: '#fff1f2', border: '#fecdd3', text: '#be123c', order: 7 },
+  leave_maternity_paternity: { bg: '#faf5ff', border: '#e9d5ff', text: '#6b21a8', order: 8 },
+  leave_bereavement: { bg: '#f8fafc', border: '#cbd5e1', text: '#334155', order: 9 },
+  holiday: { bg: '#ecfdf5', border: '#a7f3d0', text: '#065f46', order: 10 },
 };
 
 function fmtMoney(n) {
@@ -132,27 +111,30 @@ function normalizeHolidayBaseName(name) {
  * - Includes: absent, half_day, extra_day, all approved leaves, and official holidays (with name).
  * - Groups consecutive calendar days sharing the same event type (and holiday base name).
  */
-function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, monthStart, monthEnd }) {
+function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, workPolicies, monthStart, monthEnd }) {
   const entries = [];
   const seenKey = new Set();
 
-  const pushEntry = (date, groupKey, styleKey, label) => {
+  const iconForEvent = (attType) => resolveEventAppearance(attType, workPolicies)?.icon || 'Clock';
+
+  const pushEntry = (date, groupKey, styleKey, iconKey, label) => {
     if (!date || date < monthStart || date > monthEnd) return;
     const dedup = `${date}::${groupKey}`;
     if (seenKey.has(dedup)) return;
     seenKey.add(dedup);
-    entries.push({ date, groupKey, styleKey, label });
+    entries.push({ date, groupKey, styleKey, iconKey, label });
   };
 
-  // Attendance exceptions: absent, half_day, extra_day
+  // Attendance exceptions using icons configured in #hr_config → Work Policies
   (empAttLogs || []).forEach((log) => {
     const t = String(log?.type || '').toLowerCase();
-    if (t === 'absent') pushEntry(log.date, 'absent', 'absent', 'غياب');
-    else if (t === 'half_day') pushEntry(log.date, 'half_day', 'half_day', 'نصف يوم');
-    else if (t === 'extra_day') pushEntry(log.date, 'extra_day', 'extra_day', 'يوم إضافي');
+    if (t === 'absent') pushEntry(log.date, 'absent', 'absent', iconForEvent('absent'), 'غياب');
+    else if (t === 'half_day') pushEntry(log.date, 'half_day', 'half_day', iconForEvent('half_day'), 'نصف يوم');
+    else if (t === 'extra_day') pushEntry(log.date, 'extra_day', 'extra_day', iconForEvent('extra_day'), 'يوم إضافي');
   });
 
   // Approved leaves (expanded day by day inside target month)
+  const leaveIconKey = iconForEvent('approved_leave');
   (empLeaves || []).forEach((lv) => {
     const lvType = String(lv?.leaveType || 'annual').toLowerCase();
     const meta = HR_LEAVE_TYPES_MAP[lvType];
@@ -163,7 +145,7 @@ function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, month
     const overlapStart = s < monthStart ? monthStart : s;
     const overlapEnd = e > monthEnd ? monthEnd : e;
     expandDatesInRange(overlapStart, overlapEnd).forEach((d) => {
-      pushEntry(d, `leave_${lvType}`, styleKey, label);
+      pushEntry(d, `leave_${lvType}`, styleKey, leaveIconKey, label);
     });
   });
 
@@ -173,7 +155,7 @@ function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, month
     if (!d || d < monthStart || d > monthEnd) return;
     const rawName = String(h?.nameAr || h?.nameEn || 'عطلة رسمية').trim();
     const baseName = normalizeHolidayBaseName(rawName) || 'عطلة رسمية';
-    pushEntry(d, `holiday_${baseName}`, 'holiday', baseName);
+    pushEntry(d, `holiday_${baseName}`, 'holiday', 'Sparkles', baseName);
   });
 
   // Group consecutive dates per groupKey
@@ -199,6 +181,7 @@ function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, month
           dayCount: 1,
           groupKey: ev.groupKey,
           styleKey: ev.styleKey,
+          iconKey: ev.iconKey,
           label: ev.label,
         };
       }
@@ -206,10 +189,19 @@ function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, month
     if (cur) grouped.push(cur);
   });
 
-  grouped.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.label.localeCompare(b.label));
+  // Group visually by event type order, then chronologically within each type
+  grouped.sort((a, b) => {
+    const oa = (CHIP_STYLES[a.styleKey] || CHIP_STYLES.leave_annual).order || 99;
+    const ob = (CHIP_STYLES[b.styleKey] || CHIP_STYLES.leave_annual).order || 99;
+    if (oa !== ob) return oa - ob;
+    if (a.label !== b.label) return a.label.localeCompare(b.label);
+    return a.startDate.localeCompare(b.startDate);
+  });
+
   return grouped.map((g) => ({
     ...g,
     style: CHIP_STYLES[g.styleKey] || CHIP_STYLES.leave_annual,
+    iconSvg: buildPrintIconSvg(g.iconKey),
     dateText:
       g.dayCount === 1
         ? `${getArabicWeekday(g.startDate)} ${g.startDate}`
@@ -217,7 +209,7 @@ function buildGroupedEventChips({ empAttLogs, empLeaves, officialHolidays, month
   }));
 }
 
-function buildCopyData({ line, empAttLogs, empAdjustments, empAttNotes, empLeaves, officialHolidays, monthStart, monthEnd }) {
+function buildCopyData({ line, empAttLogs, empAdjustments, empAttNotes, empLeaves, officialHolidays, workPolicies, monthStart, monthEnd }) {
   const baseSalary = Number(line.baseSalary || 0);
   const dailyRate = baseSalary / 30;
   const allowanceItems = Array.isArray(line.allowanceItems) ? line.allowanceItems : [];
@@ -255,6 +247,7 @@ function buildCopyData({ line, empAttLogs, empAdjustments, empAttNotes, empLeave
     empAttLogs,
     empLeaves,
     officialHolidays,
+    workPolicies,
     monthStart,
     monthEnd,
   });
@@ -452,7 +445,7 @@ function renderCopyHtml({
           ${data.eventChips
             .map(
               (c) => `<span class="ev-chip" style="background:${c.style.bg};border-color:${c.style.border};color:${c.style.text};">
-                <span class="ev-ico">${c.style.icon}</span>
+                <span class="ev-ico">${c.iconSvg}</span>
                 <strong>${escHtml(c.label)}</strong>
                 <span class="ev-date">${escHtml(c.dateText)}</span>
               </span>`
@@ -515,10 +508,10 @@ function renderCopyHtml({
         </div>
 
         ${notesBar}
+        ${chipsHtml}
       </div>
 
       <div class="copy-footer">
-        ${chipsHtml}
         <div class="net-bar">
           <span>صافي المستحق للصرف</span>
           <span class="mono">${fmtMoney(line.netPay)} ج.م</span>
@@ -540,6 +533,7 @@ function buildStandalonePrintHtml({
   leaveRequests,
   salaryAdjustments,
   officialHolidays,
+  workPolicies,
   monthStart,
   monthEnd,
   companyNameAr,
@@ -578,6 +572,7 @@ function buildStandalonePrintHtml({
         empAttNotes,
         empLeaves,
         officialHolidays,
+        workPolicies,
         monthStart,
         monthEnd,
       });
@@ -754,22 +749,22 @@ function buildStandalonePrintHtml({
     .chips-strip {
       display: flex;
       flex-wrap: wrap;
-      gap: 4px;
-      margin-bottom: 4px;
+      gap: 5px;
+      margin-top: 5px;
     }
     .ev-chip {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding: 2px 6px;
+      gap: 5px;
+      padding: 3px 8px;
       border-radius: 999px;
       border: 1px solid #cbd5e1;
-      font-size: 7.6px;
-      line-height: 1.2;
+      font-size: 8.6px;
+      line-height: 1.25;
       white-space: nowrap;
     }
-    .ev-ico { display: inline-flex; align-items: center; flex-shrink: 0; }
-    .ev-date { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 7.3px; opacity: 0.9; }
+    .ev-ico { display: inline-flex; align-items: center; flex-shrink: 0; color: #000000; }
+    .ev-date { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 8px; opacity: 0.92; }
     .net-bar {
       display: flex;
       justify-content: space-between;
@@ -952,16 +947,16 @@ function PayslipCopyPreview({
       )}
 
       {data.eventChips.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 mb-2">
+        <div className="flex flex-wrap gap-1.5 mt-1.5 mb-2">
           {data.eventChips.map((c, idx) => (
             <span
               key={`${c.groupKey}-${idx}`}
               style={{ backgroundColor: c.style.bg, borderColor: c.style.border, color: c.style.text }}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[8.5px] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] whitespace-nowrap"
             >
-              <span className="inline-flex items-center shrink-0" dangerouslySetInnerHTML={{ __html: c.style.icon }} />
+              <HrEventIcon iconKey={c.iconKey} className="w-3.5 h-3.5 text-black shrink-0" />
               <strong>{c.label}</strong>
-              <span className="font-mono text-[8px] opacity-90">{c.dateText}</span>
+              <span className="font-mono text-[9px] opacity-90">{c.dateText}</span>
             </span>
           ))}
         </div>
@@ -998,6 +993,7 @@ export default function PayrollSlipPrintModal({
   const companyNameAr = String(companyProfile?.nameAr || companyProfile?.companyNameAr || companyProfile?.name || '').trim();
   const { monthStart, monthEnd } = useMemo(() => getMonthBounds(monthKey), [monthKey]);
 
+  const workPolicies = hrConfig?.workPolicies || {};
   const officialHolidays = useMemo(() => {
     if (Array.isArray(hrConfig?.workPolicies?.officialHolidays)) return hrConfig.workPolicies.officialHolidays;
     if (Array.isArray(hrConfig?.officialHolidays)) return hrConfig.officialHolidays;
@@ -1022,6 +1018,7 @@ export default function PayrollSlipPrintModal({
       leaveRequests,
       salaryAdjustments,
       officialHolidays,
+      workPolicies,
       monthStart,
       monthEnd,
       companyNameAr,
@@ -1170,6 +1167,7 @@ export default function PayrollSlipPrintModal({
                 empAttNotes,
                 empLeaves,
                 officialHolidays,
+                workPolicies,
                 monthStart,
                 monthEnd,
               });
