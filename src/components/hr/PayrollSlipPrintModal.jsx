@@ -518,7 +518,6 @@ function renderCopyHtml({
           </div>
         </div>
 
-        ${notesBar}
         ${chipsHtml}
       </div>
 
@@ -529,7 +528,6 @@ function renderCopyHtml({
         </div>
         ${showSignature ? `<div class="sig-row">
           <span>توقيع الموظف بالاستلام: ________________________</span>
-          <span>التاريخ: ____ / ____ / ________</span>
         </div>` : ''}
       </div>
     </div>
@@ -800,7 +798,7 @@ function buildStandalonePrintHtml({
     }
     .sig-row {
       display: flex;
-      justify-content: space-between;
+      justify-content: flex-end;
       font-size: 9px;
       color: #334155;
       padding: 14px 2px 2px;
@@ -957,16 +955,6 @@ function PayslipCopyPreview({
         </div>
       </div>
 
-      {showNotesAndReasons && (data.empAttNotes.length > 0 || line.notes) && (
-        <div className="text-[8.5px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2 py-1 mb-2">
-          <strong>ملاحظات: </strong>
-          {line.notes && <span>{line.notes}</span>}
-          {data.empAttNotes.map((n, i) => (
-            <span key={i} className="ms-2">[{n.date}: {n.notes}]</span>
-          ))}
-        </div>
-      )}
-
       {data.eventChips.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mt-1.5 mb-2">
           {data.eventChips.map((c, idx) => {
@@ -998,9 +986,8 @@ function PayslipCopyPreview({
         <span className="font-mono font-black text-xs">{fmtMoney(line.netPay)} ج.م</span>
       </div>
       {showSignature && (
-        <div className="flex items-center justify-between pt-4 pb-1 text-[9.5px] text-slate-700">
+        <div className="flex items-center justify-end pt-4 pb-1 text-[9.5px] text-slate-700">
           <span>توقيع الموظف بالاستلام: ________________________</span>
-          <span>التاريخ: ____ / ____ / ________</span>
         </div>
       )}
     </div>
