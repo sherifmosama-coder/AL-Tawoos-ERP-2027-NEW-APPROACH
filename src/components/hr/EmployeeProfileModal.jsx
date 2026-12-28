@@ -30,6 +30,7 @@ import {
   HR_EXPENSE_BUCKETS_MAP,
   normalizeSalaryStructure,
   summarizeAllowanceItems,
+  normalizeContinuousSalaryHistory,
 } from '../../utils/hrPayrollHelpers';
 
 function fmtMoney(n) {
@@ -201,7 +202,7 @@ export default function EmployeeProfileModal({
   const collar = String(employee?.hrProfile?.collar || employee?.collar || (employee?.employeeType === 'worker' || employee?.isWorker ? 'basic' : 'pro')).toLowerCase() === 'basic' ? 'basic' : 'pro';
   const struct = normalizeSalaryStructure(employee?.hrProfile?.salaryStructure);
   const alwSum = summarizeAllowanceItems(struct.allowanceItems);
-  const salaryHistory = Array.isArray(employee?.hrProfile?.salaryHistory) ? [...employee.hrProfile.salaryHistory].reverse() : [];
+  const salaryHistory = normalizeContinuousSalaryHistory(employee?.hrProfile?.salaryHistory);
   const payMethod = employee?.hrProfile?.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash';
   const bankAcc = employee?.hrProfile?.bankAccount || {};
   const currentYear = new Date().getFullYear();
@@ -389,13 +390,34 @@ export default function EmployeeProfileModal({
                   ) : (
                     <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto">
                       {salaryHistory.map((h, i) => (
-                        <div key={i} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                          <div>
-                            <span className="font-mono font-bold text-slate-700">{h.effectiveDate || '—'}</span>
-                            {h.endDate && <span className="text-slate-400 font-mono"> → {h.endDate}</span>}
+                        <div key={h.id || i} className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <div className="space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono font-bold text-slate-800" dir="ltr">
+                                {h.effectiveDate || '—'} → {h.endDate || (isAr ? 'مستمر' : 'Present')}
+                              </span>
+                              {!h.endDate && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-bold">
+                                  {isAr ? 'حالي' : 'Active'}
+                                </span>
+                              )}
+                              {h.paymentMethod && (
+                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${h.paymentMethod === 'bank_transfer' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
+                                  {h.paymentMethod === 'bank_transfer' ? (isAr ? 'بنك' : 'Bank') : (isAr ? 'نقدي' : 'Cash')}
+                                </span>
+                              )}
+                            </div>
                             {h.reason && <div className="text-slate-500">{h.reason}</div>}
                           </div>
-                          <span className="font-mono font-black text-slate-900">{fmtMoney(h.baseSalary)} EGP</span>
+                          <div className="text-end font-mono space-y-0.5">
+                            <div className="font-black text-slate-900">{fmtMoney(h.baseSalary)} EGP</div>
+                            <div className="text-[10px] text-slate-500">
+                              <span className="text-sky-700">{isAr ? 'شهري:' : 'Mo:'} {fmtMoney(h.monthlyAllowance ?? h.allowances ?? 0)}</span>
+                              {Number(h.dailyAllowance || 0) > 0 && (
+                                <span className="ms-2 text-indigo-700">{isAr ? 'يومي:' : 'Day:'} {fmtMoney(h.dailyAllowance)}</span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       ))}
                     </div>

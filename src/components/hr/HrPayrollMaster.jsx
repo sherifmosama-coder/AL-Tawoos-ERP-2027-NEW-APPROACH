@@ -60,6 +60,7 @@ import {
   HR_EXPENSE_BUCKETS,
   HR_EXPENSE_BUCKETS_MAP,
   normalizeSalaryStructure,
+  normalizeContinuousSalaryHistory,
   summarizeAllowanceItems,
   computeMonthlyGrossSalary,
   computeEmployeePayrollLine,
@@ -564,7 +565,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
       contractArticles: s.contractArticles,
       effectiveDate: draft.effectiveDate || getTodayIsoDate(),
       reason: '',
-      history: Array.isArray(emp?.hrProfile?.salaryHistory) ? emp.hrProfile.salaryHistory : [],
+      history: normalizeContinuousSalaryHistory(emp?.hrProfile?.salaryHistory),
     });
   };
 
@@ -1212,7 +1213,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                   onClick={() =>
                                     setHistoryModal({
                                       employee: emp,
-                                      history: Array.isArray(emp?.hrProfile?.salaryHistory) ? emp.hrProfile.salaryHistory : [],
+                                      history: normalizeContinuousSalaryHistory(emp?.hrProfile?.salaryHistory),
                                     })
                                   }
                                   title={isAr ? 'سجل التدقيق وتاريخ الراتب' : 'Salary History & Audit Trail'}

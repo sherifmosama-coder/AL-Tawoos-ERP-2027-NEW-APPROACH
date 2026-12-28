@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_HR_CONFIG } from '../src/utils/hrDrop2And3Helpers.js';
 import {
   normalizeSalaryStructure,
+  normalizeContinuousSalaryHistory,
   computeMonthlyGrossSalary,
   computeEmployeePayrollLine,
   summarizePayrollLines,
@@ -346,4 +347,25 @@ test('computeEmployeePayrollLine auto-populates loanDeduction from scheduled ins
   assert.equal(overriddenLine.scheduledInstallmentTotal, 7500);
   assert.equal(overriddenLine.loanDeduction, 0);
   assert.equal(overriddenLine.netPay, 12000);
+});
+
+test('normalizeContinuousSalaryHistory deduplicates same effectiveDate, fixes endDates & orders newest-first', () => {
+  const raw = [
+    { id: '1', effectiveDate: '2026-12-27', endDate: '2026-12-27', baseSalary: 20000, changedAt: '2026-12-27T10:00:00Z' },
+    { id: '2', effectiveDate: '2026-12-27', endDate: '', baseSalary: 22000, changedAt: '2026-12-27T12:00:00Z' },
+    { id: '3', effectiveDate: '2026-09-01', endDate: '2026-09-01', baseSalary: 18000, changedAt: '2026-09-01T08:00:00Z' },
+    { id: '4', effectiveDate: '2026-09-01', endDate: '', baseSalary: 19000, changedAt: '2026-09-01T09:00:00Z' },
+  ];
+  const out = normalizeContinuousSalaryHistory(raw);
+  assert.equal(out.length, 2);
+  // Newest-first active period
+  assert.equal(out[0].id, '2');
+  assert.equal(out[0].effectiveDate, '2026-12-27');
+  assert.equal(out[0].endDate, '');
+  assert.equal(out[0].baseSalary, 22000);
+  // Prior period closed to day before next effectiveDate
+  assert.equal(out[1].id, '4');
+  assert.equal(out[1].effectiveDate, '2026-09-01');
+  assert.equal(out[1].endDate, '2026-12-26');
+  assert.equal(out[1].baseSalary, 19000);
 });

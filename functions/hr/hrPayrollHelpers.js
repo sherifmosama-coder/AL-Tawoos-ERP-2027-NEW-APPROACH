@@ -120,6 +120,42 @@ export function appendContinuousSalaryHistory(existingHistory = [], prevStruct =
   return history;
 }
 
+/**
+ * Normalizes a salary history array into strictly continuous, non-overlapping periods:
+ * - Keeps the latest edit (by `changedAt`) when multiple entries share the same `effectiveDate`.
+ * - Sorts chronologically and sets each prior entry's `endDate = dayBefore(next.effectiveDate)`.
+ * - Returns newest-first so index 0 is always the active period (`endDate: ''`).
+ */
+export function normalizeContinuousSalaryHistory(rawHistory = []) {
+  const byEffDate = new Map();
+  for (const raw of Array.isArray(rawHistory) ? rawHistory : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const eff = toIsoDate(raw.effectiveDate);
+    if (!eff) continue;
+    const existing = byEffDate.get(eff);
+    if (!existing) {
+      byEffDate.set(eff, { ...raw, effectiveDate: eff });
+    } else {
+      const prevTs = String(existing.changedAt || existing.archivedAt || '');
+      const nextTs = String(raw.changedAt || raw.archivedAt || '');
+      if (nextTs >= prevTs) {
+        byEffDate.set(eff, { ...raw, effectiveDate: eff });
+      }
+    }
+  }
+  const asc = Array.from(byEffDate.values()).sort((a, b) =>
+    a.effectiveDate.localeCompare(b.effectiveDate)
+  );
+  for (let i = 0; i < asc.length; i += 1) {
+    if (i < asc.length - 1) {
+      asc[i].endDate = getDayBeforeIsoDate(asc[i + 1].effectiveDate);
+    } else {
+      asc[i].endDate = '';
+    }
+  }
+  return asc.reverse();
+}
+
 function round2(n) {
   const v = Number(n);
   if (!Number.isFinite(v)) return 0;

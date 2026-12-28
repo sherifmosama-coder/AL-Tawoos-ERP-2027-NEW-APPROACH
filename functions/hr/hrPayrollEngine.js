@@ -21,6 +21,7 @@ import { normalizeHrConfig, getMonthBounds } from "./hrDrop2And3Helpers.js";
 import {
   normalizeSalaryStructure,
   getDayBeforeIsoDate,
+  normalizeContinuousSalaryHistory,
   summarizeAllowanceItems,
   computeMonthlyGrossSalary,
   summarizePayrollLines,
@@ -69,15 +70,10 @@ function applyContinuousSalaryUpdateInTx(tx, db, { empSnap, rawStruct, paymentMe
       ? paymentMethod
       : prevPayMethod;
 
-  // Continuous history: close previous entry's endDate = day before new effectiveDate
+  // Continuous history: deduplicate same effectiveDate (latest edit wins) and recompute non-overlapping endDates
   const prevHistory = Array.isArray(prevHr.salaryHistory)
     ? prevHr.salaryHistory.map((h) => ({ ...h }))
     : [];
-  const closeDate = getDayBeforeIsoDate(nextStruct.effectiveDate);
-  if (prevHistory.length > 0 && !prevHistory[0].endDate && closeDate) {
-    const prevEff = toIsoDate(prevHistory[0].effectiveDate);
-    prevHistory[0].endDate = prevEff && closeDate < prevEff ? prevEff : closeDate;
-  }
 
   const historyEntry = {
     id: `SAL-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
@@ -99,13 +95,15 @@ function applyContinuousSalaryUpdateInTx(tx, db, { empSnap, rawStruct, paymentMe
     changedAt: nowIso,
   };
 
+  const normalizedHistory = normalizeContinuousSalaryHistory([historyEntry, ...prevHistory]).slice(0, 150);
+
   tx.set(
     db.collection("employees").doc(employeeId),
     {
       hrProfile: {
         salaryStructure: nextStruct,
         paymentMethod: nextPayMethod,
-        salaryHistory: [historyEntry, ...prevHistory].slice(0, 150),
+        salaryHistory: normalizedHistory,
       },
       updatedAt: nowIso,
     },
