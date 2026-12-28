@@ -22,6 +22,7 @@ import {
   DEFAULT_HR_CONFIG,
   normalizeHrConfig,
   computeEmployeeLeaveBalances,
+  computeSocialInsuranceContribution,
   isEmployeeUnderUmbrella,
   HR_LEAVE_TYPES_MAP,
   HR_ATTENDANCE_TYPES_MAP,
@@ -125,7 +126,7 @@ export default function EmployeeProfileModal({
     if (!isOpen || !empId) return undefined;
     const unsubs = [];
 
-    if (inAttendanceUmbrella || canViewSalary) {
+    if (inAttendanceUmbrella || canViewSalary || canViewInsurance) {
       unsubs.push(
         onSnapshot(doc(db, 'system_config', 'hr_config'), (s) => {
           setHrConfig(normalizeHrConfig(s.exists() ? s.data() || {} : DEFAULT_HR_CONFIG));
@@ -205,12 +206,26 @@ export default function EmployeeProfileModal({
   const salaryHistory = normalizeContinuousSalaryHistory(employee?.hrProfile?.salaryHistory);
   const payMethod = employee?.hrProfile?.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash';
   const bankAcc = employee?.hrProfile?.bankAccount || {};
+  const liveEmployee = employeesList.find((e) => e.id === empId) || employee;
   const currentYear = new Date().getFullYear();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const currentMonthKey = todayIso.slice(0, 7);
 
   const leaveBalances =
     inAttendanceUmbrella
-      ? computeEmployeeLeaveBalances(empId, leaveReqs, hrConfig?.workPolicies || {}, currentYear, employee)
+      ? computeEmployeeLeaveBalances(empId, leaveReqs, hrConfig?.workPolicies || {}, currentYear, liveEmployee)
       : null;
+
+  const siRows = canViewInsurance
+    ? siRecords.map((rec) => {
+        const isClosed = Boolean(rec.endDate && rec.endDate < todayIso);
+        const isCancelled = String(rec.status || '').toLowerCase() === 'cancelled';
+        const targetMonthKey = isClosed ? rec.endDate.slice(0, 7) : currentMonthKey;
+        const calc = computeSocialInsuranceContribution(rec, hrConfig, targetMonthKey);
+        return { rec, calc, isClosed, isCancelled, targetMonthKey };
+      })
+    : [];
+  const activeSiRow = siRows.find((r) => !r.isCancelled && r.calc.activeInMonth && !r.isClosed) || null;
 
   const openAdvanceBalance = Math.max(0, Number(ledgerDoc?.currentAdvanceBalance || 0));
 
@@ -430,18 +445,43 @@ export default function EmployeeProfileModal({
             {activeTab === 'attendance' && inAttendanceUmbrella && (
               <div className="space-y-3">
                 {leaveBalances && (
-                  <div className="grid grid-cols-3 gap-2">
-                    {['annual', 'casual', 'sick'].map((lt) => {
-                      const b = leaveBalances[lt] || {};
-                      const meta = HR_LEAVE_TYPES_MAP[lt];
-                      return (
-                        <div key={lt} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
-                          <div className="text-[10px] font-bold text-slate-500">{isAr ? meta?.labelAr : meta?.labelEn}</div>
-                          <div className="font-mono font-black text-slate-900 text-sm mt-0.5">{Number(b.remaining ?? b.balance ?? 0)}</div>
-                          <div className="text-[10px] text-slate-400 font-mono">{Number(b.used || 0)} / {Number(b.entitled ?? b.total ?? 0)}</div>
-                        </div>
-                      );
-                    })}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 px-0.5">
+                      <span>{isAr ? `أرصدة الإجازات (${currentYear})` : `Leave Balances (${currentYear})`}</span>
+                      {Number(leaveBalances.unpaid?.approvedDays || 0) > 0 && (
+                        <span className="font-mono text-rose-700 text-[10px]">
+                          {isAr ? `بدون أجر: ${leaveBalances.unpaid.approvedDays} يوم` : `Unpaid: ${leaveBalances.unpaid.approvedDays}d`}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { key: 'annual', cls: 'bg-sky-50/60 border-sky-200 text-sky-900', labelCls: 'text-sky-700' },
+                        { key: 'casual', cls: 'bg-indigo-50/60 border-indigo-200 text-indigo-900', labelCls: 'text-indigo-700' },
+                        { key: 'sick', cls: 'bg-amber-50/60 border-amber-200 text-amber-900', labelCls: 'text-amber-700' },
+                      ].map(({ key: lt, cls, labelCls }) => {
+                        const b = leaveBalances[lt] || {};
+                        const meta = HR_LEAVE_TYPES_MAP[lt];
+                        const remaining = Number(b.remainingDays ?? 0);
+                        const approved = Number(b.approvedDays ?? 0);
+                        const pending = Number(b.pendingDays ?? 0);
+                        const entitlement = Number(b.entitlement ?? 0);
+                        return (
+                          <div key={lt} className={`p-2.5 rounded-xl border text-center ${cls}`}>
+                            <div className={`text-[10px] font-bold ${labelCls}`}>{isAr ? meta?.labelAr : meta?.labelEn}</div>
+                            <div className="font-mono font-black text-base mt-0.5">{remaining}</div>
+                            <div className="text-[10px] text-slate-500 font-mono">
+                              {isAr ? `${approved} مستخدم / ${entitlement}` : `${approved} used / ${entitlement}`}
+                            </div>
+                            {pending > 0 && (
+                              <div className="text-[9px] text-amber-700 font-bold mt-0.5 font-mono">
+                                {isAr ? `${pending} معلق` : `${pending} pending`}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -475,29 +515,95 @@ export default function EmployeeProfileModal({
 
             {/* 4. SOCIAL INSURANCE */}
             {activeTab === 'insurance' && canViewInsurance && (
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-200 font-black text-slate-700 text-[11px]">
-                  {isAr ? `فترات التأمينات الاجتماعية (${siRecords.length})` : `Social Insurance Periods (${siRecords.length})`}
-                </div>
-                {siRecords.length === 0 ? (
-                  <div className="p-6 text-center text-slate-400">{isAr ? 'لا توجد فترات تأمينية مسجلة.' : 'No social insurance periods recorded.'}</div>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {siRecords.map((rec) => (
-                      <div key={rec.id} className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <div>
-                          <div className="font-mono font-bold text-slate-900">
-                            {rec.startDate || '—'} → {rec.endDate || (isAr ? 'مستمر' : 'Active')}
-                          </div>
-                          {rec.insuranceNumber && (
-                            <div className="text-slate-500 font-mono">#{rec.insuranceNumber}</div>
-                          )}
+              <div className="space-y-3">
+                {activeSiRow && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                      <div className="text-[10px] font-bold text-slate-500">{isAr ? 'الأجر التأميني' : 'Insurable Wage'}</div>
+                      <div className="font-mono font-black text-slate-900 mt-0.5">{fmtMoney(activeSiRow.calc.clampedWage)}</div>
+                      {activeSiRow.calc.isClamped && (
+                        <div className="text-[9px] text-amber-700 font-bold mt-0.5">
+                          {activeSiRow.calc.clampedReason === 'below_min' ? (isAr ? 'حد أدنى قانوني' : 'Law min cap') : (isAr ? 'حد أقصى قانوني' : 'Law max cap')}
                         </div>
-                        <span className="font-mono font-black text-sky-800">{fmtMoney(rec.insurableWage)} EGP</span>
+                      )}
+                    </div>
+                    <div className="p-3 rounded-xl bg-sky-50/60 border border-sky-200">
+                      <div className="text-[10px] font-bold text-sky-700">
+                        {isAr ? `حصة الموظف (${activeSiRow.calc.employeeRatePct}%)` : `Employee Share (${activeSiRow.calc.employeeRatePct}%)`}
                       </div>
-                    ))}
+                      <div className="font-mono font-black text-sky-900 mt-0.5">{fmtMoney(activeSiRow.calc.employeeShare)}</div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-indigo-50/60 border border-indigo-200">
+                      <div className="text-[10px] font-bold text-indigo-700">
+                        {isAr ? `حصة الشركة (${activeSiRow.calc.companyRatePct}%)` : `Company Share (${activeSiRow.calc.companyRatePct}%)`}
+                      </div>
+                      <div className="font-mono font-black text-indigo-900 mt-0.5">{fmtMoney(activeSiRow.calc.companyShare)}</div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
+                      <div className="text-[10px] font-bold text-emerald-700">{isAr ? 'الإجمالي الشهري' : 'Total Monthly'}</div>
+                      <div className="font-mono font-black text-emerald-900 mt-0.5">{fmtMoney(activeSiRow.calc.totalDue)}</div>
+                    </div>
                   </div>
                 )}
+
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-200 font-black text-slate-700 text-[11px]">
+                    {isAr ? `فترات التأمينات الاجتماعية (${siRows.length})` : `Social Insurance Periods (${siRows.length})`}
+                  </div>
+                  {siRows.length === 0 ? (
+                    <div className="p-6 text-center text-slate-400">{isAr ? 'لا توجد فترات تأمينية مسجلة.' : 'No social insurance periods recorded.'}</div>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {siRows.map(({ rec, calc, isClosed, isCancelled }) => (
+                        <div key={rec.id} className="px-3 py-2.5 space-y-2 text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold text-slate-900" dir="ltr">
+                                {rec.startDate || '—'} → {rec.endDate || (isAr ? 'مستمر' : 'Active')}
+                              </span>
+                              <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border ${
+                                isCancelled
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : isClosed
+                                    ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              }`}>
+                                {isCancelled ? (isAr ? 'ملغي' : 'Cancelled') : isClosed ? (isAr ? 'منتهي' : 'Ended') : (isAr ? 'ساري' : 'Active')}
+                              </span>
+                              {rec.insuranceNumber && (
+                                <span className="text-slate-500 font-mono text-[10px]">#{rec.insuranceNumber}</span>
+                              )}
+                            </div>
+                            <div className="font-mono font-bold text-slate-800">
+                              {fmtMoney(rec.insurableWage)} EGP
+                              {calc.isClamped && (
+                                <span className="ms-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-sans font-bold">
+                                  {calc.clampedReason === 'below_min' ? (isAr ? 'حد أدنى' : 'Min cap') : (isAr ? 'حد أقصى' : 'Max cap')}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {!isCancelled && (
+                            <div className="grid grid-cols-3 gap-2 pt-1 text-[10px]">
+                              <div className="px-2 py-1 rounded-lg bg-sky-50 border border-sky-100 flex items-center justify-between">
+                                <span className="text-sky-700 font-bold">{isAr ? `الموظف (${calc.employeeRatePct}%)` : `Emp (${calc.employeeRatePct}%)`}</span>
+                                <span className="font-mono font-black text-sky-900">{fmtMoney(calc.employeeShare)}</span>
+                              </div>
+                              <div className="px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-between">
+                                <span className="text-indigo-700 font-bold">{isAr ? `الشركة (${calc.companyRatePct}%)` : `Comp (${calc.companyRatePct}%)`}</span>
+                                <span className="font-mono font-black text-indigo-900">{fmtMoney(calc.companyShare)}</span>
+                              </div>
+                              <div className="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-between">
+                                <span className="text-emerald-700 font-bold">{isAr ? 'الإجمالي' : 'Total'}</span>
+                                <span className="font-mono font-black text-emerald-900">{fmtMoney(calc.totalDue)}</span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
