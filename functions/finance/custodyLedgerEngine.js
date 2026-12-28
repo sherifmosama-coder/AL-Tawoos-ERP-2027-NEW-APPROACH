@@ -1603,17 +1603,15 @@ export const financeRepairLegacyInstallmentPlan = onCall(
     return db.runTransaction(async (tx) => {
       const planRef = db.collection("custodies_and_advances").doc(planDocId);
       const planSnap = await tx.get(planRef);
-      if (!planSnap.exists) {
-        throw new HttpsError("not-found", `Legacy plan ${planDocId} not found.`);
-      }
-      const plan = planSnap.data() || {};
+      const plan = planSnap.exists ? planSnap.data() || {} : {};
       const parentId = planDocId.replace(/^PLAN-/, "");
       const parentRef = db.collection("custodies_and_advances").doc(parentId);
-      const workerId = String(plan.workerId || "").trim();
-      const ledgerRef = db.collection("custody_ledger").doc(`CUST-${workerId}`);
+      const parentSnapPre = await tx.get(parentRef);
+      const workerId = String(plan.workerId || (parentSnapPre.exists ? (parentSnapPre.data() || {}).workerId : "") || "").trim();
+      const ledgerRef = workerId ? db.collection("custody_ledger").doc(`CUST-${workerId}`) : null;
       const [parentSnap, ledgerSnap] = await Promise.all([
-        tx.get(parentRef),
-        workerId ? tx.get(ledgerRef) : Promise.resolve(null),
+        Promise.resolve(parentSnapPre),
+        ledgerRef ? tx.get(ledgerRef) : Promise.resolve(null),
       ]);
 
       const planInsts = (Array.isArray(plan.installments) ? plan.installments : []).map((it, idx) => ({
@@ -1673,15 +1671,18 @@ export const financeRepairLegacyInstallmentPlan = onCall(
               0
             )
           );
+          const cleanHistory = (Array.isArray(ledger.history) ? ledger.history : []).filter(
+            (h) => h && String(h.ssotId || h.voucherId || "") !== planDocId
+          );
           tx.set(
             ledgerRef,
-            { activeAdvances, currentAdvanceBalance: recomputedAdvBal, updatedAt: nowIso },
+            { activeAdvances, history: cleanHistory, currentAdvanceBalance: recomputedAdvBal, updatedAt: nowIso },
             { merge: true }
           );
         }
       }
 
-      tx.delete(planRef);
+      if (planSnap.exists) tx.delete(planRef);
 
       writeAuditLogInTx(tx, db, {
         action: "legacy_installment_plan_repaired",

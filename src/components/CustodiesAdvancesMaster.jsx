@@ -136,7 +136,7 @@ export default function CustodiesAdvancesMaster({
   allSafes = [],
   currentUser
 }) {
-  const { showAlert, showConfirm } = useNotification();
+  const { showAlert, showConfirm, toast } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -1025,32 +1025,31 @@ export default function CustodiesAdvancesMaster({
         }
       }
 
-      // E. Scan history array for past settled items not indexed above
+      // E. Scan history array strictly for real past issuances not indexed above (never settlements/plans!)
       if (Array.isArray(r.history)) {
         r.history.forEach((h) => {
-          const recId = h.id || h.voucherId;
-          if (recId && !seenIds.has(recId)) {
-            const isCustody = h.type === 'custody_issue' || (h.type && h.type.includes('custody'));
-            const isAdvance = h.type === 'salary_advance' || (h.type && h.type.includes('advance'));
-            if (isCustody || isAdvance) {
-              seenIds.add(recId);
-              const amount = Number(h.amount || h.debit || 0);
-              list.push({
-                id: recId,
-                type: isAdvance ? 'salary_advance' : 'custody_issue',
-                workerId: r.workerId,
-                workerName: resolvedWorkerName,
-                workerRole,
-                originalAmount: amount,
-                settledAmount: amount,
-                remainingAmount: 0,
-                status: 'settled',
-                sourceSafeId: h.sourceSafeId || h.safeId || 'SAFE-01',
-                issuedAt: h.date || new Date().toISOString(),
-                notes: h.notes || h.description || '',
-                attachments: Array.isArray(h.attachments) ? h.attachments : []
-              });
-            }
+          const recId = String(h.id || h.voucherId || '');
+          if (!recId || recId.startsWith('PLAN-') || seenIds.has(recId)) return;
+          const isCustody = h.type === 'custody_issue';
+          const isAdvance = h.type === 'salary_advance';
+          if (isCustody || isAdvance) {
+            seenIds.add(recId);
+            const amount = Number(h.amount || h.debit || 0);
+            list.push({
+              id: recId,
+              type: isAdvance ? 'salary_advance' : 'custody_issue',
+              workerId: r.workerId,
+              workerName: resolvedWorkerName,
+              workerRole,
+              originalAmount: amount,
+              settledAmount: amount,
+              remainingAmount: 0,
+              status: 'settled',
+              sourceSafeId: h.sourceSafeId || h.safeId || 'SAFE-01',
+              issuedAt: h.date || new Date().toISOString(),
+              notes: h.notes || h.description || '',
+              attachments: Array.isArray(h.attachments) ? h.attachments : []
+            });
           }
         });
       }
@@ -1969,9 +1968,9 @@ export default function CustodiesAdvancesMaster({
     try {
       const fn = httpsCallable(functions, 'financeReverseCustodyOrAdvance');
       await fn({ ssotId: record.id, reason: isAr ? 'عكس من سجل العهد والسلف' : 'Reversed from Custodies & Advances', currentUser });
-      await showAlert(isAr ? 'تم عكس الإصدار وإنشاء القيد العكسي بنجاح.' : 'Issuance reversed successfully.', 'success');
+      toast.success(isAr ? 'تم عكس الإصدار وإنشاء القيد العكسي بنجاح.' : 'Issuance reversed successfully.');
     } catch (err) {
-      await showAlert(err?.message || (isAr ? 'تعذر عكس الإصدار.' : 'Failed to reverse issuance.'), 'error');
+      toast.error(err?.message || (isAr ? 'تعذر عكس الإصدار.' : 'Failed to reverse issuance.'));
     } finally {
       setBusyAction(false);
     }
@@ -1996,9 +1995,9 @@ export default function CustodiesAdvancesMaster({
         reason: isAr ? 'عكس تسوية من سجل العهد والسلف' : 'Settlement reversed from Custodies & Advances',
         currentUser,
       });
-      await showAlert(isAr ? 'تم عكس التسوية بنجاح.' : 'Settlement reversed successfully.', 'success');
+      toast.success(isAr ? 'تم عكس التسوية بنجاح.' : 'Settlement reversed successfully.');
     } catch (err) {
-      await showAlert(err?.message || (isAr ? 'تعذر عكس التسوية.' : 'Failed to reverse settlement.'), 'error');
+      toast.error(err?.message || (isAr ? 'تعذر عكس التسوية.' : 'Failed to reverse settlement.'));
     } finally {
       setBusyAction(false);
     }
@@ -2017,9 +2016,9 @@ export default function CustodiesAdvancesMaster({
     try {
       const fn = httpsCallable(functions, 'financeRepairLegacyInstallmentPlan');
       await fn({ planDocId: record.id, currentUser });
-      await showAlert(isAr ? 'تم إصلاح السجل وإعادة فتح رصيد السلفة الأصلية.' : 'Legacy plan repaired and parent advance restored.', 'success');
+      toast.success(isAr ? 'تم إصلاح السجل وإعادة فتح رصيد السلفة الأصلية.' : 'Legacy plan repaired and parent advance restored.');
     } catch (err) {
-      await showAlert(err?.message || (isAr ? 'تعذر الإصلاح.' : 'Repair failed.'), 'error');
+      toast.error(err?.message || (isAr ? 'تعذر الإصلاح.' : 'Repair failed.'));
     } finally {
       setBusyAction(false);
     }
