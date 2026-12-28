@@ -910,33 +910,268 @@ export function countMonthlyWorkingDays(monthKey = '', workPolicies = {}) {
 }
 
 /**
- * Computes annual/casual/sick/unpaid leave balances for one employee in a given year.
- * Leave entitlements are strictly configured per employee (`hrProfile.leaveEntitlements`).
+ * Normalizes per-employee leave validity periods (`hrProfile.leaveEntitlementPeriods`).
+ * Falls back seamlessly to a calendar-year period synthesized from legacy flat
+ * `hrProfile.leaveEntitlements` when no explicit periods exist yet.
+ * Returned array is sorted newest-first by `startDate` descending.
  */
-export function computeEmployeeLeaveBalances(employeeId, leaveRequests = [], workPolicies = {}, year = new Date().getFullYear(), employeeOrEntitlements = null) {
+export function normalizeLeaveEntitlementPeriods(employee = null, fallbackYear = new Date().getFullYear()) {
+  const yr = String(fallbackYear || new Date().getFullYear()).slice(0, 4);
+  const rawPeriods = Array.isArray(employee?.hrProfile?.leaveEntitlementPeriods)
+    ? employee.hrProfile.leaveEntitlementPeriods
+    : Array.isArray(employee?.leaveEntitlementPeriods)
+      ? employee.leaveEntitlementPeriods
+      : [];
+
+  if (rawPeriods.length > 0) {
+    const normalized = rawPeriods
+      .map((p, idx) => {
+        if (!p || typeof p !== 'object') return null;
+        const startDate = toIsoDateStr(p.startDate);
+        const endDate = toIsoDateStr(p.endDate);
+        if (!startDate || !endDate) return null;
+        return {
+          id: String(p.id || `LP_${idx}`),
+          startDate,
+          endDate,
+          annual: Math.max(0, round2(Number(p.annual ?? 0) || 0)),
+          casual: Math.max(0, round2(Number(p.casual ?? 0) || 0)),
+          sick: Math.max(0, round2(Number(p.sick ?? 0) || 0)),
+          encashedAnnualDays: Math.max(0, round2(Number(p.encashedAnnualDays ?? 0) || 0)),
+          pendingEncashDays: Math.max(0, round2(Number(p.pendingEncashDays ?? 0) || 0)),
+          note: String(p.note || ''),
+          updatedAt: String(p.updatedAt || ''),
+          updatedByName: String(p.updatedByName || ''),
+          isLegacyFallback: false,
+        };
+      })
+      .filter(Boolean);
+
+    if (normalized.length > 0) {
+      normalized.sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)));
+      return normalized;
+    }
+  }
+
+  const legacy =
+    employee?.hrProfile?.leaveEntitlements ||
+    employee?.leaveEntitlements ||
+    null;
+
+  if (legacy && typeof legacy === 'object') {
+    const annual = Math.max(0, round2(Number(legacy.annual ?? 0) || 0));
+    const casual = Math.max(0, round2(Number(legacy.casual ?? 0) || 0));
+    const sick = Math.max(0, round2(Number(legacy.sick ?? 0) || 0));
+    if (annual > 0 || casual > 0 || sick > 0 || Object.keys(legacy).length > 0) {
+      return [
+        {
+          id: `LEGACY_${yr}`,
+          startDate: `${yr}-01-01`,
+          endDate: `${yr}-12-31`,
+          annual,
+          casual,
+          sick,
+          encashedAnnualDays: 0,
+          pendingEncashDays: 0,
+          note: '',
+          updatedAt: '',
+          updatedByName: '',
+          isLegacyFallback: true,
+        },
+      ];
+    }
+  }
+
+  return [];
+}
+
+/**
+ * Validates that a candidate leave validity period has valid non-reversed ISO dates
+ * and does not overlap with any other period on the same employee.
+ */
+export function validateLeavePeriodOverlap(periods = [], candidate = {}, excludeId = '') {
+  const startDate = toIsoDateStr(candidate?.startDate);
+  const endDate = toIsoDateStr(candidate?.endDate);
+  if (!startDate || !endDate) {
+    return { valid: false, reason: 'Start date and end date are required (YYYY-MM-DD).' };
+  }
+  if (startDate > endDate) {
+    return { valid: false, reason: 'Start date must be on or before end date.' };
+  }
+
+  const cleanExclude = String(excludeId || '').trim();
+  for (const p of Array.isArray(periods) ? periods : []) {
+    if (!p || p.isLegacyFallback) continue;
+    if (cleanExclude && String(p.id) === cleanExclude) continue;
+    const pStart = toIsoDateStr(p.startDate);
+    const pEnd = toIsoDateStr(p.endDate);
+    if (!pStart || !pEnd) continue;
+    if (startDate <= pEnd && endDate >= pStart) {
+      return {
+        valid: false,
+        reason: `Period overlaps with existing period (${pStart} → ${pEnd}).`,
+        conflictPeriod: p,
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Finds the leave validity period covering a given ISO date (`YYYY-MM-DD`), or null.
+ */
+export function findLeavePeriodForDate(periods = [], isoDate = '') {
+  const cleanDate = toIsoDateStr(isoDate);
+  if (!cleanDate) return null;
+  for (const p of Array.isArray(periods) ? periods : []) {
+    if (!p) continue;
+    const pStart = toIsoDateStr(p.startDate);
+    const pEnd = toIsoDateStr(p.endDate);
+    if (pStart && pEnd && pStart <= cleanDate && cleanDate <= pEnd) {
+      return p;
+    }
+  }
+  return null;
+}
+
+/**
+ * Normalizes an employee's opening Annual leave carryover (`hrProfile.openingLeaveCarryover`).
+ * Strictly Annual leave only — encash-only (NEVER usable for taking leave days).
+ */
+export function normalizeOpeningLeaveCarryover(employee = null) {
+  const raw = employee?.hrProfile?.openingLeaveCarryover || employee?.openingLeaveCarryover || {};
+  const days = Math.max(0, round2(Number(raw.days ?? 0) || 0));
+  const encashedDays = Math.max(0, round2(Number(raw.encashedDays ?? 0) || 0));
+  const pendingEncashDays = Math.max(0, round2(Number(raw.pendingEncashDays ?? 0) || 0));
+  const remainingDays = round2(Math.max(0, days - encashedDays - pendingEncashDays));
+  return {
+    year: Number(raw.year || 0) || (new Date().getFullYear() - 1),
+    days,
+    encashedDays,
+    pendingEncashDays,
+    remainingDays,
+    note: String(raw.note || ''),
+    postedAt: String(raw.postedAt || ''),
+    postedByName: String(raw.postedByName || ''),
+  };
+}
+
+/**
+ * Computes Annual leave encashment value strictly using Base Salary / 30 × days
+ * (excluding monthly and daily allowances).
+ */
+export function computeLeaveEncashmentAmount(baseSalary = 0, days = 0) {
+  const base = Math.max(0, Number(baseSalary || 0));
+  const d = Math.max(0, Number(days || 0));
+  if (!Number.isFinite(base) || !Number.isFinite(d)) return 0;
+  return round2((base / 30) * d);
+}
+
+/**
+ * Computes annual/casual/sick/unpaid leave balances for one employee in a given year or ISO date.
+ * - Matches an active per-employee validity period (`hrProfile.leaveEntitlementPeriods`, with
+ *   backward-compatible fallback to `hrProfile.leaveEntitlements`).
+ * - Deducts both `approvedDays` AND `encashedAnnualDays` + `pendingEncashDays` from Annual balance.
+ * - NEVER adds `openingLeaveCarryover` into takeable leave balance (strictly encash-only).
+ */
+export function computeEmployeeLeaveBalances(employeeId, leaveRequests = [], workPolicies = {}, yearOrDate = new Date().getFullYear(), employeeOrEntitlements = null) {
   const wp = {
     ...DEFAULT_HR_CONFIG.workPolicies,
     ...(workPolicies && typeof workPolicies === 'object' ? workPolicies : {}),
   };
-  const targetYear = String(year || new Date().getFullYear()).slice(0, 4);
+  const rawYearOrDate = String(yearOrDate || new Date().getFullYear()).trim();
+  const isFullDate = /^\d{4}-\d{2}-\d{2}$/.test(rawYearOrDate);
+  const targetYear = rawYearOrDate.slice(0, 4);
 
-  const ent =
-    employeeOrEntitlements?.hrProfile?.leaveEntitlements ||
-    employeeOrEntitlements?.leaveEntitlements ||
-    employeeOrEntitlements ||
-    {};
+  const isEmployeeObject = Boolean(
+    employeeOrEntitlements &&
+    typeof employeeOrEntitlements === 'object' &&
+    (employeeOrEntitlements.hrProfile !== undefined ||
+      employeeOrEntitlements.id !== undefined ||
+      employeeOrEntitlements.leaveEntitlementPeriods !== undefined ||
+      employeeOrEntitlements.openingLeaveCarryover !== undefined)
+  );
+
+  let matchedPeriod = null;
+  if (isEmployeeObject) {
+    const periods = normalizeLeaveEntitlementPeriods(employeeOrEntitlements, targetYear);
+    if (isFullDate) {
+      matchedPeriod = findLeavePeriodForDate(periods, rawYearOrDate);
+    } else {
+      matchedPeriod = findLeavePeriodForDate(periods, `${targetYear}-06-15`);
+      if (!matchedPeriod) {
+        const yearStart = `${targetYear}-01-01`;
+        const yearEnd = `${targetYear}-12-31`;
+        matchedPeriod =
+          periods.find((p) => p.startDate <= yearEnd && p.endDate >= yearStart) || null;
+      }
+    }
+  } else if (employeeOrEntitlements && typeof employeeOrEntitlements === 'object') {
+    const legacy = employeeOrEntitlements.leaveEntitlements || employeeOrEntitlements;
+    matchedPeriod = {
+      id: `LEGACY_${targetYear}`,
+      startDate: `${targetYear}-01-01`,
+      endDate: `${targetYear}-12-31`,
+      annual: Math.max(0, round2(Number(legacy.annual ?? 0) || 0)),
+      casual: Math.max(0, round2(Number(legacy.casual ?? 0) || 0)),
+      sick: Math.max(0, round2(Number(legacy.sick ?? 0) || 0)),
+      encashedAnnualDays: 0,
+      pendingEncashDays: 0,
+      note: '',
+      updatedAt: '',
+      updatedByName: '',
+      isLegacyFallback: true,
+    };
+  }
+
+  const openingCarryover = isEmployeeObject
+    ? normalizeOpeningLeaveCarryover(employeeOrEntitlements)
+    : normalizeOpeningLeaveCarryover(null);
 
   const balances = {
-    annual: { entitlement: Math.max(0, Number(ent.annual ?? 0)), approvedDays: 0, pendingDays: 0, remainingDays: 0 },
-    casual: { entitlement: Math.max(0, Number(ent.casual ?? 0)), approvedDays: 0, pendingDays: 0, remainingDays: 0 },
-    sick: { entitlement: Math.max(0, Number(ent.sick ?? 0)), approvedDays: 0, pendingDays: 0, remainingDays: 0 },
-    unpaid: { entitlement: 0, approvedDays: 0, pendingDays: 0, remainingDays: 0 },
+    period: matchedPeriod,
+    hasValidPeriod: Boolean(matchedPeriod),
+    openingCarryover,
+    annual: {
+      entitlement: matchedPeriod ? matchedPeriod.annual : 0,
+      approvedDays: 0,
+      pendingDays: 0,
+      encashedDays: matchedPeriod ? matchedPeriod.encashedAnnualDays : 0,
+      pendingEncashDays: matchedPeriod ? matchedPeriod.pendingEncashDays : 0,
+      remainingDays: 0,
+    },
+    casual: {
+      entitlement: matchedPeriod ? matchedPeriod.casual : 0,
+      approvedDays: 0,
+      pendingDays: 0,
+      remainingDays: 0,
+    },
+    sick: {
+      entitlement: matchedPeriod ? matchedPeriod.sick : 0,
+      approvedDays: 0,
+      pendingDays: 0,
+      remainingDays: 0,
+    },
+    unpaid: {
+      entitlement: 0,
+      approvedDays: 0,
+      pendingDays: 0,
+      remainingDays: 0,
+    },
   };
 
   for (const req of Array.isArray(leaveRequests) ? leaveRequests : []) {
     if (!req || String(req.employeeId) !== String(employeeId)) continue;
-    const reqYear = toIsoDateStr(req.startDate).slice(0, 4);
-    if (reqYear !== targetYear) continue;
+    const reqStart = toIsoDateStr(req.startDate);
+    if (!reqStart) continue;
+
+    if (matchedPeriod) {
+      if (reqStart < matchedPeriod.startDate || reqStart > matchedPeriod.endDate) continue;
+    } else if (reqStart.slice(0, 4) !== targetYear) {
+      continue;
+    }
+
     const type = String(req.leaveType || 'annual').toLowerCase();
     const bucket = balances[type];
     if (!bucket) continue;
@@ -950,7 +1185,16 @@ export function computeEmployeeLeaveBalances(employeeId, leaveRequests = [], wor
     }
   }
 
-  for (const key of ['annual', 'casual', 'sick']) {
+  balances.annual.remainingDays = round2(
+    Math.max(
+      0,
+      balances.annual.entitlement -
+        balances.annual.approvedDays -
+        balances.annual.encashedDays -
+        balances.annual.pendingEncashDays
+    )
+  );
+  for (const key of ['casual', 'sick']) {
     balances[key].remainingDays = round2(
       Math.max(0, balances[key].entitlement - balances[key].approvedDays)
     );

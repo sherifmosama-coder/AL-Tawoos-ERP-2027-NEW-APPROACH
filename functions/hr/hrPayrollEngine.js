@@ -1079,6 +1079,16 @@ export const hrDisbursePayrollRun = onCall(
         throw new HttpsError("failed-precondition", `No net payable amount for ${channel} channel.`);
       }
 
+      const runMonthKeyForEnc = String(runId || "").replace(/^PAY-/, "").slice(0, 7);
+      const pendingEncSnap = /^\d{4}-\d{2}$/.test(runMonthKeyForEnc)
+        ? await tx.get(
+            db.collection("hr_leave_encashments")
+              .where("paymentMonthKey", "==", runMonthKeyForEnc)
+              .where("status", "==", "approved")
+              .where("paymentStatus", "==", "unpaid")
+          )
+        : null;
+
       const hrConfig = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
       const accruedCode = hrConfig.glLinks.accruedWagesAccountCode || "2020301";
       const srcData = sourceSnap.data() || {};
@@ -1223,6 +1233,35 @@ export const hrDisbursePayrollRun = onCall(
         },
         { merge: true }
       );
+
+      // Mark approved unpaid Annual leave encashments for paid employees in this run month as Paid
+      if (pendingEncSnap && !pendingEncSnap.empty) {
+        const paidEmpIds = new Set(
+          (Array.isArray(run.lines) ? run.lines : [])
+            .filter((l) => {
+              if (channel === "cash") return round2(l.cashPayAmount ?? l.cashAmount ?? (l.paymentMethod === "cash" ? l.netPay : 0)) > 0;
+              return round2(l.bankPayAmount ?? l.bankAmount ?? (l.paymentMethod === "bank_transfer" ? l.netPay : 0)) > 0;
+            })
+            .map((l) => String(l.employeeId || ""))
+            .filter(Boolean)
+        );
+        for (const encDoc of pendingEncSnap.docs) {
+          const enc = encDoc.data() || {};
+          if (!paidEmpIds.has(String(enc.employeeId || ""))) continue;
+          tx.set(
+            encDoc.ref,
+            {
+              paymentStatus: "paid",
+              paidAt: nowIso,
+              paidByName: actor.effectiveUserName,
+              paidViaPayrollMonth: run.monthKey,
+              paidViaRefId: resultRefId,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      }
 
       writeAuditLogInTx(tx, db, {
         action: `hr_payroll_disbursed_${channel}`,
@@ -1530,9 +1569,20 @@ export const hrDisbursePayrollChips = onCall(
 
       // Read all affected parent runs and ALL their chips so we can compute exact run status
       const runIds = Array.from(runIdSet);
-      const [runSnaps, runChipsSnaps] = await Promise.all([
+      const chipMonthKeys = Array.from(new Set(chips.map((c) => String(c.monthKey || "").trim()).filter((m) => /^\d{4}-\d{2}$/.test(m))));
+      const [runSnaps, runChipsSnaps, encSnaps] = await Promise.all([
         Promise.all(runIds.map((rid) => tx.get(db.collection("hr_payroll_runs").doc(rid)))),
         Promise.all(runIds.map((rid) => tx.get(db.collection("hr_payroll_chips").where("runId", "==", rid)))),
+        Promise.all(
+          chipMonthKeys.map((mk) =>
+            tx.get(
+              db.collection("hr_leave_encashments")
+                .where("paymentMonthKey", "==", mk)
+                .where("status", "==", "approved")
+                .where("paymentStatus", "==", "unpaid")
+            )
+          )
+        ),
       ]);
 
       const hrConfig = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
@@ -1734,6 +1784,31 @@ export const hrDisbursePayrollChips = onCall(
           { merge: true }
         );
       });
+
+      // Mark approved unpaid Annual leave encashments for disbursed employees/months as Paid
+      const disbursedEmpMonthPairs = new Set(
+        chips.map((c) => `${String(c.employeeId || "")}__${String(c.monthKey || "")}`)
+      );
+      for (const eSnap of encSnaps) {
+        if (!eSnap || eSnap.empty) continue;
+        for (const encDoc of eSnap.docs) {
+          const enc = encDoc.data() || {};
+          const pairKey = `${String(enc.employeeId || "")}__${String(enc.paymentMonthKey || "")}`;
+          if (!disbursedEmpMonthPairs.has(pairKey)) continue;
+          tx.set(
+            encDoc.ref,
+            {
+              paymentStatus: "paid",
+              paidAt: nowIso,
+              paidByName: actor.effectiveUserName,
+              paidViaPayrollMonth: enc.paymentMonthKey,
+              paidViaRefId: createdRefs[0] || chipIds[0],
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      }
 
       writeAuditLogInTx(tx, db, {
         action: `hr_payroll_chips_disbursed_${channel}`,

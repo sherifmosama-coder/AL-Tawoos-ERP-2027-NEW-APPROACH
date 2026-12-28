@@ -19,7 +19,32 @@ import {
 import {
   normalizeHrConfig,
   validateSocialInsuranceLawPeriods,
+  normalizeLeaveEntitlementPeriods,
+  validateLeavePeriodOverlap,
+  normalizeOpeningLeaveCarryover,
+  computeLeaveEncashmentAmount,
+  computeEmployeeLeaveBalances,
 } from "./hrDrop2And3Helpers.js";
+import { normalizeSalaryStructure } from "./hrPayrollHelpers.js";
+
+function round2(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round((num + Number.EPSILON) * 100) / 100;
+}
+
+function syncLegacyLeaveEntitlements(periods = [], todayIso = "") {
+  const cleanToday = todayIso || new Date().toISOString().slice(0, 10);
+  const active =
+    periods.find((p) => p.startDate <= cleanToday && cleanToday <= p.endDate) ||
+    periods[0] ||
+    null;
+  return {
+    annual: active ? Math.max(0, round2(active.annual)) : 0,
+    casual: active ? Math.max(0, round2(active.casual)) : 0,
+    sick: active ? Math.max(0, round2(active.sick)) : 0,
+  };
+}
 
 function toIsoDate(val) {
   return String(val || "").trim().slice(0, 10);
@@ -679,5 +704,663 @@ export const hrBatchUpdateEmployeePolicies = onCall(
     });
 
     return { success: true, updatedCount };
+  }
+);
+
+/**
+ * Create or update a per-employee leave validity period (`hrProfile.leaveEntitlementPeriods[]`).
+ * Validates non-overlap and prevents lowering Annual quota below committed encashment days.
+ */
+export const hrSaveLeaveEntitlementPeriod = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const employeeId = String(data.employeeId || "").trim();
+    const rawPeriod = data.period && typeof data.period === "object" ? data.period : null;
+    if (!employeeId || !rawPeriod) {
+      throw new HttpsError("invalid-argument", "employeeId and period are required.");
+    }
+
+    const startDate = toIsoDate(rawPeriod.startDate);
+    const endDate = toIsoDate(rawPeriod.endDate);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+      throw new HttpsError("invalid-argument", "startDate and endDate must be YYYY-MM-DD.");
+    }
+    if (startDate > endDate) {
+      throw new HttpsError("invalid-argument", "startDate must be on or before endDate.");
+    }
+
+    const annual = Math.max(0, round2(Number(rawPeriod.annual ?? 0) || 0));
+    const casual = Math.max(0, round2(Number(rawPeriod.casual ?? 0) || 0));
+    const sick = Math.max(0, round2(Number(rawPeriod.sick ?? 0) || 0));
+    const note = String(rawPeriod.note || "").trim().slice(0, 300);
+    const incomingId = String(rawPeriod.id || "").trim();
+    const isNew = !incomingId || incomingId.startsWith("LEGACY_");
+    const periodId = isNew ? `LP_${startDate.replace(/-/g, "")}_${Date.now().toString(36).toUpperCase()}` : incomingId;
+    const nowIso = new Date().toISOString();
+    const todayIso = nowIso.slice(0, 10);
+
+    let savedPeriod = null;
+
+    await db.runTransaction(async (tx) => {
+      const [permsSnap, empSnap] = await Promise.all([
+        tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("employees").doc(employeeId)),
+      ]);
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const canConfigure =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_config", ["canConfigureHr", "canManageLeaveEntitlements"]);
+      if (!canConfigure) {
+        throw new HttpsError("permission-denied", "Missing hr_config leave entitlement permission.");
+      }
+      if (!empSnap.exists) {
+        throw new HttpsError("not-found", `Employee ${employeeId} not found.`);
+      }
+
+      const empData = empSnap.data() || {};
+      const currentPeriods = normalizeLeaveEntitlementPeriods(empData, startDate.slice(0, 4)).filter(
+        (p) => !p.isLegacyFallback
+      );
+      const existing = !isNew ? currentPeriods.find((p) => p.id === periodId) || null : null;
+
+      const check = validateLeavePeriodOverlap(
+        currentPeriods,
+        { startDate, endDate },
+        existing ? periodId : ""
+      );
+      if (!check.valid) {
+        throw new HttpsError("failed-precondition", check.reason || "Leave period overlaps an existing period.");
+      }
+
+      const encashedAnnualDays = existing ? existing.encashedAnnualDays : 0;
+      const pendingEncashDays = existing ? existing.pendingEncashDays : 0;
+      const minAnnual = round2(encashedAnnualDays + pendingEncashDays);
+      if (annual < minAnnual - 0.001) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Annual entitlement cannot be lower than already encashed/pending days (${minAnnual}d).`
+        );
+      }
+
+      savedPeriod = {
+        id: periodId,
+        startDate,
+        endDate,
+        annual,
+        casual,
+        sick,
+        encashedAnnualDays,
+        pendingEncashDays,
+        note,
+        updatedAt: nowIso,
+        updatedByName: actor.effectiveUserName,
+      };
+
+      const nextPeriods = currentPeriods
+        .filter((p) => p.id !== periodId)
+        .concat(savedPeriod)
+        .sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)));
+
+      const legacySync = syncLegacyLeaveEntitlements(nextPeriods, todayIso);
+
+      tx.set(
+        db.collection("employees").doc(employeeId),
+        {
+          hrProfile: {
+            leaveEntitlementPeriods: nextPeriods,
+            leaveEntitlements: legacySync,
+          },
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      writeAuditLogInTx(tx, db, {
+        action: existing ? "hr_leave_period_updated" : "hr_leave_period_saved",
+        module: "hr",
+        collectionName: "employees",
+        docId: employeeId,
+        actor,
+        summary: `${existing ? "Updated" : "Added"} leave validity period ${startDate} → ${endDate} (Annual: ${annual}d, Casual: ${casual}d, Sick: ${sick}d)`,
+        before: existing || null,
+        after: savedPeriod,
+      });
+    });
+
+    return { success: true, period: savedPeriod };
+  }
+);
+
+/**
+ * Deletes a leave validity period if no encashments and no approved leave requests exist within it.
+ */
+export const hrDeleteLeaveEntitlementPeriod = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const employeeId = String(data.employeeId || "").trim();
+    const periodId = String(data.periodId || "").trim();
+    if (!employeeId || !periodId) {
+      throw new HttpsError("invalid-argument", "employeeId and periodId are required.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const todayIso = nowIso.slice(0, 10);
+
+    await db.runTransaction(async (tx) => {
+      const [permsSnap, empSnap, leavesSnap] = await Promise.all([
+        tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("employees").doc(employeeId)),
+        tx.get(db.collection("hr_leave_requests").where("employeeId", "==", employeeId)),
+      ]);
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const canConfigure =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_config", ["canConfigureHr", "canManageLeaveEntitlements"]);
+      if (!canConfigure) {
+        throw new HttpsError("permission-denied", "Missing hr_config leave entitlement permission.");
+      }
+      if (!empSnap.exists) {
+        throw new HttpsError("not-found", `Employee ${employeeId} not found.`);
+      }
+
+      const empData = empSnap.data() || {};
+      const currentPeriods = normalizeLeaveEntitlementPeriods(empData).filter((p) => !p.isLegacyFallback);
+      const target = currentPeriods.find((p) => p.id === periodId);
+      if (!target) {
+        throw new HttpsError("not-found", `Leave period ${periodId} not found.`);
+      }
+      if (target.encashedAnnualDays > 0 || target.pendingEncashDays > 0) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Cannot delete a period that has encashed or pending encashment days."
+        );
+      }
+
+      const hasApprovedLeave = leavesSnap.docs.some((d) => {
+        const l = d.data() || {};
+        if (String(l.status || "").toLowerCase() !== "approved") return false;
+        const sd = toIsoDate(l.startDate);
+        return sd >= target.startDate && sd <= target.endDate;
+      });
+      if (hasApprovedLeave) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Cannot delete a period that contains approved leave requests."
+        );
+      }
+
+      const nextPeriods = currentPeriods.filter((p) => p.id !== periodId);
+      const legacySync = syncLegacyLeaveEntitlements(nextPeriods, todayIso);
+
+      tx.set(
+        db.collection("employees").doc(employeeId),
+        {
+          hrProfile: {
+            leaveEntitlementPeriods: nextPeriods,
+            leaveEntitlements: legacySync,
+          },
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      writeAuditLogInTx(tx, db, {
+        action: "hr_leave_period_deleted",
+        module: "hr",
+        collectionName: "employees",
+        docId: employeeId,
+        actor,
+        summary: `Deleted leave validity period ${target.startDate} → ${target.endDate}`,
+        before: target,
+        after: null,
+      });
+    });
+
+    return { success: true };
+  }
+);
+
+/**
+ * Request Annual leave encashment (either from a validity period or Opening Carryover).
+ * Strictly valued at Base Salary / 30 * days (excluding monthly & daily allowances).
+ * - General Admin: auto-approved immediately (posts Award in `hr_salary_adjustments`).
+ * - Non-admin HR: queued as `pending` until General Admin approves/rejects.
+ */
+export const hrRequestLeaveEncashment = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const employeeId = String(data.employeeId || "").trim();
+    const sourceType = data.sourceType === "opening_carryover" ? "opening_carryover" : "period";
+    const periodId = String(data.periodId || "").trim();
+    const days = round2(Number(data.days || 0));
+    const paymentMonthKey = String(data.paymentMonthKey || "").trim();
+    const note = String(data.note || "").trim().slice(0, 400);
+
+    if (!employeeId) throw new HttpsError("invalid-argument", "employeeId is required.");
+    if (days <= 0) throw new HttpsError("invalid-argument", "days must be greater than zero.");
+    if (!/^\d{4}-\d{2}$/.test(paymentMonthKey)) {
+      throw new HttpsError("invalid-argument", "paymentMonthKey must be YYYY-MM.");
+    }
+    if (sourceType === "period" && !periodId) {
+      throw new HttpsError("invalid-argument", "periodId is required for period encashment.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const encId = `ENC-${employeeId}-${Date.now().toString(36).toUpperCase()}`;
+    const autoApprove = Boolean(caller.isGeneralAdmin);
+    let resultPayload = null;
+
+    await db.runTransaction(async (tx) => {
+      const [permsSnap, empSnap, cfgSnap, leavesSnap] = await Promise.all([
+        tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("employees").doc(employeeId)),
+        tx.get(db.collection("system_config").doc("hr_config")),
+        tx.get(db.collection("hr_leave_requests").where("employeeId", "==", employeeId)),
+      ]);
+
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const allowed =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageLeaves"]) ||
+        hasServerModuleAction(permsData, caller, "hr_config", ["canConfigureHr", "canManageLeaveEntitlements"]) ||
+        hasServerModuleAction(permsData, caller, "hr_payroll", ["canManageSalaries"]);
+      if (!allowed) {
+        throw new HttpsError("permission-denied", "Missing permission to request annual leave encashment.");
+      }
+      if (!empSnap.exists) {
+        throw new HttpsError("not-found", `Employee ${employeeId} not found.`);
+      }
+
+      const empData = empSnap.data() || {};
+      const salaryStruct = normalizeSalaryStructure(empData?.hrProfile?.salaryStructure);
+      const baseSalary = round2(salaryStruct.baseSalary);
+      if (baseSalary <= 0) {
+        throw new HttpsError("failed-precondition", "Employee must have a Base Salary > 0 before encashing leave.");
+      }
+
+      const amountEgp = computeLeaveEncashmentAmount(baseSalary, days);
+      const hrCfg = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
+      let sourceLabelAr = "";
+      let sourceLabelEn = "";
+      let empPatch = null;
+
+      if (sourceType === "opening_carryover") {
+        const co = normalizeOpeningLeaveCarryover(empData);
+        if (days > co.remainingDays + 0.001) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Requested ${days}d exceeds available opening carryover (${co.remainingDays}d).`
+          );
+        }
+        sourceLabelAr = `رصيد افتتاحي مرحّل (${co.year})`;
+        sourceLabelEn = `Opening Carryover (${co.year})`;
+        const nextCarryover = {
+          year: co.year,
+          days: co.days,
+          encashedDays: autoApprove ? round2(co.encashedDays + days) : co.encashedDays,
+          pendingEncashDays: autoApprove ? co.pendingEncashDays : round2(co.pendingEncashDays + days),
+          note: co.note,
+          postedAt: co.postedAt,
+          postedByName: co.postedByName,
+        };
+        empPatch = { hrProfile: { openingLeaveCarryover: nextCarryover }, updatedAt: nowIso };
+      } else {
+        const allPeriods = normalizeLeaveEntitlementPeriods(empData);
+        const target = allPeriods.find((p) => p.id === periodId);
+        if (!target) {
+          throw new HttpsError("not-found", `Leave validity period ${periodId} not found.`);
+        }
+        const empLeaves = leavesSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+        const balances = computeEmployeeLeaveBalances(
+          employeeId,
+          empLeaves,
+          hrCfg.workPolicies,
+          target.startDate,
+          empData
+        );
+        const remaining = Number(balances?.annual?.remainingDays ?? 0);
+        if (days > remaining + 0.001) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Requested ${days}d exceeds remaining Annual leave (${remaining}d) for period ${target.startDate} → ${target.endDate}.`
+          );
+        }
+        sourceLabelAr = `فترة ${target.startDate} ← ${target.endDate}`;
+        sourceLabelEn = `Period ${target.startDate} → ${target.endDate}`;
+
+        const nextPeriods = allPeriods.map((p) => {
+          if (p.id !== target.id) {
+            const { isLegacyFallback, ...rest } = p;
+            return rest;
+          }
+          const { isLegacyFallback, ...rest } = p;
+          return {
+            ...rest,
+            encashedAnnualDays: autoApprove ? round2(p.encashedAnnualDays + days) : p.encashedAnnualDays,
+            pendingEncashDays: autoApprove ? p.pendingEncashDays : round2(p.pendingEncashDays + days),
+            updatedAt: nowIso,
+            updatedByName: actor.effectiveUserName,
+          };
+        });
+        empPatch = { hrProfile: { leaveEntitlementPeriods: nextPeriods }, updatedAt: nowIso };
+      }
+
+      tx.set(db.collection("employees").doc(employeeId), empPatch, { merge: true });
+
+      let adjustmentId = null;
+      if (autoApprove) {
+        adjustmentId = `ADJ-ENC-${Date.now().toString(36).toUpperCase()}`;
+        tx.set(db.collection("hr_salary_adjustments").doc(adjustmentId), {
+          id: adjustmentId,
+          employeeId,
+          employeeCode: String(empData.employeeCode || employeeId),
+          employeeNameAr: String(empData.nameAr || empData.nameEn || employeeId),
+          employeeNameEn: String(empData.nameEn || empData.nameAr || employeeId),
+          departmentId: String(empData.departmentId || ""),
+          kind: "award",
+          mode: "fixed_egp",
+          value: amountEgp,
+          amountEgp,
+          monthKey: paymentMonthKey,
+          source: "leave_encashment",
+          sourceType,
+          sourcePeriodId: sourceType === "period" ? periodId : null,
+          encashmentId: encId,
+          encashedDays: days,
+          baseSalaryUsed: baseSalary,
+          reason: note || `تعويض رصيد إجازات سنوية (${days} يوم — ${sourceLabelAr})`,
+          status: "approved",
+          recordedByUserId: actor.effectiveUserId,
+          recordedByName: actor.effectiveUserName,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+
+      const encDoc = {
+        id: encId,
+        employeeId,
+        employeeCode: String(empData.employeeCode || employeeId),
+        employeeNameAr: String(empData.nameAr || empData.nameEn || employeeId),
+        employeeNameEn: String(empData.nameEn || empData.nameAr || employeeId),
+        departmentId: String(empData.departmentId || ""),
+        sourceType,
+        sourcePeriodId: sourceType === "period" ? periodId : null,
+        sourceLabelAr,
+        sourceLabelEn,
+        days,
+        baseSalaryUsed: baseSalary,
+        amountEgp,
+        paymentMonthKey,
+        note,
+        status: autoApprove ? "approved" : "pending",
+        paymentStatus: "unpaid",
+        adjustmentId,
+        signedReceipt: null,
+        requestedByUserId: actor.effectiveUserId,
+        requestedByName: actor.effectiveUserName,
+        requestedAt: nowIso,
+        ...(autoApprove
+          ? {
+              decidedByUserId: actor.effectiveUserId,
+              decidedByName: actor.effectiveUserName,
+              decidedAt: nowIso,
+              decisionNote: "Auto-approved by General Admin",
+            }
+          : {}),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      tx.set(db.collection("hr_leave_encashments").doc(encId), encDoc);
+
+      writeAuditLogInTx(tx, db, {
+        action: autoApprove ? "hr_leave_encashment_approved" : "hr_leave_encashment_requested",
+        module: "hr",
+        collectionName: "hr_leave_encashments",
+        docId: encId,
+        actor,
+        summary: `${autoApprove ? "Auto-approved" : "Requested"} Annual leave encashment for ${empData.nameAr || employeeId}: ${days}d × (${baseSalary}/30) = ${amountEgp} EGP (${paymentMonthKey})`,
+        after: encDoc,
+      });
+      writeAuditLogInTx(tx, db, {
+        action: autoApprove ? "hr_leave_encashment_approved" : "hr_leave_encashment_requested",
+        module: "hr",
+        collectionName: "employees",
+        docId: employeeId,
+        actor,
+        summary: `Leave encashment ${encId}: ${days}d (${sourceLabelEn}) → ${amountEgp} EGP [${encDoc.status}]`,
+        after: { encashmentId: encId, sourceType, periodId, days, amountEgp, status: encDoc.status },
+      });
+
+      resultPayload = { success: true, id: encId, status: encDoc.status, amountEgp, adjustmentId };
+    });
+
+    return resultPayload;
+  }
+);
+
+/**
+ * General Admin ONLY: Approve or Reject a pending Annual leave encashment request.
+ */
+export const hrDecideLeaveEncashment = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError("permission-denied", "Only General Admin can approve or reject leave encashments.");
+    }
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const encashmentId = String(data.encashmentId || "").trim();
+    const decision = data.decision === "rejected" ? "rejected" : "approved";
+    const decisionNote = String(data.decisionNote || "").trim().slice(0, 400);
+    if (!encashmentId) {
+      throw new HttpsError("invalid-argument", "encashmentId is required.");
+    }
+
+    const nowIso = new Date().toISOString();
+    let adjustmentId = null;
+
+    await db.runTransaction(async (tx) => {
+      const encRef = db.collection("hr_leave_encashments").doc(encashmentId);
+      const encSnap = await tx.get(encRef);
+      if (!encSnap.exists) {
+        throw new HttpsError("not-found", `Encashment ${encashmentId} not found.`);
+      }
+      const enc = encSnap.data() || {};
+      if (String(enc.status || "").toLowerCase() !== "pending") {
+        throw new HttpsError("failed-precondition", `Encashment is already ${enc.status}.`);
+      }
+
+      const empRef = db.collection("employees").doc(String(enc.employeeId || ""));
+      const empSnap = await tx.get(empRef);
+      if (!empSnap.exists) {
+        throw new HttpsError("not-found", `Employee ${enc.employeeId} not found.`);
+      }
+      const empData = empSnap.data() || {};
+      const days = round2(Number(enc.days || 0));
+
+      let empPatch = null;
+      if (enc.sourceType === "opening_carryover") {
+        const co = normalizeOpeningLeaveCarryover(empData);
+        empPatch = {
+          hrProfile: {
+            openingLeaveCarryover: {
+              year: co.year,
+              days: co.days,
+              encashedDays: decision === "approved" ? round2(co.encashedDays + days) : co.encashedDays,
+              pendingEncashDays: round2(Math.max(0, co.pendingEncashDays - days)),
+              note: co.note,
+              postedAt: co.postedAt,
+              postedByName: co.postedByName,
+            },
+          },
+          updatedAt: nowIso,
+        };
+      } else {
+        const allPeriods = normalizeLeaveEntitlementPeriods(empData);
+        const nextPeriods = allPeriods.map((p) => {
+          const { isLegacyFallback, ...rest } = p;
+          if (p.id !== enc.sourcePeriodId) return rest;
+          return {
+            ...rest,
+            encashedAnnualDays: decision === "approved" ? round2(p.encashedAnnualDays + days) : p.encashedAnnualDays,
+            pendingEncashDays: round2(Math.max(0, p.pendingEncashDays - days)),
+            updatedAt: nowIso,
+            updatedByName: actor.effectiveUserName,
+          };
+        });
+        empPatch = { hrProfile: { leaveEntitlementPeriods: nextPeriods }, updatedAt: nowIso };
+      }
+
+      tx.set(empRef, empPatch, { merge: true });
+
+      if (decision === "approved") {
+        adjustmentId = `ADJ-ENC-${Date.now().toString(36).toUpperCase()}`;
+        tx.set(db.collection("hr_salary_adjustments").doc(adjustmentId), {
+          id: adjustmentId,
+          employeeId: enc.employeeId,
+          employeeCode: enc.employeeCode,
+          employeeNameAr: enc.employeeNameAr,
+          employeeNameEn: enc.employeeNameEn,
+          departmentId: enc.departmentId || "",
+          kind: "award",
+          mode: "fixed_egp",
+          value: round2(Number(enc.amountEgp || 0)),
+          amountEgp: round2(Number(enc.amountEgp || 0)),
+          monthKey: enc.paymentMonthKey,
+          source: "leave_encashment",
+          sourceType: enc.sourceType,
+          sourcePeriodId: enc.sourcePeriodId || null,
+          encashmentId,
+          encashedDays: days,
+          baseSalaryUsed: round2(Number(enc.baseSalaryUsed || 0)),
+          reason: enc.note || `تعويض رصيد إجازات سنوية (${days} يوم — ${enc.sourceLabelAr})`,
+          status: "approved",
+          recordedByUserId: enc.requestedByUserId || actor.effectiveUserId,
+          recordedByName: enc.requestedByName || actor.effectiveUserName,
+          approvedByUserId: actor.effectiveUserId,
+          approvedByName: actor.effectiveUserName,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+
+      tx.set(
+        encRef,
+        {
+          status: decision,
+          decisionNote,
+          decidedByUserId: actor.effectiveUserId,
+          decidedByName: actor.effectiveUserName,
+          decidedAt: nowIso,
+          ...(adjustmentId ? { adjustmentId } : {}),
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      writeAuditLogInTx(tx, db, {
+        action: `hr_leave_encashment_${decision}`,
+        module: "hr",
+        collectionName: "hr_leave_encashments",
+        docId: encashmentId,
+        actor,
+        summary: `${decision === "approved" ? "Approved" : "Rejected"} leave encashment ${encashmentId} (${days}d, ${enc.amountEgp} EGP)${decisionNote ? ` — ${decisionNote}` : ""}`,
+        before: { status: enc.status },
+        after: { status: decision, adjustmentId, decisionNote },
+      });
+    });
+
+    return { success: true, encashmentId, decision, adjustmentId };
+  }
+);
+
+/**
+ * Upload signed acknowledgment of receipt for a PAID Annual leave encashment.
+ */
+export const hrUploadEncashmentSignedReceipt = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const encashmentId = String(data.encashmentId || "").trim();
+    const file = data.file && typeof data.file === "object" ? data.file : null;
+    if (!encashmentId || !file || !String(file.dataUrl || "").trim()) {
+      throw new HttpsError("invalid-argument", "encashmentId and file with dataUrl are required.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const signedReceipt = {
+      name: String(file.name || "signed_receipt").slice(0, 140),
+      mimeType: String(file.mimeType || "application/octet-stream").slice(0, 80),
+      dataUrl: String(file.dataUrl || ""),
+      uploadedAt: nowIso,
+      uploadedByName: actor.effectiveUserName,
+      uploadedByUserId: actor.effectiveUserId,
+    };
+
+    await db.runTransaction(async (tx) => {
+      const [permsSnap, encSnap] = await Promise.all([
+        tx.get(db.collection("system_config").doc("permissions")),
+        tx.get(db.collection("hr_leave_encashments").doc(encashmentId)),
+      ]);
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const allowed =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageLeaves"]);
+      if (!allowed) {
+        throw new HttpsError("permission-denied", "Missing hr_attendance.canManageLeaves permission.");
+      }
+      if (!encSnap.exists) {
+        throw new HttpsError("not-found", `Encashment ${encashmentId} not found.`);
+      }
+      const enc = encSnap.data() || {};
+      if (String(enc.status || "").toLowerCase() !== "approved" || String(enc.paymentStatus || "").toLowerCase() !== "paid") {
+        throw new HttpsError(
+          "failed-precondition",
+          "Signed receipt can only be uploaded after the encashment is marked Paid via Payroll."
+        );
+      }
+
+      tx.set(
+        db.collection("hr_leave_encashments").doc(encashmentId),
+        { signedReceipt, updatedAt: nowIso },
+        { merge: true }
+      );
+
+      writeAuditLogInTx(tx, db, {
+        action: "hr_leave_encashment_receipt_uploaded",
+        module: "hr",
+        collectionName: "hr_leave_encashments",
+        docId: encashmentId,
+        actor,
+        summary: `Uploaded signed acknowledgment receipt (${signedReceipt.name}) for encashment ${encashmentId}`,
+        after: { fileName: signedReceipt.name, uploadedAt: nowIso },
+      });
+    });
+
+    return { success: true, encashmentId, signedReceipt };
   }
 );

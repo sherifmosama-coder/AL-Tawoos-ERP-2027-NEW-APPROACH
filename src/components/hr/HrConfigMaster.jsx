@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { doc, collection, onSnapshot } from 'firebase/firestore';
+import { doc, collection, onSnapshot, getDocs, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
   Settings,
@@ -16,6 +16,9 @@ import {
   ShieldCheck,
   CalendarCheck2,
   Percent,
+  History,
+  Pencil,
+  CalendarRange,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -40,6 +43,8 @@ import {
   resolveEventAppearance,
   countMonthlyWorkingDays,
   validateSocialInsuranceLawPeriods,
+  normalizeLeaveEntitlementPeriods,
+  normalizeOpeningLeaveCarryover,
 } from '../../utils/hrDrop2And3Helpers';
 import {
   HrEventIcon,
@@ -73,17 +78,22 @@ function getInitialSubTab() {
 export default function HrConfigMaster({ currentUser, permissions }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
-  const { toast } = useNotification();
+  const { toast, showConfirm } = useNotification();
 
   const canConfigure = canAccessAction(permissions, 'hr_config', 'canConfigureHr', currentUser);
+  const canManageLeavePeriods =
+    canConfigure ||
+    canAccessAction(permissions, 'hr_config', 'canManageLeaveEntitlements', currentUser);
 
   const [subTab, setSubTab] = useState(getInitialSubTab);
   const [config, setConfig] = useState(() => normalizeHrConfig(DEFAULT_HR_CONFIG));
   const [accounts, setAccounts] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [siRecords, setSiRecords] = useState([]);
-  const [leaveDrafts, setLeaveDrafts] = useState({});
-  const [savingLeaves, setSavingLeaves] = useState(false);
+  const [periodsModalEmpId, setPeriodsModalEmpId] = useState('');
+  const [periodForm, setPeriodForm] = useState(null);
+  const [savingPeriod, setSavingPeriod] = useState(false);
+  const [auditModal, setAuditModal] = useState(null);
   const [hoursModalOpen, setHoursModalOpen] = useState(false);
   const [hoursDrafts, setHoursDrafts] = useState({});
   const [savingHours, setSavingHours] = useState(false);
@@ -275,45 +285,83 @@ export default function HrConfigMaster({ currentUser, permissions }) {
     }
   };
 
-  const getEmpLeaveDraft = (emp) => {
-    if (leaveDrafts[emp.id]) return leaveDrafts[emp.id];
-    const ent = emp?.hrProfile?.leaveEntitlements || {};
-    return {
-      annual: Number(ent.annual ?? 0) || 0,
-      casual: Number(ent.casual ?? 0) || 0,
-      sick: Number(ent.sick ?? 0) || 0,
-    };
+  const openLeaveAuditTrail = async (emp) => {
+    const title = `${isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr} (${emp.employeeCode || emp.id})`;
+    setAuditModal({ title, loading: true, entries: [] });
+    try {
+      const q = query(
+        collection(db, 'audit_logs'),
+        where('collection', '==', 'employees'),
+        where('docId', '==', emp.id)
+      );
+      const snap = await getDocs(q);
+      const entries = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() || {}) }))
+        .filter((e) => !e.action || String(e.action).includes('leave') || String(e.action).includes('policy') || String(e.action).includes('encash'))
+        .sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')));
+      setAuditModal({ title, loading: false, entries });
+    } catch {
+      setAuditModal((prev) => (prev ? { ...prev, loading: false, entries: [] } : null));
+    }
   };
 
-  const setEmpLeaveField = (emp, key, val) => {
-    const base = getEmpLeaveDraft(emp);
-    setLeaveDrafts((prev) => ({
-      ...prev,
-      [emp.id]: { ...base, [key]: Math.max(0, Number(val) || 0) },
-    }));
-  };
+  const periodsModalEmp = useMemo(
+    () => employees.find((e) => e.id === periodsModalEmpId) || null,
+    [employees, periodsModalEmpId]
+  );
 
-  const saveEmployeeLeaves = async () => {
-    if (!canConfigure) return;
-    const dirtyIds = Object.keys(leaveDrafts);
-    if (dirtyIds.length === 0) {
-      toast.info(isAr ? 'لا توجد تعديلات لحفظها.' : 'No leave entitlement changes to save.');
+  const handleSaveLeavePeriod = async () => {
+    if (!canManageLeavePeriods || !periodsModalEmp || !periodForm) return;
+    if (!periodForm.startDate || !periodForm.endDate || periodForm.startDate > periodForm.endDate) {
+      toast.error(isAr ? 'تأكد من صحة تاريخ البداية والنهاية.' : 'Please enter valid start and end dates.');
       return;
     }
-    setSavingLeaves(true);
+    setSavingPeriod(true);
     try {
-      const updates = dirtyIds.map((employeeId) => ({
-        employeeId,
-        leaveEntitlements: leaveDrafts[employeeId],
-      }));
-      const fn = httpsCallable(functions, 'hrBatchUpdateEmployeePolicies');
-      await fn({ updates, currentUser });
-      setLeaveDrafts({});
-      toast.success(isAr ? 'تم حفظ أرصدة إجازات الموظفين.' : 'Saved employee leave entitlements.');
+      const fn = httpsCallable(functions, 'hrSaveLeaveEntitlementPeriod');
+      await fn({
+        employeeId: periodsModalEmp.id,
+        period: {
+          id: periodForm.id || '',
+          startDate: periodForm.startDate,
+          endDate: periodForm.endDate,
+          annual: Math.max(0, Number(periodForm.annual || 0)),
+          casual: Math.max(0, Number(periodForm.casual || 0)),
+          sick: Math.max(0, Number(periodForm.sick || 0)),
+          note: String(periodForm.note || '').trim(),
+        },
+        currentUser,
+      });
+      toast.success(isAr ? 'تم حفظ فترة صلاحية الإجازات.' : 'Leave validity period saved.');
+      setPeriodForm(null);
     } catch (err) {
-      toast.error(err?.message || (isAr ? 'تعذر الحفظ.' : 'Failed to save leave entitlements.'));
+      toast.error(err?.message || (isAr ? 'تعذر حفظ الفترة.' : 'Failed to save leave period.'));
     } finally {
-      setSavingLeaves(false);
+      setSavingPeriod(false);
+    }
+  };
+
+  const handleDeleteLeavePeriod = async (empId, period) => {
+    if (!canManageLeavePeriods || !period?.id || period.isLegacyFallback) return;
+    const ok = await showConfirm({
+      title: isAr ? 'حذف فترة الإجازات' : 'Delete Leave Period',
+      message: isAr
+        ? `هل تريد حذف الفترة (${period.startDate} → ${period.endDate})؟ لا يمكن حذف فترات بها إجازات معتمدة أو تعويضات.`
+        : `Delete period (${period.startDate} → ${period.endDate})? Periods with approved leaves or encashments cannot be deleted.`,
+      confirmLabel: isAr ? 'حذف' : 'Delete',
+      cancelLabel: isAr ? 'إلغاء' : 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    setSavingPeriod(true);
+    try {
+      const fn = httpsCallable(functions, 'hrDeleteLeaveEntitlementPeriod');
+      await fn({ employeeId: empId, periodId: period.id, currentUser });
+      toast.success(isAr ? 'تم حذف الفترة.' : 'Leave period deleted.');
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر حذف الفترة.' : 'Failed to delete period.'));
+    } finally {
+      setSavingPeriod(false);
     }
   };
 
@@ -938,29 +986,14 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                 <div>
                   <div className="flex items-center gap-2 text-xs font-black text-slate-900">
                     <Users className="w-4 h-4 text-brand-600" />
-                    <span>{isAr ? `أرصدة إجازات الموظفين (${employees.length})` : `Per-Employee Leave Entitlements (${employees.length})`}</span>
+                    <span>{isAr ? `فترات وأرصدة إجازات الموظفين (${employees.length})` : `Per-Employee Leave Validity Periods (${employees.length})`}</span>
                   </div>
                   <div className="text-[11px] text-slate-500">
                     {isAr
-                      ? 'حدّد الرصيد السنوي والعارض والمرضي لكل موظف مباشرة — تظهر شارة التأمينات لمن لديهم تغطية تأمينية نشطة.'
-                      : 'Edit annual, casual, and sick days inline per employee — insured employees are flagged automatically.'}
+                      ? 'إدارة فترات صلاحية الإجازات لكل موظف (افتراضي: السنة الميلادية أو تواريخ تعاقد مخصصة) مع سجل تدقيق كامل. الرصيد الافتتاحي المرحّل يُدار من شاشة الأرصدة الافتتاحية.'
+                      : 'Manage per-employee validity periods (default calendar year or custom contract dates) with full audit trail. Opening carryover is managed under Opening Balances.'}
                   </div>
                 </div>
-                {canConfigure && (
-                  <button
-                    type="button"
-                    disabled={savingLeaves || Object.keys(leaveDrafts).length === 0}
-                    onClick={saveEmployeeLeaves}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer disabled:opacity-45"
-                  >
-                    {savingLeaves ? <PeacockLoader size="xxs" inline /> : <Save className="w-3.5 h-3.5" />}
-                    <span>
-                      {isAr
-                        ? `حفظ أرصدة الإجازات${Object.keys(leaveDrafts).length ? ` (${Object.keys(leaveDrafts).length})` : ''}`
-                        : `Save Leave Balances${Object.keys(leaveDrafts).length ? ` (${Object.keys(leaveDrafts).length})` : ''}`}
-                    </span>
-                  </button>
-                )}
               </div>
 
               <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[60vh] overflow-y-auto">
@@ -969,23 +1002,26 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                     <tr>
                       <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
                       <th className="py-2.5 px-3 text-start">{isAr ? 'التأمينات' : 'Social Ins.'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'سنوية (يوم)' : 'Annual (d)'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'عارضة (يوم)' : 'Casual (d)'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'مرضية (يوم)' : 'Sick (d)'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'الفترة السارية' : 'Active Period'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'سنوية / عارضة / مرضية' : 'Annual / Casual / Sick'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'مرحّل افتتاحي (تعويض)' : 'Opening Carryover'}</th>
+                      <th className="py-2.5 px-3 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {employees.map((emp) => {
-                      const draft = getEmpLeaveDraft(emp);
                       const hasSi = activeSiEmpIds.has(String(emp.id));
-                      const dirty = Boolean(leaveDrafts[emp.id]);
+                      const periods = normalizeLeaveEntitlementPeriods(emp);
+                      const todayIso = new Date().toISOString().slice(0, 10);
+                      const activeP = periods.find((p) => p.startDate <= todayIso && todayIso <= p.endDate) || periods[0] || null;
+                      const co = normalizeOpeningLeaveCarryover(emp);
                       return (
-                        <tr key={emp.id} className={dirty ? 'bg-amber-50/50' : 'hover:bg-slate-50/70'}>
-                          <td className="py-2 px-3">
+                        <tr key={emp.id} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-3">
                             <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
                             <CopyableCode code={emp.employeeCode || emp.id} />
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2.5 px-3">
                             {hasSi ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
                                 <ShieldCheck className="w-3 h-3" />
@@ -997,19 +1033,68 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                               </span>
                             )}
                           </td>
-                          {['annual', 'casual', 'sick'].map((k) => (
-                            <td key={k} className="py-2 px-3">
-                              <input
-                                type="number"
-                                min="0"
-                                max="180"
-                                disabled={!canConfigure}
-                                value={draft[k]}
-                                onChange={(e) => setEmpLeaveField(emp, k, e.target.value)}
-                                className="w-20 px-2 py-1 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100"
-                              />
-                            </td>
-                          ))}
+                          <td className="py-2.5 px-3 font-mono text-[11px]">
+                            {activeP ? (
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span dir="ltr" className="font-bold text-slate-800">{activeP.startDate} → {activeP.endDate}</span>
+                                {activeP.isLegacyFallback && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[9px] font-sans font-bold">
+                                    {isAr ? 'افتراضي' : 'Legacy'}
+                                  </span>
+                                )}
+                                {periods.length > 1 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9px] font-sans font-bold">
+                                    +{periods.length - 1}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 font-sans">{isAr ? 'غير محددة' : 'None'}</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-[11px]">
+                            {activeP ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 font-bold">{activeP.annual}</span>
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 font-bold">{activeP.casual}</span>
+                                <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-bold">{activeP.sick}</span>
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-[11px]">
+                            {co.days > 0 ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200 text-[10px] font-bold">
+                                {co.remainingDays}/{co.days}d ({co.year})
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-end">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPeriodsModalEmpId(emp.id);
+                                  setPeriodForm(null);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-[11px] cursor-pointer"
+                              >
+                                <CalendarRange className="w-3.5 h-3.5 text-brand-600" />
+                                <span>{isAr ? 'الفترات' : 'Periods'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openLeaveAuditTrail(emp)}
+                                title={isAr ? 'سجل التدقيق' : 'Audit Trail'}
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+                              >
+                                <History className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
                         </tr>
                       );
                     })}
@@ -1499,6 +1584,270 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                 </button>
               )}
             </div>
+          </div>
+        </ResponsiveModal>
+      )}
+
+      {/* Manage Per-Employee Leave Validity Periods Modal */}
+      {periodsModalEmp && (
+        <ResponsiveModal
+          isOpen={Boolean(periodsModalEmp)}
+          onClose={() => {
+            setPeriodsModalEmpId('');
+            setPeriodForm(null);
+          }}
+          isAr={isAr}
+          maxWidthClass="sm:max-w-3xl"
+          title={isAr ? 'فترات صلاحية الإجازات' : 'Leave Validity Periods'}
+          subtitle={`${isAr ? periodsModalEmp.nameAr || periodsModalEmp.nameEn : periodsModalEmp.nameEn || periodsModalEmp.nameAr} (${periodsModalEmp.employeeCode || periodsModalEmp.id})`}
+        >
+          <div className="space-y-4 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            {(() => {
+              const periods = normalizeLeaveEntitlementPeriods(periodsModalEmp);
+              const co = normalizeOpeningLeaveCarryover(periodsModalEmp);
+              const yr = new Date().getFullYear();
+              return (
+                <>
+                  {co.days > 0 && (
+                    <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-purple-900">
+                        {isAr ? `رصيد إجازة سنوية افتتاحي مرحّل (${co.year}) — للتعويض فقط` : `Opening Annual Carryover (${co.year}) — Encash-only`}
+                      </span>
+                      <span className="font-mono font-black text-purple-900">
+                        {co.remainingDays} / {co.days} d
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-slate-800">
+                      {isAr ? `الفترات المسجلة (${periods.length})` : `Configured Periods (${periods.length})`}
+                    </span>
+                    {canManageLeavePeriods && !periodForm && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPeriodForm({
+                            id: '',
+                            startDate: `${yr}-01-01`,
+                            endDate: `${yr}-12-31`,
+                            annual: 21,
+                            casual: 6,
+                            sick: 0,
+                            note: '',
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'إضافة فترة' : 'Add Period'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {periodForm && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-300 space-y-3">
+                      <div className="font-black text-slate-800">
+                        {periodForm.id && !periodForm.id.startsWith('LEGACY_')
+                          ? (isAr ? 'تعديل فترة' : 'Edit Period')
+                          : (isAr ? 'إضافة فترة جديدة' : 'New Validity Period')}
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'من تاريخ' : 'Start Date'}</label>
+                          <input
+                            type="date"
+                            value={periodForm.startDate}
+                            onChange={(e) => setPeriodForm((p) => ({ ...p, startDate: e.target.value }))}
+                            className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'إلى تاريخ' : 'End Date'}</label>
+                          <input
+                            type="date"
+                            value={periodForm.endDate}
+                            onChange={(e) => setPeriodForm((p) => ({ ...p, endDate: e.target.value }))}
+                            className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-sky-700 mb-1">{isAr ? 'سنوية (يوم)' : 'Annual (d)'}</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            value={periodForm.annual}
+                            onChange={(e) => setPeriodForm((p) => ({ ...p, annual: e.target.value }))}
+                            className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-indigo-700 mb-1">{isAr ? 'عارضة (يوم)' : 'Casual (d)'}</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            value={periodForm.casual}
+                            onChange={(e) => setPeriodForm((p) => ({ ...p, casual: e.target.value }))}
+                            className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-700 mb-1">{isAr ? 'مرضية (يوم)' : 'Sick (d)'}</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            value={periodForm.sick}
+                            onChange={(e) => setPeriodForm((p) => ({ ...p, sick: e.target.value }))}
+                            className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          value={periodForm.note}
+                          onChange={(e) => setPeriodForm((p) => ({ ...p, note: e.target.value }))}
+                          placeholder={isAr ? 'ملاحظة / سبب التعديل...' : 'Optional note / reason...'}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPeriodForm(null)}
+                          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-bold cursor-pointer"
+                        >
+                          {isAr ? 'إلغاء' : 'Cancel'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingPeriod}
+                          onClick={handleSaveLeavePeriod}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          {savingPeriod && <PeacockLoader size="xxs" inline />}
+                          <span>{isAr ? 'حفظ الفترة' : 'Save Period'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    {periods.length === 0 ? (
+                      <div className="p-6 text-center text-slate-400">
+                        {isAr ? 'لا توجد فترات مسجلة بعد.' : 'No validity periods configured yet.'}
+                      </div>
+                    ) : (
+                      <table className="w-full text-xs">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                          <tr>
+                            <th className="py-2 px-3 text-start">{isAr ? 'الفترة' : 'Date Range'}</th>
+                            <th className="py-2 px-3 text-start">{isAr ? 'سنوية' : 'Annual'}</th>
+                            <th className="py-2 px-3 text-start">{isAr ? 'عارضة' : 'Casual'}</th>
+                            <th className="py-2 px-3 text-start">{isAr ? 'مرضية' : 'Sick'}</th>
+                            <th className="py-2 px-3 text-start">{isAr ? 'مُعوَّض' : 'Encashed'}</th>
+                            <th className="py-2 px-3 text-end">{isAr ? 'إجراء' : 'Actions'}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {periods.map((p) => (
+                            <tr key={p.id}>
+                              <td className="py-2 px-3 font-mono font-bold" dir="ltr">
+                                {p.startDate} → {p.endDate}
+                                {p.isLegacyFallback && (
+                                  <span className="ms-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[9px] font-sans">
+                                    {isAr ? 'افتراضي' : 'Legacy'}
+                                  </span>
+                                )}
+                                {p.note && <div className="text-[10px] font-sans font-normal text-slate-500">{p.note}</div>}
+                              </td>
+                              <td className="py-2 px-3 font-mono font-bold text-sky-800">{p.annual}</td>
+                              <td className="py-2 px-3 font-mono font-bold text-indigo-800">{p.casual}</td>
+                              <td className="py-2 px-3 font-mono font-bold text-amber-800">{p.sick}</td>
+                              <td className="py-2 px-3 font-mono text-emerald-700">
+                                {p.encashedAnnualDays > 0 ? `${p.encashedAnnualDays}d` : '—'}
+                                {p.pendingEncashDays > 0 && <span className="ms-1 text-amber-700">(+{p.pendingEncashDays}?)</span>}
+                              </td>
+                              <td className="py-2 px-3 text-end">
+                                {canManageLeavePeriods && (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPeriodForm({
+                                          id: p.id,
+                                          startDate: p.startDate,
+                                          endDate: p.endDate,
+                                          annual: p.annual,
+                                          casual: p.casual,
+                                          sick: p.sick,
+                                          note: p.note || '',
+                                        })
+                                      }
+                                      className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                      title={isAr ? 'تعديل' : 'Edit'}
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                    {!p.isLegacyFallback && (
+                                      <button
+                                        type="button"
+                                        disabled={savingPeriod}
+                                        onClick={() => handleDeleteLeavePeriod(periodsModalEmp.id, p)}
+                                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
+                                        title={isAr ? 'حذف' : 'Delete'}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </ResponsiveModal>
+      )}
+
+      {/* Leave Policy Audit Trail Modal */}
+      {auditModal && (
+        <ResponsiveModal
+          isOpen={Boolean(auditModal)}
+          onClose={() => setAuditModal(null)}
+          isAr={isAr}
+          maxWidthClass="sm:max-w-2xl"
+          title={isAr ? 'سجل تدقيق أرصدة الإجازات' : 'Leave Entitlement Audit Trail'}
+          subtitle={auditModal.title}
+        >
+          <div className="space-y-2 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            {auditModal.loading ? (
+              <div className="p-8 flex justify-center"><PeacockLoader size="sm" /></div>
+            ) : auditModal.entries.length === 0 ? (
+              <div className="p-8 text-center text-slate-400">{isAr ? 'لا توجد سجلات تدقيق.' : 'No audit trail entries found.'}</div>
+            ) : (
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl max-h-96 overflow-y-auto">
+                {auditModal.entries.map((entry) => (
+                  <div key={entry.id} className="p-3 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900">{entry.action}</span>
+                      <span className="font-mono text-[10px] text-slate-500">{String(entry.timestamp || '').replace('T', ' ').slice(0, 19)}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-700">{entry.summary || entry.details || '—'}</div>
+                    <div className="text-[10px] text-slate-400">{entry.userName || entry.actorName || entry.userId || ''}</div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </ResponsiveModal>
       )}

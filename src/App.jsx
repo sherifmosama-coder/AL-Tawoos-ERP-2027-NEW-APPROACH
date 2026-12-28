@@ -1094,6 +1094,7 @@ export default function App() {
       { id: 'ob_clients', labelAr: 'العملاء', labelEn: 'Clients', icon: Users, moduleKey: 'ob_clients' },
       { id: 'ob_suppliers', labelAr: 'الموردون', labelEn: 'Suppliers', icon: Building2, moduleKey: 'ob_suppliers' },
       { id: 'ob_staff_custodies', labelAr: 'العهد والسلف', labelEn: 'Custodies', icon: Wallet, moduleKey: 'ob_staff_custodies' },
+      { id: 'ob_staff_leaves', labelAr: 'الإجازات المرحّلة', labelEn: 'Leave Carryover', icon: Clock, moduleKey: 'ob_staff_leaves' },
       { id: 'ob_balance_sheet', labelAr: 'الميزانية والإقفال', labelEn: 'BS & Closing', icon: Scale, moduleKey: 'ob_balance_sheet' },
     ],
   };

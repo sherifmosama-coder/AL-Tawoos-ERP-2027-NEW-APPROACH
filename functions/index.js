@@ -125,7 +125,13 @@ import {
   hrDeleteSocialInsuranceRecord,
   hrUpdateMedicalInsurance,
   hrImportSocialInsuranceBatch,
+  hrSaveLeaveEntitlementPeriod,
+  hrDeleteLeaveEntitlementPeriod,
+  hrRequestLeaveEncashment,
+  hrDecideLeaveEncashment,
+  hrUploadEncashmentSignedReceipt,
 } from "./hr/hrConfigAndInsuranceEngine.js";
+import { openingBalancesPostStaffLeaves } from "./hr/openingBalancesStaffLeavesEngine.js";
 import {
   hrUpsertAttendanceLog,
   hrBatchUpsertAttendanceLogs,
@@ -335,6 +341,12 @@ export {
   hrDeleteSocialInsuranceRecord,
   hrUpdateMedicalInsurance,
   hrImportSocialInsuranceBatch,
+  hrSaveLeaveEntitlementPeriod,
+  hrDeleteLeaveEntitlementPeriod,
+  hrRequestLeaveEncashment,
+  hrDecideLeaveEncashment,
+  hrUploadEncashmentSignedReceipt,
+  openingBalancesPostStaffLeaves,
   hrUpsertAttendanceLog,
   hrBatchUpsertAttendanceLogs,
   hrDeleteAttendanceLog,

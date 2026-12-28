@@ -23,6 +23,11 @@ import {
   Upload,
   SlidersHorizontal,
   User,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Banknote,
+  ShieldCheck,
 } from 'lucide-react';
 import EmployeeProfileModal from './EmployeeProfileModal';
 import { db, functions } from '../../firebase';
@@ -58,6 +63,8 @@ import {
   countWorkingDaysBetween,
   countMonthlyWorkingDays,
   computeEmployeeLeaveBalances,
+  normalizeLeaveEntitlementPeriods,
+  computeLeaveEncashmentAmount,
   computeKpiWeightedScore,
   getKpiRatingTier,
   getSubordinateEmployeeIds,
@@ -74,16 +81,26 @@ import { getTodayIsoDate } from '../../utils/hrHelpers';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { getCompanyLogoSrc } from '../../utils/brandLogos';
 
-function getInitialSubTab() {
-  if (typeof window === 'undefined') return 'attendance';
+function parseHrAttendanceHash() {
+  if (typeof window === 'undefined') return { subTab: 'attendance', leaveView: '', expandEmp: '' };
   const hash = window.location.hash || '';
   const qIdx = hash.indexOf('?');
   if (qIdx >= 0) {
     const sp = new URLSearchParams(hash.slice(qIdx + 1));
-    const st = sp.get('subTab');
-    if (['attendance', 'calendar', 'leaves', 'kpis', 'adjustments'].includes(st)) return st;
+    const st = sp.get('subTab') || sp.get('subtab') || '';
+    const lv = sp.get('view') || '';
+    const emp = sp.get('emp') || '';
+    return {
+      subTab: ['attendance', 'calendar', 'leaves', 'kpis', 'adjustments'].includes(st) ? st : 'attendance',
+      leaveView: ['pending', 'awaiting_signature', 'all', 'balances', 'encashments'].includes(lv) ? lv : '',
+      expandEmp: emp,
+    };
   }
-  return 'attendance';
+  return { subTab: 'attendance', leaveView: '', expandEmp: '' };
+}
+
+function getInitialSubTab() {
+  return parseHrAttendanceHash().subTab;
 }
 
 const BATCH_EVENT_OPTIONS = ['late', 'overtime', 'absent', 'approved_leave', 'half_day', 'extra_day'];
@@ -109,13 +126,27 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     isGeneralAdmin ||
     canAccessAction(permissions, 'hr_attendance', 'canManageAdjustments', currentUser) ||
     canManageAttendance;
+  const canRequestEncashment =
+    isGeneralAdmin ||
+    canManageLeaves ||
+    canAccessAction(permissions, 'hr_config', 'canConfigureHr', currentUser) ||
+    canAccessAction(permissions, 'hr_config', 'canManageLeaveEntitlements', currentUser) ||
+    canAccessAction(permissions, 'hr_payroll', 'canManageSalaries', currentUser);
 
   const todayIso = getTodayIsoDate();
 
   const [subTab, setSubTab] = useState(getInitialSubTab);
   const [monthKey, setMonthKey] = useState(() => todayIso.slice(0, 7));
   const [year, setYear] = useState(() => Number(todayIso.slice(0, 4)));
-  const [leaveView, setLeaveView] = useState('pending');
+  const [leaveView, setLeaveView] = useState(() => parseHrAttendanceHash().leaveView || 'pending');
+  const [expandedBalanceEmpIds, setExpandedBalanceEmpIds] = useState(() => {
+    const initEmp = parseHrAttendanceHash().expandEmp;
+    return initEmp ? new Set([initEmp]) : new Set();
+  });
+  const [balanceHistoryScope, setBalanceHistoryScope] = useState('all'); // 'all' | 'year'
+  const [encashments, setEncashments] = useState([]);
+  const [encashModal, setEncashModal] = useState(null);
+  const [encashDecisionModal, setEncashDecisionModal] = useState(null);
   const [kpiScopeFilter, setKpiScopeFilter] = useState('all');
   const [kpiPeriodFilter, setKpiPeriodFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('all');
@@ -204,7 +235,18 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const onHash = () => setSubTab(getInitialSubTab());
+    const onHash = () => {
+      const parsed = parseHrAttendanceHash();
+      setSubTab(parsed.subTab);
+      if (parsed.leaveView) setLeaveView(parsed.leaveView);
+      if (parsed.expandEmp) {
+        setExpandedBalanceEmpIds((prev) => {
+          const next = new Set(prev);
+          next.add(parsed.expandEmp);
+          return next;
+        });
+      }
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -238,6 +280,11 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       (snap) => setLeaveRequests(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
       () => {}
     );
+    const uEnc = onSnapshot(
+      collection(db, 'hr_leave_encashments'),
+      (snap) => setEncashments(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => {}
+    );
     const uKpi = onSnapshot(
       collection(db, 'hr_kpi_records'),
       (snap) => setKpiRecords(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
@@ -249,7 +296,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       () => {}
     );
     return () => {
-      uCfg(); uEmp(); uDept(); uAtt(); uLv(); uKpi(); uAdj();
+      uCfg(); uEmp(); uDept(); uAtt(); uLv(); uEnc(); uKpi(); uAdj();
     };
   }, []);
 
@@ -1040,9 +1087,212 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       umbrellaEmployees.map((e) => ({
         emp: e,
         balances: computeEmployeeLeaveBalances(e.id, leaveRequests, hrConfig.workPolicies, year, e),
+        periods: normalizeLeaveEntitlementPeriods(e, year),
       })),
     [umbrellaEmployees, leaveRequests, hrConfig.workPolicies, year]
   );
+
+  const visibleEncashments = useMemo(() => {
+    const q = leaveSearch.trim().toLowerCase();
+    return encashments
+      .filter((enc) => {
+        if (!isGeneralAdmin && !umbrellaIdSet.has(String(enc.employeeId || ''))) return false;
+        if (!q) return true;
+        const hay = `${enc.employeeNameAr || ''} ${enc.employeeNameEn || ''} ${enc.employeeCode || ''} ${enc.sourceLabelAr || ''} ${enc.sourceLabelEn || ''} ${enc.paymentMonthKey || ''} ${enc.note || ''}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .sort((a, b) => String(b.requestedAt || b.createdAt || '').localeCompare(String(a.requestedAt || a.createdAt || '')));
+  }, [encashments, isGeneralAdmin, umbrellaIdSet, leaveSearch]);
+
+  const toggleBalanceExpand = (empId) => {
+    setExpandedBalanceEmpIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(empId)) next.delete(empId);
+      else next.add(empId);
+      return next;
+    });
+  };
+
+  const openEncashModal = ({ emp, sourceType, period = null, maxDays = 0 }) => {
+    const baseSalary = normalizeSalaryStructure(emp?.hrProfile?.salaryStructure).baseSalary;
+    if (baseSalary <= 0) {
+      toast.error(isAr ? 'يجب تحديد الراتب الأساسي للموظف أولاً.' : 'Employee must have a Base Salary > 0 first.');
+      return;
+    }
+    setEncashModal({
+      emp,
+      employeeId: emp.id,
+      baseSalary,
+      sourceType,
+      periodId: period?.id || '',
+      sourceLabel:
+        sourceType === 'opening_carryover'
+          ? (isAr ? `رصيد افتتاحي مرحّل (${emp?.hrProfile?.openingLeaveCarryover?.year || year - 1})` : `Opening Carryover (${emp?.hrProfile?.openingLeaveCarryover?.year || year - 1})`)
+          : (isAr ? `فترة ${period?.startDate} ← ${period?.endDate}` : `Period ${period?.startDate} → ${period?.endDate}`),
+      maxDays: Number(maxDays || 0),
+      days: String(maxDays || ''),
+      paymentMonthKey: monthKey || todayIso.slice(0, 7),
+      note: '',
+    });
+  };
+
+  const submitEncashRequest = async () => {
+    if (!encashModal) return;
+    const d = Number(encashModal.days);
+    if (!Number.isFinite(d) || d <= 0 || d > encashModal.maxDays + 0.001) {
+      toast.error(isAr ? `عدد الأيام يجب أن يكون بين 0.5 و ${encashModal.maxDays}.` : `Days must be between 0 and ${encashModal.maxDays}.`);
+      return;
+    }
+    if (!/^\d{4}-\d{2}$/.test(String(encashModal.paymentMonthKey || ''))) {
+      toast.error(isAr ? 'اختر شهر صرف صحيح.' : 'Select a valid payment month.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const fn = httpsCallable(functions, 'hrRequestLeaveEncashment');
+      const res = await fn({
+        employeeId: encashModal.employeeId,
+        sourceType: encashModal.sourceType,
+        periodId: encashModal.periodId,
+        days: d,
+        paymentMonthKey: encashModal.paymentMonthKey,
+        note: String(encashModal.note || '').trim(),
+        currentUser,
+      });
+      const st = res?.data?.status;
+      toast.success(
+        st === 'approved'
+          ? (isAr ? `تم اعتماد التعويض (${fmtMoney(res?.data?.amountEgp)} ج.م) وإضافته للمكافآت.` : `Encashment auto-approved (${fmtMoney(res?.data?.amountEgp)} EGP) and posted to Awards.`)
+          : (isAr ? 'تم إرسال طلب التعويض بانتظار موافقة الإدارة العامة.' : 'Encashment request submitted — awaiting General Admin approval.')
+      );
+      setEncashModal(null);
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر إرسال الطلب.' : 'Failed to request encashment.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitEncashDecision = async () => {
+    if (!encashDecisionModal?.enc) return;
+    setSaving(true);
+    try {
+      const fn = httpsCallable(functions, 'hrDecideLeaveEncashment');
+      await fn({
+        encashmentId: encashDecisionModal.enc.id,
+        decision: encashDecisionModal.decision,
+        decisionNote: String(encashDecisionModal.decisionNote || '').trim(),
+        currentUser,
+      });
+      toast.success(
+        encashDecisionModal.decision === 'approved'
+          ? (isAr ? 'تم اعتماد تعويض الإجازات وإضافته لمسير الشهر المحدد.' : 'Encashment approved & posted to payroll Awards.')
+          : (isAr ? 'تم رفض طلب التعويض وإرجاع الأيام للرصيد.' : 'Encashment rejected & days restored.')
+      );
+      setEncashDecisionModal(null);
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر تسجيل القرار.' : 'Failed to decide encashment.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUploadEncashSignedReceipt = async (enc, file) => {
+    if (!enc?.id || !file) return;
+    setSaving(true);
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const fn = httpsCallable(functions, 'hrUploadEncashmentSignedReceipt');
+      await fn({
+        encashmentId: enc.id,
+        file: { name: file.name, mimeType: file.type || 'application/octet-stream', dataUrl },
+        currentUser,
+      });
+      toast.success(isAr ? 'تم رفع إقرار الاستلام الموقّع.' : 'Signed acknowledgment receipt uploaded.');
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'تعذر رفع الإقرار الموقّع.' : 'Failed to upload signed receipt.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const printEncashmentReceipt = (enc) => {
+    if (!enc || enc.paymentStatus !== 'paid') return;
+    const companyName = companyProfile?.nameAr || companyProfile?.companyNameAr || 'الشركة';
+    const logoSrc = getCompanyLogoSrc('ar');
+    const emp = employees.find((e) => e.id === enc.employeeId);
+    const dept = departments.find((d) => d.id === (enc.departmentId || emp?.departmentId));
+    const deptName = dept?.nameAr || dept?.name || '—';
+    const safeHtml = `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<title>إقرار استلام تعويض رصيد إجازات سنوية — ${enc.employeeNameAr || enc.employeeId}</title>
+<style>
+  @page { size: A4 portrait; margin: 16mm; }
+  body { font-family: 'Cairo', 'Tajawal', Arial, sans-serif; color: #0f172a; margin: 0; padding: 0; direction: rtl; font-size: 13px; line-height: 1.7; }
+  .header { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 22px; }
+  .header img { height: 58px; width: 58px; object-fit: contain; }
+  .title { text-align: center; font-size: 19px; font-weight: 800; margin: 10px 0 18px; background: #f1f5f9; padding: 10px; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+  th, td { border: 1px solid #cbd5e1; padding: 9px 12px; text-align: right; }
+  th { background: #f8fafc; font-weight: 700; width: 35%; }
+  .total-row td { background: #f1f5f9; font-weight: 800; font-size: 15px; }
+  .ack { margin: 22px 0; padding: 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; }
+  .sigs { display: flex; justify-content: space-between; margin-top: 56px; }
+  .sig-box { width: 42%; text-align: center; border-top: 1px solid #0f172a; padding-top: 8px; font-weight: 700; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div style="font-size:18px;font-weight:800;">${companyName}</div>
+      <div style="font-size:11px;color:#475569;">إدارة الموارد البشرية والشؤون الإدارية</div>
+    </div>
+    ${logoSrc ? `<img src="${logoSrc}" alt="Logo" />` : ''}
+  </div>
+  <div class="title">إقرار استلام تعويض نقدي عن رصيد إجازات سنوية</div>
+  <table>
+    <tr><th>اسم الموظف</th><td>${enc.employeeNameAr || enc.employeeNameEn || enc.employeeId}</td></tr>
+    <tr><th>الكود الوظيفي</th><td>${enc.employeeCode || enc.employeeId}</td></tr>
+    <tr><th>القسم</th><td>${deptName}</td></tr>
+    <tr><th>المصدر</th><td>${enc.sourceLabelAr || enc.sourceLabelEn || '—'}</td></tr>
+    <tr><th>عدد الأيام المعوَّضة</th><td>${enc.days} يوم</td></tr>
+    <tr><th>الراتب الأساسي المعتمد</th><td>${fmtMoney(enc.baseSalaryUsed)} ج.م</td></tr>
+    <tr><th>معادلة الاحتساب</th><td>الراتب الأساسي (${fmtMoney(enc.baseSalaryUsed)}) ÷ 30 × ${enc.days} يوم</td></tr>
+    <tr><th>شهر الصرف (الرواتب)</th><td>${enc.paymentMonthKey}</td></tr>
+    <tr><th>تاريخ السداد</th><td>${String(enc.paidAt || '').slice(0, 10) || '—'}</td></tr>
+    <tr class="total-row"><th>صافي مبلغ التعويض المستحق</th><td>${fmtMoney(enc.amountEgp)} جنيه مصري</td></tr>
+  </table>
+  <div class="ack">
+    أقر أنا الموقع أدناه / <strong>${enc.employeeNameAr || enc.employeeNameEn}</strong> بأنني قد استلمت مبلغ <strong>${fmtMoney(enc.amountEgp)} ج.م</strong> كاملةً كتعويض نقدي نهائي عن عدد <strong>${enc.days} يوم</strong> من رصيد إجازاتي السنوية غير المستخدمة عن (${enc.sourceLabelAr || enc.sourceLabelEn})، وذلك ضمن مستحقات شهر <strong>${enc.paymentMonthKey}</strong>، وليس لي أي مطالبة أخرى بشأن هذه الأيام.
+  </div>
+  <div class="sigs">
+    <div class="sig-box">توقيع الموظف المستلم</div>
+    <div class="sig-box">اعتماد الموارد البشرية / الإدارة</div>
+  </div>
+</body>
+</html>`;
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+    const idoc = iframe.contentWindow?.document;
+    if (idoc) {
+      idoc.open();
+      idoc.write(safeHtml);
+      idoc.close();
+      setTimeout(() => {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+        setTimeout(() => document.body.removeChild(iframe), 1500);
+      }, 250);
+    }
+  };
 
   // ---------- KPIs ----------
   const filteredKpis = useMemo(
@@ -1876,6 +2126,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                       { id: 'awaiting_signature', label: isAr ? `بانتظار التوقيع (${awaitingSignatureLeaves.length})` : `Awaiting Sign (${awaitingSignatureLeaves.length})` },
                       { id: 'all', label: isAr ? `كل الطلبات (${yearLeaves.length})` : `All (${yearLeaves.length})` },
                       { id: 'balances', label: isAr ? 'أرصدة الموظفين' : 'Balances' },
+                      { id: 'encashments', label: isAr ? `التعويضات المالية (${visibleEncashments.length})` : `Encashments (${visibleEncashments.length})` },
                     ].map((b) => (
                       <button
                         key={b.id}
@@ -2168,39 +2419,614 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                   <table className="w-full text-xs">
                     <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                       <tr>
+                        <th className="py-2.5 px-2 w-8" />
                         <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'سنوية (متبقي/إجمالي)' : 'Annual'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'عارضة (متبقي/إجمالي)' : 'Casual'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'مرضية (متبقي/إجمالي)' : 'Sick'}</th>
                         <th className="py-2.5 px-3 text-start">{isAr ? 'بدون أجر' : 'Unpaid'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'مرحّل افتتاحي (سنوية فقط)' : 'Opening Carryover (Annual)'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {balanceRows.map(({ emp, balances }) => {
-                        const hasSi = String(emp?.hrProfile?.socialInsurance?.status || '').toLowerCase() === 'active';
-                        return (
-                          <tr key={emp.id} className="hover:bg-slate-50/70">
-                            <td className="py-2.5 px-3">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</span>
-                                {hasSi && (
-                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-bold">
-                                    {isAr ? 'تأمينات' : 'SI'}
-                                  </span>
-                                )}
-                              </div>
-                              <CopyableCode code={emp.employeeCode || emp.id} />
-                            </td>
-                            <td className="py-2.5 px-3 font-mono font-bold text-sky-700">{balances.annual.remainingDays} / {balances.annual.entitlement}</td>
-                            <td className="py-2.5 px-3 font-mono font-bold text-indigo-700">{balances.casual.remainingDays} / {balances.casual.entitlement}</td>
-                            <td className="py-2.5 px-3 font-mono font-bold text-amber-700">{balances.sick.remainingDays} / {balances.sick.entitlement}</td>
-                            <td className="py-2.5 px-3 font-mono text-rose-700">{balances.unpaid.approvedDays}</td>
-                          </tr>
-                        );
-                      })}
+                      {balanceRows
+                        .filter(({ emp }) => {
+                          const q = leaveSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return `${emp.nameAr || ''} ${emp.nameEn || ''} ${emp.employeeCode || ''}`.toLowerCase().includes(q);
+                        })
+                        .map(({ emp, balances, periods }) => {
+                          const hasSi = String(emp?.hrProfile?.socialInsurance?.status || '').toLowerCase() === 'active';
+                          const isExpanded = expandedBalanceEmpIds.has(emp.id);
+                          const co = balances.openingCarryover;
+                          const empAllLeaves = leaveRequests
+                            .filter((r) => String(r.employeeId) === String(emp.id))
+                            .filter((r) => (leaveTypeFilter === 'all' ? true : r.leaveType === leaveTypeFilter))
+                            .sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')));
+                          const empYearLeaves = empAllLeaves.filter((r) => String(r.startDate || '').slice(0, 4) === String(year));
+                          const displayedLeaves = balanceHistoryScope === 'year' ? empYearLeaves : empAllLeaves;
+                          const empEncashments = encashments
+                            .filter((x) => String(x.employeeId) === String(emp.id))
+                            .sort((a, b) => String(b.requestedAt || '').localeCompare(String(a.requestedAt || '')));
+                          const ChevronIcon = isExpanded ? ChevronDown : isAr ? ChevronLeft : ChevronRight;
+                          return (
+                            <React.Fragment key={emp.id}>
+                              <tr
+                                onClick={() => toggleBalanceExpand(emp.id)}
+                                className={`cursor-pointer transition ${isExpanded ? 'bg-sky-50/40' : 'hover:bg-slate-50/70'}`}
+                              >
+                                <td className="py-2.5 px-2 text-center text-slate-500">
+                                  <ChevronIcon className="w-4 h-4 inline-block" />
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</span>
+                                    {hasSi && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-bold">
+                                        {isAr ? 'تأمينات' : 'SI'}
+                                      </span>
+                                    )}
+                                    <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[9px] font-mono font-bold">
+                                      {empAllLeaves.length}
+                                    </span>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                                    <CopyableCode code={emp.employeeCode || emp.id} />
+                                    {balances.period && (
+                                      <span className="text-[10px] font-mono text-slate-400" dir="ltr">
+                                        {balances.period.startDate} → {balances.period.endDate}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-3 font-mono font-bold text-sky-700">
+                                  {balances.annual.remainingDays} / {balances.annual.entitlement}
+                                  {balances.annual.encashedDays > 0 && (
+                                    <div className="text-[9px] text-emerald-700 font-sans font-bold">
+                                      {isAr ? `معوَّض: ${balances.annual.encashedDays}d` : `Encashed: ${balances.annual.encashedDays}d`}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 font-mono font-bold text-indigo-700">{balances.casual.remainingDays} / {balances.casual.entitlement}</td>
+                                <td className="py-2.5 px-3 font-mono font-bold text-amber-700">{balances.sick.remainingDays} / {balances.sick.entitlement}</td>
+                                <td className="py-2.5 px-3 font-mono text-rose-700">{balances.unpaid.approvedDays}</td>
+                                <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
+                                  {co?.days > 0 ? (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="px-2 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200 font-mono text-[10px] font-bold">
+                                        {co.remainingDays} / {co.days}d ({co.year})
+                                      </span>
+                                      {canRequestEncashment && co.remainingDays > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => openEncashModal({ emp, sourceType: 'opening_carryover', maxDays: co.remainingDays })}
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold cursor-pointer"
+                                        >
+                                          <Banknote className="w-3 h-3" />
+                                          {isAr ? 'تعويض' : 'Encash'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <span className="text-slate-300">—</span>
+                                  )}
+                                </td>
+                              </tr>
+
+                              {isExpanded && (
+                                <tr className="bg-slate-50/80">
+                                  <td colSpan={7} className="p-3 sm:p-4 space-y-3 border-t border-slate-200">
+                                    {/* Validity Periods & Opening Carryover Cards */}
+                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                                      {periods.map((p) => {
+                                        const pBal = computeEmployeeLeaveBalances(emp.id, leaveRequests, hrConfig.workPolicies, p.startDate, emp);
+                                        return (
+                                          <div key={p.id} className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5 text-[11px]">
+                                            <div className="flex items-center justify-between gap-2">
+                                              <span className="font-mono font-bold text-slate-800" dir="ltr">
+                                                {p.startDate} → {p.endDate}
+                                              </span>
+                                              {canRequestEncashment && pBal.annual.remainingDays > 0 && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => openEncashModal({ emp, sourceType: 'period', period: p, maxDays: pBal.annual.remainingDays })}
+                                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-[10px] font-bold cursor-pointer"
+                                                >
+                                                  <Banknote className="w-3 h-3" />
+                                                  {isAr ? 'تعويض' : 'Encash'}
+                                                </button>
+                                              )}
+                                            </div>
+                                            <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+                                              <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 font-bold">
+                                                {isAr ? 'سنوية:' : 'Ann:'} {pBal.annual.remainingDays}/{p.annual}
+                                              </span>
+                                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 font-bold">
+                                                {isAr ? 'عارضة:' : 'Cas:'} {pBal.casual.remainingDays}/{p.casual}
+                                              </span>
+                                              <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-bold">
+                                                {isAr ? 'مرضية:' : 'Sick:'} {pBal.sick.remainingDays}/{p.sick}
+                                              </span>
+                                            </div>
+                                            {(p.encashedAnnualDays > 0 || p.pendingEncashDays > 0) && (
+                                              <div className="text-[10px] text-emerald-700 font-bold">
+                                                {isAr ? `معوَّض: ${p.encashedAnnualDays}d` : `Encashed: ${p.encashedAnnualDays}d`}
+                                                {p.pendingEncashDays > 0 && (
+                                                  <span className="ms-1.5 text-amber-700">
+                                                    ({isAr ? `قيد الموافقة: ${p.pendingEncashDays}d` : `Pending: ${p.pendingEncashDays}d`})
+                                                  </span>
+                                                )}
+                                              </div>
+                                            )}
+                                          </div>
+                                        );
+                                      })}
+
+                                      {co?.days > 0 && (
+                                        <div className="p-2.5 rounded-xl bg-purple-50/70 border border-purple-200 space-y-1.5 text-[11px]">
+                                          <div className="flex items-center justify-between gap-2">
+                                            <span className="font-black text-purple-900">
+                                              {isAr ? `مرحّل افتتاحي (${co.year}) — سنوية فقط` : `Opening Carryover (${co.year}) — Annual`}
+                                            </span>
+                                            <span className="px-1.5 py-0.5 rounded bg-white text-purple-800 border border-purple-200 text-[9px] font-bold">
+                                              {isAr ? 'للتعويض فقط' : 'Encash-only'}
+                                            </span>
+                                          </div>
+                                          <div className="font-mono text-[10px] text-purple-900 flex flex-wrap gap-2">
+                                            <span>{isAr ? 'متبقي:' : 'Rem:'} <strong>{co.remainingDays}d</strong> / {co.days}d</span>
+                                            {co.encashedDays > 0 && <span className="text-emerald-800">{isAr ? 'معوَّض:' : 'Encashed:'} {co.encashedDays}d</span>}
+                                            {co.pendingEncashDays > 0 && <span className="text-amber-800">{isAr ? 'معلق:' : 'Pending:'} {co.pendingEncashDays}d</span>}
+                                          </div>
+                                          <div className="flex items-center gap-1.5 pt-0.5">
+                                            {canRequestEncashment && co.remainingDays > 0 && (
+                                              <button
+                                                type="button"
+                                                onClick={() => openEncashModal({ emp, sourceType: 'opening_carryover', maxDays: co.remainingDays })}
+                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold cursor-pointer"
+                                              >
+                                                <Banknote className="w-3 h-3" />
+                                                {isAr ? 'طلب تعويض' : 'Request Encashment'}
+                                              </button>
+                                            )}
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                openAuditTrail({
+                                                  collectionName: 'employees',
+                                                  docId: emp.id,
+                                                  title: `${isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr} — ${isAr ? 'الأرصدة والترحيل' : 'Balances & Carryover'}`,
+                                                })
+                                              }
+                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-purple-200 text-purple-800 text-[10px] font-bold cursor-pointer"
+                                            >
+                                              <History className="w-3 h-3" />
+                                              {isAr ? 'التدقيق' : 'Audit'}
+                                            </button>
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    {/* Mini Encashments Summary if any */}
+                                    {empEncashments.length > 0 && (
+                                      <div className="border border-purple-200 rounded-xl overflow-hidden bg-white">
+                                        <div className="px-3 py-1.5 bg-purple-50 border-b border-purple-100 font-black text-purple-900 text-[11px] flex items-center justify-between">
+                                          <span>{isAr ? `طلبات التعويض المالي (${empEncashments.length})` : `Encashment Records (${empEncashments.length})`}</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => setLeaveView('encashments')}
+                                            className="text-[10px] underline text-purple-700 cursor-pointer"
+                                          >
+                                            {isAr ? 'عرض الكل' : 'Open Encashments'}
+                                          </button>
+                                        </div>
+                                        <div className="divide-y divide-slate-100">
+                                          {empEncashments.map((enc) => (
+                                            <div key={enc.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                              <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className="font-bold text-slate-800">{isAr ? enc.sourceLabelAr : enc.sourceLabelEn}</span>
+                                                <span className="font-mono text-slate-600">{enc.days}d · {fmtMoney(enc.amountEgp)} EGP · {enc.paymentMonthKey}</span>
+                                                <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold border ${
+                                                  enc.status === 'rejected'
+                                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                    : enc.status === 'pending'
+                                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                      : enc.paymentStatus === 'paid'
+                                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                        : 'bg-sky-50 text-sky-700 border-sky-200'
+                                                }`}>
+                                                  {enc.status === 'rejected'
+                                                    ? (isAr ? 'مرفوض' : 'Rejected')
+                                                    : enc.status === 'pending'
+                                                      ? (isAr ? 'بانتظار الإدارة' : 'Pending Admin')
+                                                      : enc.paymentStatus === 'paid'
+                                                        ? (isAr ? 'مدفوع' : 'Paid')
+                                                        : (isAr ? 'معتمد · غير مدفوع' : 'Approved · Unpaid')}
+                                                </span>
+                                                {enc.paymentStatus === 'paid' && (
+                                                  <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold border ${enc.signedReceipt?.dataUrl ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
+                                                    {enc.signedReceipt?.dataUrl ? (isAr ? 'موقّع' : 'Signed') : (isAr ? 'بانتظار التوقيع' : 'Awaiting Sign')}
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {/* Full Inline Leave History (All Statuses incl. Rejected) */}
+                                    <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                                      <div className="px-3 py-2 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                                        <span className="font-black text-slate-800 text-[11px]">
+                                          {isAr ? `سجل طلبات الإجازات الكامل (${displayedLeaves.length})` : `Full Leave History (${displayedLeaves.length})`}
+                                        </span>
+                                        <div className="inline-flex rounded-lg border border-slate-300 bg-white overflow-hidden text-[10px] font-bold">
+                                          <button
+                                            type="button"
+                                            onClick={() => setBalanceHistoryScope('all')}
+                                            className={`px-2.5 py-1 cursor-pointer ${balanceHistoryScope === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
+                                          >
+                                            {isAr ? `الكل (${empAllLeaves.length})` : `All History (${empAllLeaves.length})`}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setBalanceHistoryScope('year')}
+                                            className={`px-2.5 py-1 cursor-pointer ${balanceHistoryScope === 'year' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
+                                          >
+                                            {isAr ? `${year} (${empYearLeaves.length})` : `${year} (${empYearLeaves.length})`}
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      {displayedLeaves.length === 0 ? (
+                                        <div className="p-4 text-center text-slate-400">
+                                          {isAr ? 'لا توجد طلبات إجازة مسجلة.' : 'No leave requests recorded.'}
+                                        </div>
+                                      ) : (
+                                        <div className="overflow-x-auto">
+                                          <table className="w-full text-[11px]">
+                                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold">
+                                              <tr>
+                                                <th className="py-2 px-3 text-start">{isAr ? 'النوع' : 'Type'}</th>
+                                                <th className="py-2 px-3 text-start">{isAr ? 'الفترة' : 'Dates'}</th>
+                                                <th className="py-2 px-3 text-start">{isAr ? 'الأيام' : 'Days'}</th>
+                                                <th className="py-2 px-3 text-start">{isAr ? 'السبب والملاحظات' : 'Reason & Notes'}</th>
+                                                <th className="py-2 px-3 text-start">{isAr ? 'الحالة والقرارات' : 'Status & Decisions'}</th>
+                                                <th className="py-2 px-3 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
+                                              </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100">
+                                              {displayedLeaves.map((r) => {
+                                                const ltMeta = HR_LEAVE_TYPES_MAP[r.leaveType];
+                                                const stCls =
+                                                  r.status === 'approved'
+                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                    : r.status === 'rejected'
+                                                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                      : r.status === 'cancelled'
+                                                        ? 'bg-slate-100 text-slate-500 border-slate-200'
+                                                        : 'bg-amber-50 text-amber-800 border-amber-200';
+                                                const decisions = Object.entries(r.managerDecisions || {});
+                                                return (
+                                                  <tr key={r.id} className="hover:bg-slate-50/60">
+                                                    <td className="py-2 px-3">
+                                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 font-bold text-[10px]">
+                                                        {isAr ? ltMeta?.labelAr || r.leaveType : ltMeta?.labelEn || r.leaveType}
+                                                      </span>
+                                                    </td>
+                                                    <td className="py-2 px-3 font-mono whitespace-nowrap" dir="ltr">
+                                                      {r.startDate} {dirArrow} {r.endDate}
+                                                    </td>
+                                                    <td className="py-2 px-3 font-mono font-bold">{r.daysCount}</td>
+                                                    <td className="py-2 px-3 text-slate-600 max-w-[200px] whitespace-normal break-words">
+                                                      <div>{r.reason || '—'}</div>
+                                                      {r.decisionNote && (
+                                                        <div className="text-[10px] text-rose-600 mt-0.5">{r.decisionNote}</div>
+                                                      )}
+                                                    </td>
+                                                    <td className="py-2 px-3 space-y-1">
+                                                      <div className="flex flex-wrap items-center gap-1">
+                                                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${stCls}`}>
+                                                          {r.status}
+                                                        </span>
+                                                        {r.status === 'approved' && (
+                                                          r.signedApproval?.dataUrl ? (
+                                                            <a
+                                                              href={r.signedApproval.dataUrl}
+                                                              download={r.signedApproval.name || 'signed_approval'}
+                                                              target="_blank"
+                                                              rel="noreferrer"
+                                                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[9px] font-bold"
+                                                            >
+                                                              <FileCheck2 className="w-2.5 h-2.5" />
+                                                              {isAr ? 'موقّع' : 'Signed'}
+                                                            </a>
+                                                          ) : (
+                                                            <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-bold">
+                                                              {isAr ? 'بانتظار التوقيع' : 'Awaiting Sign'}
+                                                            </span>
+                                                          )
+                                                        )}
+                                                      </div>
+                                                      {Array.isArray(r.attachments) && r.attachments.length > 0 && (
+                                                        <div className="flex flex-wrap gap-1">
+                                                          {r.attachments.map((att) => (
+                                                            <a
+                                                              key={att.id || att.name}
+                                                              href={att.dataUrl}
+                                                              download={att.name}
+                                                              target="_blank"
+                                                              rel="noreferrer"
+                                                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[9px] font-bold"
+                                                            >
+                                                              <Paperclip className="w-2.5 h-2.5" />
+                                                              <span className="max-w-[90px] truncate">{att.name}</span>
+                                                            </a>
+                                                          ))}
+                                                        </div>
+                                                      )}
+                                                      {decisions.length > 0 && (
+                                                        <div className="flex flex-wrap gap-1">
+                                                          {decisions.map(([mid, d]) => (
+                                                            <span
+                                                              key={mid}
+                                                              title={d.note || ''}
+                                                              className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${
+                                                                d.decision === 'rejected' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'
+                                                              }`}
+                                                            >
+                                                              {d.byName}: {d.decision}
+                                                            </span>
+                                                          ))}
+                                                        </div>
+                                                      )}
+                                                    </td>
+                                                    <td className="py-2 px-3 text-end whitespace-nowrap">
+                                                      <div className="inline-flex items-center gap-1">
+                                                        {r.status === 'approved' && (
+                                                          <>
+                                                            <button
+                                                              type="button"
+                                                              onClick={() => printLeaveApproval(r)}
+                                                              className="p-1 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+                                                              title={isAr ? 'طباعة' : 'Print'}
+                                                            >
+                                                              <Printer className="w-3.5 h-3.5" />
+                                                            </button>
+                                                            {(isGeneralAdmin || canManageLeaves) && (
+                                                              <label className="p-1 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer" title={isAr ? 'رفع الموقّع' : 'Upload Signed'}>
+                                                                <Upload className="w-3.5 h-3.5" />
+                                                                <input
+                                                                  type="file"
+                                                                  accept="image/*,application/pdf"
+                                                                  className="hidden"
+                                                                  onChange={(e) => {
+                                                                    const f = e.target.files?.[0];
+                                                                    e.target.value = '';
+                                                                    if (f) handleUploadSignedApproval(r, f);
+                                                                  }}
+                                                                />
+                                                              </label>
+                                                            )}
+                                                          </>
+                                                        )}
+                                                        <button
+                                                          type="button"
+                                                          onClick={() =>
+                                                            openAuditTrail({
+                                                              collectionName: 'hr_leave_requests',
+                                                              docId: r.id,
+                                                              title: `${isAr ? r.employeeNameAr : r.employeeNameEn} — ${r.startDate}`,
+                                                            })
+                                                          }
+                                                          className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                                                          title={isAr ? 'سجل التدقيق' : 'Audit Trail'}
+                                                        >
+                                                          <History className="w-3.5 h-3.5" />
+                                                        </button>
+                                                        {canDecideReq(r) && r.status !== 'cancelled' && r.status !== 'rejected' && (
+                                                          <>
+                                                            {r.status === 'pending' && (
+                                                              <button
+                                                                type="button"
+                                                                onClick={() => setLeaveDecisionModal({ req: r, decision: 'approved', decisionNote: '' })}
+                                                                className="p-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                                                title={isAr ? 'اعتماد' : 'Approve'}
+                                                              >
+                                                                <Check className="w-3.5 h-3.5" />
+                                                              </button>
+                                                            )}
+                                                            <button
+                                                              type="button"
+                                                              onClick={() => setLeaveDecisionModal({ req: r, decision: 'rejected', decisionNote: '' })}
+                                                              className="p-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                                                              title={isAr ? 'رفض' : 'Reject'}
+                                                            >
+                                                              <X className="w-3.5 h-3.5" />
+                                                            </button>
+                                                          </>
+                                                        )}
+                                                      </div>
+                                                    </td>
+                                                  </tr>
+                                                );
+                                              })}
+                                            </tbody>
+                                          </table>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
                     </tbody>
                   </table>
                 </div>
+              )}
+
+              {leaveView === 'encashments' && (
+                visibleEncashments.length === 0 ? (
+                  <HairlineEmptyState
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد طلبات تعويض مالي للإجازات' : 'No Annual leave encashment records'}
+                    subtitle={isAr ? 'يمكنك طلب التعويض من تبويب أرصدة الموظفين.' : 'Request encashment from the Balances view.'}
+                  />
+                ) : (
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                          <th className="py-2.5 px-3 text-start">{isAr ? 'المصدر' : 'Source'}</th>
+                          <th className="py-2.5 px-3 text-start">{isAr ? 'الأيام / الاحتساب' : 'Days & Formula'}</th>
+                          <th className="py-2.5 px-3 text-start">{isAr ? 'المبلغ' : 'Amount'}</th>
+                          <th className="py-2.5 px-3 text-start">{isAr ? 'شهر الصرف' : 'Payroll Month'}</th>
+                          <th className="py-2.5 px-3 text-start">{isAr ? 'الحالة والدفع' : 'Status & Payment'}</th>
+                          <th className="py-2.5 px-3 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {visibleEncashments.map((enc) => {
+                          const isPaid = enc.status === 'approved' && enc.paymentStatus === 'paid';
+                          return (
+                            <tr key={enc.id} className="hover:bg-slate-50/70">
+                              <td className="py-2.5 px-3">
+                                <div className="font-bold text-slate-900">{isAr ? enc.employeeNameAr || enc.employeeNameEn : enc.employeeNameEn || enc.employeeNameAr}</div>
+                                <CopyableCode code={enc.employeeCode || enc.employeeId} />
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <div className="font-bold text-slate-800">{isAr ? enc.sourceLabelAr : enc.sourceLabelEn}</div>
+                                {enc.note && <div className="text-[10px] text-slate-500">{enc.note}</div>}
+                              </td>
+                              <td className="py-2.5 px-3 font-mono text-[11px]">
+                                <div className="font-bold">{enc.days} d</div>
+                                <div className="text-[10px] text-slate-400">{fmtMoney(enc.baseSalaryUsed)} ÷ 30 × {enc.days}</div>
+                              </td>
+                              <td className="py-2.5 px-3 font-mono font-black text-emerald-800">{fmtMoney(enc.amountEgp)} EGP</td>
+                              <td className="py-2.5 px-3 font-mono font-bold text-slate-700">{enc.paymentMonthKey}</td>
+                              <td className="py-2.5 px-3 space-y-1">
+                                <div className="flex flex-wrap gap-1">
+                                  {enc.status === 'pending' && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                      <ShieldCheck className="w-3 h-3" />
+                                      {isAr ? 'بانتظار موافقة الإدارة' : 'Pending Admin'}
+                                    </span>
+                                  )}
+                                  {enc.status === 'rejected' && (
+                                    <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                                      {isAr ? 'مرفوض' : 'Rejected'}
+                                    </span>
+                                  )}
+                                  {enc.status === 'approved' && !isPaid && (
+                                    <span className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold">
+                                      {isAr ? 'معتمد · غير مدفوع' : 'Approved · Unpaid'}
+                                    </span>
+                                  )}
+                                  {isPaid && (
+                                    <>
+                                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                        {isAr ? 'مدفوع' : 'Paid'}
+                                      </span>
+                                      {enc.signedReceipt?.dataUrl ? (
+                                        <a
+                                          href={enc.signedReceipt.dataUrl}
+                                          download={enc.signedReceipt.name || 'signed_receipt'}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200 text-[9px] font-bold"
+                                        >
+                                          <FileCheck2 className="w-2.5 h-2.5" />
+                                          {isAr ? 'إقرار موقّع' : 'Signed'}
+                                        </a>
+                                      ) : (
+                                        <span className="px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-bold">
+                                          {isAr ? 'بانتظار الإقرار الموقّع' : 'Awaiting Receipt'}
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                                {enc.decisionNote && <div className="text-[10px] text-slate-400">{enc.decisionNote}</div>}
+                              </td>
+                              <td className="py-2.5 px-3 text-end whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  {isGeneralAdmin && enc.status === 'pending' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEncashDecisionModal({ enc, decision: 'approved', decisionNote: '' })}
+                                        className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                        title={isAr ? 'اعتماد' : 'Approve'}
+                                      >
+                                        <Check className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEncashDecisionModal({ enc, decision: 'rejected', decisionNote: '' })}
+                                        className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                                        title={isAr ? 'رفض' : 'Reject'}
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                  {isPaid && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => printEncashmentReceipt(enc)}
+                                        className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+                                        title={isAr ? 'طباعة إقرار استلام التعويض' : 'Print Acknowledgment of Receipt'}
+                                      >
+                                        <Printer className="w-3.5 h-3.5" />
+                                      </button>
+                                      {(isGeneralAdmin || canManageLeaves) && (
+                                        <label
+                                          className={`p-1.5 rounded-lg cursor-pointer ${enc.signedReceipt?.dataUrl ? 'bg-sky-50 text-sky-700 hover:bg-sky-100' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}`}
+                                          title={enc.signedReceipt?.dataUrl ? (isAr ? 'استبدال الإقرار الموقّع' : 'Replace Signed Receipt') : (isAr ? 'رفع إقرار الاستلام الموقّع' : 'Upload Signed Receipt')}
+                                        >
+                                          <Upload className="w-3.5 h-3.5" />
+                                          <input
+                                            type="file"
+                                            accept="image/*,application/pdf"
+                                            className="hidden"
+                                            onChange={(e) => {
+                                              const f = e.target.files?.[0];
+                                              e.target.value = '';
+                                              if (f) handleUploadEncashSignedReceipt(enc, f);
+                                            }}
+                                          />
+                                        </label>
+                                      )}
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openAuditTrail({
+                                        collectionName: 'hr_leave_encashments',
+                                        docId: enc.id,
+                                        title: `${isAr ? enc.employeeNameAr : enc.employeeNameEn} — ${enc.days}d`,
+                                      })
+                                    }
+                                    className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                                    title={isAr ? 'سجل التدقيق' : 'Audit Trail'}
+                                  >
+                                    <History className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )
               )}
             </>
           )}
@@ -3810,6 +4636,127 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
               </div>
             );
           })()}
+        </ResponsiveModal>
+      )}
+
+      {encashModal && (
+        <ResponsiveModal
+          isOpen={Boolean(encashModal)}
+          onClose={() => setEncashModal(null)}
+          isAr={isAr}
+          maxWidthClass="sm:max-w-lg"
+          title={isAr ? 'طلب تعويض رصيد إجازات سنوية' : 'Request Annual Leave Encashment'}
+          subtitle={`${isAr ? encashModal.emp.nameAr || encashModal.emp.nameEn : encashModal.emp.nameEn || encashModal.emp.nameAr} · ${encashModal.sourceLabel}`}
+        >
+          <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            {!isGeneralAdmin && (
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[11px]">
+                {isAr
+                  ? 'يتطلب هذا الطلب موافقة الإدارة العامة قبل ترحيله كمكافأة في مسير الرواتب.'
+                  : 'This request requires General Admin approval before posting to Payroll Awards.'}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-[10px] font-bold text-slate-500">{isAr ? 'الراتب الأساسي فقط' : 'Base Salary Only'}</div>
+                <div className="font-mono font-black text-slate-900">{fmtMoney(encashModal.baseSalary)} EGP</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200">
+                <div className="text-[10px] font-bold text-purple-700">{isAr ? 'المتاح للتعويض' : 'Available to Encash'}</div>
+                <div className="font-mono font-black text-purple-900">{encashModal.maxDays} d</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'عدد الأيام' : 'Days to Encash'}</label>
+                <input
+                  type="number"
+                  min="0.5"
+                  max={encashModal.maxDays}
+                  step="0.5"
+                  value={encashModal.days}
+                  onChange={(e) => setEncashModal((p) => ({ ...p, days: e.target.value }))}
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl font-mono font-bold bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'شهر الصرف (الرواتب)' : 'Payment Month'}</label>
+                <input
+                  type="month"
+                  value={encashModal.paymentMonthKey}
+                  onChange={(e) => setEncashModal((p) => ({ ...p, paymentMonthKey: e.target.value }))}
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-xl font-mono bg-white"
+                />
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+              <span className="text-[11px] font-bold text-emerald-800">
+                {fmtMoney(encashModal.baseSalary)} ÷ 30 × {Number(encashModal.days || 0)}
+              </span>
+              <span className="font-mono font-black text-base text-emerald-900">
+                {fmtMoney(computeLeaveEncashmentAmount(encashModal.baseSalary, Number(encashModal.days || 0)))} EGP
+              </span>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'ملاحظات (اختياري)' : 'Notes (optional)'}</label>
+              <input
+                type="text"
+                value={encashModal.note}
+                onChange={(e) => setEncashModal((p) => ({ ...p, note: e.target.value }))}
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-xl bg-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setEncashModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={submitEncashRequest}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                {saving && <PeacockLoader size="xxs" inline />}
+                <span>{isGeneralAdmin ? (isAr ? 'اعتماد فوري وإضافة للمكافآت' : 'Approve & Post Award') : (isAr ? 'إرسال للموافقة' : 'Submit for Approval')}</span>
+              </button>
+            </div>
+          </div>
+        </ResponsiveModal>
+      )}
+
+      {encashDecisionModal && (
+        <ResponsiveModal
+          isOpen={Boolean(encashDecisionModal)}
+          onClose={() => setEncashDecisionModal(null)}
+          isAr={isAr}
+          maxWidthClass="sm:max-w-md"
+          title={encashDecisionModal.decision === 'approved' ? (isAr ? 'اعتماد تعويض الإجازات' : 'Approve Encashment') : (isAr ? 'رفض تعويض الإجازات' : 'Reject Encashment')}
+          subtitle={`${isAr ? encashDecisionModal.enc.employeeNameAr : encashDecisionModal.enc.employeeNameEn} · ${encashDecisionModal.enc.days}d · ${fmtMoney(encashDecisionModal.enc.amountEgp)} EGP`}
+        >
+          <div className="space-y-3 text-xs" dir={isAr ? 'rtl' : 'ltr'}>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'ملاحظة القرار' : 'Decision Note'}</label>
+              <input
+                type="text"
+                value={encashDecisionModal.decisionNote}
+                onChange={(e) => setEncashDecisionModal((p) => ({ ...p, decisionNote: e.target.value }))}
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-xl bg-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setEncashDecisionModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 font-bold cursor-pointer">
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={submitEncashDecision}
+                className={`px-4 py-2 rounded-xl text-white font-bold cursor-pointer disabled:opacity-50 ${encashDecisionModal.decision === 'approved' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
+              >
+                {encashDecisionModal.decision === 'approved' ? (isAr ? 'تأكيد الاعتماد' : 'Confirm Approve') : (isAr ? 'تأكيد الرفض' : 'Confirm Reject')}
+              </button>
+            </div>
+          </div>
         </ResponsiveModal>
       )}
 

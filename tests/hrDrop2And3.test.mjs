@@ -13,9 +13,15 @@ import {
   summarizeEmployeeMonthlyAttendance,
   countWorkingDaysBetween,
   computeEmployeeLeaveBalances,
+  normalizeLeaveEntitlementPeriods,
+  validateLeavePeriodOverlap,
+  findLeavePeriodForDate,
+  normalizeOpeningLeaveCarryover,
+  computeLeaveEncashmentAmount,
   computeKpiWeightedScore,
   getKpiRatingTier,
 } from '../src/utils/hrDrop2And3Helpers.js';
+import { OPENING_BALANCE_TABS } from '../src/utils/openingBalancesSchema.js';
 
 import {
   computeHrDocumentExpiringAlerts,
@@ -257,4 +263,74 @@ test('attendance types are strictly standardized to 6 types and eventAppearance 
   const otApp = resolveEventAppearance('overtime', cfg.workPolicies);
   assert.equal(otApp.icon, 'Timer');
   assert.equal(otApp.color, 'indigo');
+});
+
+test('normalizeLeaveEntitlementPeriods supports legacy fallback and sorts multi-period newest-first', () => {
+  const legacyEmp = { id: 'E1', hrProfile: { leaveEntitlements: { annual: 21, casual: 6, sick: 0 } } };
+  const legacyPeriods = normalizeLeaveEntitlementPeriods(legacyEmp, 2026);
+  assert.equal(legacyPeriods.length, 1);
+  assert.equal(legacyPeriods[0].isLegacyFallback, true);
+  assert.equal(legacyPeriods[0].startDate, '2026-01-01');
+  assert.equal(legacyPeriods[0].endDate, '2026-12-31');
+  assert.equal(legacyPeriods[0].annual, 21);
+
+  const multiEmp = {
+    id: 'E2',
+    hrProfile: {
+      leaveEntitlementPeriods: [
+        { id: 'P1', startDate: '2025-07-01', endDate: '2026-06-30', annual: 15, casual: 4, sick: 0 },
+        { id: 'P2', startDate: '2026-07-01', endDate: '2027-06-30', annual: 21, casual: 6, sick: 2 },
+      ],
+    },
+  };
+  const sorted = normalizeLeaveEntitlementPeriods(multiEmp);
+  assert.equal(sorted[0].id, 'P2');
+  assert.equal(sorted[1].id, 'P1');
+  assert.equal(findLeavePeriodForDate(sorted, '2026-05-10').id, 'P1');
+  assert.equal(findLeavePeriodForDate(sorted, '2026-09-01').id, 'P2');
+  assert.equal(findLeavePeriodForDate(sorted, '2024-01-01'), null);
+});
+
+test('validateLeavePeriodOverlap rejects reversed and overlapping ranges, allows adjacent', () => {
+  const existing = [{ id: 'P1', startDate: '2026-01-01', endDate: '2026-12-31' }];
+  assert.equal(validateLeavePeriodOverlap(existing, { startDate: '2026-12-31', endDate: '2026-01-01' }).valid, false);
+  assert.equal(validateLeavePeriodOverlap(existing, { startDate: '2026-06-01', endDate: '2027-05-31' }).valid, false);
+  assert.equal(validateLeavePeriodOverlap(existing, { startDate: '2027-01-01', endDate: '2027-12-31' }).valid, true);
+  assert.equal(validateLeavePeriodOverlap(existing, { startDate: '2026-01-01', endDate: '2026-12-31' }, 'P1').valid, true);
+});
+
+test('computeEmployeeLeaveBalances deducts approved + encashed + pending encashment and isolates openingCarryover', () => {
+  const emp = {
+    id: 'E3',
+    hrProfile: {
+      leaveEntitlementPeriods: [
+        { id: 'P26', startDate: '2026-01-01', endDate: '2026-12-31', annual: 21, casual: 6, sick: 0, encashedAnnualDays: 5, pendingEncashDays: 2 },
+      ],
+      openingLeaveCarryover: { year: 2025, days: 10, encashedDays: 3, pendingEncashDays: 1 },
+    },
+  };
+  const leaves = [
+    { employeeId: 'E3', leaveType: 'annual', startDate: '2026-03-01', endDate: '2026-03-04', daysCount: 4, status: 'approved' },
+    { employeeId: 'E3', leaveType: 'annual', startDate: '2025-12-10', endDate: '2025-12-12', daysCount: 3, status: 'approved' },
+  ];
+  const bal = computeEmployeeLeaveBalances('E3', leaves, DEFAULT_HR_CONFIG.workPolicies, '2026-08-01', emp);
+  assert.equal(bal.hasValidPeriod, true);
+  assert.equal(bal.period.id, 'P26');
+  // 21 - 4 approved - 5 encashed - 2 pending = 10 (opening carryover NEVER added!)
+  assert.equal(bal.annual.remainingDays, 10);
+  assert.equal(bal.openingCarryover.remainingDays, 6);
+  assert.equal(normalizeOpeningLeaveCarryover(emp).days, 10);
+});
+
+test('computeLeaveEncashmentAmount strictly uses Base Salary / 30 * days', () => {
+  assert.equal(computeLeaveEncashmentAmount(9000, 5), 1500);
+  assert.equal(computeLeaveEncashmentAmount(20000, 3), 2000);
+  assert.equal(computeLeaveEncashmentAmount(0, 10), 0);
+});
+
+test('openingBalancesSchema registers staff_leaves tab with zero GL accounts', () => {
+  const tab = OPENING_BALANCE_TABS.find((t) => t.id === 'staff_leaves');
+  assert.ok(tab);
+  assert.equal(tab.routeTabId, 'ob_staff_leaves');
+  assert.deepEqual(tab.glAccounts, []);
 });

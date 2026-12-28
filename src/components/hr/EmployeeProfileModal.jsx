@@ -446,13 +446,37 @@ export default function EmployeeProfileModal({
               <div className="space-y-3">
                 {leaveBalances && (
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 px-0.5">
-                      <span>{isAr ? `أرصدة الإجازات (${currentYear})` : `Leave Balances (${currentYear})`}</span>
-                      {Number(leaveBalances.unpaid?.approvedDays || 0) > 0 && (
-                        <span className="font-mono text-rose-700 text-[10px]">
-                          {isAr ? `بدون أجر: ${leaveBalances.unpaid.approvedDays} يوم` : `Unpaid: ${leaveBalances.unpaid.approvedDays}d`}
-                        </span>
-                      )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600 px-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{isAr ? `أرصدة الإجازات (${currentYear})` : `Leave Balances (${currentYear})`}</span>
+                        {leaveBalances.period && (
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200" dir="ltr">
+                            {leaveBalances.period.startDate} → {leaveBalances.period.endDate}
+                          </span>
+                        )}
+                        {leaveBalances.openingCarryover?.days > 0 && (
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-200 font-bold">
+                            {isAr
+                              ? `مرحّل (للتعويض): ${leaveBalances.openingCarryover.remainingDays}/${leaveBalances.openingCarryover.days}d`
+                              : `Carryover (Encash-only): ${leaveBalances.openingCarryover.remainingDays}/${leaveBalances.openingCarryover.days}d`}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {Number(leaveBalances.unpaid?.approvedDays || 0) > 0 && (
+                          <span className="font-mono text-rose-700 text-[10px]">
+                            {isAr ? `بدون أجر: ${leaveBalances.unpaid.approvedDays} يوم` : `Unpaid: ${leaveBalances.unpaid.approvedDays}d`}
+                          </span>
+                        )}
+                        <a
+                          href={`#hr_attendance?subtab=leaves&view=balances&emp=${encodeURIComponent(empId)}`}
+                          onClick={() => onClose()}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[10px] font-bold"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>{isAr ? 'فتح في سجل الإجازات' : 'Open in HR → Leave Balances'}</span>
+                        </a>
+                      </div>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       {[

@@ -565,14 +565,19 @@ export const hrSubmitLeaveRequest = onCall(
 
       if (["annual", "casual", "sick"].includes(leaveType)) {
         const empLeaves = empLeavesSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
-        const leaveYear = Number(startDate.slice(0, 4));
         const balances = computeEmployeeLeaveBalances(
           employeeId,
           empLeaves,
           hrCfg.workPolicies,
-          leaveYear,
+          startDate,
           empData
         );
+        if (!balances.hasValidPeriod || !balances.period || endDate > balances.period.endDate) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Selected leave dates (${startDate} → ${endDate}) do not fall within an active leave validity period for this employee.`
+          );
+        }
         const remaining = Number(balances?.[leaveType]?.remainingDays ?? 0);
         if (daysCount > remaining) {
           throw new HttpsError(

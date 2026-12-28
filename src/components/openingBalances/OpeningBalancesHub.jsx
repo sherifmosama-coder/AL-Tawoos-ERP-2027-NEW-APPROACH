@@ -22,6 +22,7 @@ import OpeningFinishedGoodsTab from './OpeningFinishedGoodsTab';
 import OpeningClientsTab from './OpeningClientsTab';
 import OpeningSuppliersTab from './OpeningSuppliersTab';
 import OpeningStaffCustodiesTab from './OpeningStaffCustodiesTab';
+import OpeningStaffLeavesTab from './OpeningStaffLeavesTab';
 import OpeningBalanceSheetTab from './OpeningBalanceSheetTab';
 import { useNotification } from '../../context/NotificationContext';
 import {
@@ -36,7 +37,7 @@ import {
 
 const PHASE_2_TABS = new Set(['safes', 'banks', 'cheques']);
 const PHASE_3_TABS = new Set(['raw_materials', 'wip_liquids', 'finished_goods']);
-const PHASE_4_TABS = new Set(['clients', 'suppliers', 'staff_custodies']);
+const PHASE_4_TABS = new Set(['clients', 'suppliers', 'staff_custodies', 'staff_leaves']);
 const PHASE_5_TABS = new Set(['balance_sheet']);
 const LIVE_TABS = new Set([...PHASE_2_TABS, ...PHASE_3_TABS, ...PHASE_4_TABS, ...PHASE_5_TABS]);
 
@@ -139,7 +140,9 @@ export default function OpeningBalancesHub({
   const isLocked = isGloballyLocked || activeSession?.status === 'posted_locked';
   const isTabLive = Boolean(activeTabDef && LIVE_TABS.has(activeTabDef.id));
   const postingFnName = activeTabDef
-    ? PHASE_2_TABS.has(activeTabDef.id)
+    ? activeTabDef.id === 'staff_leaves'
+      ? 'openingBalancesPostStaffLeaves'
+      : PHASE_2_TABS.has(activeTabDef.id)
       ? 'financePostOpeningTreasuryTab'
       : PHASE_3_TABS.has(activeTabDef.id)
       ? 'inventoryPostOpeningStockTab'
@@ -565,6 +568,15 @@ export default function OpeningBalancesHub({
             />
           ) : activeTabDef.id === 'staff_custodies' ? (
             <OpeningStaffCustodiesTab
+              tab={activeTabDef}
+              session={activeSession}
+              openingConfig={openingConfig}
+              currentUser={currentUser}
+              isAr={isAr}
+              isLocked={isLocked}
+            />
+          ) : activeTabDef.id === 'staff_leaves' ? (
+            <OpeningStaffLeavesTab
               tab={activeTabDef}
               session={activeSession}
               openingConfig={openingConfig}

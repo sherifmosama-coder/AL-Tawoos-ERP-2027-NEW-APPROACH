@@ -302,7 +302,11 @@ export function computeTenTabReconciliation(sessionsMap = {}) {
   let postedTabsCount = 0;
   const tabRows = [];
 
-  for (const tab of OPENING_BALANCE_TABS) {
+  const glTabs = OPENING_BALANCE_TABS.filter(
+    (t) => Array.isArray(t.glAccounts) && t.glAccounts.length > 0
+  );
+
+  for (const tab of glTabs) {
     const s = sessionsMap?.[tab.id] || {};
     const debit = round2(Number(s.totalDebitEgp) || 0);
     const credit = round2(Number(s.totalCreditEgp) || 0);
@@ -333,7 +337,7 @@ export function computeTenTabReconciliation(sessionsMap = {}) {
   totalCredit = round2(totalCredit);
   const suspense20105Balance = round2(totalDebit - totalCredit);
   const isZeroBalanced = Math.abs(suspense20105Balance) < 0.01;
-  const allTenTabsPosted = postedTabsCount === OPENING_BALANCE_TABS.length;
+  const allTenTabsPosted = postedTabsCount === glTabs.length;
 
   return {
     totalDebit,
@@ -341,7 +345,7 @@ export function computeTenTabReconciliation(sessionsMap = {}) {
     suspense20105Balance,
     isZeroBalanced,
     postedTabsCount,
-    totalTabsCount: OPENING_BALANCE_TABS.length,
+    totalTabsCount: glTabs.length,
     allTenTabsPosted,
     readyForFinalLock: allTenTabsPosted && isZeroBalanced,
     tabRows,
