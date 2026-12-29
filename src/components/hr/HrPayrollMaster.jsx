@@ -14,10 +14,9 @@ import {
   Pencil,
   Search,
   Printer,
-  Download,
   History,
-  ShieldAlert,
   SlidersHorizontal,
+  Lock,
   TrendingUp,
   Plus,
   Trash2,
@@ -37,6 +36,7 @@ import PayrollChipsPickerModal from './PayrollChipsPickerModal';
 import PayrollEmployeeDetailsModal from './PayrollEmployeeDetailsModal';
 import PayrollSlipPrintModal from './PayrollSlipPrintModal';
 import EmployeeProfileModal from './EmployeeProfileModal';
+import HrBankSheetPrepTab from './HrBankSheetPrepTab';
 import FilterToggleButton from '../FilterToggleButton';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -69,14 +69,15 @@ import {
 import { getTodayIsoDate } from '../../utils/hrHelpers';
 import { getAccountDisplayName } from '../../utils/bankEngine';
 
-function getInitialSubTab() {
+function getInitialSubTab(isGeneralAdmin = false) {
   if (typeof window === 'undefined') return 'run';
   const hash = window.location.hash || '';
   const qIdx = hash.indexOf('?');
   if (qIdx >= 0) {
     const sp = new URLSearchParams(hash.slice(qIdx + 1));
     const st = sp.get('subTab');
-    if (['structures', 'run', 'bank', 'installments'].includes(st)) return st;
+    if (st === 'bank_prep') return isGeneralAdmin ? 'bank_prep' : 'run';
+    if (['structures', 'run', 'installments'].includes(st)) return st;
   }
   return 'run';
 }
@@ -106,10 +107,6 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     isGeneralAdmin || canAccessAction(permissions, 'hr_payroll', 'canDisbursePayroll', currentUser);
   const canReversePayroll =
     isGeneralAdmin || canAccessAction(permissions, 'hr_payroll', 'canReversePayroll', currentUser);
-  const canExportBankSheet =
-    isGeneralAdmin || canAccessAction(permissions, 'hr_payroll', 'canExportBankSheet', currentUser);
-  const canViewBankDetails =
-    isGeneralAdmin || canAccessAction(permissions, 'employees', 'canViewBankDetails', currentUser);
   const canManageAttendance =
     isGeneralAdmin || canAccessAction(permissions, 'hr_attendance', 'canManageAttendance', currentUser);
   const canManageAdjustments =
@@ -129,7 +126,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const [expandedInstEmpIds, setExpandedInstEmpIds] = useState(() => new Set());
   const [profileEmp, setProfileEmp] = useState(null);
 
-  const [subTab, setSubTab] = useState(getInitialSubTab);
+  const [subTab, setSubTab] = useState(() => getInitialSubTab(isGeneralAdmin));
   const [monthKey, setMonthKey] = useState(() => getTodayIsoDate().slice(0, 7));
   const [search, setSearch] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -180,10 +177,16 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const [payslipModal, setPayslipModal] = useState(null);
 
   useEffect(() => {
-    const onHash = () => setSubTab(getInitialSubTab());
+    const onHash = () => setSubTab(getInitialSubTab(isGeneralAdmin));
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
-  }, []);
+  }, [isGeneralAdmin]);
+
+  useEffect(() => {
+    if (!isGeneralAdmin && subTab === 'bank_prep') {
+      setSubTab('run');
+    }
+  }, [isGeneralAdmin, subTab]);
 
   useEffect(() => {
     const uCfg = onSnapshot(doc(db, 'system_config', 'hr_config'), (s) => {
@@ -841,30 +844,6 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     }
   };
 
-  // ---------- BANK TRANSFER REVIEW (includes split employees with bankPayAmount > 0) ----------
-  const bankTransferRows = useMemo(() => {
-    if (displayedLines.length > 0) {
-      return displayedLines
-        .map((line) => {
-          const emp = activeEmployees.find((e) => e.id === line.employeeId) || {};
-          const bankAmt =
-            line.bankPayAmount !== undefined
-              ? Number(line.bankPayAmount || 0)
-              : line.paymentMethod === 'bank_transfer'
-              ? Number(line.netPay || 0)
-              : 0;
-          if (bankAmt <= 0) return null;
-          return { emp, line, bankAmt };
-        })
-        .filter(Boolean);
-    }
-    return activeEmployees
-      .filter((e) => e?.hrProfile?.paymentMethod === 'bank_transfer')
-      .map((emp) => ({ emp, line: null, bankAmt: 0 }));
-  }, [displayedLines, activeEmployees]);
-
-  const bankTransferEmployees = useMemo(() => bankTransferRows.map((r) => r.emp), [bankTransferRows]);
-
   const runActiveFilterCount =
     (runSearch.trim() ? 1 : 0) +
     (runDeptFilter !== 'all' ? 1 : 0) +
@@ -945,34 +924,6 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     return arr;
   }, [filteredRunLines, runGroupBy, activeEmployees, departmentsMap, isAr]);
 
-  const exportBankCsv = () => {
-    const header = ['Employee Code', 'Name (AR)', 'Name (EN)', 'Bank Name', 'Branch', 'Account Number', 'IBAN', 'Customer ID', 'Bank Transfer Amount'];
-    const rows = bankTransferRows.map(({ emp: e, line, bankAmt }) => {
-      const b = e?.hrProfile?.bankAccount || {};
-      return [
-        e.employeeCode || e.id,
-        e.nameAr || '',
-        e.nameEn || '',
-        b.bankName || '',
-        b.branch || '',
-        b.accountNumber || '',
-        b.iban || '',
-        b.customerId || '',
-        line ? bankAmt : '',
-      ]
-        .map((c) => `"${String(c).replace(/"/g, '""')}"`)
-        .join(',');
-    });
-    const csv = `\uFEFF${header.join(',')}\n${rows.join('\n')}`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `payroll_bank_transfers_${monthKey}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   if (loading) {
     return (
       <div className="p-10 flex justify-center">
@@ -1050,8 +1001,10 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           tabs={[
             { id: 'structures', icon: Wallet, label: isAr ? 'هياكل الرواتب' : 'Salary Structures' },
             { id: 'run', icon: Calendar, label: isAr ? 'مسير الرواتب' : 'Payroll Run' },
-            { id: 'bank', icon: Landmark, label: isAr ? 'التحويل البنكي' : 'Bank Transfer' },
             { id: 'installments', icon: CreditCard, label: isAr ? 'السلف والأقساط' : 'Installments' },
+            ...(isGeneralAdmin
+              ? [{ id: 'bank_prep', icon: Lock, label: isAr ? 'تجهيز كشف البنك' : 'Bank Sheet Prep' }]
+              : []),
           ]}
         />
 
@@ -2029,91 +1982,16 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
             </>
           )}
 
-          {/* BANK TRANSFER TAB */}
-          {subTab === 'bank' && (
-            <>
-              {!canViewBankDetails ? (
-                <div className="p-6 text-center rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
-                  <ShieldAlert className="w-6 h-6 mx-auto text-amber-700" />
-                  <div className="text-xs font-black">
-                    {isAr ? 'بيانات الحسابات البنكية محمية' : 'Bank Account Details Protected'}
-                  </div>
-                  <div className="text-[11px]">
-                    {isAr
-                      ? 'يتطلب عرض هذه القائمة صلاحية employees.canViewBankDetails.'
-                      : 'Viewing this sheet requires employees.canViewBankDetails permission.'}
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs text-slate-600">
-                      {isAr
-                        ? `عدد موظفي التحويل البنكي: ${bankTransferEmployees.length}`
-                        : `Bank-transfer employees: ${bankTransferEmployees.length}`}
-                    </div>
-                    {bankTransferEmployees.length > 0 && (
-                      <button
-                        type="button"
-                        disabled={!canExportBankSheet}
-                        onClick={exportBankCsv}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{isAr ? 'تصدير CSV' : 'Export CSV'}</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {bankTransferEmployees.length === 0 ? (
-                    <HairlineEmptyState
-                      isAr={isAr}
-                      title={isAr ? 'لا يوجد موظفون بطريقة صرف تحويل بنكي' : 'No employees set to bank transfer'}
-                    />
-                  ) : (
-                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                      <table className="w-full text-xs">
-                        <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                          <tr>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'البنك / الفرع' : 'Bank / Branch'}</th>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'رقم الحساب' : 'Account #'}</th>
-                            <th className="py-2.5 px-3 text-start">IBAN</th>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'رقم العميل' : 'Customer ID'}</th>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'صافي الشهر' : 'Month Net Pay'}</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {bankTransferRows.map(({ emp: e, line, bankAmt }) => {
-                            const b = e?.hrProfile?.bankAccount || {};
-                            return (
-                              <tr key={e.id} className="hover:bg-slate-50/70">
-                                <td className="py-2.5 px-3">
-                                  <div className="font-bold text-slate-900">{isAr ? e.nameAr || e.nameEn : e.nameEn || e.nameAr}</div>
-                                  <CopyableCode code={e.employeeCode || e.id} />
-                                </td>
-                                <td className="py-2.5 px-3">{b.bankName || '—'} {b.branch ? `(${b.branch})` : ''}</td>
-                                <td className="py-2.5 px-3 font-mono">{b.accountNumber ? <CopyableCode code={b.accountNumber} /> : '—'}</td>
-                                <td className="py-2.5 px-3 font-mono">{b.iban ? <CopyableCode code={b.iban} /> : '—'}</td>
-                                <td className="py-2.5 px-3 font-mono">{b.customerId || '—'}</td>
-                                <td className="py-2.5 px-3 font-mono font-black text-indigo-800">
-                                  {line ? fmtMoney(bankAmt) : '—'}
-                                  {line?.paymentMethod === 'split' && (
-                                    <span className="ms-1.5 px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[9px] font-bold">
-                                      {isAr ? 'جزئي' : 'Split'}
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </>
-              )}
-            </>
+          {/* GENERAL ADMIN ONLY — PASSCODE-PROTECTED BANK SHEET PREP */}
+          {subTab === 'bank_prep' && isGeneralAdmin && (
+            <HrBankSheetPrepTab
+              employees={employees}
+              payrollLines={currentRun?.lines || []}
+              runStatus={currentRun?.status || null}
+              monthKey={monthKey}
+              onMonthChange={setMonthKey}
+              currentUser={currentUser}
+            />
           )}
 
           {/* READ-ONLY LOANS & INSTALLMENTS TAB (GROUPED BY EMPLOYEE) */}

@@ -161,6 +161,15 @@ import {
   hrReversePayrollRun,
 } from "./hr/hrPayrollEngine.js";
 import {
+  hrBankPrepStatus,
+  hrBankPrepSetPin,
+  hrBankPrepUnlock,
+  hrBankPrepLoadSession,
+  hrBankPrepSaveConfig,
+  hrBankPrepSaveSession,
+  hrBankPrepDeleteSession,
+} from "./hr/hrBankPrepEngine.js";
+import {
   purchasingUpsertOrder,
 } from "./inventory/purchasingEngine.js";
 import {
@@ -372,6 +381,13 @@ export {
   hrLinkVoucherToPayrollChips,
   hrBackfillPayrollChips,
   hrReversePayrollRun,
+  hrBankPrepStatus,
+  hrBankPrepSetPin,
+  hrBankPrepUnlock,
+  hrBankPrepLoadSession,
+  hrBankPrepSaveConfig,
+  hrBankPrepSaveSession,
+  hrBankPrepDeleteSession,
   purchasingUpsertOrder,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,

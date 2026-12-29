@@ -1232,7 +1232,6 @@ export const APP_ARCHITECTURE = {
             { key: "canApprovePayroll", labelAr: "اعتماد مسير الرواتب وترحيل القيد", labelEn: "Approve Payroll Run & Post GL" },
             { key: "canDisbursePayroll", labelAr: "صرف الرواتب (نقدي / بنكي)", labelEn: "Disburse Payroll (Cash / Bank)" },
             { key: "canReversePayroll", labelAr: "عكس مسير الرواتب المعتمد", labelEn: "Reverse Approved Payroll Run" },
-            { key: "canExportBankSheet", labelAr: "تصدير كشف التحويل البنكي (CSV)", labelEn: "Export Bank Transfer Sheet" },
           ],
           fields: {}
         },
