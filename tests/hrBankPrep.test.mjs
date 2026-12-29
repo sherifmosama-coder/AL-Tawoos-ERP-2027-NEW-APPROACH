@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_REALLOCATION_COLUMNS,
+  getMonthDateBounds,
   normalizeReallocationConfig,
+  resolveTemplateForMonth,
+  findTemplatePeriodOverlaps,
   computeReallocationMatrix,
   validateBankRowFields,
   buildConsolidatedBankSheet,
@@ -133,16 +136,50 @@ test('negative final amount sets hasNegativeFinal and invalidates matrix', () =>
   assert.equal(res.rows[0].isNegative, true);
 });
 
-test('normalizeReallocationConfig falls back to 4 default columns and cleans savedMonths', () => {
-  const cfg = normalizeReallocationConfig({
-    memberEmployeeIds: ['e1', 'e1', ' e2 ', ''],
-    columns: [],
-    savedMonths: ['2026-02', 'invalid', '2026-01', '2026-02'],
-  });
+test('normalizeReallocationConfig migrates legacy single-template config and cleans savedMonths', () => {
+  const cfg = normalizeReallocationConfig(
+    {
+      memberEmployeeIds: ['e1', 'e1', ' e2 ', ''],
+      columns: [],
+      savedMonths: ['2026-02', 'invalid', '2026-01', '2026-02'],
+    },
+    '2026-01-01'
+  );
 
-  assert.deepEqual(cfg.memberEmployeeIds, ['e1', 'e2']);
-  assert.equal(cfg.columns.length, DEFAULT_REALLOCATION_COLUMNS.length);
+  assert.equal(cfg.templates.length, 1);
+  assert.equal(cfg.templates[0].startDate, '2026-01-01');
+  assert.equal(cfg.templates[0].endDate, '');
+  assert.deepEqual(cfg.templates[0].memberEmployeeIds, ['e1', 'e2']);
+  assert.equal(cfg.templates[0].columns.length, DEFAULT_REALLOCATION_COLUMNS.length);
   assert.deepEqual(cfg.savedMonths, ['2026-01', '2026-02']);
+});
+
+test('period-based templates resolve accurately within the same year, mid-month starts, and overlaps', () => {
+  const h1 = { id: 'h1', name: '2026 H1', startDate: '2026-01-01', endDate: '2026-06-30', memberEmployeeIds: ['a'], columns: [] };
+  const h2 = { id: 'h2', name: '2026 H2', startDate: '2026-07-01', endDate: '', memberEmployeeIds: ['a', 'b'], columns: [] };
+  const mid = { id: 'mid', name: 'Mid Apr', startDate: '2026-04-15', endDate: '', memberEmployeeIds: ['a'], columns: [] };
+
+  // Non-overlapping H1 / H2
+  assert.equal(resolveTemplateForMonth([h1, h2], '2025-12'), null);
+  assert.equal(resolveTemplateForMonth([h1, h2], '2026-03')?.id, 'h1');
+  assert.equal(resolveTemplateForMonth([h1, h2], '2026-06')?.id, 'h1');
+  assert.equal(resolveTemplateForMonth([h1, h2], '2026-07')?.id, 'h2');
+  assert.equal(resolveTemplateForMonth([h1, h2], '2027-01')?.id, 'h2');
+  assert.deepEqual(findTemplatePeriodOverlaps([h1, h2]), []);
+
+  // Leap year bounds check
+  assert.deepEqual(getMonthDateBounds('2024-02'), { start: '2024-02-01', end: '2024-02-29' });
+  assert.deepEqual(getMonthDateBounds('2026-02'), { start: '2026-02-01', end: '2026-02-28' });
+
+  // Mid-month start date & overlap detection (latest startDate wins)
+  assert.equal(resolveTemplateForMonth([mid], '2026-03'), null);
+  assert.equal(resolveTemplateForMonth([mid], '2026-04')?.id, 'mid');
+  assert.equal(resolveTemplateForMonth([mid], '2026-05')?.id, 'mid');
+
+  assert.equal(resolveTemplateForMonth([h1, mid, h2], '2026-03')?.id, 'h1');
+  assert.equal(resolveTemplateForMonth([h1, mid, h2], '2026-04')?.id, 'mid');
+  assert.equal(resolveTemplateForMonth([h1, mid, h2], '2026-07')?.id, 'h2');
+  assert.ok(findTemplatePeriodOverlaps([h1, mid, h2]).length >= 2);
 });
 
 test('validateBankRowFields enforces 11/13-digit Account No. and 10-digit Employee ID', () => {

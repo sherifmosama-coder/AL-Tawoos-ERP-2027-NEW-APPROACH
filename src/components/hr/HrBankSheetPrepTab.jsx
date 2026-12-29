@@ -20,6 +20,7 @@ import {
   ChevronRight,
   ShieldCheck,
   Layers,
+  CalendarRange,
 } from 'lucide-react';
 import { functions } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
@@ -30,8 +31,13 @@ import ResponsiveModal from '../ResponsiveModal';
 import SearchableSelect from '../SearchableSelect';
 import {
   DEFAULT_REALLOCATION_COLUMNS,
+  ISO_DATE_PATTERN,
   round2,
+  createDefaultTemplate,
   normalizeReallocationConfig,
+  resolveTemplateForMonth,
+  isTemplateActiveForMonth,
+  findTemplatePeriodOverlaps,
   computeReallocationMatrix,
   getPayrollLineBankAmount,
   buildConsolidatedBankSheet,
@@ -115,14 +121,46 @@ export default function HrBankSheetPrepTab({
   const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState('');
 
-  // Vault template config
-  const [memberIds, setMemberIds] = useState([]);
-  const [columns, setColumns] = useState(() =>
-    DEFAULT_REALLOCATION_COLUMNS.map((c) => ({ ...c, amounts: {} }))
-  );
+  // Vault period-based templates config
+  const [templates, setTemplates] = useState(() => [
+    createDefaultTemplate({
+      id: 'tpl_default',
+      name: '',
+      startDate: monthKey ? `${monthKey.slice(0, 4)}-01-01` : '2026-01-01',
+      endDate: '',
+    }),
+  ]);
+  const [activeTemplateId, setActiveTemplateId] = useState('tpl_default');
   const [savedMonths, setSavedMonths] = useState([]);
   const [configDirty, setConfigDirty] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
+
+  const activeTemplate = useMemo(
+    () => templates.find((t) => t.id === activeTemplateId) || templates[0] || null,
+    [templates, activeTemplateId]
+  );
+  const memberIds = activeTemplate?.memberEmployeeIds || [];
+  const columns = activeTemplate?.columns || [];
+  const matchedTemplateForMonth = useMemo(
+    () => resolveTemplateForMonth(templates, monthKey),
+    [templates, monthKey]
+  );
+  const templateOverlaps = useMemo(
+    () => findTemplatePeriodOverlaps(templates),
+    [templates]
+  );
+
+  // Helper to update only the currently selected template
+  const patchActiveTemplate = (updater) => {
+    if (!activeTemplate?.id) return;
+    setTemplates((prev) =>
+      prev.map((tpl) => {
+        if (tpl.id !== activeTemplate.id) return tpl;
+        return typeof updater === 'function' ? updater(tpl) : { ...tpl, ...updater };
+      })
+    );
+    setConfigDirty(true);
+  };
 
   // Per-month session state
   const [declaredOverrides, setDeclaredOverrides] = useState({});
@@ -136,6 +174,7 @@ export default function HrBankSheetPrepTab({
   // UI controls
   const [addMemberId, setAddMemberId] = useState('');
   const [columnModal, setColumnModal] = useState(null); // { mode: 'add'|'edit', id?, labelAr, labelEn }
+  const [templateModal, setTemplateModal] = useState(null); // { mode: 'add'|'edit', id?, name, startDate, endDate, copyCurrent, error }
   const [changePinModal, setChangePinModal] = useState(false);
   const [changePinForm, setChangePinForm] = useState({ currentPin: '', newPin: '', confirmPin: '' });
   const [changePinBusy, setChangePinBusy] = useState(false);
@@ -153,9 +192,17 @@ export default function HrBankSheetPrepTab({
     setNewPinInput('');
     setConfirmPinInput('');
     setGateError('');
-    setMemberIds([]);
-    setColumns(DEFAULT_REALLOCATION_COLUMNS.map((c) => ({ ...c, amounts: {} })));
+    setTemplates([
+      createDefaultTemplate({
+        id: 'tpl_default',
+        name: '',
+        startDate: monthKey ? `${monthKey.slice(0, 4)}-01-01` : '2026-01-01',
+        endDate: '',
+      }),
+    ]);
+    setActiveTemplateId('tpl_default');
     setSavedMonths([]);
+    setTemplateModal(null);
     setDeclaredOverrides({});
     setExceptionalAmounts({});
     setSessionNote('');
@@ -200,11 +247,18 @@ export default function HrBankSheetPrepTab({
     };
   }, []);
 
-  const applyLoadedConfig = (rawCfg) => {
-    const norm = normalizeReallocationConfig(rawCfg || {});
-    setMemberIds(norm.memberEmployeeIds);
-    setColumns(norm.columns);
+  const applyLoadedConfig = (rawCfg, preferredTemplateId = '') => {
+    const fallbackStart = monthKey ? `${monthKey.slice(0, 4)}-01-01` : '2026-01-01';
+    const norm = normalizeReallocationConfig(rawCfg || {}, fallbackStart);
+    setTemplates(norm.templates);
     setSavedMonths(norm.savedMonths);
+    const keepExisting = preferredTemplateId && norm.templates.some((t) => t.id === preferredTemplateId);
+    if (keepExisting) {
+      setActiveTemplateId(preferredTemplateId);
+    } else {
+      const matched = resolveTemplateForMonth(norm.templates, monthKey);
+      setActiveTemplateId(matched?.id || norm.templates[0]?.id || '');
+    }
     setConfigDirty(false);
   };
 
@@ -234,10 +288,14 @@ export default function HrBankSheetPrepTab({
     setSessionDirty(false);
   };
 
-  // Reload session whenever monthKey changes while unlocked
+  // Reload session and auto-select matching template whenever monthKey changes while unlocked
   useEffect(() => {
     if (!isUnlocked || !sessionPin || !monthKey) return;
     if (lastLoadedMonthRef.current === monthKey) return;
+    const matched = resolveTemplateForMonth(templates, monthKey);
+    if (matched) {
+      setActiveTemplateId(matched.id);
+    }
     let cancelled = false;
     (async () => {
       setSessionLoading(true);
@@ -261,7 +319,7 @@ export default function HrBankSheetPrepTab({
     return () => {
       cancelled = true;
     };
-  }, [isUnlocked, sessionPin, monthKey]);
+  }, [isUnlocked, sessionPin, monthKey, templates]);
 
   const handleSetInitialPin = async (e) => {
     e.preventDefault();
@@ -370,19 +428,18 @@ export default function HrBankSheetPrepTab({
       const res = await fn({
         pin: sessionPin,
         config: {
-          memberEmployeeIds: memberIds,
-          columns,
+          templates,
         },
         currentUser,
       });
       if (res?.data?.config) {
-        applyLoadedConfig(res.data.config);
+        applyLoadedConfig(res.data.config, activeTemplate?.id || '');
       } else {
         setConfigDirty(false);
       }
-      toast.success(isAr ? 'تم حفظ القالب والإعدادات.' : 'Template saved.');
+      toast.success(isAr ? 'تم حفظ القوالب والفترات.' : 'Templates saved.');
     } catch (err) {
-      toast.error(err?.message || (isAr ? 'فشل حفظ القالب.' : 'Failed to save template.'));
+      toast.error(err?.message || (isAr ? 'فشل حفظ القوالب.' : 'Failed to save templates.'));
     } finally {
       setSavingConfig(false);
     }
@@ -397,6 +454,7 @@ export default function HrBankSheetPrepTab({
         pin: sessionPin,
         monthKey,
         session: {
+          templateId: activeTemplate?.id || '',
           declaredOverrides,
           exceptionalAmounts,
           note: sessionNote,
@@ -530,24 +588,27 @@ export default function HrBankSheetPrepTab({
     }
   };
 
-  // Mutators
+  // Mutators (scoped to activeTemplate)
   const handleAddMember = (empId) => {
     const id = String(empId || '').trim();
     if (!id || memberIds.includes(id)) return;
-    setMemberIds((prev) => [...prev, id]);
+    patchActiveTemplate((tpl) => ({
+      ...tpl,
+      memberEmployeeIds: [...tpl.memberEmployeeIds, id],
+    }));
     setAddMemberId('');
-    setConfigDirty(true);
   };
 
   const handleRemoveMember = (empId) => {
-    setMemberIds((prev) => prev.filter((id) => id !== empId));
-    setColumns((prev) =>
-      prev.map((col) => {
+    patchActiveTemplate((tpl) => ({
+      ...tpl,
+      memberEmployeeIds: tpl.memberEmployeeIds.filter((id) => id !== empId),
+      columns: tpl.columns.map((col) => {
         const nextAmounts = { ...(col.amounts || {}) };
         delete nextAmounts[empId];
         return { ...col, amounts: nextAmounts };
-      })
-    );
+      }),
+    }));
     setDeclaredOverrides((prev) => {
       if (!Object.prototype.hasOwnProperty.call(prev, empId)) return prev;
       const next = { ...prev };
@@ -560,12 +621,12 @@ export default function HrBankSheetPrepTab({
       delete next[empId];
       return next;
     });
-    setConfigDirty(true);
   };
 
   const handleColumnAmountChange = (colId, empId, rawVal) => {
-    setColumns((prev) =>
-      prev.map((col) => {
+    patchActiveTemplate((tpl) => ({
+      ...tpl,
+      columns: tpl.columns.map((col) => {
         if (col.id !== colId) return col;
         const nextAmounts = { ...(col.amounts || {}) };
         if (rawVal === '' || rawVal === null || rawVal === undefined) {
@@ -577,9 +638,8 @@ export default function HrBankSheetPrepTab({
           }
         }
         return { ...col, amounts: nextAmounts };
-      })
-    );
-    setConfigDirty(true);
+      }),
+    }));
   };
 
   const handleDeclaredChange = (empId, rawVal) => {
@@ -628,30 +688,154 @@ export default function HrBankSheetPrepTab({
     if (!labelAr && !labelEn) return;
     if (columnModal.mode === 'add') {
       const slug = `col_${Date.now().toString(36)}`;
-      setColumns((prev) => [
-        ...prev,
-        {
-          id: slug,
-          labelAr: labelAr || labelEn,
-          labelEn: labelEn || labelAr,
-          amounts: {},
-        },
-      ]);
+      patchActiveTemplate((tpl) => ({
+        ...tpl,
+        columns: [
+          ...tpl.columns,
+          {
+            id: slug,
+            labelAr: labelAr || labelEn,
+            labelEn: labelEn || labelAr,
+            amounts: {},
+          },
+        ],
+      }));
     } else if (columnModal.mode === 'edit' && columnModal.id) {
-      setColumns((prev) =>
-        prev.map((c) =>
+      patchActiveTemplate((tpl) => ({
+        ...tpl,
+        columns: tpl.columns.map((c) =>
           c.id === columnModal.id
             ? { ...c, labelAr: labelAr || labelEn, labelEn: labelEn || labelAr }
             : c
-        )
-      );
+        ),
+      }));
     }
-    setConfigDirty(true);
     setColumnModal(null);
   };
 
   const handleDeleteColumn = (colId) => {
-    setColumns((prev) => prev.filter((c) => c.id !== colId));
+    patchActiveTemplate((tpl) => ({
+      ...tpl,
+      columns: tpl.columns.filter((c) => c.id !== colId),
+    }));
+  };
+
+  const openNewTemplateModal = () => {
+    setTemplateModal({
+      mode: 'add',
+      name: '',
+      startDate: monthKey ? `${monthKey}-01` : `${new Date().getFullYear()}-01-01`,
+      endDate: '',
+      copyCurrent: Boolean(activeTemplate),
+      error: '',
+    });
+  };
+
+  const openEditTemplateModal = (tpl) => {
+    if (!tpl) return;
+    setTemplateModal({
+      mode: 'edit',
+      id: tpl.id,
+      name: tpl.name || '',
+      startDate: tpl.startDate || '',
+      endDate: tpl.endDate || '',
+      copyCurrent: false,
+      error: '',
+    });
+  };
+
+  const handleSaveTemplateModal = (e) => {
+    e.preventDefault();
+    if (!templateModal) return;
+    const startDate = String(templateModal.startDate || '').trim();
+    const endDate = String(templateModal.endDate || '').trim();
+    const name = String(templateModal.name || '').trim();
+
+    if (!ISO_DATE_PATTERN.test(startDate)) {
+      setTemplateModal((p) => ({
+        ...p,
+        error: isAr ? 'تاريخ البداية مطلوب.' : 'Start date is required.',
+      }));
+      return;
+    }
+    if (endDate && !ISO_DATE_PATTERN.test(endDate)) {
+      setTemplateModal((p) => ({
+        ...p,
+        error: isAr ? 'تاريخ النهاية غير صالح.' : 'Invalid end date.',
+      }));
+      return;
+    }
+    if (endDate && endDate < startDate) {
+      setTemplateModal((p) => ({
+        ...p,
+        error: isAr
+          ? 'تاريخ النهاية لا يمكن أن يكون قبل تاريخ البداية.'
+          : 'End date cannot be before start date.',
+      }));
+      return;
+    }
+
+    if (templateModal.mode === 'add') {
+      const id = `tpl_${Date.now().toString(36)}`;
+      const clonedMembers =
+        templateModal.copyCurrent && activeTemplate
+          ? [...activeTemplate.memberEmployeeIds]
+          : [];
+      const clonedCols =
+        templateModal.copyCurrent && activeTemplate
+          ? activeTemplate.columns.map((c) => ({
+              ...c,
+              amounts: { ...(c.amounts || {}) },
+            }))
+          : DEFAULT_REALLOCATION_COLUMNS.map((c) => ({ ...c, amounts: {} }));
+      const created = createDefaultTemplate({
+        id,
+        name,
+        startDate,
+        endDate,
+        memberEmployeeIds: clonedMembers,
+        columns: clonedCols,
+      });
+      setTemplates((prev) =>
+        [...prev, created].sort((a, b) => a.startDate.localeCompare(b.startDate))
+      );
+      setActiveTemplateId(created.id);
+    } else if (templateModal.mode === 'edit' && templateModal.id) {
+      setTemplates((prev) =>
+        prev
+          .map((t) =>
+            t.id === templateModal.id
+              ? { ...t, name, startDate, endDate }
+              : t
+          )
+          .sort((a, b) => a.startDate.localeCompare(b.startDate))
+      );
+    }
+    setConfigDirty(true);
+    setTemplateModal(null);
+  };
+
+  const handleDeleteTemplate = async (tpl) => {
+    if (!tpl || templates.length <= 1) return;
+    const label = tpl.name || `${tpl.startDate} → ${tpl.endDate || (isAr ? 'مفتوح' : 'Open')}`;
+    const ok = await showConfirm({
+      variant: 'danger',
+      title: isAr ? 'حذف القالب' : 'Delete Template',
+      message: isAr
+        ? `سيتم حذف القالب "${label}". اضغط "حفظ القوالب" لتثبيت التغيير.`
+        : `Delete template "${label}"? Click "Save Templates" to persist.`,
+      confirmText: isAr ? 'حذف' : 'Delete',
+      cancelText: isAr ? 'إلغاء' : 'Cancel',
+    });
+    if (!ok) return;
+    setTemplates((prev) => {
+      const next = prev.filter((t) => t.id !== tpl.id);
+      if (activeTemplateId === tpl.id) {
+        const matched = resolveTemplateForMonth(next, monthKey);
+        setActiveTemplateId(matched?.id || next[0]?.id || '');
+      }
+      return next;
+    });
     setConfigDirty(true);
   };
 
@@ -948,10 +1132,121 @@ export default function HrBankSheetPrepTab({
               <span>
                 {savingConfig
                   ? isAr ? 'جارٍ الحفظ...' : 'Saving...'
-                  : isAr ? 'حفظ القالب' : 'Save Template'}
+                  : isAr ? 'حفظ القوالب' : 'Save Templates'}
               </span>
             </button>
           </div>
+        </div>
+
+        {/* TEMPLATE PERIOD BAR */}
+        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-black text-slate-600 me-1">
+                <CalendarRange className="w-3.5 h-3.5" />
+                <span>{isAr ? 'قوالب الفترات:' : 'Period Templates:'}</span>
+              </span>
+              {templates.map((tpl) => {
+                const isSelected = tpl.id === activeTemplate?.id;
+                const coversMonth = isTemplateActiveForMonth(tpl, monthKey);
+                const isWinnerForMonth = matchedTemplateForMonth?.id === tpl.id;
+                const rangeText = `${tpl.startDate} → ${tpl.endDate || (isAr ? 'مفتوح' : 'Open')}`;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => setActiveTemplateId(tpl.id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : coversMonth
+                        ? 'bg-white text-slate-800 border-emerald-300 hover:border-emerald-500'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
+                    }`}
+                  >
+                    {isWinnerForMonth && (
+                      <span
+                        className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                        title={isAr ? `مفعّل لشهر ${monthKey}` : `Active for ${monthKey}`}
+                      />
+                    )}
+                    {tpl.name && <span>{tpl.name}</span>}
+                    <span className={`font-mono text-[10px] ${isSelected ? 'text-slate-300' : 'text-slate-500'}`}>
+                      {rangeText}
+                    </span>
+                    <span className={`text-[10px] ${isSelected ? 'text-slate-300' : 'text-slate-400'}`}>
+                      ({tpl.memberEmployeeIds.length}·{tpl.columns.length})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeTemplate && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openEditTemplateModal(activeTemplate)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-bold cursor-pointer"
+                    title={isAr ? 'تعديل فترة القالب' : 'Edit template period'}
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>{isAr ? 'الفترة' : 'Edit Period'}</span>
+                  </button>
+                  {templates.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTemplate(activeTemplate)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer"
+                      title={isAr ? 'حذف القالب' : 'Delete template'}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </>
+              )}
+              <button
+                type="button"
+                onClick={openNewTemplateModal}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>{isAr ? 'قالب جديد' : 'New Template'}</span>
+              </button>
+            </div>
+          </div>
+
+          {!matchedTemplateForMonth && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
+              <span className="inline-flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span>
+                  {isAr
+                    ? `لا يوجد قالب تغطي فترته شهر ${monthKey} — يتم عرض القالب المحدد حالياً.`
+                    : `No template period covers ${monthKey} — displaying the currently selected template.`}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={openNewTemplateModal}
+                className="underline font-black text-amber-950 cursor-pointer"
+              >
+                {isAr ? `+ إنشاء قالب لـ ${monthKey}` : `+ New Template for ${monthKey}`}
+              </button>
+            </div>
+          )}
+
+          {templateOverlaps.length > 0 && (
+            <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span>
+                {isAr
+                  ? 'توجد فترات قوالب متداخلة — عند التداخل يُطبّق تلقائياً القالب ذو تاريخ البداية الأحدث.'
+                  : 'Some template periods overlap — the template with the latest start date applies automatically.'}
+              </span>
+            </div>
+          )}
         </div>
 
         {memberIds.length === 0 ? (
@@ -1541,6 +1836,101 @@ export default function HrBankSheetPrepTab({
             <button
               type="button"
               onClick={() => setColumnModal(null)}
+              className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              {isAr ? 'إلغاء' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+            >
+              {isAr ? 'حفظ' : 'Save'}
+            </button>
+          </div>
+        </form>
+      </ResponsiveModal>
+
+      {/* ADD / EDIT TEMPLATE PERIOD MODAL */}
+      <ResponsiveModal
+        isOpen={Boolean(templateModal)}
+        onClose={() => setTemplateModal(null)}
+        title={
+          templateModal?.mode === 'edit'
+            ? isAr ? 'تعديل فترة القالب' : 'Edit Template Period'
+            : isAr ? 'قالب فترة جديد' : 'New Period Template'
+        }
+        maxWidthClass="sm:max-w-md"
+        isAr={isAr}
+      >
+        <form onSubmit={handleSaveTemplateModal} className="space-y-3">
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              {isAr ? 'اسم القالب (اختياري)' : 'Template Name (optional)'}
+            </label>
+            <input
+              type="text"
+              autoFocus
+              value={templateModal?.name || ''}
+              onChange={(e) => setTemplateModal((p) => ({ ...p, name: e.target.value, error: '' }))}
+              placeholder={isAr ? 'مثال: النصف الثاني 2026' : 'e.g. 2026 H2'}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                {isAr ? 'تاريخ البداية *' : 'Start Date *'}
+              </label>
+              <input
+                type="date"
+                required
+                value={templateModal?.startDate || ''}
+                onChange={(e) =>
+                  setTemplateModal((p) => ({ ...p, startDate: e.target.value, error: '' }))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                {isAr ? 'تاريخ النهاية (اختياري)' : 'End Date (optional)'}
+              </label>
+              <input
+                type="date"
+                value={templateModal?.endDate || ''}
+                onChange={(e) =>
+                  setTemplateModal((p) => ({ ...p, endDate: e.target.value, error: '' }))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-slate-900"
+              />
+            </div>
+          </div>
+          {templateModal?.mode === 'add' && activeTemplate && (
+            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={Boolean(templateModal.copyCurrent)}
+                onChange={(e) =>
+                  setTemplateModal((p) => ({ ...p, copyCurrent: e.target.checked }))
+                }
+                className="rounded border-slate-300"
+              />
+              <span>
+                {isAr
+                  ? 'نسخ الأعضاء والعناوين والمبالغ المتكررة من القالب الحالي'
+                  : 'Copy members, headers & figures from current template'}
+              </span>
+            </label>
+          )}
+          {templateModal?.error && (
+            <div className="p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold text-center">
+              {templateModal.error}
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setTemplateModal(null)}
               className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
             >
               {isAr ? 'إلغاء' : 'Cancel'}

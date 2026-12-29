@@ -32,21 +32,70 @@ function normalizeAmountMap(raw) {
   return out;
 }
 
-export function normalizeReallocationConfig(raw = {}) {
-  const src = raw && typeof raw === 'object' ? raw : {};
+export const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-  const memberEmployeeIds = Array.from(
-    new Set(
-      (Array.isArray(src.memberEmployeeIds) ? src.memberEmployeeIds : [])
-        .map((id) => String(id || '').trim())
-        .filter(Boolean)
-    )
-  );
+export function getMonthDateBounds(monthKey) {
+  const clean = String(monthKey || '').trim();
+  const match = clean.match(/^(\d{4})-(\d{2})$/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return null;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const mm = String(month).padStart(2, '0');
+  const dd = String(lastDay).padStart(2, '0');
+  return {
+    start: `${year}-${mm}-01`,
+    end: `${year}-${mm}-${dd}`,
+  };
+}
 
+export function isTemplateActiveForMonth(template, monthKey) {
+  if (!template || !ISO_DATE_PATTERN.test(String(template.startDate || ''))) return false;
+  const bounds = getMonthDateBounds(monthKey);
+  if (!bounds) return false;
+  const startDate = String(template.startDate);
+  const endDate = String(template.endDate || '');
+  if (endDate && !ISO_DATE_PATTERN.test(endDate)) return false;
+  return startDate <= bounds.end && (!endDate || endDate >= bounds.start);
+}
+
+export function createDefaultTemplate({
+  id = 'tpl_default',
+  name = '',
+  startDate = '',
+  endDate = '',
+  memberEmployeeIds = [],
+  columns = null,
+} = {}) {
+  const defaultStart = `${new Date().getFullYear()}-01-01`;
+  const cleanStart = ISO_DATE_PATTERN.test(String(startDate || '').trim())
+    ? String(startDate).trim()
+    : defaultStart;
+  const cleanEnd = ISO_DATE_PATTERN.test(String(endDate || '').trim())
+    ? String(endDate).trim()
+    : '';
+  return {
+    id: String(id || '').trim() || `tpl_${Date.now().toString(36)}`,
+    name: String(name || '').trim(),
+    startDate: cleanStart,
+    endDate: cleanEnd,
+    memberEmployeeIds: Array.from(
+      new Set(
+        (Array.isArray(memberEmployeeIds) ? memberEmployeeIds : [])
+          .map((eid) => String(eid || '').trim())
+          .filter(Boolean)
+      )
+    ),
+    columns: normalizeColumns(columns),
+  };
+}
+
+function normalizeColumns(rawColumns) {
   let columns = [];
-  if (Array.isArray(src.columns) && src.columns.length > 0) {
+  if (Array.isArray(rawColumns) && rawColumns.length > 0) {
     const seenIds = new Set();
-    columns = src.columns
+    columns = rawColumns
       .map((col, idx) => {
         if (!col || typeof col !== 'object') return null;
         let id = String(col.id || '').trim() || `col_${idx + 1}`;
@@ -75,6 +124,63 @@ export function normalizeReallocationConfig(raw = {}) {
     }));
   }
 
+  return columns;
+}
+
+export function normalizeReallocationConfig(raw = {}, fallbackStartDate = '2026-01-01') {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const fallbackStart = ISO_DATE_PATTERN.test(String(fallbackStartDate || '').trim())
+    ? String(fallbackStartDate).trim()
+    : '2026-01-01';
+
+  let templates = [];
+  if (Array.isArray(src.templates) && src.templates.length > 0) {
+    const seenTplIds = new Set();
+    templates = src.templates
+      .map((tpl, idx) => {
+        if (!tpl || typeof tpl !== 'object') return null;
+        let id = String(tpl.id || '').trim() || `tpl_${idx + 1}`;
+        if (seenTplIds.has(id)) id = `${id}_${idx + 1}`;
+        seenTplIds.add(id);
+        return createDefaultTemplate({
+          id,
+          name: tpl.name || '',
+          startDate: tpl.startDate || fallbackStart,
+          endDate: tpl.endDate || '',
+          memberEmployeeIds: tpl.memberEmployeeIds,
+          columns: tpl.columns,
+        });
+      })
+      .filter(Boolean);
+  } else if (
+    (Array.isArray(src.memberEmployeeIds) && src.memberEmployeeIds.length > 0) ||
+    (Array.isArray(src.columns) && src.columns.length > 0)
+  ) {
+    templates = [
+      createDefaultTemplate({
+        id: 'tpl_default',
+        name: '',
+        startDate: fallbackStart,
+        endDate: '',
+        memberEmployeeIds: src.memberEmployeeIds,
+        columns: src.columns,
+      }),
+    ];
+  } else {
+    templates = [
+      createDefaultTemplate({
+        id: 'tpl_default',
+        name: '',
+        startDate: fallbackStart,
+        endDate: '',
+        memberEmployeeIds: [],
+        columns: null,
+      }),
+    ];
+  }
+
+  templates.sort((a, b) => a.startDate.localeCompare(b.startDate));
+
   const savedMonths = Array.from(
     new Set(
       (Array.isArray(src.savedMonths) ? src.savedMonths : [])
@@ -84,10 +190,45 @@ export function normalizeReallocationConfig(raw = {}) {
   ).sort();
 
   return {
-    memberEmployeeIds,
-    columns,
+    templates,
     savedMonths,
   };
+}
+
+export function resolveTemplateForMonth(templates = [], monthKey) {
+  if (!Array.isArray(templates) || templates.length === 0) return null;
+  const matching = templates.filter((tpl) => isTemplateActiveForMonth(tpl, monthKey));
+  if (matching.length === 0) return null;
+  let winner = matching[0];
+  for (let i = 1; i < matching.length; i += 1) {
+    const candidate = matching[i];
+    if (String(candidate.startDate || '') >= String(winner.startDate || '')) {
+      winner = candidate;
+    }
+  }
+  return winner;
+}
+
+export function findTemplatePeriodOverlaps(templates = []) {
+  if (!Array.isArray(templates) || templates.length < 2) return [];
+  const valid = templates
+    .filter((t) => t && ISO_DATE_PATTERN.test(String(t.startDate || '')))
+    .slice()
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+
+  const overlaps = [];
+  for (let i = 0; i < valid.length; i += 1) {
+    const a = valid[i];
+    const aEnd = a.endDate && ISO_DATE_PATTERN.test(a.endDate) ? a.endDate : '9999-12-31';
+    for (let j = i + 1; j < valid.length; j += 1) {
+      const b = valid[j];
+      const bEnd = b.endDate && ISO_DATE_PATTERN.test(b.endDate) ? b.endDate : '9999-12-31';
+      if (a.startDate <= bEnd && b.startDate <= aEnd) {
+        overlaps.push({ aId: a.id, bId: b.id });
+      }
+    }
+  }
+  return overlaps;
 }
 
 export function computeReallocationMatrix({

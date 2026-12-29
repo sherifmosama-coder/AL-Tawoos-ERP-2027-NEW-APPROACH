@@ -21,6 +21,7 @@ import {
 
 const PIN_PATTERN = /^\d{4,8}$/;
 const MONTH_KEY_PATTERN = /^\d{4}-\d{2}$/;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_WINDOW_MS = 5 * 60 * 1000;
 
@@ -95,17 +96,9 @@ function sanitizeAmountMap(raw) {
   return out;
 }
 
-function sanitizeConfigInput(raw = {}) {
-  const memberEmployeeIds = Array.from(
-    new Set(
-      (Array.isArray(raw.memberEmployeeIds) ? raw.memberEmployeeIds : [])
-        .map((id) => String(id || "").trim())
-        .filter(Boolean)
-    )
-  ).slice(0, 50);
-
+function sanitizeColumnsInput(rawColumns) {
   const seenColIds = new Set();
-  const columns = (Array.isArray(raw.columns) ? raw.columns : [])
+  return (Array.isArray(rawColumns) ? rawColumns : [])
     .slice(0, 30)
     .map((col, idx) => {
       if (!col || typeof col !== "object") return null;
@@ -122,8 +115,88 @@ function sanitizeConfigInput(raw = {}) {
       };
     })
     .filter(Boolean);
+}
 
-  return { memberEmployeeIds, columns };
+function sanitizeMemberIdsInput(rawIds) {
+  return Array.from(
+    new Set(
+      (Array.isArray(rawIds) ? rawIds : [])
+        .map((id) => String(id || "").trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 50);
+}
+
+function sanitizeConfigInput(raw = {}) {
+  const src = raw && typeof raw === "object" ? raw : {};
+
+  if (Array.isArray(src.templates)) {
+    const seenTplIds = new Set();
+    const templates = src.templates
+      .slice(0, 50)
+      .map((tpl, idx) => {
+        if (!tpl || typeof tpl !== "object") return null;
+        let id = String(tpl.id || "").trim() || `tpl_${idx + 1}`;
+        if (seenTplIds.has(id)) id = `${id}_${idx + 1}`;
+        seenTplIds.add(id);
+
+        const startDate = String(tpl.startDate || "").trim();
+        if (!DATE_PATTERN.test(startDate)) {
+          throw new HttpsError(
+            "invalid-argument",
+            `Template "${tpl.name || id}" requires a valid startDate (YYYY-MM-DD).`
+          );
+        }
+        const endDate = String(tpl.endDate || "").trim();
+        if (endDate && !DATE_PATTERN.test(endDate)) {
+          throw new HttpsError(
+            "invalid-argument",
+            `Template "${tpl.name || id}" has an invalid endDate (YYYY-MM-DD).`
+          );
+        }
+        if (endDate && endDate < startDate) {
+          throw new HttpsError(
+            "invalid-argument",
+            `Template "${tpl.name || id}" endDate cannot be before startDate.`
+          );
+        }
+
+        return {
+          id,
+          name: String(tpl.name || "").trim().slice(0, 120),
+          startDate,
+          endDate,
+          memberEmployeeIds: sanitizeMemberIdsInput(tpl.memberEmployeeIds),
+          columns: sanitizeColumnsInput(tpl.columns),
+        };
+      })
+      .filter(Boolean);
+
+    if (templates.length === 0) {
+      throw new HttpsError(
+        "invalid-argument",
+        "At least one template is required."
+      );
+    }
+
+    templates.sort((a, b) => a.startDate.localeCompare(b.startDate));
+    return { templates };
+  }
+
+  // Legacy single-template fallback
+  const fallbackStart = `${new Date().getFullYear()}-01-01`;
+  return {
+    templates: [
+      {
+        id: "tpl_default",
+        name: "",
+        startDate: fallbackStart,
+        endDate: "",
+        memberEmployeeIds: sanitizeMemberIdsInput(src.memberEmployeeIds),
+        columns: sanitizeColumnsInput(src.columns),
+      },
+    ],
+  };
 }
 
 async function verifyCallerPinWithRateLimit(db, erpUserId, enteredPin) {
@@ -316,8 +389,7 @@ export const hrBankPrepSaveConfig = onCall(
         ? existing.savedMonths.filter((m) => MONTH_KEY_PATTERN.test(String(m || "")))
         : [];
       mergedConfig = {
-        memberEmployeeIds: sanitized.memberEmployeeIds,
-        columns: sanitized.columns,
+        templates: sanitized.templates,
         savedMonths: Array.from(new Set(savedMonths)).sort(),
         updatedAt: nowIso,
         updatedBy: actor.effectiveUserName,
@@ -345,6 +417,7 @@ export const hrBankPrepSaveSession = onCall(
 
     const sessionData = {
       monthKey,
+      templateId: String(rawSession.templateId || "").trim().slice(0, 120),
       declaredOverrides: sanitizeAmountMap(rawSession.declaredOverrides),
       exceptionalAmounts: sanitizeAmountMap(rawSession.exceptionalAmounts),
       note: String(rawSession.note || "").trim().slice(0, 500),
