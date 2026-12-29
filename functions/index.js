@@ -171,6 +171,11 @@ import {
   hrBankPrepDeleteSession,
 } from "./hr/hrBankPrepEngine.js";
 import {
+  hrSaveCommissionConfig,
+  hrSeedRentalPlaceholderAssets,
+  hrPushCommissionsToPayroll,
+} from "./hr/hrCommissionsEngine.js";
+import {
   purchasingUpsertOrder,
 } from "./inventory/purchasingEngine.js";
 import {
@@ -390,6 +395,9 @@ export {
   hrBankPrepSaveConfig,
   hrBankPrepSaveSession,
   hrBankPrepDeleteSession,
+  hrSaveCommissionConfig,
+  hrSeedRentalPlaceholderAssets,
+  hrPushCommissionsToPayroll,
   purchasingUpsertOrder,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,

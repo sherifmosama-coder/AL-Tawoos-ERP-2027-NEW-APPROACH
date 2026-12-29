@@ -17,6 +17,7 @@ import {
   History,
   SlidersHorizontal,
   Lock,
+  Percent,
   TrendingUp,
   Plus,
   Trash2,
@@ -38,6 +39,7 @@ import PayrollSlipPrintModal from './PayrollSlipPrintModal';
 import EmployeeProfileModal from './EmployeeProfileModal';
 import HrBankSheetPrepTab from './HrBankSheetPrepTab';
 import HrBankAccountsBulkTab from './HrBankAccountsBulkTab';
+import HrCommissionsTab from './HrCommissionsTab';
 import FilterToggleButton from '../FilterToggleButton';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -78,7 +80,7 @@ function getInitialSubTab(isGeneralAdmin = false) {
     const sp = new URLSearchParams(hash.slice(qIdx + 1));
     const st = sp.get('subTab');
     if (st === 'bank_prep') return isGeneralAdmin ? 'bank_prep' : 'run';
-    if (['structures', 'run', 'installments', 'bank_accounts'].includes(st)) return st;
+    if (['structures', 'run', 'installments', 'bank_accounts', 'commissions'].includes(st)) return st;
   }
   return 'run';
 }
@@ -112,6 +114,9 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     isGeneralAdmin || canAccessAction(permissions, 'employees', 'canViewBankDetails', currentUser);
   const canEditBankDetails =
     isGeneralAdmin || canAccessAction(permissions, 'employees', 'canEditBankDetails', currentUser);
+  const canConfigureHr =
+    isGeneralAdmin || canAccessAction(permissions, 'hr_config', 'canConfigureHr', currentUser);
+  const canManageCommissions = isGeneralAdmin || canRunPayroll || canManageAdjustments;
   const canManageAttendance =
     isGeneralAdmin || canAccessAction(permissions, 'hr_attendance', 'canManageAttendance', currentUser);
   const canManageAdjustments =
@@ -257,7 +262,14 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   }, [departments]);
 
   const activeEmployees = useMemo(
-    () => employees.filter((e) => e.status !== 'inactive' && e.isActive !== false),
+    () =>
+      employees.filter(
+        (e) =>
+          e.status !== 'inactive' &&
+          e.isActive !== false &&
+          !e.isRentalPlaceholder &&
+          !e.excludeFromPayroll
+      ),
     [employees]
   );
 
@@ -1006,6 +1018,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           tabs={[
             { id: 'structures', icon: Wallet, label: isAr ? 'هياكل الرواتب' : 'Salary Structures' },
             { id: 'run', icon: Calendar, label: isAr ? 'مسير الرواتب' : 'Payroll Run' },
+            { id: 'commissions', icon: Percent, label: isAr ? 'العمولات' : 'Commissions' },
             { id: 'installments', icon: CreditCard, label: isAr ? 'السلف والأقساط' : 'Installments' },
             { id: 'bank_accounts', icon: Landmark, label: isAr ? 'الحسابات البنكية' : 'Bank Accounts' },
             ...(isGeneralAdmin
@@ -1986,6 +1999,19 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                 </div>
               )}
             </>
+          )}
+
+          {/* COMMISSIONS TAB (Part 1: Wholesale Delivery + Retail Route Driver) */}
+          {subTab === 'commissions' && (
+            <HrCommissionsTab
+              employees={employees}
+              salaryAdjustments={salaryAdjustments}
+              monthKey={monthKey}
+              onMonthChange={setMonthKey}
+              currentUser={currentUser}
+              canManageCommissions={canManageCommissions}
+              canConfigureCommissions={canConfigureHr}
+            />
           )}
 
           {/* BULK EMPLOYEE BANK ACCOUNTS TAB (RBAC-GATED) */}

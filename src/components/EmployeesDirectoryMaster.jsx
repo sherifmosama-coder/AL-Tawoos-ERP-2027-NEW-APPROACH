@@ -779,6 +779,25 @@ export default function EmployeesDirectoryMaster({
             </button>
           )}
 
+          {canCreate && !employees.some((e) => e.id === 'RENTAL-DRIVER-DEFAULT' || e.isRentalPlaceholder) && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const fn = httpsCallable(functions, 'hrSeedRentalPlaceholderAssets');
+                  await fn({ currentUser });
+                  toast?.success?.(isAr ? 'تم إضافة سائق وسيارة الإيجار.' : 'Rental driver & vehicle seeded.');
+                } catch (err) {
+                  toast?.error?.(err?.message || (isAr ? 'تعذر الإضافة.' : 'Failed to seed.'));
+                }
+              }}
+              title={isAr ? 'إضافة سائق وسيارة إيجار مستبعدين من الرواتب والعمولات' : 'Seed Rental Driver & Vehicle placeholders (excluded from payroll & commissions)'}
+              className="px-3 py-1.5 rounded-xl border border-dashed border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <span>{isAr ? '+ سائق إيجار' : '+ Rental Driver'}</span>
+            </button>
+          )}
+
           {canCreate && (
             <button
               type="button"
@@ -924,11 +943,22 @@ export default function EmployeesDirectoryMaster({
                   <tr
                     key={emp.id}
                     onClick={() => setSelectedProfileEmpId(emp.id)}
-                    className={`hover:bg-brand-50/40 cursor-pointer transition ${isInactive ? 'opacity-60' : ''}`}
+                    className={`cursor-pointer transition ${
+                      emp.isRentalPlaceholder
+                        ? 'bg-amber-50/70 hover:bg-amber-100/70'
+                        : 'hover:bg-brand-50/40'
+                    } ${isInactive ? 'opacity-60' : ''}`}
                   >
                     <td className="py-3 px-4">
-                      <div className="font-black text-slate-900 text-[13px]">
-                        {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-black text-slate-900 text-[13px]">
+                          {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
+                        </span>
+                        {emp.isRentalPlaceholder && (
+                          <span className="px-1.5 py-0.5 rounded-full border border-dashed border-amber-500 bg-amber-100 text-amber-900 text-[9px] font-black">
+                            {isAr ? 'سائق إيجار · مستبعد' : 'Rental · Excluded'}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap" dir="ltr">
                         {(() => {
