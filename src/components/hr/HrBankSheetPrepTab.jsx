@@ -37,12 +37,14 @@ import {
   normalizeReallocationConfig,
   resolveTemplateForMonth,
   isTemplateActiveForMonth,
+  isTemplateActiveOnDate,
   findTemplatePeriodOverlaps,
   computeReallocationMatrix,
   getPayrollLineBankAmount,
   buildConsolidatedBankSheet,
   formatBankSheetTsv,
 } from '../../utils/hrBankPrepHelpers';
+import { getTodayIsoDate } from '../../utils/hrHelpers';
 
 const PIN_PATTERN = /^\d{4,8}$/;
 
@@ -179,6 +181,7 @@ export default function HrBankSheetPrepTab({
   const [changePinForm, setChangePinForm] = useState({ currentPin: '', newPin: '', confirmPin: '' });
   const [changePinBusy, setChangePinBusy] = useState(false);
   const [changePinError, setChangePinError] = useState('');
+  const [templatesExpanded, setTemplatesExpanded] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState(() => new Set());
   const [copiedAt, setCopiedAt] = useState(0);
 
@@ -203,6 +206,7 @@ export default function HrBankSheetPrepTab({
     setActiveTemplateId('tpl_default');
     setSavedMonths([]);
     setTemplateModal(null);
+    setTemplatesExpanded(false);
     setDeclaredOverrides({});
     setExceptionalAmounts({});
     setSessionNote('');
@@ -566,7 +570,11 @@ export default function HrBankSheetPrepTab({
     [employees, payrollLines, reallocatedByEmpId]
   );
 
+  const todayIso = getTodayIsoDate();
+  const isTemplateValidForToday = isTemplateActiveOnDate(activeTemplate, todayIso);
+
   const canCopy =
+    isTemplateValidForToday &&
     matrix.isValid &&
     !bankSheet.hasValidationErrors &&
     bankSheet.rows.length > 0;
@@ -813,6 +821,7 @@ export default function HrBankSheetPrepTab({
     }
     setConfigDirty(true);
     setTemplateModal(null);
+    setTemplatesExpanded(false);
   };
 
   const handleDeleteTemplate = async (tpl) => {
@@ -1138,73 +1147,67 @@ export default function HrBankSheetPrepTab({
           </div>
         </div>
 
-        {/* TEMPLATE PERIOD BAR */}
-        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 text-[11px] font-black text-slate-600 me-1">
+        {/* COLLAPSIBLE TEMPLATE PERIOD BAR (collapsed by default) */}
+        <div className="rounded-xl bg-slate-50 border border-slate-200 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+            <button
+              type="button"
+              onClick={() => setTemplatesExpanded((prev) => !prev)}
+              className="flex flex-wrap items-center gap-2 text-start cursor-pointer min-w-0 flex-1"
+              aria-expanded={templatesExpanded}
+            >
+              {templatesExpanded ? (
+                <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              ) : (
+                <ChevronRight className={`w-3.5 h-3.5 text-slate-500 shrink-0 ${isAr ? 'rotate-180' : ''}`} />
+              )}
+              <span className="inline-flex items-center gap-1 text-[11px] font-black text-slate-700">
                 <CalendarRange className="w-3.5 h-3.5" />
-                <span>{isAr ? 'قوالب الفترات:' : 'Period Templates:'}</span>
+                <span>{isAr ? 'قوالب الفترات' : 'Period Templates'}</span>
               </span>
-              {templates.map((tpl) => {
-                const isSelected = tpl.id === activeTemplate?.id;
-                const coversMonth = isTemplateActiveForMonth(tpl, monthKey);
-                const isWinnerForMonth = matchedTemplateForMonth?.id === tpl.id;
-                const rangeText = `${tpl.startDate} → ${tpl.endDate || (isAr ? 'مفتوح' : 'Open')}`;
-                return (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => setActiveTemplateId(tpl.id)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
-                      isSelected
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : coversMonth
-                        ? 'bg-white text-slate-800 border-emerald-300 hover:border-emerald-500'
-                        : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
-                    }`}
-                  >
-                    {isWinnerForMonth && (
-                      <span
-                        className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
-                        title={isAr ? `مفعّل لشهر ${monthKey}` : `Active for ${monthKey}`}
-                      />
-                    )}
-                    {tpl.name && <span>{tpl.name}</span>}
-                    <span className={`font-mono text-[10px] ${isSelected ? 'text-slate-300' : 'text-slate-500'}`}>
-                      {rangeText}
-                    </span>
-                    <span className={`text-[10px] ${isSelected ? 'text-slate-300' : 'text-slate-400'}`}>
-                      ({tpl.memberEmployeeIds.length}·{tpl.columns.length})
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-700 font-mono text-[10px] font-bold">
+                {templates.length}
+              </span>
               {activeTemplate && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => openEditTemplateModal(activeTemplate)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-bold cursor-pointer"
-                    title={isAr ? 'تعديل فترة القالب' : 'Edit template period'}
-                  >
-                    <Pencil className="w-3 h-3" />
-                    <span>{isAr ? 'الفترة' : 'Edit Period'}</span>
-                  </button>
-                  {templates.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteTemplate(activeTemplate)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer"
-                      title={isAr ? 'حذف القالب' : 'Delete template'}
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  )}
-                </>
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-800">
+                  {activeTemplate.name && <span>{activeTemplate.name}</span>}
+                  <span className="font-mono text-[10px] text-slate-500">
+                    {activeTemplate.startDate} → {activeTemplate.endDate || (isAr ? 'مفتوح' : 'Open')}
+                  </span>
+                </span>
+              )}
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                  isTemplateValidForToday
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                }`}
+                title={`${isAr ? 'تاريخ اليوم' : 'Today'}: ${todayIso}`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isTemplateValidForToday ? 'bg-emerald-500' : 'bg-rose-500'
+                  }`}
+                />
+                <span>
+                  {isTemplateValidForToday
+                    ? isAr ? `ساري اليوم (${todayIso})` : `Valid today (${todayIso})`
+                    : isAr ? `خارج تاريخ اليوم (${todayIso})` : `Outside today (${todayIso})`}
+                </span>
+              </span>
+            </button>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {activeTemplate && (
+                <button
+                  type="button"
+                  onClick={() => openEditTemplateModal(activeTemplate)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-bold cursor-pointer"
+                  title={isAr ? 'تعديل فترة القالب' : 'Edit template period'}
+                >
+                  <Pencil className="w-3 h-3" />
+                  <span>{isAr ? 'الفترة' : 'Edit Period'}</span>
+                </button>
               )}
               <button
                 type="button"
@@ -1217,34 +1220,86 @@ export default function HrBankSheetPrepTab({
             </div>
           </div>
 
-          {!matchedTemplateForMonth && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
-              <span className="inline-flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                <span>
-                  {isAr
-                    ? `لا يوجد قالب تغطي فترته شهر ${monthKey} — يتم عرض القالب المحدد حالياً.`
-                    : `No template period covers ${monthKey} — displaying the currently selected template.`}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={openNewTemplateModal}
-                className="underline font-black text-amber-950 cursor-pointer"
-              >
-                {isAr ? `+ إنشاء قالب لـ ${monthKey}` : `+ New Template for ${monthKey}`}
-              </button>
-            </div>
-          )}
+          {templatesExpanded && (
+            <div className="px-3 pb-3 pt-2 border-t border-slate-200 space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {templates.map((tpl) => {
+                  const isSelected = tpl.id === activeTemplate?.id;
+                  const coversToday = isTemplateActiveOnDate(tpl, todayIso);
+                  const isWinnerForMonth = matchedTemplateForMonth?.id === tpl.id;
+                  const rangeText = `${tpl.startDate} → ${tpl.endDate || (isAr ? 'مفتوح' : 'Open')}`;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => setActiveTemplateId(tpl.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : coversToday
+                          ? 'bg-white text-slate-800 border-emerald-300 hover:border-emerald-500'
+                          : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
+                      }`}
+                    >
+                      {isWinnerForMonth && (
+                        <span
+                          className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                          title={isAr ? `مفعّل لشهر ${monthKey}` : `Active for ${monthKey}`}
+                        />
+                      )}
+                      {tpl.name && <span>{tpl.name}</span>}
+                      <span className={`font-mono text-[10px] ${isSelected ? 'text-slate-300' : 'text-slate-500'}`}>
+                        {rangeText}
+                      </span>
+                      <span className={`text-[10px] ${isSelected ? 'text-slate-300' : 'text-slate-400'}`}>
+                        ({tpl.memberEmployeeIds.length}·{tpl.columns.length})
+                      </span>
+                    </button>
+                  );
+                })}
+                {activeTemplate && templates.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTemplate(activeTemplate)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer ms-auto"
+                    title={isAr ? 'حذف القالب المحدد' : 'Delete selected template'}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>{isAr ? 'حذف المحدد' : 'Delete Selected'}</span>
+                  </button>
+                )}
+              </div>
 
-          {templateOverlaps.length > 0 && (
-            <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-              <span>
-                {isAr
-                  ? 'توجد فترات قوالب متداخلة — عند التداخل يُطبّق تلقائياً القالب ذو تاريخ البداية الأحدث.'
-                  : 'Some template periods overlap — the template with the latest start date applies automatically.'}
-              </span>
+              {!matchedTemplateForMonth && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                    <span>
+                      {isAr
+                        ? `لا يوجد قالب تغطي فترته شهر ${monthKey} — يتم عرض القالب المحدد حالياً.`
+                        : `No template period covers ${monthKey} — displaying the currently selected template.`}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={openNewTemplateModal}
+                    className="underline font-black text-amber-950 cursor-pointer"
+                  >
+                    {isAr ? `+ إنشاء قالب لـ ${monthKey}` : `+ New Template for ${monthKey}`}
+                  </button>
+                </div>
+              )}
+
+              {templateOverlaps.length > 0 && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <span>
+                    {isAr
+                      ? 'توجد فترات قوالب متداخلة — عند التداخل يُطبّق تلقائياً القالب ذو تاريخ البداية الأحدث.'
+                      : 'Some template periods overlap — the template with the latest start date applies automatically.'}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1261,14 +1316,12 @@ export default function HrBankSheetPrepTab({
           />
         ) : (
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
-            <table className="w-full text-xs border-collapse">
+            <table className="w-full text-[11px] border-collapse">
               <thead>
                 {/* BALANCE TOP ROW */}
                 <tr className="border-b border-slate-200 bg-slate-50">
-                  <th
-                    colSpan={2}
-                    className="py-1.5 px-3 text-end text-[11px] font-black tracking-wide text-slate-700"
-                  >
+                  <th className="sticky start-0 z-20 bg-slate-50 py-1 px-2 text-start text-[10px] font-black text-slate-400 border-e border-slate-300" />
+                  <th className="py-1 px-1.5 text-end text-[10px] font-black tracking-wide text-slate-700 border-e border-slate-200">
                     BALANCE
                   </th>
                   {columns.map((col) => {
@@ -1276,7 +1329,7 @@ export default function HrBankSheetPrepTab({
                     return (
                       <th
                         key={`bal_${col.id}`}
-                        className={`py-1.5 px-2 text-center font-mono text-[11px] font-black border-x border-slate-200 ${
+                        className={`py-1 px-1.5 text-center font-mono text-[10px] font-black border-x border-slate-200 ${
                           cb.isBalanced
                             ? 'bg-lime-300 text-slate-900'
                             : 'bg-rose-500 text-white'
@@ -1287,7 +1340,7 @@ export default function HrBankSheetPrepTab({
                     );
                   })}
                   <th
-                    className={`py-1.5 px-2 text-center font-mono text-[11px] font-black border-x border-slate-200 ${
+                    className={`py-1 px-1.5 text-center font-mono text-[10px] font-black border-x border-slate-200 ${
                       Math.abs(matrix.recurringNetBalance) < 0.005
                         ? 'bg-lime-300 text-slate-900'
                         : 'bg-rose-500 text-white'
@@ -1296,7 +1349,7 @@ export default function HrBankSheetPrepTab({
                     {Math.abs(matrix.recurringNetBalance) < 0.005 ? '0' : fmtSigned(matrix.recurringNetBalance)}
                   </th>
                   <th
-                    className={`py-1.5 px-2 text-center font-mono text-[11px] font-black border-x border-slate-200 ${
+                    className={`py-1 px-1.5 text-center font-mono text-[10px] font-black border-x border-slate-200 ${
                       Math.abs(matrix.exceptionalBalance) < 0.005
                         ? 'bg-lime-300 text-slate-900'
                         : 'bg-rose-500 text-white'
@@ -1309,19 +1362,19 @@ export default function HrBankSheetPrepTab({
 
                 {/* COLUMN HEADERS */}
                 <tr className="bg-slate-200 text-slate-900 font-black border-b border-slate-300">
-                  <th className="py-2.5 px-3 text-start min-w-[180px]">
+                  <th className="sticky start-0 z-20 bg-slate-200 py-1.5 px-2 text-start min-w-[148px] max-w-[180px] border-e border-slate-300">
                     {isAr ? 'الموظف' : 'Employee'}
                   </th>
-                  <th className="py-2.5 px-2 text-center min-w-[130px] border-x border-slate-300">
+                  <th className="py-1.5 px-1.5 text-center min-w-[98px] border-x border-slate-300">
                     {isAr ? 'المعلن بالحسابات' : 'Declared'}
                   </th>
                   {columns.map((col) => (
                     <th
                       key={col.id}
-                      className="py-2 px-2 text-center min-w-[125px] border-x border-slate-300 align-top"
+                      className="py-1.5 px-1.5 text-center min-w-[92px] border-x border-slate-300 align-top"
                     >
-                      <div className="flex items-start justify-between gap-1">
-                        <span className="leading-tight flex-1 text-center">
+                      <div className="flex items-start justify-between gap-0.5">
+                        <span className="leading-tight flex-1 text-center text-[10px]">
                           {isAr ? col.labelAr : col.labelEn}
                         </span>
                         <div className="flex items-center gap-0.5 shrink-0">
@@ -1338,7 +1391,7 @@ export default function HrBankSheetPrepTab({
                             className="p-0.5 rounded hover:bg-slate-300 text-slate-600 cursor-pointer"
                             title={isAr ? 'تعديل اسم العمود' : 'Rename column'}
                           >
-                            <Pencil className="w-3 h-3" />
+                            <Pencil className="w-2.5 h-2.5" />
                           </button>
                           <button
                             type="button"
@@ -1346,26 +1399,26 @@ export default function HrBankSheetPrepTab({
                             className="p-0.5 rounded hover:bg-rose-200 text-slate-600 hover:text-rose-700 cursor-pointer"
                             title={isAr ? 'حذف العمود' : 'Delete column'}
                           >
-                            <X className="w-3 h-3" />
+                            <X className="w-2.5 h-2.5" />
                           </button>
                         </div>
                       </div>
                     </th>
                   ))}
-                  <th className="py-2.5 px-2 text-center min-w-[110px] border-x border-slate-300">
+                  <th className="py-1.5 px-1.5 text-center min-w-[88px] border-x border-slate-300 text-[10px]">
                     {isAr ? 'صافي زيادات / نقص' : 'Recurring Net'}
                   </th>
-                  <th className="py-2.5 px-2 text-center min-w-[115px] bg-sky-200 text-sky-950 border-x border-slate-300">
+                  <th className="py-1.5 px-1.5 text-center min-w-[88px] bg-sky-200 text-sky-950 border-x border-slate-300 text-[10px]">
                     {isAr ? 'استثنائي' : 'Exceptional'}
                   </th>
-                  <th className="py-2.5 px-2 text-center min-w-[85px] bg-emerald-600 text-white border-x border-slate-300">
+                  <th className="py-1.5 px-1.5 text-center min-w-[72px] bg-emerald-600 text-white border-x border-slate-300">
                     +
                   </th>
-                  <th className="py-2.5 px-2 text-center min-w-[85px] bg-rose-600 text-white border-x border-slate-300">
+                  <th className="py-1.5 px-1.5 text-center min-w-[72px] bg-rose-600 text-white border-x border-slate-300">
                     -
                   </th>
-                  <th className="py-2.5 px-3 text-center min-w-[130px] bg-slate-800 text-white">
-                    {isAr ? 'الإجمالي بعد التعديلات' : 'Final After Adj.'}
+                  <th className="py-1.5 px-2 text-center min-w-[100px] bg-slate-800 text-white text-[10px]">
+                    {isAr ? 'بعد التعديلات' : 'Final Adj.'}
                   </th>
                 </tr>
               </thead>
@@ -1380,11 +1433,11 @@ export default function HrBankSheetPrepTab({
                   const payrollDefault = round2(payrollBankByEmpId[row.employeeId] || 0);
 
                   return (
-                    <tr key={row.employeeId} className="hover:bg-slate-50/70">
-                      <td className="py-2 px-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="font-bold text-slate-900">
+                    <tr key={row.employeeId} className="group hover:bg-slate-50">
+                      <td className="sticky start-0 z-10 bg-white group-hover:bg-slate-50 py-1.5 px-2 border-e border-slate-300">
+                        <div className="flex items-start justify-between gap-1">
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate max-w-[130px]" title={isAr ? (emp.nameAr || emp.nameEn || row.employeeId) : (emp.nameEn || emp.nameAr || row.employeeId)}>
                               {isAr ? (emp.nameAr || emp.nameEn || row.employeeId) : (emp.nameEn || emp.nameAr || row.employeeId)}
                             </div>
                             <CopyableCode code={emp.employeeCode || row.employeeId} />
@@ -1392,17 +1445,17 @@ export default function HrBankSheetPrepTab({
                           <button
                             type="button"
                             onClick={() => handleRemoveMember(row.employeeId)}
-                            className="p-1 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 cursor-pointer"
+                            className="p-0.5 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
                             title={isAr ? 'إزالة من المجموعة' : 'Remove from group'}
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <X className="w-3 h-3" />
                           </button>
                         </div>
                       </td>
 
                       {/* Declared salary (auto-prefilled from Payroll Run, editable override) */}
-                      <td className="py-2 px-2 border-x border-slate-200">
-                        <div className="space-y-1">
+                      <td className="py-1 px-1.5 border-x border-slate-200">
+                        <div className="space-y-0.5">
                           <input
                             type="number"
                             step="any"
@@ -1412,16 +1465,16 @@ export default function HrBankSheetPrepTab({
                                 : payrollDefault
                             }
                             onChange={(e) => handleDeclaredChange(row.employeeId, e.target.value)}
-                            className={`w-full px-2 py-1 rounded-lg border font-mono text-xs text-end focus:outline-none focus:ring-1 ${
+                            className={`w-full px-1.5 py-1 rounded-md border font-mono text-[11px] text-end focus:outline-none focus:ring-1 ${
                               isOverridden
                                 ? 'border-amber-400 bg-amber-50 font-bold text-amber-950 focus:ring-amber-500'
                                 : 'border-slate-200 bg-white text-slate-900 focus:ring-slate-500'
                             }`}
                           />
                           {isOverridden && (
-                            <div className="flex items-center justify-between gap-1 text-[10px]">
-                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">
-                                {isAr ? 'معدّل' : 'Overridden'}
+                            <div className="flex items-center justify-between gap-1 text-[9px]">
+                              <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">
+                                {isAr ? 'معدّل' : 'Edit'}
                               </span>
                               <button
                                 type="button"
@@ -1441,7 +1494,7 @@ export default function HrBankSheetPrepTab({
                       {columns.map((col) => {
                         const rawVal = col.amounts?.[row.employeeId];
                         return (
-                          <td key={`${row.employeeId}_${col.id}`} className="py-2 px-2 border-x border-slate-200">
+                          <td key={`${row.employeeId}_${col.id}`} className="py-1 px-1.5 border-x border-slate-200">
                             <input
                               type="number"
                               step="any"
@@ -1450,19 +1503,19 @@ export default function HrBankSheetPrepTab({
                               onChange={(e) =>
                                 handleColumnAmountChange(col.id, row.employeeId, e.target.value)
                               }
-                              className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-white font-mono text-xs text-end text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                              className="w-full px-1.5 py-1 rounded-md border border-slate-200 bg-white font-mono text-[11px] text-end text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-500"
                             />
                           </td>
                         );
                       })}
 
                       {/* Recurring Net */}
-                      <td className="py-2 px-2 border-x border-slate-200 bg-slate-50 font-mono font-bold text-end text-slate-800">
+                      <td className="py-1.5 px-1.5 border-x border-slate-200 bg-slate-50 font-mono font-bold text-end text-slate-800">
                         {fmtMoney(row.recurringNet)}
                       </td>
 
                       {/* Exceptional (per-session) */}
-                      <td className="py-2 px-2 border-x border-slate-200 bg-sky-50/50">
+                      <td className="py-1 px-1.5 border-x border-slate-200 bg-sky-50/50">
                         <input
                           type="number"
                           step="any"
@@ -1473,23 +1526,23 @@ export default function HrBankSheetPrepTab({
                           }
                           placeholder="0"
                           onChange={(e) => handleExceptionalChange(row.employeeId, e.target.value)}
-                          className="w-full px-2 py-1 rounded-lg border border-sky-200 bg-white font-mono text-xs text-end text-sky-950 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          className="w-full px-1.5 py-1 rounded-md border border-sky-200 bg-white font-mono text-[11px] text-end text-sky-950 focus:outline-none focus:ring-1 focus:ring-sky-500"
                         />
                       </td>
 
                       {/* + (Green) */}
-                      <td className="py-2 px-2 border-x border-slate-200 bg-emerald-50 font-mono font-bold text-end text-emerald-800">
+                      <td className="py-1.5 px-1.5 border-x border-slate-200 bg-emerald-50 font-mono font-bold text-end text-emerald-800">
                         {fmtMoney(row.positiveTotal)}
                       </td>
 
                       {/* - (Red) */}
-                      <td className="py-2 px-2 border-x border-slate-200 bg-rose-50 font-mono font-bold text-end text-rose-800">
+                      <td className="py-1.5 px-1.5 border-x border-slate-200 bg-rose-50 font-mono font-bold text-end text-rose-800">
                         {fmtMoney(row.negativeTotal)}
                       </td>
 
                       {/* Final After Adjustments */}
                       <td
-                        className={`py-2 px-3 font-mono font-black text-end ${
+                        className={`py-1.5 px-2 font-mono font-black text-end ${
                           row.isNegative
                             ? 'bg-rose-600 text-white'
                             : 'bg-slate-800 text-white'
@@ -1504,10 +1557,10 @@ export default function HrBankSheetPrepTab({
 
               <tfoot>
                 <tr className="bg-slate-100 border-t-2 border-slate-300 font-black">
-                  <td className="py-2.5 px-3 text-slate-800">
+                  <td className="sticky start-0 z-10 bg-slate-100 py-1.5 px-2 text-slate-800 border-e border-slate-300">
                     {isAr ? 'الإجمالي' : 'Totals'}
                   </td>
-                  <td className="py-2.5 px-2 border-x border-slate-200 font-mono text-end text-slate-900">
+                  <td className="py-1.5 px-1.5 border-x border-slate-200 font-mono text-end text-slate-900">
                     {fmtMoney(matrix.totalDeclared)}
                   </td>
                   {columns.map((col) => {
@@ -1515,7 +1568,7 @@ export default function HrBankSheetPrepTab({
                     return (
                       <td
                         key={`ft_${col.id}`}
-                        className={`py-2.5 px-2 border-x border-slate-200 font-mono text-end ${
+                        className={`py-1.5 px-1.5 border-x border-slate-200 font-mono text-end ${
                           cb.isBalanced ? 'text-slate-400' : 'text-rose-700'
                         }`}
                       >
@@ -1524,27 +1577,27 @@ export default function HrBankSheetPrepTab({
                     );
                   })}
                   <td
-                    className={`py-2.5 px-2 border-x border-slate-200 font-mono text-end ${
+                    className={`py-1.5 px-1.5 border-x border-slate-200 font-mono text-end ${
                       Math.abs(matrix.recurringNetBalance) < 0.005 ? 'text-slate-400' : 'text-rose-700'
                     }`}
                   >
                     {fmtMoney(matrix.recurringNetBalance)}
                   </td>
                   <td
-                    className={`py-2.5 px-2 border-x border-slate-200 font-mono text-end ${
+                    className={`py-1.5 px-1.5 border-x border-slate-200 font-mono text-end ${
                       Math.abs(matrix.exceptionalBalance) < 0.005 ? 'text-slate-400' : 'text-rose-700'
                     }`}
                   >
                     {fmtMoney(matrix.exceptionalBalance)}
                   </td>
-                  <td className="py-2.5 px-2 border-x border-slate-200 font-mono text-end text-emerald-800">
+                  <td className="py-1.5 px-1.5 border-x border-slate-200 font-mono text-end text-emerald-800">
                     {fmtMoney(matrix.totalPositive)}
                   </td>
-                  <td className="py-2.5 px-2 border-x border-slate-200 font-mono text-end text-rose-800">
+                  <td className="py-1.5 px-1.5 border-x border-slate-200 font-mono text-end text-rose-800">
                     {fmtMoney(matrix.totalNegative)}
                   </td>
                   <td
-                    className={`py-2.5 px-3 font-mono text-end ${
+                    className={`py-1.5 px-2 font-mono text-end ${
                       totalsMatch && !matrix.hasNegativeFinal
                         ? 'bg-emerald-700 text-white'
                         : 'bg-rose-700 text-white'
@@ -1631,17 +1684,43 @@ export default function HrBankSheetPrepTab({
 
         {/* Copy Blocking Reasons */}
         {!canCopy && (
-          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
-            <span>
-              {bankSheet.rows.length === 0
-                ? isAr ? 'لا توجد صفوف تحويل بنكي بمبلغ أكبر من صفر.' : 'No bank transfer rows with amount > 0.'
-                : !matrix.isValid
-                ? isAr ? 'النسخ موقوف: صحّح توازن مصفوفة إعادة التوزيع أو القيم السالبة أولاً.' : 'Copy blocked: fix reallocation BALANCE ≠ 0 or negative totals first.'
-                : isAr
-                ? `النسخ موقوف: يوجد ${bankSheet.invalidRowCount} صف به بيانات ناقصة أو غير صالحة (رقم الحساب 11/13 رقم، رقم العميل 10 أرقام).`
-                : `Copy blocked: ${bankSheet.invalidRowCount} row(s) have invalid/missing bank fields (Account No. 11/13 digits, Employee ID 10 digits).`}
-            </span>
+          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
+              <span>
+                {!isTemplateValidForToday
+                  ? isAr
+                    ? `النسخ موقوف: فترة القالب المحدد (${activeTemplate?.startDate || '—'} → ${activeTemplate?.endDate || 'مفتوح'}) لا تشمل تاريخ اليوم (${todayIso}). اختر أو أنشئ قالباً سارياً لتفادي استخدام قالب قديم.`
+                    : `Copy blocked: selected template period (${activeTemplate?.startDate || '—'} → ${activeTemplate?.endDate || 'Open'}) does not include today (${todayIso}). Select or update a valid template first.`
+                  : bankSheet.rows.length === 0
+                  ? isAr ? 'لا توجد صفوف تحويل بنكي بمبلغ أكبر من صفر.' : 'No bank transfer rows with amount > 0.'
+                  : !matrix.isValid
+                  ? isAr ? 'النسخ موقوف: صحّح توازن مصفوفة إعادة التوزيع أو القيم السالبة أولاً.' : 'Copy blocked: fix reallocation BALANCE ≠ 0 or negative totals first.'
+                  : isAr
+                  ? `النسخ موقوف: يوجد ${bankSheet.invalidRowCount} صف به بيانات ناقصة أو غير صالحة (رقم الحساب 11/13 رقم، رقم العميل 10 أرقام).`
+                  : `Copy blocked: ${bankSheet.invalidRowCount} row(s) have invalid/missing bank fields (Account No. 11/13 digits, Employee ID 10 digits).`}
+              </span>
+            </div>
+            {!isTemplateValidForToday && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setTemplatesExpanded(true)}
+                  className="underline font-black text-amber-950 cursor-pointer"
+                >
+                  {isAr ? 'عرض القوالب' : 'Show Templates'}
+                </button>
+                {activeTemplate && (
+                  <button
+                    type="button"
+                    onClick={() => openEditTemplateModal(activeTemplate)}
+                    className="underline font-black text-amber-950 cursor-pointer"
+                  >
+                    {isAr ? 'تعديل الفترة' : 'Edit Period'}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -1657,15 +1736,15 @@ export default function HrBankSheetPrepTab({
           />
         ) : (
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
-            <table className="w-full text-xs">
+            <table className="w-full text-[11px]">
               <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
                 <tr>
-                  <th className="py-2.5 px-3 text-start">Beneficiary Account No.</th>
-                  <th className="py-2.5 px-3 text-start">Beneficiary Name</th>
-                  <th className="py-2.5 px-3 text-center">Currency</th>
-                  <th className="py-2.5 px-3 text-end">Payment Amount</th>
-                  <th className="py-2.5 px-3 text-start">Employee ID</th>
-                  <th className="py-2.5 px-3 text-start">{isAr ? 'ملاحظات / تحقق' : 'Info / Validation'}</th>
+                  <th className="py-1.5 px-2.5 text-start">Beneficiary Account No.</th>
+                  <th className="py-1.5 px-2.5 text-start">Beneficiary Name</th>
+                  <th className="py-1.5 px-2.5 text-center">Currency</th>
+                  <th className="py-1.5 px-2.5 text-end">Payment Amount</th>
+                  <th className="py-1.5 px-2.5 text-start">Employee ID</th>
+                  <th className="py-1.5 px-2.5 text-start">{isAr ? 'ملاحظات / تحقق' : 'Info / Validation'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1675,30 +1754,30 @@ export default function HrBankSheetPrepTab({
                   return (
                     <React.Fragment key={row.groupKey}>
                       <tr className={row.validation.isValid ? 'hover:bg-slate-50/70' : 'bg-rose-50/60'}>
-                        <td className="py-2.5 px-3 font-mono">
+                        <td className="py-1.5 px-2.5 font-mono">
                           {row.accountNumber ? (
                             <CopyableCode code={row.accountNumber} />
                           ) : (
                             <span className="text-rose-600 font-bold">—</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 font-bold text-slate-900">
+                        <td className="py-1.5 px-2.5 font-bold text-slate-900">
                           {row.beneficiaryName || <span className="text-rose-600">—</span>}
                         </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-700">
+                        <td className="py-1.5 px-2.5 text-center font-mono font-bold text-slate-700">
                           {row.currency}
                         </td>
-                        <td className="py-2.5 px-3 text-end font-mono font-black text-slate-900">
+                        <td className="py-1.5 px-2.5 text-end font-mono font-black text-slate-900">
                           {Number(row.amount).toFixed(2)}
                         </td>
-                        <td className="py-2.5 px-3 font-mono">
+                        <td className="py-1.5 px-2.5 font-mono">
                           {row.employeeId ? (
                             <CopyableCode code={row.employeeId} />
                           ) : (
                             <span className="text-rose-600 font-bold">—</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3">
+                        <td className="py-1.5 px-2.5">
                           <div className="flex flex-wrap items-center gap-1">
                             {row.hasReallocated && (
                               <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">

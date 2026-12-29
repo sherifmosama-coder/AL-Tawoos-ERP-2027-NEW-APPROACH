@@ -6,6 +6,7 @@ import {
   getMonthDateBounds,
   normalizeReallocationConfig,
   resolveTemplateForMonth,
+  isTemplateActiveOnDate,
   findTemplatePeriodOverlaps,
   computeReallocationMatrix,
   validateBankRowFields,
@@ -180,6 +181,20 @@ test('period-based templates resolve accurately within the same year, mid-month 
   assert.equal(resolveTemplateForMonth([h1, mid, h2], '2026-04')?.id, 'mid');
   assert.equal(resolveTemplateForMonth([h1, mid, h2], '2026-07')?.id, 'h2');
   assert.ok(findTemplatePeriodOverlaps([h1, mid, h2]).length >= 2);
+});
+
+test('isTemplateActiveOnDate validates template period strictly against today', () => {
+  const h1 = { id: 'h1', startDate: '2026-01-01', endDate: '2026-06-30' };
+  const h2 = { id: 'h2', startDate: '2026-07-01', endDate: '' };
+
+  assert.equal(isTemplateActiveOnDate(h1, '2026-03-15'), true);
+  assert.equal(isTemplateActiveOnDate(h1, '2026-01-01'), true);
+  assert.equal(isTemplateActiveOnDate(h1, '2026-06-30'), true);
+  assert.equal(isTemplateActiveOnDate(h1, '2026-07-01'), false);
+  assert.equal(isTemplateActiveOnDate(h2, '2026-06-30'), false);
+  assert.equal(isTemplateActiveOnDate(h2, '2026-12-29'), true);
+  assert.equal(isTemplateActiveOnDate(null, '2026-12-29'), false);
+  assert.equal(isTemplateActiveOnDate(h1, 'invalid'), false);
 });
 
 test('validateBankRowFields enforces 11/13-digit Account No. and 10-digit Employee ID', () => {

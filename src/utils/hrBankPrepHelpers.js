@@ -50,6 +50,16 @@ export function getMonthDateBounds(monthKey) {
   };
 }
 
+export function isTemplateActiveOnDate(template, isoDate) {
+  const target = String(isoDate || '').trim();
+  if (!ISO_DATE_PATTERN.test(target)) return false;
+  if (!template || !ISO_DATE_PATTERN.test(String(template.startDate || '').trim())) return false;
+  const startDate = String(template.startDate).trim();
+  const endDate = String(template.endDate || '').trim();
+  if (endDate && !ISO_DATE_PATTERN.test(endDate)) return false;
+  return startDate <= target && (!endDate || endDate >= target);
+}
+
 export function isTemplateActiveForMonth(template, monthKey) {
   if (!template || !ISO_DATE_PATTERN.test(String(template.startDate || ''))) return false;
   const bounds = getMonthDateBounds(monthKey);
