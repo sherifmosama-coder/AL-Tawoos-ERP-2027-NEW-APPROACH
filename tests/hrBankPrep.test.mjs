@@ -12,6 +12,10 @@ import {
   validateBankRowFields,
   buildConsolidatedBankSheet,
   formatBankSheetTsv,
+  normalizeNameForMatch,
+  parsePastedBankRows,
+  matchEmployeeByName,
+  validateEmployeeBankEntry,
 } from '../src/utils/hrBankPrepHelpers.js';
 
 test('exact spreadsheet scenario: zero-sum redistribution matches 220,820 before & after', () => {
@@ -374,4 +378,57 @@ test('formatBankSheetTsv produces data rows only with 2 decimals, no commas, san
   assert.equal(lines.length, 2);
   assert.equal(lines[0], '12345678901\tSherif Mohamed Osama\tEGP\t104182.50\t0123456789');
   assert.equal(lines[1], '1234567890123\tHany Mohamed\tEGP\t1000.00\t1122334455');
+});
+
+test('parsePastedBankRows skips header row, trims spaces, and parses 4-column TSV cleanly', () => {
+  const raw = [
+    'Customer Name\tAccount #\tCustomer ID\tBr Code',
+    'Sherif Mohamed\t12345678901\t0123456789\t0042',
+    'Hany Mohamed Osama\t1234567890123\t1122334455\t0015',
+  ].join('\n');
+
+  const rows = parsePastedBankRows(raw);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].accountHolderName, 'Sherif Mohamed');
+  assert.equal(rows[0].accountNumber, '12345678901');
+  assert.equal(rows[0].customerId, '0123456789');
+  assert.equal(rows[0].branch, '0042');
+  assert.equal(rows[1].accountNumber, '1234567890123');
+});
+
+test('normalizeNameForMatch & matchEmployeeByName handle Arabic/English variants accurately', () => {
+  assert.equal(normalizeNameForMatch('أحمد مُحَمَّد أسامة'), 'احمد محمد اسامه');
+
+  const employees = [
+    { id: 'e1', nameAr: 'شريف محمد اسامة', nameEn: 'Sherif Mohamed Osama' },
+    { id: 'e2', nameAr: 'أحمد محمود علي', nameEn: 'Ahmed Mahmoud Ali' },
+  ];
+
+  const exactAr = matchEmployeeByName('شريف محمد أسامة', employees);
+  assert.equal(exactAr?.employeeId, 'e1');
+  assert.equal(exactAr?.matchType, 'exact');
+
+  const partialEn = matchEmployeeByName('Ahmed Mahmoud', employees);
+  assert.equal(partialEn?.employeeId, 'e2');
+  assert.ok(partialEn?.score >= 70);
+
+  const noMatch = matchEmployeeByName('Totally Unknown Person', employees);
+  assert.equal(noMatch, null);
+
+  assert.equal(
+    validateEmployeeBankEntry({
+      accountHolderName: 'Sherif Mohamed',
+      accountNumber: '12345678901',
+      customerId: '0123456789',
+    }).isValid,
+    true
+  );
+  assert.equal(
+    validateEmployeeBankEntry({
+      accountHolderName: 'Sherif Mohamed',
+      accountNumber: '12345',
+      customerId: '0123456789',
+    }).isValid,
+    false
+  );
 });

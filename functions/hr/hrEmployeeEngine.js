@@ -349,3 +349,155 @@ export const hrDeleteEmployee = onCall(
     return { success: true, empId };
   }
 );
+
+const BANK_ACCOUNT_NO_PATTERN = /^\d{11}$|^\d{13}$/;
+const BANK_CUSTOMER_ID_PATTERN = /^\d{10}$/;
+
+/**
+ * Atomic bulk update of employee bank account info (`hrProfile.bankAccount` & optional `paymentMethod`).
+ * Gated strictly by `employees.canEditBankDetails` (or General Admin).
+ */
+export const hrBatchUpdateEmployeeBankInfo = onCall(
+  { region: "me-central1" },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const rawUpdates = Array.isArray(data.updates) ? data.updates : [];
+    const setPaymentMethodToBank = Boolean(data.setPaymentMethodToBank);
+    const db = getFirestore();
+
+    if (rawUpdates.length === 0) {
+      throw new HttpsError("invalid-argument", "updates array is required.");
+    }
+    if (rawUpdates.length > 200) {
+      throw new HttpsError("invalid-argument", "Maximum 200 employee updates per batch.");
+    }
+
+    // Validate & deduplicate by employeeId (last entry wins)
+    const updatesByEmpId = new Map();
+    for (const item of rawUpdates) {
+      if (!item || typeof item !== "object") continue;
+      const empId = String(item.employeeId || "").trim();
+      const accountHolderName = String(item.accountHolderName || "").trim();
+      const accountNumber = String(item.accountNumber || "").trim();
+      const customerId = String(item.customerId || "").trim();
+      const branch = String(item.branch || "").trim();
+      const bankName = String(item.bankName || "").trim();
+      const updatePaymentMethod =
+        item.paymentMethod === "cash" || item.paymentMethod === "bank_transfer"
+          ? item.paymentMethod
+          : setPaymentMethodToBank
+          ? "bank_transfer"
+          : null;
+
+      if (!empId) {
+        throw new HttpsError("invalid-argument", "Each update requires employeeId.");
+      }
+      if (!accountHolderName) {
+        throw new HttpsError(
+          "invalid-argument",
+          `Employee ${empId}: Customer Name (accountHolderName) is required.`
+        );
+      }
+      if (!BANK_ACCOUNT_NO_PATTERN.test(accountNumber)) {
+        throw new HttpsError(
+          "invalid-argument",
+          `Employee ${empId}: Account # must be 11 or 13 digits.`
+        );
+      }
+      if (!BANK_CUSTOMER_ID_PATTERN.test(customerId)) {
+        throw new HttpsError(
+          "invalid-argument",
+          `Employee ${empId}: Customer ID must be 10 digits.`
+        );
+      }
+
+      updatesByEmpId.set(empId, {
+        empId,
+        bankName,
+        branch,
+        accountNumber,
+        accountHolderName,
+        customerId,
+        updatePaymentMethod,
+      });
+    }
+
+    if (updatesByEmpId.size === 0) {
+      throw new HttpsError("invalid-argument", "No valid employee bank updates provided.");
+    }
+
+    const nowIso = new Date().toISOString();
+
+    return db.runTransaction(async (tx) => {
+      const permsSnap = await tx.get(db.collection("system_config").doc("permissions"));
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const canEditBank =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "employees", ["canEditBankDetails"]);
+      if (!canEditBank) {
+        throw new HttpsError(
+          "permission-denied",
+          "Missing employees.canEditBankDetails permission."
+        );
+      }
+
+      const entries = Array.from(updatesByEmpId.values());
+      const refs = entries.map((e) => db.collection("employees").doc(e.empId));
+      const snaps = await tx.getAll(...refs);
+
+      const updatedIds = [];
+      for (let i = 0; i < entries.length; i += 1) {
+        const snap = snaps[i];
+        if (!snap.exists) {
+          throw new HttpsError("not-found", `Employee ${entries[i].empId} not found.`);
+        }
+        const prevEmp = snap.data() || {};
+        const prevHr =
+          prevEmp.hrProfile && typeof prevEmp.hrProfile === "object" ? prevEmp.hrProfile : {};
+        const prevBank =
+          prevHr.bankAccount && typeof prevHr.bankAccount === "object" ? prevHr.bankAccount : {};
+        const u = entries[i];
+
+        const nextBank = {
+          bankName: u.bankName || String(prevBank.bankName || ""),
+          branch: u.branch,
+          accountNumber: u.accountNumber,
+          iban: String(prevBank.iban || ""),
+          accountHolderName: u.accountHolderName,
+          customerId: u.customerId,
+        };
+
+        const nextHr = {
+          ...prevHr,
+          bankAccount: nextBank,
+          ...(u.updatePaymentMethod ? { paymentMethod: u.updatePaymentMethod } : {}),
+        };
+
+        tx.set(
+          refs[i],
+          {
+            hrProfile: nextHr,
+            updatedAt: nowIso,
+            updatedBy: actor.effectiveUserName,
+          },
+          { merge: true }
+        );
+        updatedIds.push(u.empId);
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: "batch_update_employee_bank_info",
+        module: "hr",
+        collectionName: "employees",
+        docId: updatedIds.length === 1 ? updatedIds[0] : "batch",
+        actor,
+        summary: `Updated bank account info for ${updatedIds.length} employee(s)`,
+        details: { count: updatedIds.length, employeeIds: updatedIds },
+      });
+
+      return { ok: true, count: updatedIds.length, updatedIds };
+    });
+  }
+);

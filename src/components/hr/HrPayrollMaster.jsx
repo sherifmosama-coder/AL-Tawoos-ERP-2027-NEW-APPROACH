@@ -37,6 +37,7 @@ import PayrollEmployeeDetailsModal from './PayrollEmployeeDetailsModal';
 import PayrollSlipPrintModal from './PayrollSlipPrintModal';
 import EmployeeProfileModal from './EmployeeProfileModal';
 import HrBankSheetPrepTab from './HrBankSheetPrepTab';
+import HrBankAccountsBulkTab from './HrBankAccountsBulkTab';
 import FilterToggleButton from '../FilterToggleButton';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -77,7 +78,7 @@ function getInitialSubTab(isGeneralAdmin = false) {
     const sp = new URLSearchParams(hash.slice(qIdx + 1));
     const st = sp.get('subTab');
     if (st === 'bank_prep') return isGeneralAdmin ? 'bank_prep' : 'run';
-    if (['structures', 'run', 'installments'].includes(st)) return st;
+    if (['structures', 'run', 'installments', 'bank_accounts'].includes(st)) return st;
   }
   return 'run';
 }
@@ -107,6 +108,10 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     isGeneralAdmin || canAccessAction(permissions, 'hr_payroll', 'canDisbursePayroll', currentUser);
   const canReversePayroll =
     isGeneralAdmin || canAccessAction(permissions, 'hr_payroll', 'canReversePayroll', currentUser);
+  const canViewBankDetails =
+    isGeneralAdmin || canAccessAction(permissions, 'employees', 'canViewBankDetails', currentUser);
+  const canEditBankDetails =
+    isGeneralAdmin || canAccessAction(permissions, 'employees', 'canEditBankDetails', currentUser);
   const canManageAttendance =
     isGeneralAdmin || canAccessAction(permissions, 'hr_attendance', 'canManageAttendance', currentUser);
   const canManageAdjustments =
@@ -1002,6 +1007,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
             { id: 'structures', icon: Wallet, label: isAr ? 'هياكل الرواتب' : 'Salary Structures' },
             { id: 'run', icon: Calendar, label: isAr ? 'مسير الرواتب' : 'Payroll Run' },
             { id: 'installments', icon: CreditCard, label: isAr ? 'السلف والأقساط' : 'Installments' },
+            { id: 'bank_accounts', icon: Landmark, label: isAr ? 'الحسابات البنكية' : 'Bank Accounts' },
             ...(isGeneralAdmin
               ? [{ id: 'bank_prep', icon: Lock, label: isAr ? 'تجهيز كشف البنك' : 'Bank Sheet Prep' }]
               : []),
@@ -1980,6 +1986,16 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                 </div>
               )}
             </>
+          )}
+
+          {/* BULK EMPLOYEE BANK ACCOUNTS TAB (RBAC-GATED) */}
+          {subTab === 'bank_accounts' && (
+            <HrBankAccountsBulkTab
+              employees={employees}
+              canViewBankDetails={canViewBankDetails}
+              canEditBankDetails={canEditBankDetails}
+              currentUser={currentUser}
+            />
           )}
 
           {/* GENERAL ADMIN ONLY — PASSCODE-PROTECTED BANK SHEET PREP */}

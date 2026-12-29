@@ -525,3 +525,138 @@ export function formatBankSheetTsv(rows = []) {
     })
     .join('\n');
 }
+
+// ============================================================================
+// BULK EMPLOYEE BANK INFO PASTE, AUTO-MATCH & VALIDATION
+// ============================================================================
+
+export function normalizeNameForMatch(raw = '') {
+  return String(raw || '')
+    .toLowerCase()
+    // Remove Arabic diacritics (tashkeel) and tatweel
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    // Normalize alef variants
+    .replace(/[أإآٱ]/g, 'ا')
+    // Normalize taa marbuta / alef maqsura
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    // Collapse punctuation & whitespace
+    .replace(/[^a-z0-9\u0600-\u06FF]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function isBankPasteHeaderRow(cols = []) {
+  const joined = cols.map((c) => String(c || '').toLowerCase().trim()).join(' | ');
+  return (
+    joined.includes('customer name') ||
+    joined.includes('account #') ||
+    joined.includes('account no') ||
+    joined.includes('customer id') ||
+    joined.includes('br code') ||
+    joined.includes('branch code') ||
+    joined.includes('اسم العميل') ||
+    joined.includes('رقم الحساب')
+  );
+}
+
+/**
+ * Parses pasted spreadsheet rows expecting:
+ *   Customer Name | Account # | Customer ID | Br Code
+ */
+export function parsePastedBankRows(rawText = '') {
+  const text = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const lines = text.split('\n').filter((line) => line.trim().length > 0);
+  if (lines.length === 0) return [];
+
+  const rows = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const cols = line.includes('\t')
+      ? line.split('\t')
+      : line.includes(';')
+      ? line.split(';')
+      : line.split(',');
+
+    const cleaned = cols.map((c) => String(c || '').trim().replace(/^"(.*)"$/, '$1').trim());
+    if (cleaned.every((c) => !c)) continue;
+    if (i === 0 && isBankPasteHeaderRow(cleaned)) continue;
+
+    const accountHolderName = cleaned[0] || '';
+    const accountNumber = String(cleaned[1] || '').replace(/\s+/g, '');
+    const customerId = String(cleaned[2] || '').replace(/\s+/g, '');
+    const branch = cleaned[3] || '';
+
+    rows.push({
+      id: `row_${i}_${Date.now().toString(36)}`,
+      accountHolderName,
+      accountNumber,
+      customerId,
+      branch,
+    });
+  }
+  return rows;
+}
+
+/**
+ * Scores a candidate employee against a pasted customer name.
+ * Returns { employeeId, score, matchType } or null.
+ */
+export function matchEmployeeByName(customerName = '', employees = []) {
+  const needle = normalizeNameForMatch(customerName);
+  if (!needle) return null;
+  const needleTokens = needle.split(' ').filter(Boolean);
+
+  let best = null;
+  let bestScore = 0;
+
+  for (const emp of employees) {
+    if (!emp || !emp.id) continue;
+    const candidates = [
+      emp.nameAr,
+      emp.nameEn,
+      emp?.hrProfile?.bankAccount?.accountHolderName,
+    ]
+      .map((s) => normalizeNameForMatch(s))
+      .filter(Boolean);
+
+    for (const cand of candidates) {
+      let score = 0;
+      if (cand === needle) {
+        score = 100;
+      } else if (cand.includes(needle) || needle.includes(cand)) {
+        score = 80;
+      } else {
+        const candTokens = new Set(cand.split(' ').filter(Boolean));
+        if (candTokens.size > 0 && needleTokens.length > 0) {
+          let overlap = 0;
+          for (const t of needleTokens) {
+            if (candTokens.has(t)) overlap += 1;
+          }
+          const ratio = overlap / Math.max(needleTokens.length, candTokens.size);
+          if (overlap >= 2 || (needleTokens.length === 1 && overlap === 1)) {
+            score = Math.round(ratio * 75);
+          }
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = {
+          employeeId: String(emp.id),
+          score,
+          matchType: score === 100 ? 'exact' : score >= 70 ? 'strong' : 'partial',
+        };
+      }
+    }
+  }
+
+  return bestScore >= 45 ? best : null;
+}
+
+export function validateEmployeeBankEntry({ accountHolderName, accountNumber, customerId } = {}) {
+  return validateBankRowFields({
+    beneficiaryName: accountHolderName,
+    accountNumber,
+    employeeId: customerId,
+  });
+}
