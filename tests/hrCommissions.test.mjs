@@ -6,6 +6,10 @@ import {
   RENTAL_VEHICLE_ID,
   DEFAULT_COMMISSIONS_CONFIG,
   resolveZoneClass,
+  subtractOneDayIso,
+  upsertCommissionPeriod,
+  deleteCommissionPeriod,
+  resolveCommissionConfigForDate,
   computeOrderCommissionLine,
   computeMonthlyCommissions,
 } from '../src/utils/hrCommissionsHelpers.js';
@@ -254,4 +258,90 @@ test('computeMonthlyCommissions aggregates across driver and rep roles and exclu
   assert.equal(drv2.driverWholesale, 50);
   assert.equal(drv2.driverSpecialProducts, 0);
   assert.equal(report.totals.grandTotal, 200);
+});
+
+test('subtractOneDayIso handles month, leap-year, non-leap-year, and year boundaries', () => {
+  assert.equal(subtractOneDayIso('2026-03-01'), '2026-02-28');
+  assert.equal(subtractOneDayIso('2024-03-01'), '2024-02-29');
+  assert.equal(subtractOneDayIso('2027-01-01'), '2026-12-31');
+  assert.equal(subtractOneDayIso('2026-07-01'), '2026-06-30');
+});
+
+test('upsertCommissionPeriod & deleteCommissionPeriod auto-stitch continuous bounds with latest open-ended', () => {
+  let periods = [{ id: 'p1', effectiveFrom: '2026-01-01', wholesaleRate: 0.005 }];
+  periods = upsertCommissionPeriod(periods, { id: 'p2', effectiveFrom: '2026-07-01', wholesaleRate: 0.01 });
+  assert.equal(periods.length, 2);
+  assert.equal(periods[0].effectiveTo, '2026-06-30');
+  assert.equal(periods[1].effectiveTo, '');
+
+  // Insert retroactive mid-period
+  periods = upsertCommissionPeriod(periods, { id: 'pMid', effectiveFrom: '2026-04-01', wholesaleRate: 0.0075 });
+  assert.equal(periods.length, 3);
+  assert.deepEqual(
+    periods.map((p) => [p.id, p.effectiveFrom, p.effectiveTo]),
+    [
+      ['p1', '2026-01-01', '2026-03-31'],
+      ['pMid', '2026-04-01', '2026-06-30'],
+      ['p2', '2026-07-01', ''],
+    ]
+  );
+
+  // Deleting middle period re-stitches p1 back to 2026-06-30
+  periods = deleteCommissionPeriod(periods, 'pMid');
+  assert.equal(periods.length, 2);
+  assert.equal(periods[0].effectiveTo, '2026-06-30');
+  assert.equal(periods[1].effectiveTo, '');
+
+  // Cannot delete last remaining period
+  periods = deleteCommissionPeriod(periods, 'p2');
+  assert.equal(periods.length, 1);
+  periods = deleteCommissionPeriod(periods, 'p1');
+  assert.equal(periods.length, 1);
+});
+
+test('computeMonthlyCommissions applies mid-month retroactive policy changes per order date', () => {
+  const config = {
+    periods: [
+      { id: 'p_old', effectiveFrom: '2026-01-01', wholesaleRate: 0.005 },
+      { id: 'p_new', effectiveFrom: '2026-11-15', wholesaleRate: 0.01 },
+    ],
+  };
+
+  assert.equal(resolveCommissionConfigForDate(config, '2026-11-14').wholesaleRate, 0.005);
+  assert.equal(resolveCommissionConfigForDate(config, '2026-11-15').wholesaleRate, 0.01);
+
+  const report = computeMonthlyCommissions({
+    monthKey: '2026-11',
+    orders: [
+      {
+        id: 'EARLY',
+        invoiceDate: '2026-11-10',
+        clientId: 'c_whs',
+        fulfillmentStatus: 'delivered',
+        netPreTaxSubtotal: 10000,
+        assignedDriverId: 'drv_1',
+      },
+      {
+        id: 'LATE',
+        invoiceDate: '2026-11-20',
+        clientId: 'c_whs',
+        fulfillmentStatus: 'delivered',
+        netPreTaxSubtotal: 10000,
+        assignedDriverId: 'drv_1',
+      },
+    ],
+    clients: CLIENTS,
+    segments: SEGMENTS,
+    employees: EMPLOYEES,
+    vehicles: VEHICLES,
+    config,
+  });
+
+  const early = report.orderLines.find((l) => l.orderId === 'EARLY');
+  const late = report.orderLines.find((l) => l.orderId === 'LATE');
+  assert.equal(early.driverWholesale, 50); // 0.5%
+  assert.equal(early.appliedEffectiveFrom, '2026-01-01');
+  assert.equal(late.driverWholesale, 100); // 1.0%
+  assert.equal(late.appliedEffectiveFrom, '2026-11-15');
+  assert.equal(report.totals.grandTotal, 150);
 });

@@ -115,45 +115,137 @@ export function normalizeArabicText(raw = '') {
     .trim();
 }
 
+export const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+export function subtractOneDayIso(isoDate = '') {
+  const clean = String(isoDate || '').trim();
+  const match = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return '';
+  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  dt.setUTCDate(dt.getUTCDate() - 1);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function numOrNonNegative(val, fallback) {
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function normalizeSpecialProductsList(rawList) {
+  return Array.isArray(rawList) && rawList.length > 0
+    ? rawList
+        .map((sp, idx) => {
+          if (!sp || typeof sp !== 'object') return null;
+          const nameMatch = String(sp.nameMatch || sp.name || '').trim();
+          if (!nameMatch) return null;
+          return {
+            id: String(sp.id || `sp_${idx + 1}`).trim(),
+            itemId: String(sp.itemId || '').trim(),
+            nameMatch,
+            rate: numOrNonNegative(sp.rate, 0),
+          };
+        })
+        .filter(Boolean)
+    : DEFAULT_SPECIAL_PRODUCTS.map((s) => ({ ...s }));
+}
+
+function normalizeZonesList(rawList) {
+  return Array.isArray(rawList) && rawList.length > 0
+    ? rawList
+        .map((z) => {
+          if (!z || typeof z !== 'object') return null;
+          const name = String(z.name || '').trim();
+          if (!name) return null;
+          return {
+            name,
+            zoneClass: String(z.zoneClass || 'A').toUpperCase() === 'B' ? 'B' : 'A',
+          };
+        })
+        .filter(Boolean)
+    : DEFAULT_COMMISSION_ZONES.map((z) => ({ ...z }));
+}
+
+export function recomputeContinuousPeriodBounds(periods = []) {
+  const byStartDate = new Map();
+  (Array.isArray(periods) ? periods : []).forEach((p, idx) => {
+    if (!p || typeof p !== 'object') return;
+    const effFrom = String(p.effectiveFrom || '').trim();
+    if (!ISO_DATE_PATTERN.test(effFrom)) return;
+    byStartDate.set(effFrom, {
+      id: String(p.id || `cp_${effFrom.replace(/-/g, '')}_${idx + 1}`).trim(),
+      effectiveFrom: effFrom,
+      effectiveTo: '',
+      note: String(p.note || '').trim(),
+      wholesaleRate: numOrNonNegative(p.wholesaleRate, DEFAULT_COMMISSIONS_CONFIG.wholesaleRate),
+      retailZoneARatePerQty: numOrNonNegative(p.retailZoneARatePerQty, DEFAULT_COMMISSIONS_CONFIG.retailZoneARatePerQty),
+      retailZoneBRatePerQty: numOrNonNegative(p.retailZoneBRatePerQty, DEFAULT_COMMISSIONS_CONFIG.retailZoneBRatePerQty),
+      specialProducts: normalizeSpecialProductsList(p.specialProducts),
+      zones: normalizeZonesList(p.zones),
+    });
+  });
+
+  const sorted = Array.from(byStartDate.values()).sort((a, b) =>
+    a.effectiveFrom.localeCompare(b.effectiveFrom)
+  );
+
+  for (let i = 0; i < sorted.length; i += 1) {
+    sorted[i].effectiveTo =
+      i < sorted.length - 1 ? subtractOneDayIso(sorted[i + 1].effectiveFrom) : '';
+  }
+
+  return sorted;
+}
+
+export function upsertCommissionPeriod(periods = [], newPeriod = {}) {
+  const effFrom = String(newPeriod?.effectiveFrom || '').trim();
+  if (!ISO_DATE_PATTERN.test(effFrom)) {
+    return recomputeContinuousPeriodBounds(periods);
+  }
+  const base = Array.isArray(periods) ? periods.slice() : [];
+  const nextId = String(newPeriod.id || `cp_${effFrom.replace(/-/g, '')}`).trim();
+  const filtered = base.filter(
+    (p) => p && p.id !== nextId && p.effectiveFrom !== effFrom
+  );
+  filtered.push({
+    ...newPeriod,
+    id: nextId,
+    effectiveFrom: effFrom,
+  });
+  return recomputeContinuousPeriodBounds(filtered);
+}
+
+export function deleteCommissionPeriod(periods = [], periodId = '') {
+  const list = Array.isArray(periods) ? periods : [];
+  if (list.length <= 1) return recomputeContinuousPeriodBounds(list);
+  return recomputeContinuousPeriodBounds(list.filter((p) => p?.id !== periodId));
+}
+
 export function normalizeCommissionsConfig(raw = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
 
-  const numOr = (val, fallback) => {
-    const n = Number(val);
-    return Number.isFinite(n) && n >= 0 ? n : fallback;
-  };
+  let periods = [];
+  if (Array.isArray(src.periods) && src.periods.length > 0) {
+    periods = recomputeContinuousPeriodBounds(src.periods);
+  }
+  if (periods.length === 0) {
+    periods = recomputeContinuousPeriodBounds([
+      {
+        id: 'cp_default',
+        effectiveFrom: '2026-01-01',
+        note: '',
+        wholesaleRate: src.wholesaleRate,
+        retailZoneARatePerQty: src.retailZoneARatePerQty,
+        retailZoneBRatePerQty: src.retailZoneBRatePerQty,
+        specialProducts: src.specialProducts,
+        zones: src.zones,
+      },
+    ]);
+  }
 
-  const specialProducts =
-    Array.isArray(src.specialProducts) && src.specialProducts.length > 0
-      ? src.specialProducts
-          .map((sp, idx) => {
-            if (!sp || typeof sp !== 'object') return null;
-            const nameMatch = String(sp.nameMatch || sp.name || '').trim();
-            if (!nameMatch) return null;
-            return {
-              id: String(sp.id || `sp_${idx + 1}`).trim(),
-              itemId: String(sp.itemId || '').trim(),
-              nameMatch,
-              rate: numOr(sp.rate, 0),
-            };
-          })
-          .filter(Boolean)
-      : DEFAULT_SPECIAL_PRODUCTS.map((s) => ({ ...s }));
-
-  const zones =
-    Array.isArray(src.zones) && src.zones.length > 0
-      ? src.zones
-          .map((z) => {
-            if (!z || typeof z !== 'object') return null;
-            const name = String(z.name || '').trim();
-            if (!name) return null;
-            return {
-              name,
-              zoneClass: String(z.zoneClass || 'A').toUpperCase() === 'B' ? 'B' : 'A',
-            };
-          })
-          .filter(Boolean)
-      : DEFAULT_COMMISSION_ZONES.map((z) => ({ ...z }));
+  const latest = periods[periods.length - 1];
 
   const rentalDriverIds = Array.from(
     new Set([
@@ -183,14 +275,48 @@ export function normalizeCommissionsConfig(raw = {}) {
   );
 
   return {
-    wholesaleRate: numOr(src.wholesaleRate, DEFAULT_COMMISSIONS_CONFIG.wholesaleRate),
-    retailZoneARatePerQty: numOr(src.retailZoneARatePerQty, DEFAULT_COMMISSIONS_CONFIG.retailZoneARatePerQty),
-    retailZoneBRatePerQty: numOr(src.retailZoneBRatePerQty, DEFAULT_COMMISSIONS_CONFIG.retailZoneBRatePerQty),
-    specialProducts,
-    zones,
+    periods,
+    wholesaleRate: latest.wholesaleRate,
+    retailZoneARatePerQty: latest.retailZoneARatePerQty,
+    retailZoneBRatePerQty: latest.retailZoneBRatePerQty,
+    specialProducts: latest.specialProducts,
+    zones: latest.zones,
     rentalDriverIds,
     rentalDriverNames,
     rentalVehicleIds,
+  };
+}
+
+export function resolveCommissionConfigForDate(config = DEFAULT_COMMISSIONS_CONFIG, isoDate = '') {
+  const norm = normalizeCommissionsConfig(config);
+  const periods = norm.periods;
+  const target = String(isoDate || '').trim().slice(0, 10);
+
+  let matched = periods[periods.length - 1];
+  if (ISO_DATE_PATTERN.test(target)) {
+    const exact = periods.find(
+      (p) => p.effectiveFrom <= target && (!p.effectiveTo || target <= p.effectiveTo)
+    );
+    if (exact) {
+      matched = exact;
+    } else if (target < periods[0].effectiveFrom) {
+      matched = periods[0];
+    }
+  }
+
+  return {
+    periodId: matched.id,
+    effectiveFrom: matched.effectiveFrom,
+    effectiveTo: matched.effectiveTo,
+    note: matched.note || '',
+    wholesaleRate: matched.wholesaleRate,
+    retailZoneARatePerQty: matched.retailZoneARatePerQty,
+    retailZoneBRatePerQty: matched.retailZoneBRatePerQty,
+    specialProducts: matched.specialProducts,
+    zones: matched.zones,
+    rentalDriverIds: norm.rentalDriverIds,
+    rentalDriverNames: norm.rentalDriverNames,
+    rentalVehicleIds: norm.rentalVehicleIds,
   };
 }
 
@@ -344,7 +470,8 @@ export function computeOrderCommissionLine({
   const hasRep = Boolean(repId || repName);
   if (!hasDriver && !hasRep) return null;
 
-  const cfg = normalizeCommissionsConfig(config);
+  const orderDate = resolveOrderCommissionDate(order);
+  const cfg = resolveCommissionConfigForDate(config, orderDate);
   const isRentalDriver =
     hasDriver &&
     isRentalDriverAssignment({
@@ -402,7 +529,9 @@ export function computeOrderCommissionLine({
   return {
     orderId: String(order.id || ''),
     serial: String(order.serial || order.orderNumber || order.id || ''),
-    date: resolveOrderCommissionDate(order),
+    date: orderDate,
+    appliedPeriodId: cfg.periodId || '',
+    appliedEffectiveFrom: cfg.effectiveFrom || '',
     clientId: String(order.clientId || ''),
     clientName: String(order.clientName || client?.nameAr || client?.name || ''),
     channel: isRetailRoute ? 'retail_route' : 'wholesale',

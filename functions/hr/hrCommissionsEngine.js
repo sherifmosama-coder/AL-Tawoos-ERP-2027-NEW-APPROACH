@@ -19,6 +19,7 @@ import {
 const RENTAL_DRIVER_ID = "RENTAL-DRIVER-DEFAULT";
 const RENTAL_VEHICLE_ID = "RENTAL-VEHICLE-DEFAULT";
 const MONTH_KEY_PATTERN = /^\d{4}-\d{2}$/;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 function round2(n) {
   const num = Number(n);
@@ -26,29 +27,34 @@ function round2(n) {
   return Math.round(num * 100) / 100;
 }
 
-function sanitizeCommissionConfig(raw = {}) {
-  const src = raw && typeof raw === "object" ? raw : {};
-  const numOr = (val, fallback) => {
-    const n = Number(val);
-    return Number.isFinite(n) && n >= 0 ? n : fallback;
-  };
+function subtractOneDayIso(isoDate = "") {
+  const match = String(isoDate || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return "";
+  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  dt.setUTCDate(dt.getUTCDate() - 1);
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
 
-  const specialProducts = (Array.isArray(src.specialProducts) ? src.specialProducts : [])
+function sanitizeSpecialProductsList(rawList) {
+  return (Array.isArray(rawList) ? rawList : [])
     .slice(0, 100)
     .map((sp, idx) => {
       if (!sp || typeof sp !== "object") return null;
       const nameMatch = String(sp.nameMatch || sp.name || "").trim().slice(0, 200);
       if (!nameMatch) return null;
+      const rate = Number(sp.rate);
       return {
         id: String(sp.id || `sp_${idx + 1}`).trim().slice(0, 80),
         itemId: String(sp.itemId || "").trim().slice(0, 80),
         nameMatch,
-        rate: numOr(sp.rate, 0),
+        rate: Number.isFinite(rate) && rate >= 0 ? rate : 0,
       };
     })
     .filter(Boolean);
+}
 
-  const zones = (Array.isArray(src.zones) ? src.zones : [])
+function sanitizeZonesList(rawList) {
+  return (Array.isArray(rawList) ? rawList : [])
     .slice(0, 200)
     .map((z) => {
       if (!z || typeof z !== "object") return null;
@@ -60,6 +66,66 @@ function sanitizeCommissionConfig(raw = {}) {
       };
     })
     .filter(Boolean);
+}
+
+function sanitizeCommissionConfig(raw = {}) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const numOr = (val, fallback) => {
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
+  };
+
+  let rawPeriods = [];
+  if (Array.isArray(src.periods) && src.periods.length > 0) {
+    rawPeriods = src.periods.slice(0, 60);
+  } else {
+    rawPeriods = [
+      {
+        id: "cp_default",
+        effectiveFrom: "2026-01-01",
+        note: "",
+        wholesaleRate: src.wholesaleRate,
+        retailZoneARatePerQty: src.retailZoneARatePerQty,
+        retailZoneBRatePerQty: src.retailZoneBRatePerQty,
+        specialProducts: src.specialProducts,
+        zones: src.zones,
+      },
+    ];
+  }
+
+  const byStartDate = new Map();
+  rawPeriods.forEach((p, idx) => {
+    if (!p || typeof p !== "object") return;
+    const effFrom = String(p.effectiveFrom || "").trim();
+    if (!DATE_PATTERN.test(effFrom)) {
+      throw new HttpsError(
+        "invalid-argument",
+        `Commission period requires a valid effectiveFrom date (YYYY-MM-DD).`
+      );
+    }
+    byStartDate.set(effFrom, {
+      id: String(p.id || `cp_${effFrom.replace(/-/g, "")}_${idx + 1}`).trim().slice(0, 80),
+      effectiveFrom: effFrom,
+      effectiveTo: "",
+      note: String(p.note || "").trim().slice(0, 200),
+      wholesaleRate: numOr(p.wholesaleRate, 0.005),
+      retailZoneARatePerQty: numOr(p.retailZoneARatePerQty, 1.0),
+      retailZoneBRatePerQty: numOr(p.retailZoneBRatePerQty, 1.5),
+      specialProducts: sanitizeSpecialProductsList(p.specialProducts),
+      zones: sanitizeZonesList(p.zones),
+    });
+  });
+
+  const periods = Array.from(byStartDate.values()).sort((a, b) =>
+    a.effectiveFrom.localeCompare(b.effectiveFrom)
+  );
+  if (periods.length === 0) {
+    throw new HttpsError("invalid-argument", "At least one commission period is required.");
+  }
+  for (let i = 0; i < periods.length; i += 1) {
+    periods[i].effectiveTo =
+      i < periods.length - 1 ? subtractOneDayIso(periods[i + 1].effectiveFrom) : "";
+  }
 
   const rentalDriverIds = Array.from(
     new Set([
@@ -91,11 +157,7 @@ function sanitizeCommissionConfig(raw = {}) {
   ).slice(0, 50);
 
   return {
-    wholesaleRate: numOr(src.wholesaleRate, 0.005),
-    retailZoneARatePerQty: numOr(src.retailZoneARatePerQty, 1.0),
-    retailZoneBRatePerQty: numOr(src.retailZoneBRatePerQty, 1.5),
-    specialProducts,
-    zones,
+    periods,
     rentalDriverIds,
     rentalDriverNames,
     rentalVehicleIds,
@@ -141,7 +203,7 @@ export const hrSaveCommissionConfig = onCall(
         collectionName: "system_config",
         docId: "hr_commissions_config",
         actor,
-        summary: `Updated HR commissions config (${config.zones.length} zones, ${config.specialProducts.length} special products)`,
+        summary: `Updated HR commissions config (${config.periods.length} effective period(s))`,
       });
 
       return { ok: true, config };

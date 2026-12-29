@@ -18,16 +18,23 @@ import {
   MapPin,
   Sparkles,
   Package,
+  CalendarRange,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
 import CopyableCode from '../CopyableCode';
 import HairlineEmptyState from '../HairlineEmptyState';
+import ResponsiveModal from '../ResponsiveModal';
+import { getTodayIsoDate } from '../../utils/hrHelpers';
 import {
   RENTAL_DRIVER_ID,
   RENTAL_VEHICLE_ID,
+  ISO_DATE_PATTERN,
   DEFAULT_COMMISSIONS_CONFIG,
   normalizeCommissionsConfig,
+  subtractOneDayIso,
+  upsertCommissionPeriod,
+  deleteCommissionPeriod,
   computeMonthlyCommissions,
 } from '../../utils/hrCommissionsHelpers';
 
@@ -56,7 +63,25 @@ export default function HrCommissionsTab({
   const [configDraft, setConfigDraft] = useState(() =>
     normalizeCommissionsConfig(DEFAULT_COMMISSIONS_CONFIG)
   );
+  const [selectedPeriodId, setSelectedPeriodId] = useState('');
+  const [periodModal, setPeriodModal] = useState(null); // { effectiveFrom, note, error }
   const [savingConfig, setSavingConfig] = useState(false);
+
+  const periods = configDraft.periods || [];
+  const selectedPeriod =
+    periods.find((p) => p.id === selectedPeriodId) ||
+    periods[periods.length - 1] ||
+    null;
+
+  const patchSelectedPeriod = (updater) => {
+    if (!selectedPeriod?.id) return;
+    setConfigDraft((prev) => {
+      const nextPeriods = (prev.periods || []).map((p) =>
+        p.id === selectedPeriod.id ? (typeof updater === 'function' ? updater(p) : { ...p, ...updater }) : p
+      );
+      return { ...prev, periods: nextPeriods };
+    });
+  };
 
   const [orders, setOrders] = useState([]);
   const [clients, setClients] = useState([]);
@@ -82,6 +107,11 @@ export default function HrCommissionsTab({
         const next = normalizeCommissionsConfig(snap.exists() ? snap.data() || {} : {});
         setConfig(next);
         setConfigDraft(next);
+        setSelectedPeriodId((prev) =>
+          prev && next.periods.some((p) => p.id === prev)
+            ? prev
+            : next.periods[next.periods.length - 1]?.id || ''
+        );
       },
       () => {}
     );
@@ -241,8 +271,14 @@ export default function HrCommissionsTab({
     setSavingConfig(true);
     try {
       const fn = httpsCallable(functions, 'hrSaveCommissionConfig');
-      await fn({ config: configDraft, currentUser });
-      toast.success(isAr ? 'تم حفظ إعدادات العمولات.' : 'Commission settings saved.');
+      const payload = {
+        periods: configDraft.periods,
+        rentalDriverIds: configDraft.rentalDriverIds,
+        rentalDriverNames: configDraft.rentalDriverNames,
+        rentalVehicleIds: configDraft.rentalVehicleIds,
+      };
+      await fn({ config: payload, currentUser });
+      toast.success(isAr ? 'تم حفظ فترات وإعدادات العمولات.' : 'Commission policy periods saved.');
     } catch (err) {
       toast.error(err?.message || (isAr ? 'فشل حفظ الإعدادات.' : 'Failed to save settings.'));
     } finally {
@@ -250,14 +286,73 @@ export default function HrCommissionsTab({
     }
   };
 
+  const handleOpenNewPeriodModal = () => {
+    setPeriodModal({
+      effectiveFrom: getTodayIsoDate(),
+      note: '',
+      error: '',
+    });
+  };
+
+  const handleCreatePeriod = (e) => {
+    e.preventDefault();
+    if (!periodModal) return;
+    const effFrom = String(periodModal.effectiveFrom || '').trim();
+    if (!ISO_DATE_PATTERN.test(effFrom)) {
+      setPeriodModal((p) => ({
+        ...p,
+        error: isAr ? 'يرجى تحديد تاريخ سريان صحيح.' : 'Please enter a valid effective start date.',
+      }));
+      return;
+    }
+    const base = selectedPeriod || periods[periods.length - 1];
+    const newId = `cp_${effFrom.replace(/-/g, '')}`;
+    const newPeriod = {
+      id: newId,
+      effectiveFrom: effFrom,
+      note: String(periodModal.note || '').trim(),
+      wholesaleRate: base?.wholesaleRate ?? DEFAULT_COMMISSIONS_CONFIG.wholesaleRate,
+      retailZoneARatePerQty: base?.retailZoneARatePerQty ?? DEFAULT_COMMISSIONS_CONFIG.retailZoneARatePerQty,
+      retailZoneBRatePerQty: base?.retailZoneBRatePerQty ?? DEFAULT_COMMISSIONS_CONFIG.retailZoneBRatePerQty,
+      specialProducts: (base?.specialProducts || DEFAULT_COMMISSIONS_CONFIG.specialProducts).map((s) => ({ ...s })),
+      zones: (base?.zones || DEFAULT_COMMISSIONS_CONFIG.zones).map((z) => ({ ...z })),
+    };
+    const nextPeriods = upsertCommissionPeriod(periods, newPeriod);
+    setConfigDraft((prev) => ({ ...prev, periods: nextPeriods }));
+    setSelectedPeriodId(newId);
+    setPeriodModal(null);
+    toast.info(
+      isAr
+        ? `تم إنشاء فترة تبدأ ${effFrom} — عدّل القيم ثم اضغط "حفظ الإعدادات".`
+        : `Created period effective ${effFrom} — edit values then click Save Settings.`
+    );
+  };
+
+  const handleDeleteSelectedPeriod = async () => {
+    if (!selectedPeriod || periods.length <= 1) return;
+    const ok = await showConfirm({
+      variant: 'danger',
+      title: isAr ? 'حذف فترة الإعدادات' : 'Delete Policy Period',
+      message: isAr
+        ? `سيتم حذف الفترة التي تبدأ ${selectedPeriod.effectiveFrom} وتعديل نهاية الفترة السابقة تلقائياً.`
+        : `Delete period starting ${selectedPeriod.effectiveFrom}? Adjacent period end date will re-stitch automatically.`,
+      confirmText: isAr ? 'حذف' : 'Delete',
+      cancelText: isAr ? 'إلغاء' : 'Cancel',
+    });
+    if (!ok) return;
+    const nextPeriods = deleteCommissionPeriod(periods, selectedPeriod.id);
+    setConfigDraft((prev) => ({ ...prev, periods: nextPeriods }));
+    setSelectedPeriodId(nextPeriods[nextPeriods.length - 1]?.id || '');
+  };
+
   const handleAddSpecialProduct = () => {
     const nameMatch = newSpName.trim();
     const ratePct = Number(newSpRatePct);
     if (!nameMatch || !Number.isFinite(ratePct) || ratePct < 0) return;
-    setConfigDraft((prev) => ({
-      ...prev,
+    patchSelectedPeriod((p) => ({
+      ...p,
       specialProducts: [
-        ...prev.specialProducts,
+        ...(p.specialProducts || []),
         { id: `sp_${Date.now().toString(36)}`, nameMatch, rate: ratePct / 100 },
       ],
     }));
@@ -267,9 +362,9 @@ export default function HrCommissionsTab({
   const handleAddZone = () => {
     const name = newZoneName.trim();
     if (!name) return;
-    setConfigDraft((prev) => ({
-      ...prev,
-      zones: [...prev.zones, { name, zoneClass: newZoneClass }],
+    patchSelectedPeriod((p) => ({
+      ...p,
+      zones: [...(p.zones || []), { name, zoneClass: newZoneClass }],
     }));
     setNewZoneName('');
   };
@@ -578,7 +673,14 @@ export default function HrCommissionsTab({
                         <td className="py-1.5 px-2 font-bold text-slate-800 max-w-[180px] truncate" title={line.clientName}>
                           {line.clientName || '—'}
                         </td>
-                        <td className="py-1.5 px-2 text-center">
+                        <td
+                          className="py-1.5 px-2 text-center"
+                          title={
+                            line.appliedEffectiveFrom
+                              ? `${isAr ? 'سياسة سارية من' : 'Policy effective from'}: ${line.appliedEffectiveFrom}`
+                              : ''
+                          }
+                        >
                           {line.isRetailRoute ? (
                             <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold">
                               {isAr ? `تجزئة (${line.zoneClass})` : `Retail (${line.zoneClass})`}
@@ -623,28 +725,93 @@ export default function HrCommissionsTab({
       )}
 
       {/* VIEW: SETTINGS */}
-      {view === 'settings' && (
+      {view === 'settings' && selectedPeriod && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-slate-600">
               {isAr
-                ? 'تُستخدم هذه الإعدادات في حساب عمولات الجملة، وعمولة سائق التجزئة حسب المنطقة، والمنتجات الخاصة.'
-                : 'Used to compute wholesale delivery rates, retail route zone rates, and special product bonuses.'}
+                ? 'كل فترة لها تاريخ سريان. إضافة فترة جديدة تنهي تلقائياً الفترة السابقة عند (تاريخ البداية − يوم واحد) وتُبقي الأحدث مفتوحة حتى إشعار آخر.'
+                : 'Each policy has an effective date. Adding a new period automatically ends the previous one on (start date − 1 day) and keeps the latest open until further notice.'}
             </p>
-            {canConfigureCommissions && (
-              <button
-                type="button"
-                disabled={savingConfig}
-                onClick={handleSaveSettings}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{savingConfig ? (isAr ? 'جارٍ الحفظ...' : 'Saving...') : (isAr ? 'حفظ الإعدادات' : 'Save Settings')}</span>
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {canConfigureCommissions && (
+                <button
+                  type="button"
+                  onClick={handleOpenNewPeriodModal}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'فترة إعدادات جديدة' : 'New Effective Period'}</span>
+                </button>
+              )}
+              {canConfigureCommissions && (
+                <button
+                  type="button"
+                  disabled={savingConfig}
+                  onClick={handleSaveSettings}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingConfig ? (isAr ? 'جارٍ الحفظ...' : 'Saving...') : (isAr ? 'حفظ الإعدادات' : 'Save Settings')}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* POLICY PERIODS TIMELINE BAR */}
+          <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-black text-slate-600 me-1">
+                  <CalendarRange className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'فترات السياسة:' : 'Policy Periods:'}</span>
+                </span>
+                {periods.map((p) => {
+                  const isSelected = p.id === selectedPeriod.id;
+                  const isOpenEnded = !p.effectiveTo;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setSelectedPeriodId(p.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : isOpenEnded
+                          ? 'bg-white text-slate-800 border-emerald-300 hover:border-emerald-500'
+                          : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
+                      }`}
+                      title={p.note || ''}
+                    >
+                      {isOpenEnded && (
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                      )}
+                      <span className="font-mono text-[10px]">
+                        {p.effectiveFrom} → {p.effectiveTo || (isAr ? 'حتى إشعار آخر' : 'Open')}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {canConfigureCommissions && periods.length > 1 && (
+                <button
+                  type="button"
+                  onClick={handleDeleteSelectedPeriod}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{isAr ? 'حذف الفترة' : 'Delete Period'}</span>
+                </button>
+              )}
+            </div>
+            {selectedPeriod.note && (
+              <div className="text-[11px] text-slate-600">
+                <span className="font-bold">{isAr ? 'ملاحظة:' : 'Note:'}</span> {selectedPeriod.note}
+              </div>
             )}
           </div>
 
-          {/* Core Rates */}
+          {/* Core Rates (scoped to selectedPeriod) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl border border-slate-200 bg-white">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -654,9 +821,9 @@ export default function HrCommissionsTab({
                 type="number"
                 step="0.01"
                 disabled={!canConfigureCommissions}
-                value={Number((configDraft.wholesaleRate * 100).toFixed(4))}
+                value={Number(((selectedPeriod.wholesaleRate || 0) * 100).toFixed(4))}
                 onChange={(e) =>
-                  setConfigDraft((p) => ({
+                  patchSelectedPeriod((p) => ({
                     ...p,
                     wholesaleRate: Math.max(0, Number(e.target.value) || 0) / 100,
                   }))
@@ -672,9 +839,9 @@ export default function HrCommissionsTab({
                 type="number"
                 step="0.05"
                 disabled={!canConfigureCommissions}
-                value={configDraft.retailZoneARatePerQty}
+                value={selectedPeriod.retailZoneARatePerQty}
                 onChange={(e) =>
-                  setConfigDraft((p) => ({
+                  patchSelectedPeriod((p) => ({
                     ...p,
                     retailZoneARatePerQty: Math.max(0, Number(e.target.value) || 0),
                   }))
@@ -690,9 +857,9 @@ export default function HrCommissionsTab({
                 type="number"
                 step="0.05"
                 disabled={!canConfigureCommissions}
-                value={configDraft.retailZoneBRatePerQty}
+                value={selectedPeriod.retailZoneBRatePerQty}
                 onChange={(e) =>
-                  setConfigDraft((p) => ({
+                  patchSelectedPeriod((p) => ({
                     ...p,
                     retailZoneBRatePerQty: Math.max(0, Number(e.target.value) || 0),
                   }))
@@ -736,7 +903,7 @@ export default function HrCommissionsTab({
               </div>
             )}
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
-              {configDraft.specialProducts.map((sp, idx) => (
+              {(selectedPeriod.specialProducts || []).map((sp, idx) => (
                 <div key={sp.id || idx} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                   <span className="font-bold text-slate-800">{sp.nameMatch}</span>
                   <div className="flex items-center gap-2">
@@ -744,12 +911,12 @@ export default function HrCommissionsTab({
                       type="number"
                       step="0.1"
                       disabled={!canConfigureCommissions}
-                      value={Number((sp.rate * 100).toFixed(4))}
+                      value={Number(((sp.rate || 0) * 100).toFixed(4))}
                       onChange={(e) => {
                         const pct = Math.max(0, Number(e.target.value) || 0);
-                        setConfigDraft((p) => ({
+                        patchSelectedPeriod((p) => ({
                           ...p,
-                          specialProducts: p.specialProducts.map((x, i) =>
+                          specialProducts: (p.specialProducts || []).map((x, i) =>
                             i === idx ? { ...x, rate: pct / 100 } : x
                           ),
                         }));
@@ -761,9 +928,9 @@ export default function HrCommissionsTab({
                       <button
                         type="button"
                         onClick={() =>
-                          setConfigDraft((p) => ({
+                          patchSelectedPeriod((p) => ({
                             ...p,
-                            specialProducts: p.specialProducts.filter((_, i) => i !== idx),
+                            specialProducts: (p.specialProducts || []).filter((_, i) => i !== idx),
                           }))
                         }
                         className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
@@ -781,7 +948,7 @@ export default function HrCommissionsTab({
           <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
             <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-emerald-700" />
-              <span>{isAr ? `تصنيف المناطق (${configDraft.zones.length})` : `Zones Classification (${configDraft.zones.length})`}</span>
+              <span>{isAr ? `تصنيف المناطق (${(selectedPeriod.zones || []).length})` : `Zones Classification (${(selectedPeriod.zones || []).length})`}</span>
             </h4>
             {canConfigureCommissions && (
               <div className="flex flex-wrap gap-2">
@@ -811,7 +978,7 @@ export default function HrCommissionsTab({
               </div>
             )}
             <div className="flex flex-wrap gap-1.5">
-              {configDraft.zones.map((z, idx) => (
+              {(selectedPeriod.zones || []).map((z, idx) => (
                 <div
                   key={`${z.name}_${idx}`}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold ${
@@ -825,9 +992,9 @@ export default function HrCommissionsTab({
                     type="button"
                     disabled={!canConfigureCommissions}
                     onClick={() =>
-                      setConfigDraft((p) => ({
+                      patchSelectedPeriod((p) => ({
                         ...p,
-                        zones: p.zones.map((item, i) =>
+                        zones: (p.zones || []).map((item, i) =>
                           i === idx
                             ? { ...item, zoneClass: item.zoneClass === 'B' ? 'A' : 'B' }
                             : item
@@ -843,9 +1010,9 @@ export default function HrCommissionsTab({
                     <button
                       type="button"
                       onClick={() =>
-                        setConfigDraft((p) => ({
+                        patchSelectedPeriod((p) => ({
                           ...p,
-                          zones: p.zones.filter((_, i) => i !== idx),
+                          zones: (p.zones || []).filter((_, i) => i !== idx),
                         }))
                       }
                       className="text-slate-400 hover:text-rose-600 cursor-pointer"
@@ -859,6 +1026,73 @@ export default function HrCommissionsTab({
           </div>
         </div>
       )}
+
+      {/* NEW EFFECTIVE PERIOD MODAL */}
+      <ResponsiveModal
+        isOpen={Boolean(periodModal)}
+        onClose={() => setPeriodModal(null)}
+        title={isAr ? 'إضافة فترة إعدادات جديدة' : 'New Effective Policy Period'}
+        maxWidthClass="sm:max-w-md"
+        isAr={isAr}
+      >
+        <form onSubmit={handleCreatePeriod} className="space-y-3">
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              {isAr ? 'تاريخ بداية السريان *' : 'Effective Start Date *'}
+            </label>
+            <input
+              type="date"
+              required
+              value={periodModal?.effectiveFrom || ''}
+              onChange={(e) =>
+                setPeriodModal((p) => ({ ...p, effectiveFrom: e.target.value, error: '' }))
+              }
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-slate-900"
+            />
+            {periodModal?.effectiveFrom && ISO_DATE_PATTERN.test(periodModal.effectiveFrom) && (
+              <p className="text-[11px] text-indigo-700 font-bold mt-1">
+                {isAr
+                  ? `سيتم إنهاء الفترة السابقة تلقائياً بتاريخ: ${subtractOneDayIso(periodModal.effectiveFrom)}`
+                  : `Previous period will automatically end on: ${subtractOneDayIso(periodModal.effectiveFrom)}`}
+              </p>
+            )}
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              {isAr ? 'ملاحظة / سبب التعديل (اختياري)' : 'Note / Reason (optional)'}
+            </label>
+            <input
+              type="text"
+              value={periodModal?.note || ''}
+              onChange={(e) =>
+                setPeriodModal((p) => ({ ...p, note: e.target.value, error: '' }))
+              }
+              placeholder={isAr ? 'مثال: تعديل نسبة الجملة للنصف الثاني' : 'e.g. H2 wholesale rate revision'}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900"
+            />
+          </div>
+          {periodModal?.error && (
+            <div className="p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold text-center">
+              {periodModal.error}
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setPeriodModal(null)}
+              className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              {isAr ? 'إلغاء' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+            >
+              {isAr ? 'إنشاء الفترة' : 'Create Period'}
+            </button>
+          </div>
+        </form>
+      </ResponsiveModal>
     </div>
   );
 }
