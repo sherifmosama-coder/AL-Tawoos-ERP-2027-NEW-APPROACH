@@ -19,6 +19,8 @@ import {
   Sparkles,
   Package,
   CalendarRange,
+  Target,
+  RotateCcw,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
@@ -37,6 +39,13 @@ import {
   deleteCommissionPeriod,
   computeMonthlyCommissions,
 } from '../../utils/hrCommissionsHelpers';
+import {
+  CLIENT_ACQUISITION_TYPES,
+  CLIENT_ACQUISITION_TYPE_MAP,
+  PRODUCT_BUCKETS,
+  DEFAULT_REP_SCORECARD_CONFIG,
+  normalizeRepScorecardConfig,
+} from '../../utils/hrRepScorecardHelpers';
 
 function fmtMoney(n) {
   return Number(n || 0).toLocaleString('en-US', {
@@ -90,6 +99,7 @@ export default function HrCommissionsTab({
 
   const [empFilter, setEmpFilter] = useState('all');
   const [channelFilter, setChannelFilter] = useState('all'); // 'all' | 'wholesale' | 'retail_route'
+  const [workingDaysOverrides, setWorkingDaysOverrides] = useState({}); // { [repKey]: { expectedDays?, actualDaysA?, actualDaysB? } }
   const [pushingKey, setPushingKey] = useState('');
   const [seeding, setSeeding] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
@@ -163,9 +173,25 @@ export default function HrCommissionsTab({
         employees,
         vehicles,
         config,
+        workingDaysOverrides,
       }),
-    [monthKey, orders, clients, segments, employees, vehicles, config]
+    [monthKey, orders, clients, segments, employees, vehicles, config, workingDaysOverrides]
   );
+
+  const setRepWorkingDays = (repKey, patch) => {
+    setWorkingDaysOverrides((prev) => ({
+      ...prev,
+      [repKey]: { ...(prev[repKey] || {}), ...patch },
+    }));
+  };
+
+  const resetRepWorkingDays = (repKey) => {
+    setWorkingDaysOverrides((prev) => {
+      const next = { ...prev };
+      delete next[repKey];
+      return next;
+    });
+  };
 
   // Map existing pushed commission awards for this month
   const pushedByEmpId = useMemo(() => {
@@ -316,6 +342,7 @@ export default function HrCommissionsTab({
       retailZoneBRatePerQty: base?.retailZoneBRatePerQty ?? DEFAULT_COMMISSIONS_CONFIG.retailZoneBRatePerQty,
       specialProducts: (base?.specialProducts || DEFAULT_COMMISSIONS_CONFIG.specialProducts).map((s) => ({ ...s })),
       zones: (base?.zones || DEFAULT_COMMISSIONS_CONFIG.zones).map((z) => ({ ...z })),
+      repScorecard: normalizeRepScorecardConfig(base?.repScorecard || DEFAULT_REP_SCORECARD_CONFIG),
     };
     const nextPeriods = upsertCommissionPeriod(periods, newPeriod);
     setConfigDraft((prev) => ({ ...prev, periods: nextPeriods }));
@@ -385,7 +412,7 @@ export default function HrCommissionsTab({
             className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-mono font-bold text-slate-800"
           />
           <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
-            {isAr ? 'الجزء ١: جملة + سائق تجزئة' : 'Part 1: Wholesale + Retail Driver'}
+            {isAr ? 'جملة + سائق تجزئة + تارجت مندوب' : 'Wholesale + Retail Driver + Rep Scorecard'}
           </span>
         </div>
 
@@ -399,6 +426,21 @@ export default function HrCommissionsTab({
           >
             <BarChart3 className="w-3.5 h-3.5" />
             <span>{isAr ? 'الملخص والطلبات' : 'Summary & Orders'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('scorecard')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg cursor-pointer ${
+              view === 'scorecard' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Target className="w-3.5 h-3.5" />
+            <span>{isAr ? 'تقييم المندوب' : 'Rep Scorecard'}</span>
+            {(report.repScorecards || []).length > 0 && (
+              <span className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] ${view === 'scorecard' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                {report.repScorecards.length}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -465,15 +507,15 @@ export default function HrCommissionsTab({
             </div>
             <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3">
               <div className="text-[11px] font-bold text-sky-700">
-                {isAr ? 'عمولات سائق التجزئة' : 'Retail Route Driver'}
+                {isAr ? 'التجزئة (سائق + مندوب)' : 'Retail (Driver + Rep)'}
               </div>
               <div className="text-xl font-black font-mono text-sky-900 mt-0.5">
-                {fmtMoney(report.totals.retailDriverTotal)}
+                {fmtMoney((report.totals.retailDriverTotal || 0) + (report.totals.repRetailTotal || 0))}
               </div>
               <div className="text-[10px] text-sky-700 mt-0.5">
                 {isAr
-                  ? `عدد: ${fmtMoney(report.totals.driverRetailQty)} · خاصة: ${fmtMoney(report.totals.driverSpecialProducts)}`
-                  : `QTY: ${fmtMoney(report.totals.driverRetailQty)} · Special: ${fmtMoney(report.totals.driverSpecialProducts)}`}
+                  ? `سائق: ${fmtMoney(report.totals.retailDriverTotal)} · مندوب: ${fmtMoney(report.totals.repRetailTotal || 0)}`
+                  : `Driver: ${fmtMoney(report.totals.retailDriverTotal)} · Rep: ${fmtMoney(report.totals.repRetailTotal || 0)}`}
               </div>
             </div>
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
@@ -530,6 +572,7 @@ export default function HrCommissionsTab({
                       <th className="py-2 px-2 text-end">{isAr ? 'سائق تجزئة' : 'Driver Retail'}</th>
                       <th className="py-2 px-2 text-end">{isAr ? 'منتجات خاصة' : 'Special Prod.'}</th>
                       <th className="py-2 px-2 text-end">{isAr ? 'مندوب جملة' : 'Rep Whs.'}</th>
+                      <th className="py-2 px-2 text-end">{isAr ? 'مندوب تجزئة' : 'Rep Target'}</th>
                       <th className="py-2 px-2.5 text-end bg-emerald-50 text-emerald-900">{isAr ? 'الإجمالي' : 'Total'}</th>
                       <th className="py-2 px-2.5 text-center">{isAr ? 'الصرف / الترحيل' : 'Payout'}</th>
                     </tr>
@@ -558,6 +601,9 @@ export default function HrCommissionsTab({
                           <td className="py-2 px-2 text-end font-mono">{fmtMoney(row.driverRetailQty)}</td>
                           <td className="py-2 px-2 text-end font-mono">{fmtMoney(row.driverSpecialProducts)}</td>
                           <td className="py-2 px-2 text-end font-mono">{fmtMoney(row.repWholesale)}</td>
+                          <td className={`py-2 px-2 text-end font-mono font-bold ${row.repRetail < 0 ? 'text-rose-700' : 'text-sky-900'}`}>
+                            {fmtMoney(row.repRetail)}
+                          </td>
                           <td className="py-2 px-2.5 text-end font-mono font-black text-emerald-900 bg-emerald-50/50">
                             {fmtMoney(row.totalCommission)}
                           </td>
@@ -722,6 +768,170 @@ export default function HrCommissionsTab({
             )}
           </section>
         </>
+      )}
+
+      {/* VIEW: SALES REP SCORECARD (PART 2) */}
+      {view === 'scorecard' && (
+        <div className="space-y-4">
+          {(report.repScorecards || []).length === 0 ? (
+            <HairlineEmptyState
+              isAr={isAr}
+              title={isAr ? 'لا توجد بيانات تقييم مناديب لهذا الشهر' : 'No Sales Rep scorecard data for this month'}
+              subtitle={
+                isAr
+                  ? 'تأكد من وجود طلبات خط سير تجزئة أو اكتساب عملاء جدد مسلّمة/مسوّاة بمندوب محدد.'
+                  : 'Ensure delivered/settled Retail Route or acquisition orders have a delivery rep assigned.'
+              }
+            />
+          ) : (
+            (report.repScorecards || []).map((sc) => {
+              const hasOv = Boolean(workingDaysOverrides[sc.key]);
+              return (
+                <section key={sc.key} className="border border-slate-200 rounded-2xl p-4 bg-white space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                        <Target className="w-4 h-4 text-sky-700" />
+                        <span>{sc.repName}</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {isAr
+                          ? `نسبة أيام العمل — منطقة A: ${Math.round(sc.factorA * 100)}% (${sc.actualDaysA}/${sc.expectedDays}) · منطقة B: ${Math.round(sc.factorB * 100)}% (${sc.actualDaysB}/${sc.expectedDays})`
+                          : `Working-day proration — Zone A: ${Math.round(sc.factorA * 100)}% (${sc.actualDaysA}/${sc.expectedDays}) · Zone B: ${Math.round(sc.factorB * 100)}% (${sc.actualDaysB}/${sc.expectedDays})`}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <label className="inline-flex items-center gap-1 font-bold text-slate-600">
+                        <span>{isAr ? 'المتوقع:' : 'Expected:'}</span>
+                        <input
+                          type="number"
+                          min="1"
+                          value={workingDaysOverrides[sc.key]?.expectedDays ?? sc.expectedDays}
+                          onChange={(e) => setRepWorkingDays(sc.key, { expectedDays: Number(e.target.value) || 25 })}
+                          className="w-14 px-1.5 py-1 rounded-lg border border-slate-300 font-mono text-center bg-white"
+                        />
+                      </label>
+                      <label className="inline-flex items-center gap-1 font-bold text-slate-600">
+                        <span>{isAr ? 'فعلي A:' : 'Days A:'}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={workingDaysOverrides[sc.key]?.actualDaysA ?? sc.actualDaysA}
+                          onChange={(e) => setRepWorkingDays(sc.key, { actualDaysA: e.target.value })}
+                          className="w-14 px-1.5 py-1 rounded-lg border border-slate-300 font-mono text-center bg-white"
+                        />
+                      </label>
+                      <label className="inline-flex items-center gap-1 font-bold text-slate-600">
+                        <span>{isAr ? 'فعلي B:' : 'Days B:'}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={workingDaysOverrides[sc.key]?.actualDaysB ?? sc.actualDaysB}
+                          onChange={(e) => setRepWorkingDays(sc.key, { actualDaysB: e.target.value })}
+                          className="w-14 px-1.5 py-1 rounded-lg border border-slate-300 font-mono text-center bg-white"
+                        />
+                      </label>
+                      {hasOv && (
+                        <button
+                          type="button"
+                          onClick={() => resetRepWorkingDays(sc.key)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-300 bg-slate-50 text-slate-700 font-bold cursor-pointer"
+                          title={isAr ? `استعادة الحساب التلقائي (A:${sc.autoDaysA}, B:${sc.autoDaysB})` : `Reset to auto-count (A:${sc.autoDaysA}, B:${sc.autoDaysB})`}
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>{isAr ? 'تلقائي' : 'Auto'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-[11px]">
+                      <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                        <tr>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'نوع العميل' : 'Client Type'}</th>
+                          <th className="py-2 px-2 text-start">{isAr ? 'مجموعة الأصناف' : 'Product Group'}</th>
+                          <th className="py-2 px-2 text-center">{isAr ? 'المنطقة' : 'Zone'}</th>
+                          <th className="py-2 px-2 text-end">{isAr ? 'المطلوب' : 'Target'}</th>
+                          <th className="py-2 px-2 text-end">{isAr ? 'المحقق' : 'Achieved'}</th>
+                          <th className="py-2 px-2 text-center">{isAr ? 'النسبة' : '%'}</th>
+                          <th className="py-2 px-2 text-end">{isAr ? 'العمولة' : 'Gross'}</th>
+                          <th className="py-2 px-2 text-end">{isAr ? 'الخصم' : 'Penalty'}</th>
+                          <th className="py-2 px-2.5 text-end">{isAr ? 'الصافي' : 'Net'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {sc.lines.map((ln) => {
+                          const ct = CLIENT_ACQUISITION_TYPE_MAP[ln.clientType];
+                          return (
+                            <tr key={ln.id} className="hover:bg-slate-50/70">
+                              <td className="py-1.5 px-2.5 font-bold text-slate-800">
+                                {ct ? (isAr ? ct.labelAr : ct.labelEn) : ln.clientType}
+                              </td>
+                              <td className="py-1.5 px-2 text-slate-700">{ln.productGroups.join(', ')}</td>
+                              <td className="py-1.5 px-2 text-center font-mono font-bold">{ln.zoneClass}</td>
+                              <td className="py-1.5 px-2 text-end font-mono">
+                                {ln.proratedTarget > 0 ? `${ln.proratedTarget} ${ln.metric === 'VALUE' ? 'EGP' : 'qty'}` : '—'}
+                              </td>
+                              <td className="py-1.5 px-2 text-end font-mono">
+                                {ln.metric === 'VALUE' ? fmtMoney(ln.achievedValue) : ln.achievedQty}
+                              </td>
+                              <td className="py-1.5 px-2 text-center font-mono font-bold">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                                    ln.isTargetAchieved
+                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                      : 'bg-rose-50 text-rose-800 border border-rose-200'
+                                  }`}
+                                >
+                                  {ln.achievementPct.toFixed(1)}%
+                                </span>
+                              </td>
+                              <td className="py-1.5 px-2 text-end font-mono text-emerald-800 font-bold">
+                                {fmtMoney(ln.grossCommission)}
+                              </td>
+                              <td className="py-1.5 px-2 text-end font-mono text-rose-700 font-bold">
+                                {ln.penalty > 0 ? `-${fmtMoney(ln.penalty)}` : '0.00'}
+                              </td>
+                              <td
+                                className={`py-1.5 px-2.5 text-end font-mono font-black ${
+                                  ln.netCommission >= 0 ? 'text-emerald-900' : 'text-rose-800 bg-rose-50/70'
+                                }`}
+                              >
+                                {fmtMoney(ln.netCommission)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot className="bg-slate-50 border-t border-slate-200 font-black">
+                        <tr>
+                          <td colSpan={6} className="py-2 px-2.5 text-slate-800">
+                            {isAr ? 'إجمالي تقييم المندوب' : 'Rep Scorecard Total'}
+                          </td>
+                          <td className="py-2 px-2 text-end font-mono text-emerald-800">
+                            {fmtMoney(sc.grossTotal)}
+                          </td>
+                          <td className="py-2 px-2 text-end font-mono text-rose-700">
+                            {sc.penaltyTotal > 0 ? `-${fmtMoney(sc.penaltyTotal)}` : '0.00'}
+                          </td>
+                          <td
+                            className={`py-2 px-2.5 text-end font-mono ${
+                              sc.netTotal >= 0 ? 'bg-emerald-700 text-white' : 'bg-rose-700 text-white'
+                            }`}
+                          >
+                            {fmtMoney(sc.netTotal)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </section>
+              );
+            })
+          )}
+        </div>
       )}
 
       {/* VIEW: SETTINGS */}
@@ -1024,6 +1234,180 @@ export default function HrCommissionsTab({
               ))}
             </div>
           </div>
+          {/* Sales Rep Target & Penalty Rules (Part 2 — scoped to selectedPeriod) */}
+          {(() => {
+            const sc = normalizeRepScorecardConfig(selectedPeriod.repScorecard || DEFAULT_REP_SCORECARD_CONFIG);
+            const patchSc = (updater) =>
+              patchSelectedPeriod((p) => {
+                const curr = normalizeRepScorecardConfig(p.repScorecard || DEFAULT_REP_SCORECARD_CONFIG);
+                return { ...p, repScorecard: typeof updater === 'function' ? updater(curr) : { ...curr, ...updater } };
+              });
+            return (
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                    <Target className="w-4 h-4 text-indigo-700" />
+                    <span>{isAr ? 'قواعد تارجت وخصومات مناديب المبيعات (تارجت مندوب)' : 'Sales Rep Target & Penalty Rules'}</span>
+                  </h4>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
+                    <span>{isAr ? 'أيام العمل المتوقعة شهرياً:' : 'Expected Working Days:'}</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="31"
+                      disabled={!canConfigureCommissions}
+                      value={sc.expectedWorkingDays}
+                      onChange={(e) => patchSc({ expectedWorkingDays: Math.max(1, Number(e.target.value) || 25) })}
+                      className="w-16 px-2 py-1 rounded-lg border border-slate-300 font-mono text-center text-xs"
+                    />
+                  </label>
+                </div>
+
+                {/* Targets */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-slate-700">{isAr ? `التارجت الشهري (${sc.repTargets.length})` : `Monthly Targets (${sc.repTargets.length})`}</span>
+                    {canConfigureCommissions && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          patchSc((curr) => ({
+                            ...curr,
+                            repTargets: [
+                              ...curr.repTargets,
+                              { id: `tgt_${Date.now().toString(36)}`, zoneClass: 'A', clientType: 'retail', productGroups: ['WHITE T'], metric: 'QTY', target: 0 },
+                            ],
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-bold cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>{isAr ? 'إضافة تارجت' : 'Add Target'}</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-[11px]">
+                      <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                        <tr>
+                          <th className="py-1.5 px-2 text-center">Zone</th>
+                          <th className="py-1.5 px-2 text-start">{isAr ? 'نوع العميل' : 'Client Type'}</th>
+                          <th className="py-1.5 px-2 text-start">{isAr ? 'مجموعات الأصناف' : 'Groups'}</th>
+                          <th className="py-1.5 px-2 text-center">{isAr ? 'المعيار' : 'Metric'}</th>
+                          <th className="py-1.5 px-2 text-end">{isAr ? 'الهدف' : 'Target'}</th>
+                          <th className="py-1.5 px-1 w-8" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {sc.repTargets.map((t, idx) => (
+                          <tr key={t.id || idx}>
+                            <td className="py-1 px-1.5 text-center">
+                              <select
+                                disabled={!canConfigureCommissions}
+                                value={t.zoneClass}
+                                onChange={(e) => patchSc((c) => ({ ...c, repTargets: c.repTargets.map((x, i) => (i === idx ? { ...x, zoneClass: e.target.value } : x)) }))}
+                                className="px-1.5 py-0.5 rounded border border-slate-300 font-mono text-[10px]"
+                              >
+                                <option value="A">A</option>
+                                <option value="B">B</option>
+                              </select>
+                            </td>
+                            <td className="py-1 px-1.5">
+                              <select
+                                disabled={!canConfigureCommissions}
+                                value={t.clientType}
+                                onChange={(e) => patchSc((c) => ({ ...c, repTargets: c.repTargets.map((x, i) => (i === idx ? { ...x, clientType: e.target.value } : x)) }))}
+                                className="px-1.5 py-0.5 rounded border border-slate-300 text-[10px]"
+                              >
+                                {CLIENT_ACQUISITION_TYPES.map((ct) => (
+                                  <option key={ct.id} value={ct.id}>{isAr ? ct.labelAr : ct.labelEn}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-1 px-1.5">
+                              <input
+                                type="text"
+                                disabled={!canConfigureCommissions}
+                                value={t.productGroups.join(', ')}
+                                onChange={(e) =>
+                                  patchSc((c) => ({
+                                    ...c,
+                                    repTargets: c.repTargets.map((x, i) =>
+                                      i === idx
+                                        ? {
+                                            ...x,
+                                            productGroups: e.target.value
+                                              .split(',')
+                                              .map((s) => s.trim())
+                                              .filter((g) => PRODUCT_BUCKETS.includes(g)),
+                                          }
+                                        : x
+                                    ),
+                                  }))
+                                }
+                                className="w-full px-1.5 py-0.5 rounded border border-slate-200 text-[10px]"
+                              />
+                            </td>
+                            <td className="py-1 px-1.5 text-center">
+                              <select
+                                disabled={!canConfigureCommissions}
+                                value={t.metric}
+                                onChange={(e) => patchSc((c) => ({ ...c, repTargets: c.repTargets.map((x, i) => (i === idx ? { ...x, metric: e.target.value } : x)) }))}
+                                className="px-1.5 py-0.5 rounded border border-slate-300 font-mono text-[10px]"
+                              >
+                                <option value="QTY">QTY</option>
+                                <option value="VALUE">VALUE</option>
+                              </select>
+                            </td>
+                            <td className="py-1 px-1.5 text-end">
+                              <input
+                                type="number"
+                                disabled={!canConfigureCommissions}
+                                value={t.target}
+                                onChange={(e) => patchSc((c) => ({ ...c, repTargets: c.repTargets.map((x, i) => (i === idx ? { ...x, target: Math.max(0, Number(e.target.value) || 0) } : x)) }))}
+                                className="w-20 px-1.5 py-0.5 rounded border border-slate-300 font-mono text-[10px] text-end"
+                              />
+                            </td>
+                            <td className="py-1 px-1 text-center">
+                              {canConfigureCommissions && (
+                                <button
+                                  type="button"
+                                  onClick={() => patchSc((c) => ({ ...c, repTargets: c.repTargets.filter((_, i) => i !== idx) }))}
+                                  className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Commission Rates & Penalty summary count */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                    <span className="font-bold text-slate-700">
+                      {isAr ? 'شرائح نسب عمولة المندوب المحفوظة' : 'Configured Rep Commission Rates'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white border border-slate-300 font-mono font-black text-slate-800">
+                      {sc.repCommissionRates.length}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                    <span className="font-bold text-slate-700">
+                      {isAr ? 'شرائح خصم عدم التحقيق المحفوظة' : 'Configured Penalty Tiers'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white border border-slate-300 font-mono font-black text-slate-800">
+                      {sc.repPenaltyTiers.length}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

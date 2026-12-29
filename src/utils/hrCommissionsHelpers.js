@@ -14,6 +14,12 @@ import {
   PHYSICAL_DELIVERY_EXCLUDED_TYPES,
   isOrderRetailRoute,
 } from './salesOrderUtils.js';
+import {
+  DEFAULT_REP_SCORECARD_CONFIG,
+  normalizeRepScorecardConfig,
+  computeSalesRepScorecard,
+  resolveOrderClientAcquisitionType,
+} from './hrRepScorecardHelpers.js';
 
 export const RENTAL_DRIVER_ID = 'RENTAL-DRIVER-DEFAULT';
 export const RENTAL_VEHICLE_ID = 'RENTAL-VEHICLE-DEFAULT';
@@ -184,6 +190,7 @@ export function recomputeContinuousPeriodBounds(periods = []) {
       retailZoneBRatePerQty: numOrNonNegative(p.retailZoneBRatePerQty, DEFAULT_COMMISSIONS_CONFIG.retailZoneBRatePerQty),
       specialProducts: normalizeSpecialProductsList(p.specialProducts),
       zones: normalizeZonesList(p.zones),
+      repScorecard: normalizeRepScorecardConfig(p.repScorecard),
     });
   });
 
@@ -281,6 +288,7 @@ export function normalizeCommissionsConfig(raw = {}) {
     retailZoneBRatePerQty: latest.retailZoneBRatePerQty,
     specialProducts: latest.specialProducts,
     zones: latest.zones,
+    repScorecard: latest.repScorecard,
     rentalDriverIds,
     rentalDriverNames,
     rentalVehicleIds,
@@ -314,6 +322,7 @@ export function resolveCommissionConfigForDate(config = DEFAULT_COMMISSIONS_CONF
     retailZoneBRatePerQty: matched.retailZoneBRatePerQty,
     specialProducts: matched.specialProducts,
     zones: matched.zones,
+    repScorecard: matched.repScorecard,
     rentalDriverIds: norm.rentalDriverIds,
     rentalDriverNames: norm.rentalDriverNames,
     rentalVehicleIds: norm.rentalVehicleIds,
@@ -567,6 +576,7 @@ export function computeMonthlyCommissions({
   employees = [],
   vehicles = [],
   config = DEFAULT_COMMISSIONS_CONFIG,
+  workingDaysOverrides = {},
 } = {}) {
   const cleanMonth = String(monthKey || '').trim().slice(0, 7);
   const cfg = normalizeCommissionsConfig(config);
@@ -581,10 +591,12 @@ export function computeMonthlyCommissions({
     if (v?.id) vehiclesById.set(String(v.id), v);
   });
 
+  const monthOrders = [];
   const orderLines = [];
   for (const order of Array.isArray(orders) ? orders : []) {
     const dt = resolveOrderCommissionDate(order);
     if (cleanMonth && (!dt || !dt.startsWith(cleanMonth))) continue;
+    monthOrders.push(order);
     const line = computeOrderCommissionLine({
       order,
       clients,
@@ -671,6 +683,55 @@ export function computeMonthlyCommissions({
     }
   }
 
+  // Part 2: Sales Rep Target, Commission & Under-Achievement Penalty Scorecards
+  const monthPolicyDate = /^\d{4}-\d{2}$/.test(cleanMonth) ? `${cleanMonth}-28` : '';
+  const monthPolicy = resolveCommissionConfigForDate(cfg, monthPolicyDate);
+  const clientById = new Map();
+  (Array.isArray(clients) ? clients : []).forEach((c) => {
+    if (c?.id) clientById.set(String(c.id), c);
+  });
+
+  const scorecardReps = new Map();
+  for (const line of orderLines) {
+    if (!line.repId && !line.repName) continue;
+    const ord = monthOrders.find((o) => String(o?.id || '') === line.orderId) || null;
+    const client = ord ? clientById.get(String(ord.clientId || '')) || null : null;
+    const acqType = ord ? resolveOrderClientAcquisitionType(ord, client, line.isRetailRoute) : (line.isRetailRoute ? 'retail' : null);
+    if (!acqType) continue;
+    const key = line.repId || `name:${normalizeArabicText(line.repName)}`;
+    if (!scorecardReps.has(key)) {
+      scorecardReps.set(key, { key, repId: line.repId, repName: line.repName });
+    }
+  }
+
+  const overridesMap = workingDaysOverrides && typeof workingDaysOverrides === 'object' ? workingDaysOverrides : {};
+  const repScorecards = [];
+  let totalRepRetail = 0;
+
+  for (const rep of scorecardReps.values()) {
+    const sc = computeSalesRepScorecard({
+      repId: rep.repId,
+      repName: rep.repName,
+      orders: monthOrders,
+      clients,
+      segments,
+      zones: monthPolicy.zones,
+      scorecardConfig: monthPolicy.repScorecard || DEFAULT_REP_SCORECARD_CONFIG,
+      workingDaysOverride: overridesMap[rep.key] || overridesMap[rep.repId] || null,
+    });
+    if (sc.lines.length === 0 && sc.netTotal === 0) continue;
+    repScorecards.push({ ...sc, key: rep.key });
+
+    const repRow = ensureRow(rep.repId, rep.repName);
+    if (repRow) {
+      repRow.repRetail = round2(repRow.repRetail + sc.netTotal);
+      repRow.totalCommission = round2(
+        repRow.driverWholesale + repRow.driverRetailQty + repRow.driverSpecialProducts + repRow.repWholesale + repRow.repRetail
+      );
+    }
+    totalRepRetail = round2(totalRepRetail + sc.netTotal);
+  }
+
   const summaryRows = Array.from(summaryMap.values()).sort(
     (a, b) => b.totalCommission - a.totalCommission
   );
@@ -680,6 +741,7 @@ export function computeMonthlyCommissions({
     monthKey: cleanMonth,
     orderLines,
     summaryRows,
+    repScorecards,
     totals: {
       qualifyingOrders: orderLines.length,
       wholesaleOrders: totalWholesaleOrders,
@@ -688,6 +750,7 @@ export function computeMonthlyCommissions({
       driverRetailQty: totalDriverRetailQty,
       driverSpecialProducts: totalDriverSpecial,
       repWholesale: totalRepWholesale,
+      repRetailTotal: totalRepRetail,
       wholesaleTotal: round2(totalDriverWholesale + totalRepWholesale),
       retailDriverTotal: round2(totalDriverRetailQty + totalDriverSpecial),
       grandTotal,

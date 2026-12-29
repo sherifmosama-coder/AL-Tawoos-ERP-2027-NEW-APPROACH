@@ -68,6 +68,89 @@ function sanitizeZonesList(rawList) {
     .filter(Boolean);
 }
 
+const VALID_PENALTY_MODES = new Set([
+  "per_shortfall_value",
+  "per_shortfall_qty",
+  "pct_of_achieved",
+  "fixed_egp",
+]);
+
+function sanitizeRepScorecardConfig(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const expected = Number(src.expectedWorkingDays);
+  const expectedWorkingDays = Number.isFinite(expected) && expected > 0 ? Math.round(expected) : 25;
+
+  const normGroups = (val) =>
+    Array.isArray(val)
+      ? Array.from(new Set(val.map((g) => String(g || "").trim()).filter(Boolean))).slice(0, 10)
+      : [];
+
+  const repTargets = (Array.isArray(src.repTargets) ? src.repTargets : [])
+    .slice(0, 100)
+    .map((t, idx) => {
+      if (!t || typeof t !== "object") return null;
+      const productGroups = normGroups(t.productGroups);
+      if (productGroups.length === 0) return null;
+      const target = Number(t.target);
+      return {
+        id: String(t.id || `tgt_${idx + 1}`).trim().slice(0, 80),
+        zoneClass: String(t.zoneClass || "A").toUpperCase() === "B" ? "B" : "A",
+        clientType: String(t.clientType || "retail").trim().slice(0, 40),
+        productGroups,
+        metric: String(t.metric || "QTY").toUpperCase() === "VALUE" ? "VALUE" : "QTY",
+        target: Number.isFinite(target) && target >= 0 ? target : 0,
+      };
+    })
+    .filter(Boolean);
+
+  const repCommissionRates = (Array.isArray(src.repCommissionRates) ? src.repCommissionRates : [])
+    .slice(0, 100)
+    .map((r, idx) => {
+      if (!r || typeof r !== "object") return null;
+      const productGroups = normGroups(r.productGroups);
+      if (productGroups.length === 0) return null;
+      const r1 = Number(r.rate1);
+      const r2 = r.rate2 !== undefined && r.rate2 !== null && r.rate2 !== "" ? Number(r.rate2) : r1;
+      const ovT = r.overAchieveThreshold !== undefined && r.overAchieveThreshold !== null && r.overAchieveThreshold !== "" ? Number(r.overAchieveThreshold) : null;
+      const ovR = r.overAchieveRate !== undefined && r.overAchieveRate !== null && r.overAchieveRate !== "" ? Number(r.overAchieveRate) : null;
+      return {
+        id: String(r.id || `cr_${idx + 1}`).trim().slice(0, 80),
+        zoneClass: String(r.zoneClass || "A").toUpperCase() === "B" ? "B" : "A",
+        clientType: String(r.clientType || "retail").trim().slice(0, 40),
+        productGroups,
+        rate1: Number.isFinite(r1) && r1 >= 0 ? r1 : 0,
+        rate2: Number.isFinite(r2) && r2 >= 0 ? r2 : 0,
+        overAchieveThreshold: Number.isFinite(ovT) && ovT > 0 ? ovT : null,
+        overAchieveRate: Number.isFinite(ovR) && ovR >= 0 ? ovR : null,
+      };
+    })
+    .filter(Boolean);
+
+  const repPenaltyTiers = (Array.isArray(src.repPenaltyTiers) ? src.repPenaltyTiers : [])
+    .slice(0, 150)
+    .map((p, idx) => {
+      if (!p || typeof p !== "object") return null;
+      const productGroups = normGroups(p.productGroups);
+      if (productGroups.length === 0) return null;
+      const minPct = Number(p.minPct);
+      const maxPct = Number(p.maxPct);
+      const val = Number(p.value);
+      return {
+        id: String(p.id || `pt_${idx + 1}`).trim().slice(0, 80),
+        zoneClass: String(p.zoneClass || "A").toUpperCase() === "B" ? "B" : "A",
+        clientType: String(p.clientType || "retail").trim().slice(0, 40),
+        productGroups,
+        minPct: Number.isFinite(minPct) && minPct >= 0 ? minPct : 0,
+        maxPct: Number.isFinite(maxPct) && maxPct >= 0 ? maxPct : 1,
+        mode: VALID_PENALTY_MODES.has(p.mode) ? p.mode : "pct_of_achieved",
+        value: Number.isFinite(val) && val >= 0 ? val : 0,
+      };
+    })
+    .filter(Boolean);
+
+  return { expectedWorkingDays, repTargets, repCommissionRates, repPenaltyTiers };
+}
+
 function sanitizeCommissionConfig(raw = {}) {
   const src = raw && typeof raw === "object" ? raw : {};
   const numOr = (val, fallback) => {
@@ -113,6 +196,7 @@ function sanitizeCommissionConfig(raw = {}) {
       retailZoneBRatePerQty: numOr(p.retailZoneBRatePerQty, 1.5),
       specialProducts: sanitizeSpecialProductsList(p.specialProducts),
       zones: sanitizeZonesList(p.zones),
+      repScorecard: sanitizeRepScorecardConfig(p.repScorecard),
     });
   });
 

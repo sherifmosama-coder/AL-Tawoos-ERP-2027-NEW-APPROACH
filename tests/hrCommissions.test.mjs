@@ -13,6 +13,11 @@ import {
   computeOrderCommissionLine,
   computeMonthlyCommissions,
 } from '../src/utils/hrCommissionsHelpers.js';
+import {
+  DEFAULT_REP_SCORECARD_CONFIG,
+  classifyItemProductBucket,
+  computeSalesRepScorecard,
+} from '../src/utils/hrRepScorecardHelpers.js';
 
 const CLIENTS = [
   { id: 'c_whs', nameAr: 'جملة الماسة', segmentId: 'wholesale', region: 'فيصل' },
@@ -344,4 +349,116 @@ test('computeMonthlyCommissions applies mid-month retroactive policy changes per
   assert.equal(late.driverWholesale, 100); // 1.0%
   assert.equal(late.appliedEffectiveFrom, '2026-11-15');
   assert.equal(report.totals.grandTotal, 150);
+});
+
+test('classifyItemProductBucket maps SKUs accurately and detects bulk tahini half-value rule', () => {
+  assert.deepEqual(classifyItemProductBucket({ nameAr: 'خل الطاووس ( 900 مللي )' }), {
+    bucket: 'WHITE T',
+    isHalfValueTahini: false,
+  });
+  assert.deepEqual(classifyItemProductBucket({ nameAr: 'خل اورجانو ( 900 مللي )' }), {
+    bucket: 'WHITE O',
+    isHalfValueTahini: false,
+  });
+  assert.deepEqual(classifyItemProductBucket({ nameAr: 'طحينة الطاووس برطمان وسط' }), {
+    bucket: 'tahini',
+    isHalfValueTahini: false,
+  });
+  assert.deepEqual(classifyItemProductBucket({ nameAr: 'طحينة الطاووس باستلة كبير 17 كجم' }), {
+    bucket: 'tahini',
+    isHalfValueTahini: true,
+  });
+  assert.deepEqual(classifyItemProductBucket({ nameAr: 'ارز عريض الطاووس 1 كيلو' }), {
+    bucket: 'Rice',
+    isHalfValueTahini: false,
+  });
+  assert.deepEqual(classifyItemProductBucket({ nameAr: 'ماء ورد الطاووس 250 مللي' }), {
+    bucket: 'other',
+    isHalfValueTahini: false,
+  });
+});
+
+test('computeSalesRepScorecard reproduces exact proration, shortfall penalty, pct penalty, and Rice >=110% boost', () => {
+  const orders = [
+    {
+      id: 'R1',
+      invoiceDate: '2026-11-05',
+      clientId: 'c_ret',
+      isRetailRouteOrder: true,
+      retailSettlementStatus: 'settled',
+      assignedDeliveryRepId: 'rep_1',
+      assignedDeliveryRepName: 'أحمد خالد',
+      items: [
+        // other, tahini VALUE = 1086.16 (target 4500 * 0.80 = 3600 -> 30.17%)
+        { nameAr: 'خل تفاح الطاووس ( 500 مللي )', qty: 5, lineTotal: 1086.16 },
+        // WHITE T QTY = 500 (target 1560 * 0.80 = 1248 -> 40.06% -> penalty 2.5% of achieved value)
+        { nameAr: 'خل الطاووس ( 900 مللي )', qty: 500, lineTotal: 100000 },
+        // Rice QTY = 25 (target 22 * 0.80 = 18 -> 138.89% >= 110% -> boosted 4% rate!)
+        { nameAr: 'ارز عريض الطاووس 1 كيلو', qty: 25, lineTotal: 10000 },
+      ],
+    },
+  ];
+
+  const sc = computeSalesRepScorecard({
+    repId: 'rep_1',
+    repName: 'أحمد خالد',
+    orders,
+    clients: CLIENTS,
+    segments: SEGMENTS,
+    zones: DEFAULT_COMMISSIONS_CONFIG.zones,
+    scorecardConfig: DEFAULT_REP_SCORECARD_CONFIG,
+    workingDaysOverride: { expectedDays: 25, actualDaysA: 20, actualDaysB: 0 },
+  });
+
+  const othTah = sc.lines.find((l) => l.clientType === 'retail' && l.zoneClass === 'A' && l.productGroups.includes('other'));
+  assert.ok(othTah);
+  assert.equal(othTah.proratedTarget, 3600);
+  assert.equal(othTah.grossCommission, 27.15); // 1086.16 * 2.5%
+  assert.equal(othTah.penalty, 1256.92); // (3600 - 1086.16) * 0.5
+  assert.equal(othTah.netCommission, -1229.77);
+
+  const whiteT = sc.lines.find((l) => l.clientType === 'retail' && l.zoneClass === 'A' && l.productGroups.includes('WHITE T'));
+  assert.ok(whiteT);
+  assert.equal(whiteT.proratedTarget, 1248);
+  assert.equal(whiteT.grossCommission, 2500); // 100000 * 2.5%
+  assert.equal(whiteT.penalty, 2500); // 40.06% in 0..49% -> 2.5% of achieved value
+  assert.equal(whiteT.netCommission, 0);
+
+  const rice = sc.lines.find((l) => l.clientType === 'retail' && l.zoneClass === 'A' && l.productGroups.includes('Rice'));
+  assert.ok(rice);
+  assert.equal(rice.proratedTarget, 18);
+  assert.equal(rice.grossCommission, 400); // 10000 * 4.0% (boosted >= 110%)
+  assert.equal(rice.penalty, 0);
+  assert.equal(rice.netCommission, 400);
+});
+
+test('computeMonthlyCommissions merges Part 2 rep scorecard netTotal into summaryRows.repRetail', () => {
+  const report = computeMonthlyCommissions({
+    monthKey: '2026-11',
+    orders: [
+      {
+        id: 'R-INT',
+        invoiceDate: '2026-11-05',
+        clientId: 'c_ret',
+        isRetailRouteOrder: true,
+        retailSettlementStatus: 'settled',
+        assignedDriverId: 'drv_2',
+        assignedDeliveryRepId: 'rep_1',
+        assignedDeliveryRepName: 'أحمد خالد',
+        items: [{ nameAr: 'ارز عريض الطاووس 1 كيلو', qty: 30, lineTotal: 10000 }],
+      },
+    ],
+    clients: CLIENTS,
+    segments: SEGMENTS,
+    employees: EMPLOYEES,
+    vehicles: VEHICLES,
+    config: DEFAULT_COMMISSIONS_CONFIG,
+    workingDaysOverrides: { rep_1: { expectedDays: 25, actualDaysA: 20, actualDaysB: 0 } },
+  });
+
+  const repRow = report.summaryRows.find((r) => r.employeeId === 'rep_1');
+  assert.ok(repRow);
+  assert.equal(report.repScorecards.length, 1);
+  assert.equal(repRow.repRetail, report.repScorecards[0].netTotal);
+  assert.equal(repRow.totalCommission, repRow.repWholesale + repRow.repRetail);
 });
