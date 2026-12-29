@@ -1244,8 +1244,8 @@ export const PURGE_TARGETS_CATALOG = [
   },
   {
     key: 'hr_payroll_runs_and_chips',
-    category: 'master',
-    labelAr: 'مسيّرات الرواتب وشرائح الصرف التجريبية (HR Payroll Runs & Chips)',
+    category: 'operational',
+    labelAr: 'مسيّرات الرواتب وشرائح الصرف (HR Payroll Runs & Chips)',
     labelEn: 'HR Payroll Runs & Disbursement Chips (hr_payroll_runs & hr_payroll_chips)',
     collectionsLabel: 'hr_payroll_runs + hr_payroll_chips + JE-PAY-*',
     primaryCollections: ['hr_payroll_runs', 'hr_payroll_chips'],
@@ -1262,8 +1262,8 @@ export const PURGE_TARGETS_CATALOG = [
       ...makeCollabCascadeEntries(['hr_payroll_runs', 'hr_payroll_chips'], ['hr_payroll'], ['PAY-', 'CHIP-']),
     ],
     recalculate: {},
-    descAr: 'تحذير: يحذف مسيّرات الرواتب وشرائح صرف الموظفين وقيود استحقاق الرواتب (محمي من المسح التشغيلي العادي ولا يُمسح إلا باختيار هذا النطاق صراحةً).',
-    descEn: 'WARNING: Deletes HR Payroll Runs, Disbursement Chips, and JE-PAY-* journal entries (immune to normal Operational Wipe — only purged when explicitly selected here).',
+    descAr: 'يمسح مسيّرات الرواتب وشرائح صرف الموظفين وقيود استحقاق الرواتب (مشمول أيضاً ضمن المسح التشغيلي الشامل لمنع بقاء قيود أو شرائح يتيمة).',
+    descEn: 'Wipes HR Payroll Runs, Disbursement Chips, and JE-PAY-* journal entries (also included in Full Operational Wipe to prevent orphaned runs/chips).',
   },
   {
     key: 'master_chart_of_accounts',

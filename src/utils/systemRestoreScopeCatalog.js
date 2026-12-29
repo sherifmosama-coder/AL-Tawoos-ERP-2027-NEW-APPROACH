@@ -71,6 +71,8 @@ export const OPERATIONAL_COLLECTIONS_COMPLETE = [
   'hr_leave_requests',
   'hr_salary_adjustments',
   'hr_leave_encashments',
+  'hr_payroll_runs',
+  'hr_payroll_chips',
   'eta_portal_documents',
   'eta_pdf_archives',
   'mobile_upload_sessions',

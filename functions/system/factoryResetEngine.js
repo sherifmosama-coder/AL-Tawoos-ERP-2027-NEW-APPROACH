@@ -21,8 +21,6 @@ export const MASTER_IMMUNE_COLLECTIONS = new Set([
   "departments",
   "hr_insurance_records",
   "hr_kpi_records",
-  "hr_payroll_runs",
-  "hr_payroll_chips",
   "hr_salary_change_requests",
   "system_config",
   "system_secrets",

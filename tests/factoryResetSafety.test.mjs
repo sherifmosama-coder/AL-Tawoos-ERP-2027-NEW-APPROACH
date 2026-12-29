@@ -73,6 +73,8 @@ test('Operational Wipe Scope: includes all operational collections including adv
     'hr_leave_requests',
     'hr_salary_adjustments',
     'hr_leave_encashments',
+    'hr_payroll_runs',
+    'hr_payroll_chips',
     'eta_portal_documents',
     'eta_pdf_archives',
     'mobile_upload_sessions',
@@ -81,8 +83,8 @@ test('Operational Wipe Scope: includes all operational collections including adv
     assert.ok(opSet.has(opColl), `${opColl} must be in OPERATIONAL_COLLECTIONS_COMPLETE`);
   }
 
-  // Payroll runs, chips, and salary change requests stay immune to general operational wipe
-  for (const hrImmune of ['hr_payroll_runs', 'hr_payroll_chips', 'hr_salary_change_requests']) {
+  // Insurance, KPIs, and salary change requests stay immune to general operational wipe
+  for (const hrImmune of ['hr_insurance_records', 'hr_kpi_records', 'hr_salary_change_requests']) {
     assert.ok(MASTER_IMMUNE_COLLECTIONS.has(hrImmune), `${hrImmune} must be in MASTER_IMMUNE_COLLECTIONS`);
     assert.ok(!opSet.has(hrImmune), `${hrImmune} must NOT be in OPERATIONAL_COLLECTIONS_COMPLETE`);
   }
