@@ -348,9 +348,12 @@ export function computeEmployeePayrollLine({
     }
   }
 
-  // Active (non-rejected) Salary Deductions & Awards for this employee/month
+  // Active (non-rejected) Salary Deductions, Regular Awards & Commissions for this employee/month
   const adjSummary = summarizeEmployeeMonthlyAdjustments(salaryAdjustments, empId, cleanMonth, dailyRate);
   const awardsPay = adjSummary.awardsTotal;
+  const regularAwardsPay = adjSummary.regularAwardsTotal;
+  const commissionsTotal = adjSummary.commissionsTotal;
+  const commissionsByType = adjSummary.commissionsByType;
   const disciplinaryDeductions = adjSummary.deductionsTotal;
 
   // Manual overrides (draft adjustments — bonusAdjustment/otherDeductions kept for backward compatibility only)
@@ -457,6 +460,9 @@ export function computeEmployeePayrollLine({
     allApprovedLeaveDays,
     approvedLeaveDaysByType,
     awardsPay,
+    regularAwardsPay,
+    commissionsTotal,
+    commissionsByType,
     bonusAdjustment,
     overtimeHours: att.effectiveOvertimeHours,
     overtimeMinutes: att.effectiveOvertimeMinutes ?? round2(att.effectiveOvertimeHours * 60),

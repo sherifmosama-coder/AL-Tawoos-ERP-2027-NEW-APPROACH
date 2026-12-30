@@ -212,6 +212,70 @@ function sanitizeLoadingPeriods(rawList, numOr) {
   return loadingPeriods;
 }
 
+function sanitizeQualityPeriods(rawList, numOr) {
+  const srcList =
+    Array.isArray(rawList) && rawList.length > 0
+      ? rawList.slice(0, 60)
+      : [
+          {
+            id: "qp_20260101",
+            effectiveFrom: "2026-01-01",
+            note: "",
+            ratePerUnit: 1,
+            qcPoolPct: 0.7,
+            productionPoolPct: 0.3,
+            productionDepartmentIds: ["DEPT-PROD"],
+            roundingMode: "ceil_int",
+          },
+        ];
+
+  const byDate = new Map();
+  srcList.forEach((p, idx) => {
+    if (!p || typeof p !== "object") return;
+    const effFrom = String(p.effectiveFrom || "").trim();
+    if (!DATE_PATTERN.test(effFrom)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Quality commission period requires a valid effectiveFrom date (YYYY-MM-DD)."
+      );
+    }
+    const rawDeptIds = Array.isArray(p.productionDepartmentIds)
+      ? Array.from(
+          new Set(
+            p.productionDepartmentIds
+              .map((d) => String(d || "").trim().slice(0, 80))
+              .filter(Boolean)
+          )
+        ).slice(0, 30)
+      : [];
+    const productionDepartmentIds = rawDeptIds.length > 0 ? rawDeptIds : ["DEPT-PROD"];
+    const rawRound = String(p.roundingMode || "ceil_int").trim().toLowerCase();
+    const clampPct = (val, fb) => {
+      const n = Number(val);
+      if (!Number.isFinite(n) || n < 0) return fb;
+      return n > 1 ? 1 : n;
+    };
+
+    byDate.set(effFrom, {
+      id: String(p.id || `qp_${effFrom.replace(/-/g, "")}_${idx + 1}`).trim().slice(0, 80),
+      effectiveFrom: effFrom,
+      effectiveTo: "",
+      note: String(p.note || "").trim().slice(0, 200),
+      ratePerUnit: numOr(p.ratePerUnit, 1),
+      qcPoolPct: clampPct(p.qcPoolPct, 0.7),
+      productionPoolPct: clampPct(p.productionPoolPct, 0.3),
+      productionDepartmentIds,
+      roundingMode: VALID_LOADING_ROUNDING_MODES.has(rawRound) ? rawRound : "ceil_int",
+    });
+  });
+
+  const qualityPeriods = stitchPeriods(Array.from(byDate.values()));
+  if (qualityPeriods.length === 0) {
+    throw new HttpsError("invalid-argument", "At least one quality commission period is required.");
+  }
+  return qualityPeriods;
+}
+
 function sanitizeCommissionConfig(raw = {}) {
   const src = raw && typeof raw === "object" ? raw : {};
   const numOr = (val, fallback) => {
@@ -337,11 +401,13 @@ function sanitizeCommissionConfig(raw = {}) {
   ).slice(0, 50);
 
   const loadingPeriods = sanitizeLoadingPeriods(src.loadingPeriods, numOr);
+  const qualityPeriods = sanitizeQualityPeriods(src.qualityPeriods, numOr);
 
   return {
     deliveryPeriods,
     salesPeriods,
     loadingPeriods,
+    qualityPeriods,
     rentalDriverIds,
     rentalDriverNames,
     rentalVehicleIds,
@@ -388,7 +454,7 @@ export const hrSaveCommissionConfig = onCall(
         collectionName: "system_config",
         docId: "hr_commissions_config",
         actor,
-        summary: `Updated HR commissions config (${config.deliveryPeriods.length} delivery, ${config.salesPeriods.length} sales, ${config.loadingPeriods.length} loading period(s))`,
+        summary: `Updated HR commissions config (${config.deliveryPeriods.length} delivery, ${config.salesPeriods.length} sales, ${config.loadingPeriods.length} loading, ${config.qualityPeriods.length} quality period(s))`,
       });
 
       return { ok: true, config };
@@ -501,7 +567,10 @@ export const hrPushCommissionsToPayroll = onCall(
     const monthKey = String(data.monthKey || "").trim().slice(0, 7);
     const rawScope = String(data.scope || "combined").trim().toLowerCase();
     const scope =
-      rawScope === "delivery" || rawScope === "sales" || rawScope === "loading"
+      rawScope === "delivery" ||
+      rawScope === "sales" ||
+      rawScope === "loading" ||
+      rawScope === "quality"
         ? rawScope
         : "combined";
     const idPrefix =
@@ -511,6 +580,8 @@ export const hrPushCommissionsToPayroll = onCall(
         ? "ADJ-COMM-SLS"
         : scope === "loading"
         ? "ADJ-COMM-LDG"
+        : scope === "quality"
+        ? "ADJ-COMM-QLT"
         : "ADJ-COMM";
     const sourceType =
       scope === "delivery"
@@ -519,6 +590,8 @@ export const hrPushCommissionsToPayroll = onCall(
         ? "hr_commissions_sales"
         : scope === "loading"
         ? "hr_commissions_loading"
+        : scope === "quality"
+        ? "hr_commissions_quality"
         : "hr_commissions";
     const rawEntries = Array.isArray(data.entries) ? data.entries : [];
 
@@ -620,6 +693,8 @@ export const hrPushCommissionsToPayroll = onCall(
               ? "ترحيل تلقائي من تبويب عمولات المبيعات"
               : scope === "loading"
               ? "ترحيل تلقائي من تبويب عمولات التحميل"
+              : scope === "quality"
+              ? "ترحيل تلقائي من تبويب عمولات جودة الإنتاج"
               : "ترحيل تلقائي من تبويب العمولات",
           attachments: [],
           sourceType,
@@ -647,6 +722,93 @@ export const hrPushCommissionsToPayroll = onCall(
       });
 
       return { ok: true, count: pushedIds.length, adjIds: pushedIds };
+    });
+  }
+);
+
+export const hrSaveQualityDailyLog = onCall(
+  { region: "me-central1", cors: ALLOWED_CORS_ORIGINS, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const date = String(data.date || "").trim().slice(0, 10);
+    if (!DATE_PATTERN.test(date)) {
+      throw new HttpsError("invalid-argument", "Valid date (YYYY-MM-DD) is required.");
+    }
+
+    const shouldDelete = Boolean(data.delete);
+    const count = shouldDelete ? 0 : Number(data.count);
+    if (!shouldDelete && (!Number.isFinite(count) || count < 0)) {
+      throw new HttpsError("invalid-argument", "count must be a non-negative finite number.");
+    }
+    const notes = String(data.notes || "").trim().slice(0, 300);
+
+    const year = date.slice(0, 4);
+    const docId = `hr_commissions_quality_logs_${year}`;
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    return db.runTransaction(async (tx) => {
+      const permsSnap = await tx.get(db.collection("system_config").doc("permissions"));
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const allowed =
+        caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_commissions", [
+          "canManageCommissions",
+          "canConfigureCommissions",
+        ]) ||
+        hasServerModuleAction(permsData, caller, "hr_config", ["canConfigureHr"]);
+      if (!allowed) {
+        throw new HttpsError(
+          "permission-denied",
+          "Missing hr_commissions permission to log daily quality counts."
+        );
+      }
+
+      const ref = db.collection("system_config").doc(docId);
+      const snap = await tx.get(ref);
+      const existing = snap.exists ? snap.data() || {} : {};
+      const days =
+        existing.days && typeof existing.days === "object" ? { ...existing.days } : {};
+
+      if (shouldDelete || count === 0) {
+        delete days[date];
+      } else {
+        days[date] = {
+          date,
+          count: round2(count),
+          notes,
+          updatedBy: actor.effectiveUserName,
+          updatedAt: nowIso,
+        };
+      }
+
+      tx.set(
+        ref,
+        {
+          year,
+          days,
+          updatedAt: nowIso,
+          updatedBy: actor.effectiveUserName,
+        },
+        { merge: false }
+      );
+
+      writeAuditLogInTx(tx, db, {
+        action: shouldDelete || count === 0 ? "hr_delete_quality_daily_log" : "hr_save_quality_daily_log",
+        module: "hr",
+        collectionName: "system_config",
+        docId,
+        actor,
+        summary:
+          shouldDelete || count === 0
+            ? `Cleared quality daily count for ${date}`
+            : `Saved quality daily count for ${date}: ${round2(count)}`,
+        details: { date, count: shouldDelete ? 0 : round2(count), notes },
+      });
+
+      return { ok: true, date, count: shouldDelete ? 0 : round2(count), removed: shouldDelete || count === 0 };
     });
   }
 );

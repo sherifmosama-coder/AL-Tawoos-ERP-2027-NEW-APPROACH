@@ -26,6 +26,7 @@ import {
   AlertTriangle,
   Users,
   Boxes,
+  ShieldCheck,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -69,6 +70,13 @@ import {
   isDedicatedLoadingWorker,
   computeLoadingCommissions,
 } from '../../utils/hrLoadingCommissionsHelpers';
+import {
+  DEFAULT_QUALITY_COMMISSION_PERIOD,
+  upsertQualityPeriod,
+  deleteQualityPeriod,
+  isEmployeeInProductionDepartments,
+  computeQualityCommissions,
+} from '../../utils/hrQualityCommissionsHelpers';
 import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
 
 function parseHrCommissionsHash() {
@@ -77,7 +85,14 @@ function parseHrCommissionsHash() {
   const v = sp.get('view') || '';
   const month = sp.get('month') || '';
   return {
-    subTab: st === 'sales' ? 'sales' : st === 'loading' ? 'loading' : 'delivery',
+    subTab:
+      st === 'sales'
+        ? 'sales'
+        : st === 'loading'
+        ? 'loading'
+        : st === 'quality'
+        ? 'quality'
+        : 'delivery',
     view: v === 'settings' ? 'settings' : 'overview',
     month: /^\d{4}-\d{2}$/.test(month) ? month : '',
   };
@@ -325,7 +340,8 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
   const [selectedDeliveryPeriodId, setSelectedDeliveryPeriodId] = useState('');
   const [selectedSalesPeriodId, setSelectedSalesPeriodId] = useState('');
   const [selectedLoadingPeriodId, setSelectedLoadingPeriodId] = useState('');
-  const [periodModal, setPeriodModal] = useState(null); // { scope: 'delivery'|'sales'|'loading', effectiveFrom, note, error }
+  const [selectedQualityPeriodId, setSelectedQualityPeriodId] = useState('');
+  const [periodModal, setPeriodModal] = useState(null); // { scope: 'delivery'|'sales'|'loading'|'quality', effectiveFrom, note, error }
   const [savingConfig, setSavingConfig] = useState(false);
   const [policyPrintOpen, setPolicyPrintOpen] = useState(false);
   const [reportPrintState, setReportPrintState] = useState(null); // { mode, employeeRow?, scorecard? }
@@ -333,6 +349,12 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [truckDispatches, setTruckDispatches] = useState([]);
+  const [stagedPallets, setStagedPallets] = useState([]);
+  const [workOrders, setWorkOrders] = useState([]);
+  const [productionProcesses, setProductionProcesses] = useState([]);
+  const [attendanceLogs, setAttendanceLogs] = useState([]);
+  const [leaveRequests, setLeaveRequests] = useState([]);
+  const [qualityDailyLogsDoc, setQualityDailyLogsDoc] = useState({});
   const [salaryAdjustments, setSalaryAdjustments] = useState([]);
   const [orders, setOrders] = useState([]);
   const [clients, setClients] = useState([]);
@@ -346,6 +368,12 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
   const [loadingRoleFilter, setLoadingRoleFilter] = useState('all'); // 'all' | 'dedicated' | 'helper'
   const [expandedLoadingWorkerKey, setExpandedLoadingWorkerKey] = useState('');
   const [showDedicatedPreview, setShowDedicatedPreview] = useState(false);
+  const [expandedQualityWorkerKey, setExpandedQualityWorkerKey] = useState('');
+  const [showQualityProdPreview, setShowQualityProdPreview] = useState(false);
+  const [qualityLogDate, setQualityLogDate] = useState(() => getTodayIsoDate());
+  const [qualityLogCount, setQualityLogCount] = useState('');
+  const [qualityLogNotes, setQualityLogNotes] = useState('');
+  const [savingQualityLog, setSavingQualityLog] = useState(false);
   const [workingDaysOverrides, setWorkingDaysOverrides] = useState({});
   const [scorecardGroupBy, setScorecardGroupBy] = useState('zone');
   const [settingsGroupBy, setSettingsGroupBy] = useState('zone');
@@ -379,6 +407,11 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
             ? prev
             : next.loadingPeriods[next.loadingPeriods.length - 1]?.id || ''
         );
+        setSelectedQualityPeriodId((prev) =>
+          prev && next.qualityPeriods.some((p) => p.id === prev)
+            ? prev
+            : next.qualityPeriods[next.qualityPeriods.length - 1]?.id || ''
+        );
       },
       () => {}
     );
@@ -396,6 +429,31 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       collection(db, 'truck_dispatches'),
       (snap) => setTruckDispatches(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
       () => setTruckDispatches([])
+    );
+    const uPal = onSnapshot(
+      collection(db, 'staged_floor_pallets'),
+      (snap) => setStagedPallets(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => setStagedPallets([])
+    );
+    const uWo = onSnapshot(
+      collection(db, 'work_orders'),
+      (snap) => setWorkOrders(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => setWorkOrders([])
+    );
+    const uProc = onSnapshot(
+      collection(db, 'production_processes'),
+      (snap) => setProductionProcesses(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => setProductionProcesses([])
+    );
+    const uAtt = onSnapshot(
+      collection(db, 'hr_attendance_logs'),
+      (snap) => setAttendanceLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => setAttendanceLogs([])
+    );
+    const uLeave = onSnapshot(
+      collection(db, 'hr_leave_requests'),
+      (snap) => setLeaveRequests(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => setLeaveRequests([])
     );
     const uAdj = onSnapshot(
       collection(db, 'hr_salary_adjustments'),
@@ -441,6 +499,11 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       uEmp();
       uDept();
       uDisp();
+      uPal();
+      uWo();
+      uProc();
+      uAtt();
+      uLeave();
       uAdj();
       uOrd();
       uCli();
@@ -451,9 +514,20 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
     };
   }, []);
 
+  const qualityYear = /^\d{4}/.test(monthKey) ? monthKey.slice(0, 4) : String(new Date().getFullYear());
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, 'system_config', `hr_commissions_quality_logs_${qualityYear}`),
+      (snap) => setQualityDailyLogsDoc(snap.exists() ? snap.data() || {} : {}),
+      () => setQualityDailyLogsDoc({})
+    );
+    return () => unsub();
+  }, [qualityYear]);
+
   const deliveryPeriods = configDraft.deliveryPeriods || [];
   const salesPeriods = configDraft.salesPeriods || [];
   const loadingPeriods = configDraft.loadingPeriods || [];
+  const qualityPeriods = configDraft.qualityPeriods || [];
   const selectedDeliveryPeriod =
     deliveryPeriods.find((p) => p.id === selectedDeliveryPeriodId) ||
     deliveryPeriods[deliveryPeriods.length - 1] ||
@@ -465,6 +539,10 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
   const selectedLoadingPeriod =
     loadingPeriods.find((p) => p.id === selectedLoadingPeriodId) ||
     loadingPeriods[loadingPeriods.length - 1] ||
+    null;
+  const selectedQualityPeriod =
+    qualityPeriods.find((p) => p.id === selectedQualityPeriodId) ||
+    qualityPeriods[qualityPeriods.length - 1] ||
     null;
 
   const patchDeliveryPeriod = (updater) => {
@@ -497,6 +575,18 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       ...prev,
       loadingPeriods: (prev.loadingPeriods || []).map((p) =>
         p.id === selectedLoadingPeriod.id
+          ? (typeof updater === 'function' ? updater(p) : { ...p, ...updater })
+          : p
+      ),
+    }));
+  };
+
+  const patchQualityPeriod = (updater) => {
+    if (!selectedQualityPeriod?.id) return;
+    setConfigDraft((prev) => ({
+      ...prev,
+      qualityPeriods: (prev.qualityPeriods || []).map((p) =>
+        p.id === selectedQualityPeriod.id
           ? (typeof updater === 'function' ? updater(p) : { ...p, ...updater })
           : p
       ),
@@ -596,11 +686,55 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       .sort((a, b) => String(a.nameAr || a.nameEn || '').localeCompare(String(b.nameAr || b.nameEn || ''), 'ar'));
   }, [employees, departments, selectedLoadingPeriod]);
 
+  const qualityReport = useMemo(
+    () =>
+      computeQualityCommissions({
+        monthKey,
+        dailyLogs: qualityDailyLogsDoc,
+        stagedPallets,
+        workOrders,
+        productionProcesses,
+        employees,
+        departments,
+        attendanceLogs,
+        leaveRequests,
+        config,
+      }),
+    [
+      monthKey,
+      qualityDailyLogsDoc,
+      stagedPallets,
+      workOrders,
+      productionProcesses,
+      employees,
+      departments,
+      attendanceLogs,
+      leaveRequests,
+      config,
+    ]
+  );
+
+  const matchedQualityProdEmployees = useMemo(() => {
+    if (!selectedQualityPeriod) return [];
+    return (Array.isArray(employees) ? employees : [])
+      .filter(
+        (e) =>
+          e &&
+          !e.isRentalPlaceholder &&
+          !e.excludeFromPayroll &&
+          e.status !== 'inactive' &&
+          e.isActive !== false &&
+          isEmployeeInProductionDepartments(e, selectedQualityPeriod, departments)
+      )
+      .sort((a, b) => String(a.nameAr || a.nameEn || '').localeCompare(String(b.nameAr || b.nameEn || ''), 'ar'));
+  }, [employees, departments, selectedQualityPeriod]);
+
   const pushedMaps = useMemo(() => {
     const compact = String(monthKey || '').replace('-', '');
     const delivery = new Map();
     const sales = new Map();
     const loading = new Map();
+    const quality = new Map();
     (Array.isArray(salaryAdjustments) ? salaryAdjustments : []).forEach((adj) => {
       if (adj?.monthKey !== monthKey) return;
       const id = String(adj?.id || '');
@@ -610,9 +744,11 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
         sales.set(String(adj.employeeId), adj);
       } else if (adj?.sourceType === 'hr_commissions_loading' || id.startsWith(`ADJ-COMM-LDG-${compact}-`)) {
         loading.set(String(adj.employeeId), adj);
+      } else if (adj?.sourceType === 'hr_commissions_quality' || id.startsWith(`ADJ-COMM-QLT-${compact}-`)) {
+        quality.set(String(adj.employeeId), adj);
       }
     });
-    return { delivery, sales, loading };
+    return { delivery, sales, loading, quality };
   }, [salaryAdjustments, monthKey]);
 
   const filteredOrders = useMemo(() => {
@@ -688,6 +824,8 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
         ? isAr ? 'عمولات التوصيل' : 'Delivery Commissions'
         : scope === 'sales'
         ? isAr ? 'عمولات المبيعات' : 'Sales Commissions'
+        : scope === 'quality'
+        ? isAr ? 'عمولات جودة الإنتاج' : 'Quality Commissions'
         : isAr ? 'عمولات التحميل والتعتيق' : 'Loading Commissions';
 
     const ok = await showConfirm({
@@ -746,6 +884,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
         deliveryPeriods: configDraft.deliveryPeriods,
         salesPeriods: configDraft.salesPeriods,
         loadingPeriods: configDraft.loadingPeriods,
+        qualityPeriods: configDraft.qualityPeriods,
         rentalDriverIds: configDraft.rentalDriverIds,
         rentalDriverNames: configDraft.rentalDriverNames,
         rentalVehicleIds: configDraft.rentalVehicleIds,
@@ -760,6 +899,46 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       toast.error(err?.message || (isAr ? 'فشل حفظ الإعدادات.' : 'Failed to save settings.'));
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleSaveQualityDailyLog = async (e, overridePayload = null) => {
+    if (e?.preventDefault) e.preventDefault();
+    const targetDate = overridePayload?.date || qualityLogDate;
+    const isDelete = Boolean(overridePayload?.delete);
+    const parsedCount = isDelete ? 0 : Number(overridePayload?.count ?? qualityLogCount);
+    if (!ISO_DATE_PATTERN.test(String(targetDate || ''))) {
+      toast.error(isAr ? 'يرجى تحديد تاريخ صحيح.' : 'Please enter a valid date.');
+      return;
+    }
+    if (!isDelete && (!Number.isFinite(parsedCount) || parsedCount < 0)) {
+      toast.error(isAr ? 'يرجى إدخال عدد صحيح غير سالب.' : 'Please enter a valid non-negative count.');
+      return;
+    }
+
+    setSavingQualityLog(true);
+    try {
+      const fn = httpsCallable(functions, 'hrSaveQualityDailyLog');
+      await fn({
+        date: targetDate,
+        count: parsedCount,
+        notes: isDelete ? '' : String(overridePayload?.notes ?? qualityLogNotes ?? '').trim(),
+        delete: isDelete,
+        currentUser,
+      });
+      if (!overridePayload) {
+        setQualityLogCount('');
+        setQualityLogNotes('');
+      }
+      toast.success(
+        isDelete
+          ? isAr ? `تم حذف سجل يوم ${targetDate}.` : `Cleared quality log for ${targetDate}.`
+          : isAr ? `تم حفظ عدد الجودة ليوم ${targetDate}.` : `Saved quality count for ${targetDate}.`
+      );
+    } catch (err) {
+      toast.error(err?.message || (isAr ? 'فشل حفظ السجل اليومي.' : 'Failed to save daily log.'));
+    } finally {
+      setSavingQualityLog(false);
     }
   };
 
@@ -806,6 +985,21 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       });
       setConfigDraft((prev) => ({ ...prev, loadingPeriods: nextPeriods }));
       setSelectedLoadingPeriodId(newId);
+    } else if (periodModal.scope === 'quality') {
+      const base = selectedQualityPeriod || qualityPeriods[qualityPeriods.length - 1];
+      const newId = `qp_${effFrom.replace(/-/g, '')}`;
+      const nextPeriods = upsertQualityPeriod(qualityPeriods, {
+        id: newId,
+        effectiveFrom: effFrom,
+        note: String(periodModal.note || '').trim(),
+        ratePerUnit: base?.ratePerUnit ?? DEFAULT_QUALITY_COMMISSION_PERIOD.ratePerUnit,
+        qcPoolPct: base?.qcPoolPct ?? DEFAULT_QUALITY_COMMISSION_PERIOD.qcPoolPct,
+        productionPoolPct: base?.productionPoolPct ?? DEFAULT_QUALITY_COMMISSION_PERIOD.productionPoolPct,
+        productionDepartmentIds: [...(base?.productionDepartmentIds || DEFAULT_QUALITY_COMMISSION_PERIOD.productionDepartmentIds)],
+        roundingMode: base?.roundingMode || DEFAULT_QUALITY_COMMISSION_PERIOD.roundingMode,
+      });
+      setConfigDraft((prev) => ({ ...prev, qualityPeriods: nextPeriods }));
+      setSelectedQualityPeriodId(newId);
     } else {
       const base = selectedSalesPeriod || salesPeriods[salesPeriods.length - 1];
       const newId = `sp_${effFrom.replace(/-/g, '')}`;
@@ -830,12 +1024,20 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
 
   const handleDeletePeriod = async (scope) => {
     const list =
-      scope === 'delivery' ? deliveryPeriods : scope === 'loading' ? loadingPeriods : salesPeriods;
+      scope === 'delivery'
+        ? deliveryPeriods
+        : scope === 'loading'
+        ? loadingPeriods
+        : scope === 'quality'
+        ? qualityPeriods
+        : salesPeriods;
     const selected =
       scope === 'delivery'
         ? selectedDeliveryPeriod
         : scope === 'loading'
         ? selectedLoadingPeriod
+        : scope === 'quality'
+        ? selectedQualityPeriod
         : selectedSalesPeriod;
     if (!selected || list.length <= 1) return;
 
@@ -858,6 +1060,10 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       const next = deleteLoadingPeriod(loadingPeriods, selected.id);
       setConfigDraft((prev) => ({ ...prev, loadingPeriods: next }));
       setSelectedLoadingPeriodId(next[next.length - 1]?.id || '');
+    } else if (scope === 'quality') {
+      const next = deleteQualityPeriod(qualityPeriods, selected.id);
+      setConfigDraft((prev) => ({ ...prev, qualityPeriods: next }));
+      setSelectedQualityPeriodId(next[next.length - 1]?.id || '');
     } else {
       const next = deleteSalesPeriod(salesPeriods, selected.id);
       setConfigDraft((prev) => ({ ...prev, salesPeriods: next }));
@@ -921,7 +1127,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                 type="button"
                 onClick={() => setReportPrintState({ mode: 'combined_summary' })}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
-                title={isAr ? 'طباعة الملخص الشهري المجمع (توصيل + مبيعات + تحميل)' : 'Print combined monthly summary (Delivery + Sales + Loading)'}
+                title={isAr ? 'طباعة الملخص الشهري المجمع (توصيل + مبيعات + تحميل + جودة)' : 'Print combined monthly summary (Delivery + Sales + Loading + Quality)'}
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>{isAr ? 'طباعة الملخص المجمع' : 'Print Summary'}</span>
@@ -964,6 +1170,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
             { id: 'delivery', icon: Truck, label: isAr ? 'عمولات التوصيل والسائقين' : 'Delivery Commission' },
             { id: 'sales', icon: Target, label: isAr ? 'عمولات المبيعات والتارجت' : 'Sales Commission' },
             { id: 'loading', icon: Boxes, label: isAr ? 'عمولات التحميل والتعتيق' : 'Loading Commission' },
+            { id: 'quality', icon: ShieldCheck, label: isAr ? 'عمولات جودة الإنتاج' : 'Quality Commission' },
           ]}
         />
 
@@ -3079,6 +3286,606 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
               </div>
             </div>
           )}
+
+          {/* ===================================================================== */}
+          {/* SUBTAB 4: PRODUCTION QUALITY COMMISSION (`جودة`)                         */}
+          {/* ===================================================================== */}
+          {subTab === 'quality' && view === 'overview' && (
+            <div className="space-y-4">
+              {/* Daily Quality Count Entry Bar */}
+              {(canManageCommissions || canConfigureCommissions) && (
+                <form
+                  onSubmit={handleSaveQualityDailyLog}
+                  className="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/40 flex flex-wrap items-end gap-3"
+                >
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      {isAr ? 'التاريخ *' : 'Date *'}
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={qualityLogDate}
+                      onChange={(e) => setQualityLogDate(e.target.value)}
+                      className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-mono text-xs"
+                    />
+                  </div>
+                  <div className="w-40">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      {isAr ? 'عدد عبوات الجودة *' : 'Quality Units *'}
+                    </label>
+                    <HrNumberInput
+                      min="0"
+                      step="1"
+                      placeholder={isAr ? 'مثال: 34' : 'e.g. 34'}
+                      value={qualityLogCount}
+                      onValueChange={(val) => setQualityLogCount(val)}
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-mono text-xs"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-[180px]">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      {isAr ? 'ملاحظات (اختياري)' : 'Notes (optional)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={qualityLogNotes}
+                      onChange={(e) => setQualityLogNotes(e.target.value)}
+                      placeholder={isAr ? 'ملاحظة اليوم...' : 'Daily note...'}
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingQualityLog || qualityLogCount === ''}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 text-white text-xs font-bold cursor-pointer h-[34px]"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingQualityLog ? (isAr ? 'جارٍ الحفظ...' : 'Saving...') : (isAr ? 'حفظ عدد اليوم' : 'Save Daily Count')}</span>
+                  </button>
+                </form>
+              )}
+
+              {/* KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50">
+                  <div className="text-[11px] font-bold text-slate-500">{isAr ? 'أيام مسجلة' : 'Logged Days'}</div>
+                  <div className="text-lg font-black font-mono text-slate-900 mt-1">{qualityReport.totals.daysLogged}</div>
+                </div>
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50">
+                  <div className="text-[11px] font-bold text-slate-500">{isAr ? 'إجمالي عبوات الجودة' : 'Total Quality Units'}</div>
+                  <div className="text-lg font-black font-mono text-slate-900 mt-1">
+                    {qualityReport.totals.totalUnits.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                    {qualityReport.activePeriod.ratePerUnit} {isAr ? 'ج.م / عبوة' : 'EGP / unit'}
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-2xl border border-teal-200 bg-teal-50/60">
+                  <div className="text-[11px] font-bold text-teal-800">{isAr ? 'وعاء الجودة الإجمالي' : 'Total Pool'}</div>
+                  <div className="text-lg font-black font-mono text-teal-950 mt-1">
+                    {fmtMoney(qualityReport.totals.totalPool)}
+                  </div>
+                  <div className="text-[10px] font-mono text-teal-700 mt-0.5">
+                    {Math.round(qualityReport.activePeriod.qcPoolPct * 100)}% / {Math.round(qualityReport.activePeriod.productionPoolPct * 100)}%
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/60">
+                  <div className="text-[11px] font-bold text-emerald-800">{isAr ? 'العمال المستحقون' : 'Eligible Workers'}</div>
+                  <div className="text-lg font-black font-mono text-emerald-950 mt-1">
+                    {qualityReport.totals.workerCount}
+                  </div>
+                  <div className="text-[10px] text-emerald-700 mt-0.5">
+                    {isAr ? `${qualityReport.totals.qcWorkerCount} مسئول جودة` : `${qualityReport.totals.qcWorkerCount} QC inspectors`}
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-2xl border border-slate-900 bg-slate-900 text-white col-span-2 sm:col-span-1">
+                  <div className="text-[11px] font-bold text-slate-300">{isAr ? 'الإجمالي المستحق للصرف' : 'Total Payout'}</div>
+                  <div className="text-lg font-black font-mono mt-1">
+                    {fmtMoney(qualityReport.totals.totalCommission)}
+                  </div>
+                  <div className="text-[10px] text-slate-300 mt-0.5">
+                    {qualityReport.activePeriod.roundingMode === 'ceil_int'
+                      ? (isAr ? 'تقريب لأعلى جنيه' : 'ROUNDUP whole EGP')
+                      : (isAr ? 'دقيق (رقمين)' : 'Exact 2 decimals')}
+                  </div>
+                </div>
+              </div>
+
+              {/* Push All Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-slate-500">
+                  {isAr
+                    ? 'يُستبعد الغياب، نصف اليوم، والإجازات المعتمدة. تُوزّع حصة 70% على مسئولي الجودة حسب نسبة المساهمة في الإنتاج اليومي.'
+                    : 'Excludes absence, half-day, and approved leaves. 70% QC pool is weighted by daily produced quantity contribution.'}
+                </p>
+                {canManageCommissions && (
+                  <button
+                    type="button"
+                    disabled={
+                      pushingKey === 'quality_all' ||
+                      qualityReport.workerRows.filter((r) => r.totalCommission > 0).length === 0
+                    }
+                    onClick={() => handlePushEntries(qualityReport.workerRows, 'quality', 'quality_all')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>
+                      {pushingKey === 'quality_all'
+                        ? isAr ? 'جارٍ الترحيل...' : 'Pushing...'
+                        : isAr ? 'ترحيل الكل للرواتب' : 'Push All to Payroll'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {/* Worker Summary Table */}
+              {qualityReport.workerRows.length === 0 ? (
+                <HairlineEmptyState
+                  icon={ShieldCheck}
+                  title={isAr ? 'لا توجد عمولات جودة لهذا الشهر' : 'No quality commissions for this month'}
+                  subtitle={
+                    isAr
+                      ? 'سجّل عدد عبوات الجودة اليومية بالأعلى ليتم التوزيع تلقائياً على عمال الإنتاج الحاضرين.'
+                      : 'Enter daily quality unit counts above to distribute automatically across present production workers.'
+                  }
+                />
+              ) : (
+                <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                      <tr>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'العامل / الموظف' : 'Worker'}</th>
+                        <th className="py-2.5 px-2 text-center">{isAr ? 'أيام (جودة / إنتاج)' : 'Days (QC / Prod)'}</th>
+                        <th className="py-2.5 px-2 text-end">{isAr ? 'كمية مساهمة الجودة' : 'QC Qty'}</th>
+                        <th className="py-2.5 px-2 text-end">{isAr ? 'حصة الجودة' : 'QC Share'}</th>
+                        <th className="py-2.5 px-2 text-end">{isAr ? 'حصة الإنتاج' : 'Prod Share'}</th>
+                        <th className="py-2.5 px-3 text-end">{isAr ? 'الإجمالي المستحق' : 'Final Payout'}</th>
+                        <th className="py-2.5 px-2 text-center">{isAr ? 'الرواتب' : 'Payroll'}</th>
+                        <th className="py-2.5 px-2 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {qualityReport.workerRows.map((row) => {
+                        const isExpanded = expandedQualityWorkerKey === row.key;
+                        const pushedAdj = pushedMaps.quality.get(row.employeeId);
+                        return (
+                          <React.Fragment key={row.key}>
+                            <tr className="hover:bg-slate-50/70">
+                              <td className="py-2.5 px-3">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedQualityWorkerKey((prev) => (prev === row.key ? '' : row.key))
+                                  }
+                                  className="flex items-center gap-2 text-start cursor-pointer group"
+                                >
+                                  {isExpanded ? (
+                                    <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                  ) : (
+                                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                  )}
+                                  <div>
+                                    <div className="font-bold text-slate-900 group-hover:text-teal-700">
+                                      {isAr ? row.nameAr : row.nameEn}
+                                    </div>
+                                    <div className="text-[10px] font-mono text-slate-500">{row.employeeCode}</div>
+                                  </div>
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-2 text-center font-mono text-slate-700">
+                                {row.qcDaysCount} / {row.prodDaysCount}
+                              </td>
+                              <td className="py-2.5 px-2 text-end font-mono text-slate-700">
+                                {row.totalQcProducedQty > 0 ? row.totalQcProducedQty.toLocaleString('en-US') : '—'}
+                              </td>
+                              <td className="py-2.5 px-2 text-end font-mono text-teal-800">
+                                {fmtMoney(row.qcShareTotalRaw)}
+                              </td>
+                              <td className="py-2.5 px-2 text-end font-mono text-slate-700">
+                                {fmtMoney(row.prodShareTotalRaw)}
+                              </td>
+                              <td className="py-2.5 px-3 text-end">
+                                <div className="font-mono font-black text-slate-900">
+                                  {fmtMoney(row.totalCommission)}
+                                </div>
+                                {Math.abs(row.totalCommission - row.totalBeforeRounding) > 0.01 && (
+                                  <div className="text-[10px] font-mono text-slate-400">
+                                    {fmtMoney(row.totalBeforeRounding)}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2 text-center">
+                                {pushedAdj ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700"
+                                    title={pushedAdj.id}
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>{fmtMoney(pushedAdj.value)}</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] text-slate-400">—</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2">
+                                <div className="flex items-center justify-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setReportPrintState({ mode: 'quality_emp', employeeRow: row })
+                                    }
+                                    title={isAr ? 'طباعة كشف العامل' : 'Print worker statement'}
+                                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyVoucherMemo(row)}
+                                    title={isAr ? 'نسخ بيان الصرف' : 'Copy voucher memo'}
+                                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                  >
+                                    {copiedKey === row.key ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                  {canManageCommissions && row.totalCommission > 0 && (
+                                    <button
+                                      type="button"
+                                      disabled={pushingKey === row.key}
+                                      onClick={() => handlePushEntries([row], 'quality', row.key)}
+                                      title={isAr ? 'ترحيل للرواتب' : 'Push to payroll'}
+                                      className="p-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-45 text-white cursor-pointer"
+                                    >
+                                      <Send className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr>
+                                <td colSpan={8} className="bg-slate-50/80 p-3">
+                                  <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
+                                    <table className="w-full text-[11px]">
+                                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                                        <tr>
+                                          <th className="py-1.5 px-2 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                                          <th className="py-1.5 px-2 text-center">{isAr ? 'الدور' : 'Role'}</th>
+                                          <th className="py-1.5 px-2 text-end">{isAr ? 'عبوات اليوم' : 'Daily Units'}</th>
+                                          <th className="py-1.5 px-2 text-end">{isAr ? 'كمية المساهمة' : 'QC Qty'}</th>
+                                          <th className="py-1.5 px-2 text-center">{isAr ? 'نسبة المشاركة' : 'Share %'}</th>
+                                          <th className="py-1.5 px-2 text-end">{isAr ? 'المستحق (ج.م)' : 'EGP Share'}</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-100">
+                                        {row.days.map((d) => (
+                                          <tr key={d.date}>
+                                            <td className="py-1.5 px-2 font-mono">{d.date}</td>
+                                            <td className="py-1.5 px-2 text-center font-bold">
+                                              {d.role === 'qc_inspector'
+                                                ? (isAr ? 'مسئول جودة' : 'QC Inspector')
+                                                : (isAr ? 'إنتاج' : 'Production')}
+                                            </td>
+                                            <td className="py-1.5 px-2 text-end font-mono">{d.dailyUnits}</td>
+                                            <td className="py-1.5 px-2 text-end font-mono">
+                                              {d.role === 'qc_inspector' ? d.attributedQty : '—'}
+                                            </td>
+                                            <td className="py-1.5 px-2 text-center font-mono">{d.contributionPct}%</td>
+                                            <td className="py-1.5 px-2 text-end font-mono font-bold">{fmtMoney(d.egpShare)}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* Day-by-Day Log Table */}
+              {qualityReport.dayLines.length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <h3 className="text-xs font-black text-slate-800">
+                    {isAr ? `السجل اليومي للجودة (${qualityReport.dayLines.length})` : `Daily Quality Log (${qualityReport.dayLines.length})`}
+                  </h3>
+                  <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                    <table className="w-full text-[11px]">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                        <tr>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                          <th className="py-2 px-2.5 text-end">{isAr ? 'العبوات' : 'Units'}</th>
+                          <th className="py-2 px-2.5 text-end">{isAr ? 'الوعاء' : 'Pool'}</th>
+                          <th className="py-2 px-2.5 text-center">{isAr ? 'الحاضرون (جودة / آخرون)' : 'Present (QC / Other)'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'مسئولو الجودة' : 'QC Inspectors'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'ملاحظات' : 'Notes'}</th>
+                          {(canManageCommissions || canConfigureCommissions) && (
+                            <th className="py-2 px-2.5 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {qualityReport.dayLines.map((dl) => (
+                          <tr key={dl.date}>
+                            <td className="py-1.5 px-2.5 font-mono font-bold">{dl.date}</td>
+                            <td className="py-1.5 px-2.5 text-end font-mono">{dl.count}</td>
+                            <td className="py-1.5 px-2.5 text-end font-mono font-bold">{fmtMoney(dl.dailyPool)}</td>
+                            <td className="py-1.5 px-2.5 text-center font-mono">
+                              {dl.eligibleCount} ({dl.qcCount} / {dl.otherCount})
+                              {dl.fallbackMode === 'all_to_prod' && (
+                                <span className="ms-1 text-[9.5px] font-bold text-amber-700">
+                                  {isAr ? '(100% إنتاج)' : '(100% prod)'}
+                                </span>
+                              )}
+                              {dl.fallbackMode === 'all_to_qc' && (
+                                <span className="ms-1 text-[9.5px] font-bold text-teal-700">
+                                  {isAr ? '(100% جودة)' : '(100% QC)'}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-slate-700">
+                              {dl.qcDetails.length > 0
+                                ? dl.qcDetails.map((q) => `${q.name} (${q.contributionPct}%)`).join('، ')
+                                : '—'}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-slate-500">{dl.notes || '—'}</td>
+                            {(canManageCommissions || canConfigureCommissions) && (
+                              <td className="py-1.5 px-2.5 text-center">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setQualityLogDate(dl.date);
+                                      setQualityLogCount(String(dl.count));
+                                      setQualityLogNotes(dl.notes || '');
+                                    }}
+                                    className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[10px] font-bold text-slate-700 cursor-pointer"
+                                  >
+                                    {isAr ? 'تعديل' : 'Edit'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={savingQualityLog}
+                                    onClick={() =>
+                                      handleSaveQualityDailyLog(null, { date: dl.date, delete: true })
+                                    }
+                                    className="p-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 cursor-pointer disabled:opacity-45"
+                                    title={isAr ? 'حذف' : 'Delete'}
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {subTab === 'quality' && view === 'settings' && selectedQualityPeriod && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">
+                    {isAr ? 'إعدادات عمولات جودة الإنتاج' : 'Production Quality Commission Settings'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {isAr
+                      ? 'تُوزَّع يومياً بين مسئولي الجودة (المحددين بعلامة مسئول جودة في مسارات التشغيل) وباقي عمال الإنتاج الحاضرين.'
+                      : 'Distributed daily between QC Inspectors (flagged in Production Processes) and other present production workers.'}
+                  </p>
+                </div>
+                {canConfigureCommissions && (
+                  <button
+                    type="button"
+                    disabled={savingConfig}
+                    onClick={() => handleSaveSettings('عمولات جودة الإنتاج', 'Quality Commissions')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingConfig ? (isAr ? 'جارٍ الحفظ...' : 'Saving...') : (isAr ? 'حفظ الإعدادات' : 'Save Settings')}</span>
+                  </button>
+                )}
+              </div>
+
+              <PolicyPeriodsBar
+                isAr={isAr}
+                title={isAr ? 'فترات السياسة:' : 'Policy Periods:'}
+                addLabel={isAr ? 'إضافة فترة جودة' : 'Add Quality Period'}
+                periods={qualityPeriods}
+                selectedPeriod={selectedQualityPeriod}
+                onSelectPeriod={setSelectedQualityPeriodId}
+                onAddPeriod={() =>
+                  setPeriodModal({
+                    scope: 'quality',
+                    effectiveFrom: getTodayIsoDate(),
+                    note: '',
+                    error: '',
+                  })
+                }
+                onDeletePeriod={() => handleDeletePeriod('quality')}
+                canConfigure={canConfigureCommissions}
+              />
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+                <h4 className="text-xs font-black text-slate-900">
+                  {isAr ? 'سعر العبوة ونسب التوزيع والتقريب' : 'Rate, Split Percentages & Rounding'}
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'قيمة العبوة (ج.م / عبوة)' : 'Rate (EGP / unit)'}
+                    </label>
+                    <HrNumberInput
+                      disabled={!canConfigureCommissions}
+                      step="0.05"
+                      min="0"
+                      placeholder="1"
+                      value={selectedQualityPeriod.ratePerUnit}
+                      onValueChange={(val) =>
+                        patchQualityPeriod({
+                          ratePerUnit: val === '' ? 0 : Math.max(0, Number(val) || 0),
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs bg-white disabled:opacity-60"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'نسبة مسئولي الجودة (%)' : 'QC Inspectors Pool (%)'}
+                    </label>
+                    <HrNumberInput
+                      disabled={!canConfigureCommissions}
+                      step="1"
+                      min="0"
+                      max="100"
+                      placeholder="70"
+                      value={Math.round(Number(selectedQualityPeriod.qcPoolPct ?? 0.7) * 10000) / 100}
+                      onValueChange={(val) => {
+                        const pct = val === '' ? 0 : Math.max(0, Math.min(100, Number(val) || 0));
+                        patchQualityPeriod({ qcPoolPct: pct / 100 });
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs bg-white disabled:opacity-60"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'نسبة باقي الإنتاج (%)' : 'Other Production Pool (%)'}
+                    </label>
+                    <HrNumberInput
+                      disabled={!canConfigureCommissions}
+                      step="1"
+                      min="0"
+                      max="100"
+                      placeholder="30"
+                      value={Math.round(Number(selectedQualityPeriod.productionPoolPct ?? 0.3) * 10000) / 100}
+                      onValueChange={(val) => {
+                        const pct = val === '' ? 0 : Math.max(0, Math.min(100, Number(val) || 0));
+                        patchQualityPeriod({ productionPoolPct: pct / 100 });
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs bg-white disabled:opacity-60"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'تقريب الإجمالي الشهري' : 'Monthly Rounding'}
+                    </label>
+                    <select
+                      disabled={!canConfigureCommissions}
+                      value={selectedQualityPeriod.roundingMode || 'ceil_int'}
+                      onChange={(e) => patchQualityPeriod({ roundingMode: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white disabled:opacity-60"
+                    >
+                      <option value="ceil_int">
+                        {isAr ? 'تقريب لأعلى جنيه صحيح (ROUNDUP)' : 'Round up to whole EGP (ROUNDUP)'}
+                      </option>
+                      <option value="round2">
+                        {isAr ? 'دقيق (رقمين عشريين)' : 'Exact (2 decimals)'}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Production Departments */}
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                      <Users className="w-4 h-4 text-teal-700" />
+                      <span>{isAr ? 'أقسام الإنتاج المؤهلة لعمولة الجودة' : 'Eligible Production Department(s)'}</span>
+                    </h4>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowQualityProdPreview((p) => !p)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
+                  >
+                    <span>
+                      {isAr
+                        ? `الموظفون المطابقون: ${matchedQualityProdEmployees.length}`
+                        : `Matching employees: ${matchedQualityProdEmployees.length}`}
+                    </span>
+                    {showQualityProdPreview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {departments.map((dept) => {
+                    const activeIds = selectedQualityPeriod.productionDepartmentIds || [];
+                    const isChecked = activeIds.includes(dept.id);
+                    return (
+                      <label
+                        key={dept.id}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                          isChecked
+                            ? 'bg-teal-50 border-teal-500 text-teal-900'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-slate-400'
+                        } ${!canConfigureCommissions ? 'opacity-60 cursor-not-allowed' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={!canConfigureCommissions}
+                          checked={isChecked}
+                          onChange={() => {
+                            patchQualityPeriod((p) => {
+                              const curr = Array.isArray(p.productionDepartmentIds)
+                                ? p.productionDepartmentIds
+                                : [];
+                              const exists = curr.includes(dept.id);
+                              if (exists && curr.length <= 1) return p;
+                              return {
+                                ...p,
+                                productionDepartmentIds: exists
+                                  ? curr.filter((x) => x !== dept.id)
+                                  : [...curr, dept.id],
+                              };
+                            });
+                          }}
+                          className="accent-teal-700"
+                        />
+                        <span>{isAr ? (dept.nameAr || dept.nameEn) : (dept.nameEn || dept.nameAr)}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {showQualityProdPreview && (
+                  <div className="pt-2 border-t border-slate-100">
+                    {matchedQualityProdEmployees.length === 0 ? (
+                      <div className="text-xs text-slate-500">
+                        {isAr ? 'لا يوجد موظفون نشطون في هذه الأقسام.' : 'No active employees in selected departments.'}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {matchedQualityProdEmployees.map((emp) => (
+                          <span
+                            key={emp.id}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-800"
+                          >
+                            <span className="font-mono text-[10px] text-slate-500">{emp.employeeCode || emp.id}</span>
+                            <span>{isAr ? (emp.nameAr || emp.nameEn) : (emp.nameEn || emp.nameAr)}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -3091,6 +3898,8 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
             ? (isAr ? 'إضافة فترة سياسة توصيل جديدة' : 'New Delivery Policy Period')
             : periodModal?.scope === 'loading'
             ? (isAr ? 'إضافة فترة سياسة تحميل جديدة' : 'New Loading Policy Period')
+            : periodModal?.scope === 'quality'
+            ? (isAr ? 'إضافة فترة سياسة جودة جديدة' : 'New Quality Policy Period')
             : (isAr ? 'إضافة فترة سياسة مبيعات جديدة' : 'New Sales Policy Period')
         }
         maxWidthClass="sm:max-w-md"
@@ -3133,6 +3942,8 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   ? (isAr ? 'مثال: تعديل عمولة سائق التجزئة' : 'e.g. Retail driver rate update')
                   : periodModal?.scope === 'loading'
                   ? (isAr ? 'مثال: تعديل فئة التحميل أو معامل المساعدين' : 'e.g. Loading rate or helper multiplier update')
+                  : periodModal?.scope === 'quality'
+                  ? (isAr ? 'مثال: تعديل قيمة عبوة الجودة أو نسبة التوزيع' : 'e.g. Quality unit rate or pool split update')
                   : (isAr ? 'مثال: تعديل تارجت النصف الثاني' : 'e.g. H2 sales target update')
               }
               className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900"
@@ -3179,6 +3990,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
         monthKey={monthKey}
         report={report}
         loadingReport={loadingReport}
+        qualityReport={qualityReport}
         employeeRow={reportPrintState?.employeeRow || null}
         scorecard={reportPrintState?.scorecard || null}
         segments={segments}

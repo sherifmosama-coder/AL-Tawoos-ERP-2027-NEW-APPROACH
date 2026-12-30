@@ -24,6 +24,10 @@ import {
   DEFAULT_LOADING_COMMISSION_PERIOD,
   recomputeContinuousLoadingPeriods,
 } from './hrLoadingCommissionsHelpers.js';
+import {
+  DEFAULT_QUALITY_COMMISSION_PERIOD,
+  recomputeContinuousQualityPeriods,
+} from './hrQualityCommissionsHelpers.js';
 
 export const RENTAL_DRIVER_ID = 'RENTAL-DRIVER-DEFAULT';
 export const RENTAL_VEHICLE_ID = 'RENTAL-VEHICLE-DEFAULT';
@@ -391,6 +395,14 @@ export function normalizeCommissionsConfig(raw = {}) {
     loadingPeriods = recomputeContinuousLoadingPeriods([DEFAULT_LOADING_COMMISSION_PERIOD]);
   }
 
+  let qualityPeriods = [];
+  if (Array.isArray(src.qualityPeriods) && src.qualityPeriods.length > 0) {
+    qualityPeriods = recomputeContinuousQualityPeriods(src.qualityPeriods);
+  }
+  if (qualityPeriods.length === 0) {
+    qualityPeriods = recomputeContinuousQualityPeriods([DEFAULT_QUALITY_COMMISSION_PERIOD]);
+  }
+
   const rentalDriverIds = Array.from(
     new Set([
       RENTAL_DRIVER_ID,
@@ -422,6 +434,7 @@ export function normalizeCommissionsConfig(raw = {}) {
     deliveryPeriods,
     salesPeriods,
     loadingPeriods,
+    qualityPeriods,
     periods: deliveryPeriods,
     wholesaleRate: latestDelivery.wholesaleRate,
     retailZoneARatePerQty: latestDelivery.retailZoneARatePerQty,

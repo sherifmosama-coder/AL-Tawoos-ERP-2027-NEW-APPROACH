@@ -94,10 +94,11 @@ const BASE_PRINT_CSS = `
 export default function CommissionReportPrintModal({
   isOpen,
   onClose,
-  mode = 'combined_summary', // 'delivery_emp' | 'sales_emp' | 'loading_emp' | 'combined_summary'
+  mode = 'combined_summary', // 'delivery_emp' | 'sales_emp' | 'loading_emp' | 'quality_emp' | 'combined_summary'
   monthKey = '',
   report = null,
   loadingReport = null,
+  qualityReport = null,
   employeeRow = null,
   scorecard = null,
   segments = [],
@@ -137,7 +138,7 @@ export default function CommissionReportPrintModal({
   }, [mode, report, employeeRow]);
 
   const combinedRows = useMemo(() => {
-    if (mode !== 'combined_summary' || (!report && !loadingReport)) return [];
+    if (mode !== 'combined_summary' || (!report && !loadingReport && !qualityReport)) return [];
     const map = new Map();
     const ensure = (r) => {
       if (!map.has(r.key)) {
@@ -148,40 +149,52 @@ export default function CommissionReportPrintModal({
           deliveryTotal: 0,
           salesTotal: 0,
           loadingTotal: 0,
+          qualityTotal: 0,
           grandTotal: 0,
         });
       }
       return map.get(r.key);
     };
+    const recalc = (e) => {
+      e.grandTotal =
+        Math.round((e.deliveryTotal + e.salesTotal + e.loadingTotal + e.qualityTotal) * 100) / 100;
+    };
     (report?.deliverySummaryRows || []).forEach((r) => {
       const entry = ensure(r);
       entry.deliveryTotal = Math.round((entry.deliveryTotal + Number(r.totalCommission || 0)) * 100) / 100;
-      entry.grandTotal = Math.round((entry.deliveryTotal + entry.salesTotal + entry.loadingTotal) * 100) / 100;
+      recalc(entry);
     });
     (report?.salesSummaryRows || []).forEach((r) => {
       const entry = ensure(r);
       entry.salesTotal = Math.round((entry.salesTotal + Number(r.totalCommission || 0)) * 100) / 100;
-      entry.grandTotal = Math.round((entry.deliveryTotal + entry.salesTotal + entry.loadingTotal) * 100) / 100;
+      recalc(entry);
     });
     (loadingReport?.workerRows || []).forEach((r) => {
       const entry = ensure(r);
       entry.loadingTotal = Math.round((entry.loadingTotal + Number(r.totalCommission || 0)) * 100) / 100;
-      entry.grandTotal = Math.round((entry.deliveryTotal + entry.salesTotal + entry.loadingTotal) * 100) / 100;
+      recalc(entry);
+    });
+    (qualityReport?.workerRows || []).forEach((r) => {
+      const entry = ensure(r);
+      entry.qualityTotal = Math.round((entry.qualityTotal + Number(r.totalCommission || 0)) * 100) / 100;
+      recalc(entry);
     });
     return Array.from(map.values()).sort((a, b) => b.grandTotal - a.grandTotal);
-  }, [mode, report, loadingReport]);
+  }, [mode, report, loadingReport, qualityReport]);
 
   const groupedScorecard = useMemo(() => {
     if (mode !== 'sales_emp' || !scorecard) return [];
     return groupRepRules(scorecard.lines || [], scorecardGroupBy, categories);
   }, [mode, scorecard, scorecardGroupBy, categories]);
 
-  if (!isOpen || (!report && !loadingReport)) return null;
+  if (!isOpen || (!report && !loadingReport && !qualityReport)) return null;
 
   const loadingGrandTotal = Number(loadingReport?.totals?.totalCommission || 0);
+  const qualityGrandTotal = Number(qualityReport?.totals?.totalCommission || 0);
   const deliveryGrandTotal = Number(report?.totals?.deliveryTotal || 0);
   const salesGrandTotal = Number(report?.totals?.salesTotal || 0);
-  const combinedGrandTotal = Math.round((deliveryGrandTotal + salesGrandTotal + loadingGrandTotal) * 100) / 100;
+  const combinedGrandTotal =
+    Math.round((deliveryGrandTotal + salesGrandTotal + loadingGrandTotal + qualityGrandTotal) * 100) / 100;
 
   const modalTitle =
     mode === 'delivery_emp'
@@ -190,6 +203,8 @@ export default function CommissionReportPrintModal({
       ? (isAr ? 'كشف حساب عمولة المبيعات والتارجت' : 'Sales Commission Printout')
       : mode === 'loading_emp'
       ? (isAr ? 'كشف حساب عمولة التحميل والتعتيق' : 'Loading Commission Printout')
+      : mode === 'quality_emp'
+      ? (isAr ? 'كشف حساب عمولة جودة الإنتاج' : 'Quality Commission Printout')
       : (isAr ? 'الملخص الشهري المجمع للعمولات' : 'Combined Monthly Summary Printout');
 
   const handlePrint = () => {
@@ -509,12 +524,59 @@ export default function CommissionReportPrintModal({
         </table>
         ${sigHtml}
       `;
-    } else {
+    } else if (mode === 'quality_emp' && employeeRow) {
       const kpisHtml = `
         <div class="kpi-grid">
+          <div class="kpi-box"><div class="kpi-label">أيام مسئول جودة / إنتاج</div><div class="kpi-val">${employeeRow.qcDaysCount} / ${employeeRow.prodDaysCount}</div></div>
+          <div class="kpi-box"><div class="kpi-label">حصة مسئول جودة</div><div class="kpi-val">${fmtMoney(employeeRow.qcShareTotalRaw)}</div></div>
+          <div class="kpi-box"><div class="kpi-label">حصة عمالة الإنتاج</div><div class="kpi-val">${fmtMoney(employeeRow.prodShareTotalRaw)}</div></div>
+          <div class="kpi-box total"><div class="kpi-label">الصافي المستحق${employeeRow.roundingMode === 'ceil_int' ? ' (تقريب لأعلى)' : ''}</div><div class="kpi-val">${fmtMoney(employeeRow.totalCommission)} EGP</div></div>
+        </div>
+      `;
+      const dayRowsHtml = (employeeRow.days || [])
+        .map(
+          (d) => `
+          <tr>
+            <td class="mono">${escPrintHtml(d.date)}</td>
+            <td class="ctr">${d.role === 'qc_inspector' ? 'مسئول جودة' : 'إنتاج'}</td>
+            <td class="num">${fmtNum(d.dailyUnits)}</td>
+            <td class="num">${d.role === 'qc_inspector' ? fmtNum(d.attributedQty) : '—'}</td>
+            <td class="ctr mono">${fmtNum(d.contributionPct)}%</td>
+            <td class="num"><strong>${fmtMoney(d.egpShare)}</strong></td>
+          </tr>`
+        )
+        .join('');
+      bodyHtml = `
+        ${headerHtml(`كشف عمولات جودة الإنتاج — ${employeeRow.nameAr}`, `كود: ${employeeRow.employeeCode || '—'} · ${employeeRow.description || ''}`)}
+        ${kpisHtml}
+        <table>
+          <thead>
+            <tr>
+              <th>التاريخ</th>
+              <th class="ctr">الدور</th>
+              <th class="num">إجمالي عبوات اليوم</th>
+              <th class="num">كمية المساهمة (كرتونة)</th>
+              <th class="ctr">نسبة المشاركة</th>
+              <th class="num">المستحق (ج.م)</th>
+            </tr>
+          </thead>
+          <tbody>${dayRowsHtml || '<tr><td colspan="6" class="ctr">لا توجد أيام مسجلة</td></tr>'}</tbody>
+          <tfoot>
+            <tr>
+              <td colspan="5">الإجمالي النهائي المستحق للصرف (${employeeRow.roundingMode === 'ceil_int' ? 'بعد التقريب لأعلى' : 'دقيق'})</td>
+              <td class="num">${fmtMoney(employeeRow.totalCommission)}</td>
+            </tr>
+          </tfoot>
+        </table>
+        ${sigHtml}
+      `;
+    } else {
+      const kpisHtml = `
+        <div class="kpi-grid" style="grid-template-columns:repeat(5,1fr);">
           <div class="kpi-box"><div class="kpi-label">إجمالي التوصيل</div><div class="kpi-val">${fmtMoney(deliveryGrandTotal)}</div></div>
           <div class="kpi-box"><div class="kpi-label">إجمالي المبيعات</div><div class="kpi-val">${fmtMoney(salesGrandTotal)}</div></div>
-          <div class="kpi-box"><div class="kpi-label">إجمالي التحميل والتعتيق</div><div class="kpi-val">${fmtMoney(loadingGrandTotal)}</div></div>
+          <div class="kpi-box"><div class="kpi-label">إجمالي التحميل</div><div class="kpi-val">${fmtMoney(loadingGrandTotal)}</div></div>
+          <div class="kpi-box"><div class="kpi-label">إجمالي الجودة</div><div class="kpi-val">${fmtMoney(qualityGrandTotal)}</div></div>
           <div class="kpi-box total"><div class="kpi-label">الإجمالي العام (${combinedRows.length})</div><div class="kpi-val">${fmtMoney(combinedGrandTotal)} EGP</div></div>
         </div>
       `;
@@ -528,12 +590,13 @@ export default function CommissionReportPrintModal({
             <td class="num">${fmtMoney(r.deliveryTotal)}</td>
             <td class="num">${fmtMoney(r.salesTotal)}</td>
             <td class="num">${fmtMoney(r.loadingTotal)}</td>
+            <td class="num">${fmtMoney(r.qualityTotal)}</td>
             <td class="num"><strong>${fmtMoney(r.grandTotal)}</strong></td>
           </tr>`
         )
         .join('');
       bodyHtml = `
-        ${headerHtml('الملخص الشهري المجمع للعمولات', 'توصيل وسائقين + مبيعات وتارجت + عمال تحميل وتعتيق (حساب 3020102)')}
+        ${headerHtml('الملخص الشهري المجمع للعمولات', 'توصيل وسائقين + مبيعات وتارجت + تحميل وتعتيق + جودة إنتاج (حساب 3020102)')}
         ${kpisHtml}
         <table>
           <thead>
@@ -544,16 +607,18 @@ export default function CommissionReportPrintModal({
               <th class="num">عمولات التوصيل</th>
               <th class="num">عمولات المبيعات</th>
               <th class="num">عمولات التحميل</th>
+              <th class="num">عمولات الجودة</th>
               <th class="num">الإجمالي المستحق</th>
             </tr>
           </thead>
-          <tbody>${rowsHtml || '<tr><td colspan="7" class="ctr">لا توجد بيانات</td></tr>'}</tbody>
+          <tbody>${rowsHtml || '<tr><td colspan="8" class="ctr">لا توجد بيانات</td></tr>'}</tbody>
           <tfoot>
             <tr>
               <td colspan="3">الإجمالي العام</td>
               <td class="num">${fmtMoney(deliveryGrandTotal)}</td>
               <td class="num">${fmtMoney(salesGrandTotal)}</td>
               <td class="num">${fmtMoney(loadingGrandTotal)}</td>
+              <td class="num">${fmtMoney(qualityGrandTotal)}</td>
               <td class="num">${fmtMoney(combinedGrandTotal)}</td>
             </tr>
           </tfoot>
@@ -957,16 +1022,74 @@ export default function CommissionReportPrintModal({
             </>
           )}
 
+          {mode === 'quality_emp' && employeeRow && (
+            <>
+              <div className="flex flex-wrap justify-between border-b-2 border-slate-900 pb-2">
+                <div>
+                  <h2 className="text-base font-black">كشف عمولات جودة الإنتاج — {employeeRow.nameAr}</h2>
+                  <div className="text-[11px] text-slate-500">
+                    {companyNameAr} · كود: {employeeRow.employeeCode || '—'} · {employeeRow.description}
+                  </div>
+                </div>
+                <div className="text-[11px] font-mono font-bold">{monthKey}</div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50">
+                  <div className="text-[10px] font-bold text-slate-500">أيام مسئول جودة / إنتاج</div>
+                  <div className="font-mono font-black text-sm">{employeeRow.qcDaysCount} / {employeeRow.prodDaysCount}</div>
+                </div>
+                <div className="p-2.5 rounded-xl border border-teal-200 bg-teal-50/50">
+                  <div className="text-[10px] font-bold text-teal-700">حصة مسئول جودة</div>
+                  <div className="font-mono font-black text-sm text-teal-900">{fmtMoney(employeeRow.qcShareTotalRaw)}</div>
+                </div>
+                <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50">
+                  <div className="text-[10px] font-bold text-slate-600">حصة عمالة الإنتاج</div>
+                  <div className="font-mono font-black text-sm">{fmtMoney(employeeRow.prodShareTotalRaw)}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900 text-white">
+                  <div className="text-[10px] font-bold text-slate-300">الصافي المستحق</div>
+                  <div className="font-mono font-black text-sm">{fmtMoney(employeeRow.totalCommission)}</div>
+                </div>
+              </div>
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-[11px]">
+                  <thead className="bg-slate-50 font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="py-1.5 px-2 text-start">التاريخ</th>
+                      <th className="py-1.5 px-2 text-center">الدور</th>
+                      <th className="py-1.5 px-2 text-end">عبوات اليوم</th>
+                      <th className="py-1.5 px-2 text-end">كمية المساهمة</th>
+                      <th className="py-1.5 px-2 text-center">نسبة المشاركة</th>
+                      <th className="py-1.5 px-2 text-end">المستحق</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(employeeRow.days || []).map((d) => (
+                      <tr key={d.date}>
+                        <td className="py-1.5 px-2 font-mono">{d.date}</td>
+                        <td className="py-1.5 px-2 text-center font-bold">{d.role === 'qc_inspector' ? 'مسئول جودة' : 'إنتاج'}</td>
+                        <td className="py-1.5 px-2 text-end font-mono">{fmtNum(d.dailyUnits)}</td>
+                        <td className="py-1.5 px-2 text-end font-mono">{d.role === 'qc_inspector' ? fmtNum(d.attributedQty) : '—'}</td>
+                        <td className="py-1.5 px-2 text-center font-mono">{fmtNum(d.contributionPct)}%</td>
+                        <td className="py-1.5 px-2 text-end font-mono font-bold">{fmtMoney(d.egpShare)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
           {mode === 'combined_summary' && (
             <>
               <div className="flex flex-wrap justify-between border-b-2 border-slate-900 pb-2">
                 <div>
                   <h2 className="text-base font-black">الملخص الشهري المجمع للعمولات</h2>
-                  <div className="text-[11px] text-slate-500">{companyNameAr} · توصيل وسائقين + مبيعات وتارجت + عمال تحميل وتعتيق</div>
+                  <div className="text-[11px] text-slate-500">{companyNameAr} · توصيل وسائقين + مبيعات وتارجت + تحميل وتعتيق + جودة إنتاج</div>
                 </div>
                 <div className="text-[11px] font-mono font-bold">{monthKey}</div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 <div className="p-2.5 rounded-xl border border-teal-200 bg-teal-50/50">
                   <div className="text-[10px] font-bold text-teal-700">إجمالي التوصيل</div>
                   <div className="font-mono font-black text-sm text-teal-900">{fmtMoney(deliveryGrandTotal)}</div>
@@ -976,8 +1099,12 @@ export default function CommissionReportPrintModal({
                   <div className="font-mono font-black text-sm text-indigo-900">{fmtMoney(salesGrandTotal)}</div>
                 </div>
                 <div className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/50">
-                  <div className="text-[10px] font-bold text-amber-800">إجمالي التحميل والتعتيق</div>
+                  <div className="text-[10px] font-bold text-amber-800">إجمالي التحميل</div>
                   <div className="font-mono font-black text-sm text-amber-900">{fmtMoney(loadingGrandTotal)}</div>
+                </div>
+                <div className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50">
+                  <div className="text-[10px] font-bold text-emerald-800">إجمالي الجودة</div>
+                  <div className="font-mono font-black text-sm text-emerald-900">{fmtMoney(qualityGrandTotal)}</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-900 text-white">
                   <div className="text-[10px] font-bold text-slate-300">الإجمالي العام ({combinedRows.length})</div>
@@ -994,6 +1121,7 @@ export default function CommissionReportPrintModal({
                       <th className="py-1.5 px-2 text-end">عمولات التوصيل</th>
                       <th className="py-1.5 px-2 text-end">عمولات المبيعات</th>
                       <th className="py-1.5 px-2 text-end">عمولات التحميل</th>
+                      <th className="py-1.5 px-2 text-end">عمولات الجودة</th>
                       <th className="py-1.5 px-2 text-end">الإجمالي</th>
                     </tr>
                   </thead>
@@ -1006,6 +1134,7 @@ export default function CommissionReportPrintModal({
                         <td className="py-1.5 px-2 text-end font-mono">{fmtMoney(r.deliveryTotal)}</td>
                         <td className="py-1.5 px-2 text-end font-mono">{fmtMoney(r.salesTotal)}</td>
                         <td className="py-1.5 px-2 text-end font-mono">{fmtMoney(r.loadingTotal)}</td>
+                        <td className="py-1.5 px-2 text-end font-mono">{fmtMoney(r.qualityTotal)}</td>
                         <td className="py-1.5 px-2 text-end font-mono font-black">{fmtMoney(r.grandTotal)}</td>
                       </tr>
                     ))}

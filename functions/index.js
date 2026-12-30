@@ -174,6 +174,7 @@ import {
   hrSaveCommissionConfig,
   hrSeedRentalPlaceholderAssets,
   hrPushCommissionsToPayroll,
+  hrSaveQualityDailyLog,
 } from "./hr/hrCommissionsEngine.js";
 import {
   purchasingUpsertOrder,
@@ -398,6 +399,7 @@ export {
   hrSaveCommissionConfig,
   hrSeedRentalPlaceholderAssets,
   hrPushCommissionsToPayroll,
+  hrSaveQualityDailyLog,
   purchasingUpsertOrder,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,

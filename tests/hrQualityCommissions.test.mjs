@@ -1,0 +1,209 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  DEFAULT_QUALITY_COMMISSION_PERIOD,
+  isEligibleProductionEmployeeOnDate,
+  isQualityInspectorStep,
+  upsertQualityPeriod,
+  deleteQualityPeriod,
+  computeQualityCommissions,
+} from '../src/utils/hrQualityCommissionsHelpers.js';
+import {
+  resolveAdjustmentTypeMeta,
+  summarizeEmployeeMonthlyAdjustments,
+} from '../src/utils/hrDrop2And3Helpers.js';
+import { normalizeCommissionsConfig } from '../src/utils/hrCommissionsHelpers.js';
+
+const DEPARTMENTS = [
+  { id: 'DEPT-PROD', code: 'PROD', nameAr: 'إدارة الإنتاج والتصنيع', nameEn: 'Production' },
+  { id: 'DEPT-WH', code: 'WH', nameAr: 'إدارة المخازن', nameEn: 'Warehouses' },
+];
+
+const EMPLOYEES = [
+  { id: 'WOR-1', employeeCode: 'WOR-1', nameAr: 'دعاء رمضان', departmentId: 'DEPT-PROD', hrProfile: { joinDate: '2026-01-01' } },
+  { id: 'WOR-2', employeeCode: 'WOR-2', nameAr: 'اسماء محمد', departmentId: 'DEPT-PROD', hrProfile: { joinDate: '2026-01-01' } },
+  { id: 'WOR-3', employeeCode: 'WOR-3', nameAr: 'رحمة عادل', departmentId: 'DEPT-PROD', hrProfile: { joinDate: '2026-01-01' } },
+  { id: 'WOR-4', employeeCode: 'WOR-4', nameAr: 'فاطمة ثابت', departmentId: 'DEPT-PROD', hrProfile: { joinDate: '2026-01-01' } },
+  { id: 'WOR-WH', employeeCode: 'WOR-WH', nameAr: 'باسم جلال', departmentId: 'DEPT-WH', hrProfile: { joinDate: '2026-01-01' } },
+];
+
+const PROCESSES = [
+  {
+    id: 'PROC-1',
+    processCode: 'Proc.101',
+    steps: [
+      { stepNum: 1, name: 'تلقيم', isQualityInspector: false },
+      { stepNum: 9, name: 'فحص نهائي', isQualityInspector: true },
+    ],
+  },
+];
+
+test('resolveAdjustmentTypeMeta & summarizeEmployeeMonthlyAdjustments separate regular awards from each commission type', () => {
+  const adjustments = [
+    { id: 'ADJ-MANUAL-1', employeeId: 'E1', monthKey: '2026-11', kind: 'award', valueMode: 'money', value: 200, status: 'active' },
+    { id: 'ADJ-COMM-DEL-202611-E1', employeeId: 'E1', monthKey: '2026-11', kind: 'award', sourceType: 'hr_commissions_delivery', valueMode: 'money', value: 300, status: 'active' },
+    { id: 'ADJ-COMM-SLS-202611-E1', employeeId: 'E1', monthKey: '2026-11', kind: 'award', sourceType: 'hr_commissions_sales', valueMode: 'money', value: 500, status: 'active' },
+    { id: 'ADJ-COMM-LDG-202611-E1', employeeId: 'E1', monthKey: '2026-11', kind: 'award', sourceType: 'hr_commissions_loading', valueMode: 'money', value: 150, status: 'active' },
+    { id: 'ADJ-COMM-QLT-202611-E1', employeeId: 'E1', monthKey: '2026-11', kind: 'award', sourceType: 'hr_commissions_quality', valueMode: 'money', value: 80, status: 'active' },
+    { id: 'ADJ-DED-1', employeeId: 'E1', monthKey: '2026-11', kind: 'deduction', valueMode: 'money', value: 50, status: 'active' },
+  ];
+
+  assert.equal(resolveAdjustmentTypeMeta(adjustments[0]).labelAr, 'مكافأة');
+  assert.equal(resolveAdjustmentTypeMeta(adjustments[1]).labelAr, 'عمولة توصيل');
+  assert.equal(resolveAdjustmentTypeMeta(adjustments[2]).labelAr, 'عمولة مبيعات');
+  assert.equal(resolveAdjustmentTypeMeta(adjustments[3]).labelAr, 'عمولة تحميل وتعتيق');
+  assert.equal(resolveAdjustmentTypeMeta(adjustments[4]).labelAr, 'عمولة جودة إنتاج');
+  assert.equal(resolveAdjustmentTypeMeta(adjustments[5]).labelAr, 'خصم');
+
+  const sum = summarizeEmployeeMonthlyAdjustments(adjustments, 'E1', '2026-11', 100);
+  assert.equal(sum.regularAwardsTotal, 200);
+  assert.equal(sum.commissionsTotal, 1030);
+  assert.equal(sum.awardsTotal, 1230); // backward compatibility
+  assert.equal(sum.deductionsTotal, 50);
+  assert.deepEqual(sum.commissionsByType, {
+    delivery: 300,
+    sales: 500,
+    loading: 150,
+    quality: 80,
+    other: 0,
+  });
+});
+
+test('isEligibleProductionEmployeeOnDate excludes absence, half_day, approved leaves, and other departments', () => {
+  const attendanceLogs = [
+    { employeeId: 'WOR-2', date: '2026-11-05', type: 'absence', status: 'active' },
+    { employeeId: 'WOR-3', date: '2026-11-05', type: 'half_day', status: 'active' },
+  ];
+  const leaveRequests = [
+    { employeeId: 'WOR-4', startDate: '2026-11-04', endDate: '2026-11-06', status: 'approved' },
+  ];
+
+  assert.equal(isEligibleProductionEmployeeOnDate(EMPLOYEES[0], '2026-11-05', DEFAULT_QUALITY_COMMISSION_PERIOD, DEPARTMENTS, attendanceLogs, leaveRequests), true);
+  assert.equal(isEligibleProductionEmployeeOnDate(EMPLOYEES[1], '2026-11-05', DEFAULT_QUALITY_COMMISSION_PERIOD, DEPARTMENTS, attendanceLogs, leaveRequests), false); // absence
+  assert.equal(isEligibleProductionEmployeeOnDate(EMPLOYEES[2], '2026-11-05', DEFAULT_QUALITY_COMMISSION_PERIOD, DEPARTMENTS, attendanceLogs, leaveRequests), false); // half_day excluded!
+  assert.equal(isEligibleProductionEmployeeOnDate(EMPLOYEES[3], '2026-11-05', DEFAULT_QUALITY_COMMISSION_PERIOD, DEPARTMENTS, attendanceLogs, leaveRequests), false); // approved leave
+  assert.equal(isEligibleProductionEmployeeOnDate(EMPLOYEES[4], '2026-11-05', DEFAULT_QUALITY_COMMISSION_PERIOD, DEPARTMENTS, attendanceLogs, leaveRequests), false); // DEPT-WH
+});
+
+test('isQualityInspectorStep checks explicit flag, process definition fallback, and legacy Arabic name', () => {
+  const procMap = new Map(PROCESSES.map((p) => [p.id, p]));
+  assert.equal(isQualityInspectorStep({ stepNum: 2, stepName: 'أي خطوة', isQualityInspector: true }, procMap, 'PROC-1'), true);
+  assert.equal(isQualityInspectorStep({ stepNum: 9, stepName: 'فحص نهائي' }, procMap, 'PROC-1'), true);
+  assert.equal(isQualityInspectorStep({ stepNum: 5, stepName: 'مراجع جودة' }, procMap, ''), true);
+  assert.equal(isQualityInspectorStep({ stepNum: 1, stepName: 'تلقيم' }, procMap, 'PROC-1'), false);
+});
+
+test('computeQualityCommissions splits 70% QC pool by producedQtyLarge contribution % and 30% equally among other production workers with ROUNDUP', () => {
+  // Day 2026-11-02: daily count = 100 units @ 1 EGP = 100 EGP pool
+  // Pallet 1: 60 cartons, QC = WOR-1 only -> WOR-1 gets 60
+  // Pallet 2: 40 cartons, QC = WOR-1 + WOR-2 -> WOR-1 gets +20 (80), WOR-2 gets +20 (20)
+  // Total QC qty = 100 -> WOR-1 = 80% of 70 = 56 EGP, WOR-2 = 20% of 70 = 14 EGP
+  // Other present production workers: WOR-3, WOR-4 -> each gets 30 / 2 = 15 EGP
+  const res = computeQualityCommissions({
+    monthKey: '2026-11',
+    dailyLogs: { days: { '2026-11-02': { count: 100, notes: 'يوم عادي' } } },
+    stagedPallets: [
+      {
+        id: 'PAL-1',
+        productionDate: '2026-11-02',
+        producedQtyLarge: 60,
+        processId: 'PROC-1',
+        stepStaffing: [
+          { stepNum: 9, stepName: 'فحص نهائي', isQualityInspector: true, workers: [{ workerId: 'WOR-1', workerName: 'دعاء رمضان' }] },
+        ],
+      },
+      {
+        id: 'PAL-2',
+        productionDate: '2026-11-02',
+        producedQtyLarge: 40,
+        processId: 'PROC-1',
+        stepStaffing: [
+          {
+            stepNum: 9,
+            stepName: 'فحص نهائي',
+            workers: [
+              { workerId: 'WOR-1', workerName: 'دعاء رمضان' },
+              { workerId: 'WOR-2', workerName: 'اسماء محمد' },
+            ],
+          },
+        ],
+      },
+    ],
+    workOrders: [],
+    productionProcesses: PROCESSES,
+    employees: EMPLOYEES,
+    departments: DEPARTMENTS,
+    attendanceLogs: [],
+    leaveRequests: [],
+    config: {},
+  });
+
+  const byId = new Map(res.workerRows.map((r) => [r.employeeId, r]));
+  assert.equal(byId.get('WOR-1').qcShareTotalRaw, 56);
+  assert.equal(byId.get('WOR-1').totalCommission, 56);
+  assert.equal(byId.get('WOR-2').qcShareTotalRaw, 14);
+  assert.equal(byId.get('WOR-2').totalCommission, 14);
+  assert.equal(byId.get('WOR-3').prodShareTotalRaw, 15);
+  assert.equal(byId.get('WOR-4').prodShareTotalRaw, 15);
+  assert.equal(byId.has('WOR-WH'), false);
+});
+
+test('computeQualityCommissions gives 100% to present group when one group is empty, and applies ROUNDUP', () => {
+  // Day 1 (2026-11-03): No QC inspectors assigned -> 100% of 10 EGP split among 4 present prod workers = 2.50 each -> ROUNDUP = 3
+  // Day 2 (2026-11-04): Only WOR-1 is present (others absent/half_day) and worked as QC -> 100% of 10 EGP to WOR-1
+  const res = computeQualityCommissions({
+    monthKey: '2026-11',
+    dailyLogs: {
+      '2026-11-03': { count: 10 },
+      '2026-11-04': { count: 10 },
+    },
+    stagedPallets: [
+      {
+        id: 'PAL-ONLY-QC',
+        productionDate: '2026-11-04',
+        producedQtyLarge: 50,
+        stepStaffing: [{ stepNum: 9, stepName: 'مراجع جودة', workers: [{ workerId: 'WOR-1' }] }],
+      },
+    ],
+    workOrders: [],
+    productionProcesses: PROCESSES,
+    employees: EMPLOYEES,
+    departments: DEPARTMENTS,
+    attendanceLogs: [
+      { employeeId: 'WOR-2', date: '2026-11-04', type: 'absence' },
+      { employeeId: 'WOR-3', date: '2026-11-04', type: 'half_day' },
+      { employeeId: 'WOR-4', date: '2026-11-04', type: 'absence' },
+    ],
+    leaveRequests: [],
+    config: {},
+  });
+
+  const byId = new Map(res.workerRows.map((r) => [r.employeeId, r]));
+  assert.equal(res.dayLines[0].fallbackMode, 'all_to_prod');
+  assert.equal(res.dayLines[1].fallbackMode, 'all_to_qc');
+  assert.equal(byId.get('WOR-1').totalBeforeRounding, 12.5);
+  assert.equal(byId.get('WOR-1').totalCommission, 13); // ROUNDUP(12.5)
+  assert.equal(byId.get('WOR-2').totalCommission, 3); // ROUNDUP(2.5)
+});
+
+test('continuous qualityPeriods stitch end dates and normalize cleanly in commissions config', () => {
+  const periods = upsertQualityPeriod([DEFAULT_QUALITY_COMMISSION_PERIOD], {
+    effectiveFrom: '2026-11-15',
+    ratePerUnit: 1.5,
+    qcPoolPct: 0.6,
+    productionPoolPct: 0.4,
+    productionDepartmentIds: ['DEPT-PROD'],
+    roundingMode: 'round2',
+  });
+  assert.equal(periods.length, 2);
+  assert.equal(periods[0].effectiveTo, '2026-11-14');
+  assert.equal(periods[1].effectiveTo, '');
+
+  const norm = normalizeCommissionsConfig({ qualityPeriods: periods });
+  assert.equal(norm.qualityPeriods.length, 2);
+
+  const afterDel = deleteQualityPeriod(periods, periods[1].id);
+  assert.equal(afterDel.length, 1);
+  assert.equal(afterDel[0].effectiveTo, '');
+});

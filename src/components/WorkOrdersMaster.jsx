@@ -3854,6 +3854,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         stepName: s.name,
         stepDesc: s.desc || '',
         mandatory: !!s.mandatory,
+        isQualityInspector: Boolean(s.isQualityInspector),
         workers: existing?.workers ? [...existing.workers] : [],
       };
     });
@@ -3914,6 +3915,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         stepName: s.name,
         stepDesc: s.desc || '',
         mandatory: !!s.mandatory,
+        isQualityInspector: Boolean(s.isQualityInspector),
         workers: existing?.workers ? [...existing.workers] : [],
       };
     });
@@ -4473,6 +4475,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         stepName: s.name,
         stepDesc: s.desc || '',
         mandatory: false,
+        isQualityInspector: Boolean(s.isQualityInspector),
         workers: crew,
       };
     });
@@ -4572,6 +4575,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         stepName: s.name,
         stepDesc: s.desc || '',
         mandatory: false,
+        isQualityInspector: Boolean(s.isQualityInspector),
         workers: crew,
       };
     });

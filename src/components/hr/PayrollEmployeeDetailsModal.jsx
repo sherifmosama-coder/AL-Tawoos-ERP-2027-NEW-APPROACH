@@ -22,6 +22,9 @@ import ResponsiveModal from '../ResponsiveModal';
 import HrNumberInput from './HrNumberInput';
 import {
   HR_ATTENDANCE_TYPES,
+  COMMISSION_TYPE_META,
+  resolveAdjustmentTypeMeta,
+  summarizeEmployeeMonthlyAdjustments,
   checkAttendanceConflict,
   getMonthBounds,
 } from '../../utils/hrDrop2And3Helpers';
@@ -389,8 +392,43 @@ export default function PayrollEmployeeDetailsModal({
           </div>
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-2">
             <div className="text-[10px] font-bold text-emerald-700">{isAr ? 'مكافآت' : 'Awards'}</div>
-            <div className="font-mono font-black text-emerald-800">{fmtMoney(line.awardsPay)}</div>
+            <div className="font-mono font-black text-emerald-800">
+              {fmtMoney(
+                line.regularAwardsPay !== undefined
+                  ? Number(line.regularAwardsPay || 0) + Number(line.bonusAdjustment || 0)
+                  : summarizeEmployeeMonthlyAdjustments(salaryAdjustments, line.employeeId, monthKey, dailyRate).regularAwardsTotal +
+                    Number(line.bonusAdjustment || 0)
+              )}
+            </div>
           </div>
+          {(() => {
+            const liveAdj =
+              line.commissionsByType !== undefined
+                ? {
+                    commissionsTotal: Number(line.commissionsTotal || 0),
+                    commissionsByType: line.commissionsByType || {},
+                  }
+                : summarizeEmployeeMonthlyAdjustments(salaryAdjustments, line.employeeId, monthKey, dailyRate);
+            const activeTypes = ['delivery', 'sales', 'loading', 'quality', 'other'].filter(
+              (k) => Number(liveAdj.commissionsByType?.[k] || 0) > 0
+            );
+            return (
+              <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-2">
+                <div className="text-[10px] font-bold text-teal-800">{isAr ? 'عمولات' : 'Commissions'}</div>
+                <div className="font-mono font-black text-teal-900">{fmtMoney(liveAdj.commissionsTotal)}</div>
+                {activeTypes.length > 0 && (
+                  <div className="mt-0.5 space-y-0.5 text-[9.5px] font-mono text-teal-800">
+                    {activeTypes.map((k) => (
+                      <div key={k} className="flex justify-between gap-1">
+                        <span className="font-sans font-bold">{isAr ? COMMISSION_TYPE_META[k].shortAr : COMMISSION_TYPE_META[k].shortEn}</span>
+                        <span>{fmtMoney(liveAdj.commissionsByType[k])}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-2">
             <div className="text-[10px] font-bold text-rose-700">{isAr ? 'خصومات' : 'Deductions'}</div>
             <div className="font-mono font-black text-rose-800">
@@ -695,11 +733,18 @@ export default function PayrollEmployeeDetailsModal({
                 {empAdjustments.map((adj) => {
                   const egp = adj.valueMode === 'days' ? round2(Number(adj.value || 0) * dailyRate) : round2(Number(adj.value || 0));
                   const isRejected = adj.status === 'rejected';
+                  const typeMeta = resolveAdjustmentTypeMeta(adj);
+                  const badgeCls =
+                    adj.kind !== 'award'
+                      ? 'bg-rose-100 text-rose-800'
+                      : typeMeta.isCommission
+                      ? 'bg-teal-100 text-teal-900'
+                      : 'bg-emerald-100 text-emerald-800';
                   return (
                     <div key={adj.id} className={`py-2 flex flex-wrap items-center justify-between gap-2 ${isRejected ? 'opacity-50 line-through' : ''}`}>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${adj.kind === 'award' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
-                          {adj.kind === 'award' ? (isAr ? 'مكافأة' : 'Award') : (isAr ? 'خصم' : 'Deduction')}
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeCls}`}>
+                          {isAr ? typeMeta.labelAr : typeMeta.labelEn}
                         </span>
                         <span className="font-mono font-bold text-slate-900">
                           {adj.valueMode === 'days' ? `${adj.value}d (${fmtMoney(egp)} EGP)` : `${fmtMoney(egp)} EGP`}

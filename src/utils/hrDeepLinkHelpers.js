@@ -34,6 +34,7 @@ export const HR_SUBTAB_LABELS = {
     delivery: { ar: 'عمولات التوصيل', en: 'Delivery Commissions' },
     sales: { ar: 'عمولات المبيعات', en: 'Sales Commissions' },
     loading: { ar: 'عمولات التحميل', en: 'Loading Commissions' },
+    quality: { ar: 'عمولات جودة الإنتاج', en: 'Quality Commissions' },
   },
   hr_config: {
     policies: { ar: 'السياسات', en: 'Policies' },

@@ -7,6 +7,7 @@ import {
   getMonthBounds,
   HR_LEAVE_TYPES_MAP,
   resolveEventAppearance,
+  resolveAdjustmentTypeMeta,
 } from '../../utils/hrDrop2And3Helpers';
 import { HrEventIcon } from './HrEventAppearance';
 
@@ -357,10 +358,11 @@ function renderCopyHtml({
   }
   data.awards.forEach((aw) => {
     const egp = aw.valueMode === 'days' ? round2(Number(aw.value || 0) * data.dailyRate) : round2(Number(aw.value || 0));
+    const typeMeta = resolveAdjustmentTypeMeta(aw);
     earningsRows.push(`
       <div class="item-block">
         <div class="row">
-          <span>مكافأة ${aw.valueMode === 'days' ? `(${aw.value} يوم)` : ''}</span>
+          <span>${escHtml(typeMeta.labelAr)} ${aw.valueMode === 'days' ? `(${aw.value} يوم)` : ''}</span>
           <span class="mono bold green">${fmtMoney(egp)}</span>
         </div>
         ${showNotesAndReasons && aw.reason ? `<div class="reason">السبب: ${escHtml(aw.reason)}</div>` : ''}
@@ -905,9 +907,10 @@ function PayslipCopyPreview({
             )}
             {data.awards.map((aw) => {
               const egp = aw.valueMode === 'days' ? round2(Number(aw.value || 0) * data.dailyRate) : round2(Number(aw.value || 0));
+              const typeMeta = resolveAdjustmentTypeMeta(aw);
               return (
                 <div key={aw.id} className="py-0.5">
-                  <div className="flex justify-between"><span>مكافأة {aw.valueMode === 'days' ? `(${aw.value} يوم)` : ''}</span><span className="font-mono text-emerald-700 font-bold">{fmtMoney(egp)}</span></div>
+                  <div className="flex justify-between"><span>{typeMeta.labelAr} {aw.valueMode === 'days' ? `(${aw.value} يوم)` : ''}</span><span className="font-mono text-emerald-700 font-bold">{fmtMoney(egp)}</span></div>
                   {showNotesAndReasons && aw.reason && <div className="text-[8.5px] text-slate-500 pr-1">السبب: {aw.reason}</div>}
                 </div>
               );

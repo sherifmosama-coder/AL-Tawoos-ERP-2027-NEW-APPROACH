@@ -58,6 +58,8 @@ import SearchableSelect from '../SearchableSelect';
 import {
   DEFAULT_HR_CONFIG,
   normalizeHrConfig,
+  COMMISSION_TYPE_META,
+  summarizeEmployeeMonthlyAdjustments,
 } from '../../utils/hrDrop2And3Helpers';
 import {
   HR_EXPENSE_BUCKETS,
@@ -1728,7 +1730,9 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'الأساسي + البدلات' : 'Base + Allow.'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'الأيام المستحقة' : 'Paid Days'}</th>
-                                <th className="py-2 px-2.5 text-start">{isAr ? 'مكافآت - خصومات' : 'Awards - Ded.'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'مكافآت' : 'Awards'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'عمولات' : 'Commissions'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'خصومات' : 'Deductions'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'وقت إضافي / تأخير صباحي' : 'OT / Late Arrival'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'التأمينات' : 'Social Ins.'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'خصم السلفة' : 'Loan Ded.'}</th>
@@ -1759,9 +1763,25 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                     ? Number(l.paidDaysEgp || 0)
                                     : (paidDays * (baseSal / 30)) + totalAlw;
 
-                                const awardsAmt = Number(l.awardsPay || 0) + Number(l.bonusAdjustment || 0);
+                                const liveAdj =
+                                  l.commissionsByType !== undefined
+                                    ? {
+                                        regularAwardsTotal: Number(l.regularAwardsPay || 0),
+                                        commissionsTotal: Number(l.commissionsTotal || 0),
+                                        commissionsByType: l.commissionsByType || {},
+                                      }
+                                    : summarizeEmployeeMonthlyAdjustments(
+                                        salaryAdjustments,
+                                        l.employeeId,
+                                        monthKey,
+                                        baseSal / 30
+                                      );
+                                const regularAwardsAmt = liveAdj.regularAwardsTotal + Number(l.bonusAdjustment || 0);
+                                const commissionsAmt = Number(liveAdj.commissionsTotal || 0);
+                                const activeCommTypes = ['delivery', 'sales', 'loading', 'quality', 'other'].filter(
+                                  (k) => Number(liveAdj.commissionsByType?.[k] || 0) > 0
+                                );
                                 const dedAmt = Number(l.disciplinaryDeductions || 0) + Number(l.otherDeductions || 0);
-                                const netAwardsDed = awardsAmt - dedAmt;
 
                                 const otAmt = Number(l.overtimePay || 0);
                                 const lateAmt = Number(l.lateDeduction || 0);
@@ -1817,15 +1837,36 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                       <div className="font-mono text-[10px] text-slate-500">{fmtMoney(paidDaysEgp)}</div>
                                     </td>
 
-                                    {/* 3. Awards - Deductions */}
+                                    {/* 3a. Regular Awards */}
                                     <td className="py-2 px-2.5 whitespace-nowrap">
-                                      <div className={`font-mono font-black ${netAwardsDed > 0 ? 'text-emerald-700' : netAwardsDed < 0 ? 'text-rose-700' : 'text-slate-500'}`}>
-                                        {netAwardsDed > 0 ? '+' : ''}{fmtMoney(netAwardsDed)}
+                                      <div className={`font-mono font-bold ${regularAwardsAmt > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
+                                        {regularAwardsAmt > 0 ? fmtMoney(regularAwardsAmt) : '—'}
                                       </div>
-                                      <div className="font-mono text-[10px]">
-                                        <span className="text-emerald-700 font-semibold">{fmtMoney(awardsAmt)}</span>
-                                        <span className="text-slate-400"> - </span>
-                                        <span className="text-rose-600 font-semibold">{fmtMoney(dedAmt)}</span>
+                                    </td>
+
+                                    {/* 3b. Commissions (with per-type sub-lines) */}
+                                    <td className="py-2 px-2.5 whitespace-nowrap">
+                                      <div className={`font-mono font-black ${commissionsAmt > 0 ? 'text-teal-800' : 'text-slate-400'}`}>
+                                        {commissionsAmt > 0 ? fmtMoney(commissionsAmt) : '—'}
+                                      </div>
+                                      {activeCommTypes.length > 0 && (
+                                        <div className="mt-0.5 space-y-0.5 text-[10px] font-mono text-teal-700">
+                                          {activeCommTypes.map((k) => (
+                                            <div key={k}>
+                                              <span className="font-sans font-semibold text-slate-600">
+                                                {isAr ? COMMISSION_TYPE_META[k].shortAr : COMMISSION_TYPE_META[k].shortEn}:{' '}
+                                              </span>
+                                              <span>{fmtMoney(liveAdj.commissionsByType[k])}</span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </td>
+
+                                    {/* 3c. Deductions */}
+                                    <td className="py-2 px-2.5 whitespace-nowrap">
+                                      <div className={`font-mono font-bold ${dedAmt > 0 ? 'text-rose-700' : 'text-slate-400'}`}>
+                                        {dedAmt > 0 ? `-${fmtMoney(dedAmt)}` : '—'}
                                       </div>
                                     </td>
 
@@ -1961,7 +2002,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                   </tr>
                                   {rowConfirmOpen && (
                                     <tr className={inlineConfirm.kind === 'approve' ? 'bg-emerald-50/70' : 'bg-rose-50/70'}>
-                                      <td colSpan={10} className="px-3 py-2">
+                                      <td colSpan={12} className="px-3 py-2">
                                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                                           <span className={`font-bold ${inlineConfirm.kind === 'approve' ? 'text-emerald-900' : 'text-rose-900'}`}>
                                             {inlineConfirm.kind === 'approve'
