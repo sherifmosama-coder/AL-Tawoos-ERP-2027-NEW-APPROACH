@@ -87,6 +87,11 @@ import {
 } from '../../utils/pricingEngine';
 import { resolveContractInvoiceDiscount } from '../../utils/clientContractsEngine';
 import {
+  SALES_REP_ACQUISITION_TAGS,
+  SALES_REP_ACQUISITION_TAG_MAP,
+  detectClientAcquisitionTag,
+} from '../../utils/hrRepScorecardHelpers';
+import {
   compressImage,
   SALES_ORDER_TYPES,
   ADMIN_ORDER_TYPES,
@@ -221,6 +226,7 @@ export function SalesOrderEditorModal({
     poPrivateLabel: editingOrder?.poPrivateLabel || '',
     salesRep: editingOrder?.salesRep || '',
     salesRepId: editingOrder?.salesRepId || '',
+    salesRepAcquisitionTag: editingOrder?.salesRepAcquisitionTag || '',
     onlineBookingStatus: editingOrder?.onlineBookingStatus || '',
     onlineBookingRef: editingOrder?.onlineBookingRef || '',
     requestedDeliveryDate: editingOrder?.requestedDeliveryDate || '',
@@ -982,6 +988,16 @@ export function SalesOrderEditorModal({
     }
     if (!eqStr(old.salesRep, formData.salesRep)) {
       metaDiffs.push({ labelAr: 'مندوب المبيعات', labelEn: 'Sales Rep', oldValue: old.salesRep || '—', newValue: formData.salesRep || '—' });
+    }
+    if (!eqStr(old.salesRepAcquisitionTag, formData.salesRep ? formData.salesRepAcquisitionTag : '')) {
+      const oldTag = SALES_REP_ACQUISITION_TAG_MAP[old.salesRepAcquisitionTag];
+      const newTag = formData.salesRep ? SALES_REP_ACQUISITION_TAG_MAP[formData.salesRepAcquisitionTag] : null;
+      metaDiffs.push({
+        labelAr: 'تصنيف عمولة المندوب',
+        labelEn: 'Order Acquisition',
+        oldValue: oldTag ? (isAr ? oldTag.labelAr : oldTag.labelEn) : (old.salesRepAcquisitionTag || '—'),
+        newValue: newTag ? (isAr ? newTag.labelAr : newTag.labelEn) : '—',
+      });
     }
     if (!eqStr(old.onlineBookingStatus, formData.onlineBookingStatus) || !eqStr(old.onlineBookingRef, formData.onlineBookingRef)) {
       metaDiffs.push({
@@ -1917,6 +1933,15 @@ export function SalesOrderEditorModal({
 
       const payload = {
         ...formData,
+        salesRepAcquisitionTag: formData.salesRep
+          ? (formData.salesRepAcquisitionTag ||
+              detectClientAcquisitionTag({
+                clientId: formData.clientId,
+                currentOrderId: editingOrder?.id || '',
+                currentOrderDate: formData.invoiceDate,
+                allOrders,
+              }))
+          : '',
         poTawoos: isInvoiceOrSales && hasOwnBrandLines ? String(formData.poTawoos || '').trim() : '',
         poPrivateLabel: isInvoiceOrSales && hasPrivateLabelLines ? String(formData.poPrivateLabel || '').trim() : '',
         clientSegmentId: retailContext.activeSegKey,
@@ -4034,6 +4059,15 @@ export function SalesOrderEditorModal({
                       ...prev,
                       salesRep: selectedName,
                       salesRepId: matchedOpt?.id || '',
+                      salesRepAcquisitionTag: selectedName
+                        ? (prev.salesRepAcquisitionTag ||
+                            detectClientAcquisitionTag({
+                              clientId: prev.clientId,
+                              currentOrderId: editingOrder?.id || '',
+                              currentOrderDate: prev.invoiceDate,
+                              allOrders,
+                            }))
+                        : '',
                     }));
                   }}
                   className="w-full py-2 px-2.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:outline-none cursor-pointer"
@@ -4048,6 +4082,59 @@ export function SalesOrderEditorModal({
                   ))}
                 </select>
               </div>
+
+              {Boolean(formData.salesRep) && (() => {
+                const autoDetectedTag = detectClientAcquisitionTag({
+                  clientId: formData.clientId,
+                  currentOrderId: editingOrder?.id || '',
+                  currentOrderDate: formData.invoiceDate,
+                  allOrders,
+                });
+                const currentTag = formData.salesRepAcquisitionTag || autoDetectedTag;
+                const isManualOverride = Boolean(formData.salesRepAcquisitionTag && formData.salesRepAcquisitionTag !== autoDetectedTag);
+                return (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-slate-700">
+                        {isAr ? 'تصنيف عمولة المندوب' : 'Order Acquisition'}
+                      </label>
+                      {isManualOverride && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              salesRepAcquisitionTag: autoDetectedTag,
+                            }))
+                          }
+                          title={isAr ? 'إعادة الكشف التلقائي من سجل الطلبات' : 'Reset to auto-detected status'}
+                          className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 hover:text-indigo-900 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>{isAr ? 'تلقائي' : 'Auto'}</span>
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      value={currentTag}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          salesRepAcquisitionTag: e.target.value,
+                        }))
+                      }
+                      className="w-full py-2 px-2.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:outline-none cursor-pointer"
+                    >
+                      {SALES_REP_ACQUISITION_TAGS.map((tag) => (
+                        <option key={tag.id} value={tag.id}>
+                          {isAr ? tag.labelAr : tag.labelEn}
+                          {tag.id === autoDetectedTag ? (isAr ? ' (تلقائي)' : ' (Auto)') : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
 
               <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div>

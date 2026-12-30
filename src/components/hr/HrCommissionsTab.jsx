@@ -21,12 +21,16 @@ import {
   CalendarRange,
   Target,
   RotateCcw,
+  Layers,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
 import CopyableCode from '../CopyableCode';
 import HairlineEmptyState from '../HairlineEmptyState';
 import ResponsiveModal from '../ResponsiveModal';
+import { SEGMENT_ICON_MAP } from '../ClientSegmentsMaster';
 import { getTodayIsoDate } from '../../utils/hrHelpers';
 import {
   RENTAL_DRIVER_ID,
@@ -40,11 +44,14 @@ import {
   computeMonthlyCommissions,
 } from '../../utils/hrCommissionsHelpers';
 import {
-  CLIENT_ACQUISITION_TYPES,
-  CLIENT_ACQUISITION_TYPE_MAP,
-  PRODUCT_BUCKETS,
+  CLIENT_STATUS_MODIFIERS,
+  CLIENT_STATUS_MODIFIER_MAP,
+  PENALTY_MODES,
   DEFAULT_REP_SCORECARD_CONFIG,
   normalizeRepScorecardConfig,
+  harvestClientRegions,
+  groupRepRules,
+  normScorecardText,
 } from '../../utils/hrRepScorecardHelpers';
 
 function fmtMoney(n) {
@@ -95,14 +102,28 @@ export default function HrCommissionsTab({
   const [orders, setOrders] = useState([]);
   const [clients, setClients] = useState([]);
   const [segments, setSegments] = useState([]);
+  const [finishedProducts, setFinishedProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [vehicles, setVehicles] = useState([]);
 
   const [empFilter, setEmpFilter] = useState('all');
   const [channelFilter, setChannelFilter] = useState('all'); // 'all' | 'wholesale' | 'retail_route'
   const [workingDaysOverrides, setWorkingDaysOverrides] = useState({}); // { [repKey]: { expectedDays?, actualDaysA?, actualDaysB? } }
+  const [scorecardGroupBy, setScorecardGroupBy] = useState('zone'); // 'zone' | 'segment'
+  const [settingsGroupBy, setSettingsGroupBy] = useState('zone'); // 'zone' | 'segment'
+  const [expandedPenaltyRuleIds, setExpandedPenaltyRuleIds] = useState(() => new Set());
   const [pushingKey, setPushingKey] = useState('');
   const [seeding, setSeeding] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
+
+  const toggleRulePenalties = (ruleId) => {
+    setExpandedPenaltyRuleIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(ruleId)) next.delete(ruleId);
+      else next.add(ruleId);
+      return next;
+    });
+  };
 
   // Settings add inputs
   const [newSpName, setNewSpName] = useState('');
@@ -140,6 +161,20 @@ export default function HrCommissionsTab({
       (snap) => setSegments(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
       () => setSegments([])
     );
+    const uProd = onSnapshot(
+      collection(db, 'finished_products'),
+      (snap) => setFinishedProducts(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => setFinishedProducts([])
+    );
+    const uCat = onSnapshot(
+      collection(db, 'finished_product_categories'),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+        list.sort((a, b) => (Number(a.sortOrder) || 99) - (Number(b.sortOrder) || 99));
+        setCategories(list);
+      },
+      () => setCategories([])
+    );
     const uVeh = onSnapshot(
       collection(db, 'vehicles'),
       (snap) => setVehicles(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
@@ -150,9 +185,47 @@ export default function HrCommissionsTab({
       uOrd();
       uCli();
       uSeg();
+      uProd();
+      uCat();
       uVeh();
     };
   }, []);
+
+  const segmentById = useMemo(() => {
+    const m = new Map();
+    segments.forEach((s) => {
+      if (s?.id) m.set(String(s.id), s);
+    });
+    return m;
+  }, [segments]);
+
+  const harvestedZones = useMemo(
+    () => harvestClientRegions(clients, selectedPeriod?.zones || []),
+    [clients, selectedPeriod?.zones]
+  );
+
+  const toggleHarvestedZone = (zoneName, currentClass) => {
+    const nextClass = currentClass === 'B' ? 'A' : 'B';
+    const normKey = normScorecardText(zoneName);
+    patchSelectedPeriod((p) => {
+      const existing = Array.isArray(p.zones) ? [...p.zones] : [];
+      const idx = existing.findIndex((z) => normScorecardText(z?.name || '') === normKey);
+      if (idx >= 0) {
+        existing[idx] = { ...existing[idx], name: existing[idx].name || zoneName, zoneClass: nextClass };
+      } else {
+        existing.push({ name: zoneName, zoneClass: nextClass });
+      }
+      return { ...p, zones: existing };
+    });
+  };
+
+  const removeCustomZone = (zoneName) => {
+    const normKey = normScorecardText(zoneName);
+    patchSelectedPeriod((p) => ({
+      ...p,
+      zones: (p.zones || []).filter((z) => normScorecardText(z?.name || '') !== normKey),
+    }));
+  };
 
   const hasRentalDriver = useMemo(
     () => employees.some((e) => e.id === RENTAL_DRIVER_ID || e.isRentalPlaceholder),
@@ -170,12 +243,14 @@ export default function HrCommissionsTab({
         orders,
         clients,
         segments,
+        finishedProducts,
+        categories,
         employees,
         vehicles,
         config,
         workingDaysOverrides,
       }),
-    [monthKey, orders, clients, segments, employees, vehicles, config, workingDaysOverrides]
+    [monthKey, orders, clients, segments, finishedProducts, categories, employees, vehicles, config, workingDaysOverrides]
   );
 
   const setRepWorkingDays = (repKey, patch) => {
@@ -411,9 +486,6 @@ export default function HrCommissionsTab({
             onChange={(e) => onMonthChange?.(e.target.value)}
             className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-mono font-bold text-slate-800"
           />
-          <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
-            {isAr ? 'جملة + سائق تجزئة + تارجت مندوب' : 'Wholesale + Retail Driver + Rep Scorecard'}
-          </span>
         </div>
 
         <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-bold">
@@ -773,19 +845,48 @@ export default function HrCommissionsTab({
       {/* VIEW: SALES REP SCORECARD (PART 2) */}
       {view === 'scorecard' && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-bold text-slate-600">
+              {isAr
+                ? 'تقييم مناديب التجزئة والمبيعات حسب قواعد الفترة الفعالة.'
+                : 'Sales rep target evaluation based on active period rules.'}
+            </div>
+            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setScorecardGroupBy('zone')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                  scorecardGroupBy === 'zone' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {isAr ? 'تجميع: المنطقة' : 'Group by: Zone'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScorecardGroupBy('segment')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                  scorecardGroupBy === 'segment' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {isAr ? 'تجميع: فئة العميل' : 'Group by: Segment'}
+              </button>
+            </div>
+          </div>
+
           {(report.repScorecards || []).length === 0 ? (
             <HairlineEmptyState
               isAr={isAr}
               title={isAr ? 'لا توجد بيانات تقييم مناديب لهذا الشهر' : 'No Sales Rep scorecard data for this month'}
               subtitle={
                 isAr
-                  ? 'تأكد من وجود طلبات خط سير تجزئة أو اكتساب عملاء جدد مسلّمة/مسوّاة بمندوب محدد.'
-                  : 'Ensure delivered/settled Retail Route or acquisition orders have a delivery rep assigned.'
+                  ? 'تأكد من وجود قواعد تارجت مضافة وطلبات مسلّمة/مسوّاة بمندوب تجزئة أو مندوب مبيعات.'
+                  : 'Ensure target rules are configured and delivered/settled orders have a delivery rep or sales rep assigned.'
               }
             />
           ) : (
             (report.repScorecards || []).map((sc) => {
               const hasOv = Boolean(workingDaysOverrides[sc.key]);
+              const groupedLines = groupRepRules(sc.lines, scorecardGroupBy);
               return (
                 <section key={sc.key} className="border border-slate-200 rounded-2xl p-4 bg-white space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -850,8 +951,8 @@ export default function HrCommissionsTab({
                     <table className="w-full text-[11px]">
                       <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
                         <tr>
-                          <th className="py-2 px-2.5 text-start">{isAr ? 'نوع العميل' : 'Client Type'}</th>
-                          <th className="py-2 px-2 text-start">{isAr ? 'مجموعة الأصناف' : 'Product Group'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'فئة العميل' : 'Client Segment'}</th>
+                          <th className="py-2 px-2 text-start">{isAr ? 'التصنيفات' : 'Categories'}</th>
                           <th className="py-2 px-2 text-center">{isAr ? 'المنطقة' : 'Zone'}</th>
                           <th className="py-2 px-2 text-end">{isAr ? 'المطلوب' : 'Target'}</th>
                           <th className="py-2 px-2 text-end">{isAr ? 'المحقق' : 'Achieved'}</th>
@@ -862,46 +963,85 @@ export default function HrCommissionsTab({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {sc.lines.map((ln) => {
-                          const ct = CLIENT_ACQUISITION_TYPE_MAP[ln.clientType];
+                        {groupedLines.map((grp) => {
+                          const grpSeg = grp.segmentId ? segmentById.get(grp.segmentId) : null;
+                          const GrpIcon = grpSeg ? SEGMENT_ICON_MAP[grpSeg.icon] || Layers : Layers;
+                          const grpGross = grp.items.reduce((a, b) => a + b.grossCommission, 0);
+                          const grpPenalty = grp.items.reduce((a, b) => a + b.penalty, 0);
+                          const grpNet = grp.items.reduce((a, b) => a + b.netCommission, 0);
                           return (
-                            <tr key={ln.id} className="hover:bg-slate-50/70">
-                              <td className="py-1.5 px-2.5 font-bold text-slate-800">
-                                {ct ? (isAr ? ct.labelAr : ct.labelEn) : ln.clientType}
-                              </td>
-                              <td className="py-1.5 px-2 text-slate-700">{ln.productGroups.join(', ')}</td>
-                              <td className="py-1.5 px-2 text-center font-mono font-bold">{ln.zoneClass}</td>
-                              <td className="py-1.5 px-2 text-end font-mono">
-                                {ln.proratedTarget > 0 ? `${ln.proratedTarget} ${ln.metric === 'VALUE' ? 'EGP' : 'qty'}` : '—'}
-                              </td>
-                              <td className="py-1.5 px-2 text-end font-mono">
-                                {ln.metric === 'VALUE' ? fmtMoney(ln.achievedValue) : ln.achievedQty}
-                              </td>
-                              <td className="py-1.5 px-2 text-center font-mono font-bold">
-                                <span
-                                  className={`px-1.5 py-0.5 rounded-full text-[10px] ${
-                                    ln.isTargetAchieved
-                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                      : 'bg-rose-50 text-rose-800 border border-rose-200'
-                                  }`}
-                                >
-                                  {ln.achievementPct.toFixed(1)}%
-                                </span>
-                              </td>
-                              <td className="py-1.5 px-2 text-end font-mono text-emerald-800 font-bold">
-                                {fmtMoney(ln.grossCommission)}
-                              </td>
-                              <td className="py-1.5 px-2 text-end font-mono text-rose-700 font-bold">
-                                {ln.penalty > 0 ? `-${fmtMoney(ln.penalty)}` : '0.00'}
-                              </td>
-                              <td
-                                className={`py-1.5 px-2.5 text-end font-mono font-black ${
-                                  ln.netCommission >= 0 ? 'text-emerald-900' : 'text-rose-800 bg-rose-50/70'
-                                }`}
-                              >
-                                {fmtMoney(ln.netCommission)}
-                              </td>
-                            </tr>
+                            <React.Fragment key={grp.key}>
+                              <tr className="bg-slate-50/90 border-y border-slate-200">
+                                <td colSpan={6} className="py-1.5 px-2.5 font-black text-slate-800">
+                                  {scorecardGroupBy === 'zone' ? (
+                                    <span>{isAr ? `منطقة ${grp.zoneClass}` : `Zone ${grp.zoneClass}`}</span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <GrpIcon className="w-3.5 h-3.5 shrink-0" style={{ color: grpSeg?.color || '#475569' }} />
+                                      <span>{grpSeg ? (isAr ? grpSeg.nameAr || grpSeg.nameEn : grpSeg.nameEn || grpSeg.nameAr) : (isAr ? 'كل الفئات' : 'All Segments')}</span>
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-1.5 px-2 text-end font-mono font-bold text-emerald-800">{fmtMoney(grpGross)}</td>
+                                <td className="py-1.5 px-2 text-end font-mono font-bold text-rose-700">{grpPenalty > 0 ? `-${fmtMoney(grpPenalty)}` : '0.00'}</td>
+                                <td className={`py-1.5 px-2.5 text-end font-mono font-black ${grpNet >= 0 ? 'text-emerald-900' : 'text-rose-800'}`}>{fmtMoney(grpNet)}</td>
+                              </tr>
+                              {grp.items.map((ln) => {
+                                const seg = ln.segmentId ? segmentById.get(ln.segmentId) : null;
+                                const SegIcon = seg ? SEGMENT_ICON_MAP[seg.icon] || Layers : Layers;
+                                const statusObj = CLIENT_STATUS_MODIFIER_MAP[ln.clientStatus];
+                                return (
+                                  <tr key={ln.id} className="hover:bg-slate-50/70">
+                                    <td className="py-1.5 px-2.5">
+                                      <div className="flex items-center gap-1.5 font-bold text-slate-800">
+                                        <SegIcon className="w-3.5 h-3.5 shrink-0" style={{ color: seg?.color || '#64748b' }} />
+                                        <span>{seg ? (isAr ? seg.nameAr || seg.nameEn : seg.nameEn || seg.nameAr) : (isAr ? 'الكل' : 'All')}</span>
+                                      </div>
+                                      {ln.clientStatus && ln.clientStatus !== 'all' && statusObj && (
+                                        <div className="text-[10px] text-slate-500 mt-0.5 ps-5">
+                                          {isAr ? statusObj.labelAr : statusObj.labelEn}
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td className="py-1.5 px-2 text-slate-700">
+                                      {ln.categoryNames && ln.categoryNames.length > 0
+                                        ? ln.categoryNames.join(', ')
+                                        : (isAr ? 'كل التصنيفات' : 'All Categories')}
+                                    </td>
+                                    <td className="py-1.5 px-2 text-center font-mono font-bold">{ln.zoneClass}</td>
+                                    <td className="py-1.5 px-2 text-end font-mono">
+                                      {ln.proratedTarget > 0 ? `${ln.proratedTarget} ${ln.metric === 'VALUE' ? 'EGP' : 'qty'}` : '—'}
+                                    </td>
+                                    <td className="py-1.5 px-2 text-end font-mono">
+                                      {ln.metric === 'VALUE' ? fmtMoney(ln.achievedValue) : ln.achievedQty}
+                                    </td>
+                                    <td className="py-1.5 px-2 text-center font-mono font-bold">
+                                      <span className={ln.isTargetAchieved ? 'text-emerald-700' : 'text-rose-700'}>
+                                        {ln.achievementPct.toFixed(1)}%
+                                      </span>
+                                    </td>
+                                    <td className="py-1.5 px-2 text-end font-mono text-emerald-800 font-bold">
+                                      <div>{fmtMoney(ln.grossCommission)}</div>
+                                      {ln.isBoostApplied && (
+                                        <div className="text-[9px] text-indigo-700">
+                                          {((ln.overAchieveRate || 0) * 100).toFixed(1)}%
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td className="py-1.5 px-2 text-end font-mono text-rose-700 font-bold">
+                                      {ln.penalty > 0 ? `-${fmtMoney(ln.penalty)}` : '0.00'}
+                                    </td>
+                                    <td
+                                      className={`py-1.5 px-2.5 text-end font-mono font-black ${
+                                        ln.netCommission >= 0 ? 'text-emerald-900' : 'text-rose-800 bg-rose-50/70'
+                                      }`}
+                                    >
+                                      {fmtMoney(ln.netCommission)}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </React.Fragment>
                           );
                         })}
                       </tbody>
@@ -1154,19 +1294,26 @@ export default function HrCommissionsTab({
             </div>
           </div>
 
-          {/* Zones Directory */}
+          {/* Zones Directory (auto-harvested from Sales clients & branches, fallback A) */}
           <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
-            <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-emerald-700" />
-              <span>{isAr ? `تصنيف المناطق (${(selectedPeriod.zones || []).length})` : `Zones Classification (${(selectedPeriod.zones || []).length})`}</span>
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-emerald-700" />
+                <span>{isAr ? `تصنيف المناطق (${harvestedZones.length})` : `Zones Classification (${harvestedZones.length})`}</span>
+              </h4>
+              <span className="text-[11px] text-slate-500">
+                {isAr
+                  ? 'مأخوذة تلقائياً من مناطق العملاء وفروعهم (الافتراضي: A)'
+                  : 'Harvested from client & branch regions (default: A)'}
+              </span>
+            </div>
             {canConfigureCommissions && (
               <div className="flex flex-wrap gap-2">
                 <input
                   type="text"
                   value={newZoneName}
                   onChange={(e) => setNewZoneName(e.target.value)}
-                  placeholder={isAr ? 'اسم المنطقة...' : 'Zone name...'}
+                  placeholder={isAr ? 'إضافة منطقة مخصصة...' : 'Add custom region...'}
                   className="flex-1 min-w-[180px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs"
                 />
                 <select
@@ -1174,8 +1321,8 @@ export default function HrCommissionsTab({
                   onChange={(e) => setNewZoneClass(e.target.value)}
                   className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-bold"
                 >
-                  <option value="A">Class A</option>
-                  <option value="B">Class B</option>
+                  <option value="A">Zone A</option>
+                  <option value="B">Zone B</option>
                 </select>
                 <button
                   type="button"
@@ -1188,9 +1335,9 @@ export default function HrCommissionsTab({
               </div>
             )}
             <div className="flex flex-wrap gap-1.5">
-              {(selectedPeriod.zones || []).map((z, idx) => (
+              {harvestedZones.map((z) => (
                 <div
-                  key={`${z.name}_${idx}`}
+                  key={z.name}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold ${
                     z.zoneClass === 'B'
                       ? 'bg-sky-50 border-sky-200 text-sky-900'
@@ -1198,34 +1345,24 @@ export default function HrCommissionsTab({
                   }`}
                 >
                   <span>{z.name}</span>
+                  {z.clientCount > 0 && (
+                    <span className="font-mono text-[10px] text-slate-500">({z.clientCount})</span>
+                  )}
                   <button
                     type="button"
                     disabled={!canConfigureCommissions}
-                    onClick={() =>
-                      patchSelectedPeriod((p) => ({
-                        ...p,
-                        zones: (p.zones || []).map((item, i) =>
-                          i === idx
-                            ? { ...item, zoneClass: item.zoneClass === 'B' ? 'A' : 'B' }
-                            : item
-                        ),
-                      }))
-                    }
-                    className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[10px] cursor-pointer"
+                    onClick={() => toggleHarvestedZone(z.name, z.zoneClass)}
+                    className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[10px] cursor-pointer disabled:opacity-45"
                     title={isAr ? 'تبديل A / B' : 'Toggle A / B'}
                   >
                     {z.zoneClass}
                   </button>
-                  {canConfigureCommissions && (
+                  {canConfigureCommissions && z.isCustom && (
                     <button
                       type="button"
-                      onClick={() =>
-                        patchSelectedPeriod((p) => ({
-                          ...p,
-                          zones: (p.zones || []).filter((_, i) => i !== idx),
-                        }))
-                      }
+                      onClick={() => removeCustomZone(z.name)}
                       className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                      title={isAr ? 'حذف المنطقة المخصصة' : 'Remove custom region'}
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -1234,7 +1371,8 @@ export default function HrCommissionsTab({
               ))}
             </div>
           </div>
-          {/* Sales Rep Target & Penalty Rules (Part 2 — scoped to selectedPeriod) */}
+
+          {/* Unified Sales Rep Target, Commission & Penalty Rule Cards (Part 2 — scoped to selectedPeriod) */}
           {(() => {
             const sc = normalizeRepScorecardConfig(selectedPeriod.repScorecard || DEFAULT_REP_SCORECARD_CONFIG);
             const patchSc = (updater) =>
@@ -1242,169 +1380,478 @@ export default function HrCommissionsTab({
                 const curr = normalizeRepScorecardConfig(p.repScorecard || DEFAULT_REP_SCORECARD_CONFIG);
                 return { ...p, repScorecard: typeof updater === 'function' ? updater(curr) : { ...curr, ...updater } };
               });
+            const updateRule = (ruleId, patch) =>
+              patchSc((curr) => ({
+                ...curr,
+                rules: curr.rules.map((r) =>
+                  r.id === ruleId ? (typeof patch === 'function' ? patch(r) : { ...r, ...patch }) : r
+                ),
+              }));
+            const toggleRuleCategory = (ruleId, catId) =>
+              updateRule(ruleId, (r) => {
+                const exists = r.categoryIds.includes(catId);
+                return {
+                  ...r,
+                  categoryIds: exists ? r.categoryIds.filter((c) => c !== catId) : [...r.categoryIds, catId],
+                };
+              });
+            const handleAddRule = () => {
+              const newId = `rule_${Date.now().toString(36)}`;
+              const defaultSegId = segments[0]?.id || '';
+              patchSc((curr) => ({
+                ...curr,
+                rules: [
+                  ...curr.rules,
+                  {
+                    id: newId,
+                    zoneClass: 'A',
+                    segmentId: defaultSegId,
+                    clientStatus: 'all',
+                    categoryIds: [],
+                    metric: 'QTY',
+                    target: 0,
+                    rate1: 0.025,
+                    rate2: 0.025,
+                    overAchieveThreshold: null,
+                    overAchieveRate: null,
+                    penaltyTiers: [],
+                  },
+                ],
+              }));
+            };
+            const groupedRules = groupRepRules(sc.rules, settingsGroupBy);
+
             return (
               <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
                     <Target className="w-4 h-4 text-indigo-700" />
-                    <span>{isAr ? 'قواعد تارجت وخصومات مناديب المبيعات (تارجت مندوب)' : 'Sales Rep Target & Penalty Rules'}</span>
+                    <span>
+                      {isAr
+                        ? `قواعد التارجت والعمولات والخصومات (${sc.rules.length})`
+                        : `Unified Rep Target, Rate & Penalty Rules (${sc.rules.length})`}
+                    </span>
                   </h4>
-                  <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
-                    <span>{isAr ? 'أيام العمل المتوقعة شهرياً:' : 'Expected Working Days:'}</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="31"
-                      disabled={!canConfigureCommissions}
-                      value={sc.expectedWorkingDays}
-                      onChange={(e) => patchSc({ expectedWorkingDays: Math.max(1, Number(e.target.value) || 25) })}
-                      className="w-16 px-2 py-1 rounded-lg border border-slate-300 font-mono text-center text-xs"
-                    />
-                  </label>
-                </div>
-
-                {/* Targets */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-black text-slate-700">{isAr ? `التارجت الشهري (${sc.repTargets.length})` : `Monthly Targets (${sc.repTargets.length})`}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setSettingsGroupBy('zone')}
+                        className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                          settingsGroupBy === 'zone' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {isAr ? 'تجميع: المنطقة' : 'Group by: Zone'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSettingsGroupBy('segment')}
+                        className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                          settingsGroupBy === 'segment' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {isAr ? 'تجميع: فئة العميل' : 'Group by: Segment'}
+                      </button>
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
+                      <span>{isAr ? 'أيام العمل المتوقعة:' : 'Expected Days:'}</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="31"
+                        disabled={!canConfigureCommissions}
+                        value={sc.expectedWorkingDays}
+                        onChange={(e) => patchSc({ expectedWorkingDays: Math.max(1, Number(e.target.value) || 25) })}
+                        className="w-14 px-2 py-1 rounded-lg border border-slate-300 font-mono text-center text-xs"
+                      />
+                    </label>
                     {canConfigureCommissions && (
                       <button
                         type="button"
-                        onClick={() =>
-                          patchSc((curr) => ({
-                            ...curr,
-                            repTargets: [
-                              ...curr.repTargets,
-                              { id: `tgt_${Date.now().toString(36)}`, zoneClass: 'A', clientType: 'retail', productGroups: ['WHITE T'], metric: 'QTY', target: 0 },
-                            ],
-                          }))
-                        }
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-bold cursor-pointer"
+                        onClick={handleAddRule}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
                       >
-                        <Plus className="w-3 h-3" />
-                        <span>{isAr ? 'إضافة تارجت' : 'Add Target'}</span>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'إضافة قاعدة تارجت' : 'Add Target Rule'}</span>
                       </button>
                     )}
                   </div>
-                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                    <table className="w-full text-[11px]">
-                      <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                        <tr>
-                          <th className="py-1.5 px-2 text-center">Zone</th>
-                          <th className="py-1.5 px-2 text-start">{isAr ? 'نوع العميل' : 'Client Type'}</th>
-                          <th className="py-1.5 px-2 text-start">{isAr ? 'مجموعات الأصناف' : 'Groups'}</th>
-                          <th className="py-1.5 px-2 text-center">{isAr ? 'المعيار' : 'Metric'}</th>
-                          <th className="py-1.5 px-2 text-end">{isAr ? 'الهدف' : 'Target'}</th>
-                          <th className="py-1.5 px-1 w-8" />
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {sc.repTargets.map((t, idx) => (
-                          <tr key={t.id || idx}>
-                            <td className="py-1 px-1.5 text-center">
-                              <select
-                                disabled={!canConfigureCommissions}
-                                value={t.zoneClass}
-                                onChange={(e) => patchSc((c) => ({ ...c, repTargets: c.repTargets.map((x, i) => (i === idx ? { ...x, zoneClass: e.target.value } : x)) }))}
-                                className="px-1.5 py-0.5 rounded border border-slate-300 font-mono text-[10px]"
-                              >
-                                <option value="A">A</option>
-                                <option value="B">B</option>
-                              </select>
-                            </td>
-                            <td className="py-1 px-1.5">
-                              <select
-                                disabled={!canConfigureCommissions}
-                                value={t.clientType}
-                                onChange={(e) => patchSc((c) => ({ ...c, repTargets: c.repTargets.map((x, i) => (i === idx ? { ...x, clientType: e.target.value } : x)) }))}
-                                className="px-1.5 py-0.5 rounded border border-slate-300 text-[10px]"
-                              >
-                                {CLIENT_ACQUISITION_TYPES.map((ct) => (
-                                  <option key={ct.id} value={ct.id}>{isAr ? ct.labelAr : ct.labelEn}</option>
-                                ))}
-                              </select>
-                            </td>
-                            <td className="py-1 px-1.5">
-                              <input
-                                type="text"
-                                disabled={!canConfigureCommissions}
-                                value={t.productGroups.join(', ')}
-                                onChange={(e) =>
-                                  patchSc((c) => ({
-                                    ...c,
-                                    repTargets: c.repTargets.map((x, i) =>
-                                      i === idx
-                                        ? {
-                                            ...x,
-                                            productGroups: e.target.value
-                                              .split(',')
-                                              .map((s) => s.trim())
-                                              .filter((g) => PRODUCT_BUCKETS.includes(g)),
-                                          }
-                                        : x
-                                    ),
-                                  }))
-                                }
-                                className="w-full px-1.5 py-0.5 rounded border border-slate-200 text-[10px]"
-                              />
-                            </td>
-                            <td className="py-1 px-1.5 text-center">
-                              <select
-                                disabled={!canConfigureCommissions}
-                                value={t.metric}
-                                onChange={(e) => patchSc((c) => ({ ...c, repTargets: c.repTargets.map((x, i) => (i === idx ? { ...x, metric: e.target.value } : x)) }))}
-                                className="px-1.5 py-0.5 rounded border border-slate-300 font-mono text-[10px]"
-                              >
-                                <option value="QTY">QTY</option>
-                                <option value="VALUE">VALUE</option>
-                              </select>
-                            </td>
-                            <td className="py-1 px-1.5 text-end">
-                              <input
-                                type="number"
-                                disabled={!canConfigureCommissions}
-                                value={t.target}
-                                onChange={(e) => patchSc((c) => ({ ...c, repTargets: c.repTargets.map((x, i) => (i === idx ? { ...x, target: Math.max(0, Number(e.target.value) || 0) } : x)) }))}
-                                className="w-20 px-1.5 py-0.5 rounded border border-slate-300 font-mono text-[10px] text-end"
-                              />
-                            </td>
-                            <td className="py-1 px-1 text-center">
-                              {canConfigureCommissions && (
-                                <button
-                                  type="button"
-                                  onClick={() => patchSc((c) => ({ ...c, repTargets: c.repTargets.filter((_, i) => i !== idx) }))}
-                                  className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
                 </div>
 
-                {/* Commission Rates & Penalty summary count */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
-                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                    <span className="font-bold text-slate-700">
-                      {isAr ? 'شرائح نسب عمولة المندوب المحفوظة' : 'Configured Rep Commission Rates'}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-white border border-slate-300 font-mono font-black text-slate-800">
-                      {sc.repCommissionRates.length}
-                    </span>
+                {sc.rules.length === 0 ? (
+                  <HairlineEmptyState
+                    isAr={isAr}
+                    title={isAr ? 'لا توجد قواعد تارجت مضافة لهذه الفترة' : 'No target rules configured for this period'}
+                    subtitle={
+                      isAr
+                        ? 'اضغط "إضافة قاعدة تارجت" لربط فئة العميل وتصنيفات المنتجات بالتارجت ونسبة العمولة والخصومات.'
+                        : 'Click "Add Target Rule" to link client segments and product categories with targets, rates, and penalties.'
+                    }
+                  />
+                ) : (
+                  <div className="space-y-4">
+                    {groupedRules.map((grp) => {
+                      const grpSeg = grp.segmentId ? segmentById.get(grp.segmentId) : null;
+                      const GrpIcon = grpSeg ? SEGMENT_ICON_MAP[grpSeg.icon] || Layers : Layers;
+                      return (
+                        <div key={grp.key} className="space-y-2.5">
+                          <div className="flex items-center gap-2 border-b border-slate-200 pb-1.5 text-xs font-black text-slate-800">
+                            {settingsGroupBy === 'zone' ? (
+                              <span>{isAr ? `منطقة ${grp.zoneClass} (${grp.items.length})` : `Zone ${grp.zoneClass} (${grp.items.length})`}</span>
+                            ) : (
+                              <>
+                                <GrpIcon className="w-4 h-4 shrink-0" style={{ color: grpSeg?.color || '#475569' }} />
+                                <span>
+                                  {grpSeg
+                                    ? (isAr ? grpSeg.nameAr || grpSeg.nameEn : grpSeg.nameEn || grpSeg.nameAr)
+                                    : (isAr ? 'كل الفئات' : 'All Segments')}{' '}
+                                  ({grp.items.length})
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          <div className="space-y-2.5">
+                            {grp.items.map((rule) => {
+                              const ruleSeg = rule.segmentId ? segmentById.get(rule.segmentId) : null;
+                              const RuleSegIcon = ruleSeg ? SEGMENT_ICON_MAP[ruleSeg.icon] || Layers : Layers;
+                              const isPenExpanded = expandedPenaltyRuleIds.has(rule.id);
+
+                              return (
+                                <div
+                                  key={rule.id}
+                                  className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-2.5"
+                                  style={ruleSeg?.color ? { borderInlineStartWidth: '4px', borderInlineStartColor: ruleSeg.color } : undefined}
+                                >
+                                  {/* Row 1: Scope */}
+                                  <div className="flex flex-wrap items-end justify-between gap-2">
+                                    <div className="flex flex-wrap items-end gap-2">
+                                      <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'المنطقة' : 'Zone'}</label>
+                                        <select
+                                          disabled={!canConfigureCommissions}
+                                          value={rule.zoneClass}
+                                          onChange={(e) => updateRule(rule.id, { zoneClass: e.target.value })}
+                                          className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs font-bold"
+                                        >
+                                          <option value="A">A</option>
+                                          <option value="B">B</option>
+                                        </select>
+                                      </div>
+
+                                      <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5 flex items-center gap-1">
+                                          <RuleSegIcon className="w-3 h-3" style={{ color: ruleSeg?.color || '#64748b' }} />
+                                          <span>{isAr ? 'فئة العميل' : 'Client Segment'}</span>
+                                        </label>
+                                        <select
+                                          disabled={!canConfigureCommissions}
+                                          value={rule.segmentId}
+                                          onChange={(e) => updateRule(rule.id, { segmentId: e.target.value })}
+                                          className="min-w-[140px] px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                                        >
+                                          <option value="">{isAr ? 'كل الفئات' : 'All Segments'}</option>
+                                          {segments.map((s) => (
+                                            <option key={s.id} value={s.id}>
+                                              {isAr ? s.nameAr || s.nameEn : s.nameEn || s.nameAr}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+
+                                      <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'حالة العميل' : 'Client Status'}</label>
+                                        <select
+                                          disabled={!canConfigureCommissions}
+                                          value={rule.clientStatus}
+                                          onChange={(e) => updateRule(rule.id, { clientStatus: e.target.value })}
+                                          className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                                        >
+                                          {CLIENT_STATUS_MODIFIERS.map((m) => (
+                                            <option key={m.id} value={m.id}>
+                                              {isAr ? m.labelAr : m.labelEn}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                    </div>
+
+                                    {canConfigureCommissions && (
+                                      <button
+                                        type="button"
+                                        onClick={() => patchSc((curr) => ({ ...curr, rules: curr.rules.filter((r) => r.id !== rule.id) }))}
+                                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                        title={isAr ? 'حذف القاعدة' : 'Delete rule'}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {/* Row 2: Product Categories Multi-Select Chips */}
+                                  <div className="space-y-1">
+                                    <div className="text-[10px] font-bold text-slate-500">
+                                      {isAr
+                                        ? `تصنيفات المنتجات (${rule.categoryIds.length === 0 ? 'الكل' : rule.categoryIds.length})`
+                                        : `Product Categories (${rule.categoryIds.length === 0 ? 'All' : rule.categoryIds.length})`}
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {categories.length === 0 ? (
+                                        <span className="text-[11px] text-slate-400">
+                                          {isAr ? 'لا توجد تصنيفات منتجات مسجلة.' : 'No finished product categories found.'}
+                                        </span>
+                                      ) : (
+                                        categories.map((cat) => {
+                                          const selected = rule.categoryIds.includes(cat.id);
+                                          return (
+                                            <button
+                                              key={cat.id}
+                                              type="button"
+                                              disabled={!canConfigureCommissions}
+                                              onClick={() => toggleRuleCategory(rule.id, cat.id)}
+                                              className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold transition cursor-pointer disabled:opacity-60 ${
+                                                selected
+                                                  ? 'bg-slate-900 text-white border-slate-900'
+                                                  : 'bg-white text-slate-700 border-slate-300 hover:border-slate-500'
+                                              }`}
+                                            >
+                                              {isAr ? cat.nameAr || cat.nameEn || cat.id : cat.nameEn || cat.nameAr || cat.id}
+                                            </button>
+                                          );
+                                        })
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Row 3: Target & Rates */}
+                                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-1">
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'المعيار' : 'Metric'}</label>
+                                      <select
+                                        disabled={!canConfigureCommissions}
+                                        value={rule.metric}
+                                        onChange={(e) => updateRule(rule.id, { metric: e.target.value })}
+                                        className="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-xs font-bold"
+                                      >
+                                        <option value="QTY">QTY</option>
+                                        <option value="VALUE">VALUE</option>
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'التارجت' : 'Target'}</label>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        disabled={!canConfigureCommissions}
+                                        value={rule.target}
+                                        onChange={(e) => updateRule(rule.id, { target: Math.max(0, Number(e.target.value) || 0) })}
+                                        className="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-xs text-end"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'نسبة 1 (%)' : 'Rate 1 (%)'}</label>
+                                      <input
+                                        type="number"
+                                        step="0.05"
+                                        min="0"
+                                        disabled={!canConfigureCommissions}
+                                        value={Number(((rule.rate1 || 0) * 100).toFixed(4))}
+                                        onChange={(e) => updateRule(rule.id, { rate1: Math.max(0, Number(e.target.value) || 0) / 100 })}
+                                        className="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-xs text-end"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'نسبة 2 (%)' : 'Rate 2 (%)'}</label>
+                                      <input
+                                        type="number"
+                                        step="0.05"
+                                        min="0"
+                                        disabled={!canConfigureCommissions}
+                                        value={Number(((rule.rate2 ?? rule.rate1 ?? 0) * 100).toFixed(4))}
+                                        onChange={(e) => updateRule(rule.id, { rate2: Math.max(0, Number(e.target.value) || 0) / 100 })}
+                                        className="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-xs text-end"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'عتبة الحافز (%)' : 'Boost At (%)'}</label>
+                                      <input
+                                        type="number"
+                                        step="1"
+                                        min="0"
+                                        disabled={!canConfigureCommissions}
+                                        placeholder="—"
+                                        value={rule.overAchieveThreshold !== null ? Number((rule.overAchieveThreshold * 100).toFixed(2)) : ''}
+                                        onChange={(e) => {
+                                          const raw = e.target.value;
+                                          updateRule(rule.id, {
+                                            overAchieveThreshold: raw === '' ? null : Math.max(0, Number(raw) || 0) / 100,
+                                          });
+                                        }}
+                                        className="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-xs text-end"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'نسبة الحافز (%)' : 'Boost Rate (%)'}</label>
+                                      <input
+                                        type="number"
+                                        step="0.05"
+                                        min="0"
+                                        disabled={!canConfigureCommissions}
+                                        placeholder="—"
+                                        value={rule.overAchieveRate !== null ? Number((rule.overAchieveRate * 100).toFixed(4)) : ''}
+                                        onChange={(e) => {
+                                          const raw = e.target.value;
+                                          updateRule(rule.id, {
+                                            overAchieveRate: raw === '' ? null : Math.max(0, Number(raw) || 0) / 100,
+                                          });
+                                        }}
+                                        className="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-xs text-end"
+                                      />
+                                    </div>
+                                  </div>
+
+                                  {/* Row 4: Collapsible Inline Penalty Tiers */}
+                                  <div className="pt-1 border-t border-slate-200/80">
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleRulePenalties(rule.id)}
+                                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 hover:text-slate-900 cursor-pointer"
+                                    >
+                                      {isPenExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                      <span>
+                                        {isAr
+                                          ? `شرائح خصم التقصير (${(rule.penaltyTiers || []).length})`
+                                          : `Penalty Tiers (${(rule.penaltyTiers || []).length})`}
+                                      </span>
+                                    </button>
+
+                                    {isPenExpanded && (
+                                      <div className="mt-2 space-y-1.5">
+                                        {(rule.penaltyTiers || []).map((tier, tIdx) => (
+                                          <div key={tier.id || tIdx} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                            <span className="text-slate-500 font-bold">{isAr ? 'من %' : 'Min %'}</span>
+                                            <input
+                                              type="number"
+                                              min="0"
+                                              max="300"
+                                              disabled={!canConfigureCommissions}
+                                              value={Number(((tier.minPct || 0) * 100).toFixed(2))}
+                                              onChange={(e) =>
+                                                updateRule(rule.id, (r) => ({
+                                                  ...r,
+                                                  penaltyTiers: r.penaltyTiers.map((pt, i) =>
+                                                    i === tIdx ? { ...pt, minPct: Math.max(0, Number(e.target.value) || 0) / 100 } : pt
+                                                  ),
+                                                }))
+                                              }
+                                              className="w-16 px-1.5 py-1 rounded-lg border border-slate-300 bg-white font-mono text-end"
+                                            />
+                                            <span className="text-slate-500 font-bold">{isAr ? 'إلى %' : 'Max %'}</span>
+                                            <input
+                                              type="number"
+                                              min="0"
+                                              max="300"
+                                              disabled={!canConfigureCommissions}
+                                              value={Number(((tier.maxPct || 0) * 100).toFixed(2))}
+                                              onChange={(e) =>
+                                                updateRule(rule.id, (r) => ({
+                                                  ...r,
+                                                  penaltyTiers: r.penaltyTiers.map((pt, i) =>
+                                                    i === tIdx ? { ...pt, maxPct: Math.max(0, Number(e.target.value) || 0) / 100 } : pt
+                                                  ),
+                                                }))
+                                              }
+                                              className="w-16 px-1.5 py-1 rounded-lg border border-slate-300 bg-white font-mono text-end"
+                                            />
+                                            <select
+                                              disabled={!canConfigureCommissions}
+                                              value={tier.mode}
+                                              onChange={(e) =>
+                                                updateRule(rule.id, (r) => ({
+                                                  ...r,
+                                                  penaltyTiers: r.penaltyTiers.map((pt, i) =>
+                                                    i === tIdx ? { ...pt, mode: e.target.value } : pt
+                                                  ),
+                                                }))
+                                              }
+                                              className="px-2 py-1 rounded-lg border border-slate-300 bg-white font-bold"
+                                            >
+                                              {PENALTY_MODES.map((m) => (
+                                                <option key={m.id} value={m.id}>{isAr ? m.labelAr : m.labelEn}</option>
+                                              ))}
+                                            </select>
+                                            <input
+                                              type="number"
+                                              step="0.005"
+                                              min="0"
+                                              disabled={!canConfigureCommissions}
+                                              value={
+                                                tier.mode === 'pct_of_achieved'
+                                                  ? Number(((tier.value || 0) * 100).toFixed(4))
+                                                  : tier.value
+                                              }
+                                              onChange={(e) => {
+                                                const v = Math.max(0, Number(e.target.value) || 0);
+                                                updateRule(rule.id, (r) => ({
+                                                  ...r,
+                                                  penaltyTiers: r.penaltyTiers.map((pt, i) =>
+                                                    i === tIdx
+                                                      ? { ...pt, value: tier.mode === 'pct_of_achieved' ? v / 100 : v }
+                                                      : pt
+                                                  ),
+                                                }));
+                                              }}
+                                              className="w-20 px-1.5 py-1 rounded-lg border border-slate-300 bg-white font-mono text-end"
+                                            />
+                                            <span className="text-[10px] text-slate-500 font-bold">
+                                              {tier.mode === 'pct_of_achieved' ? '%' : 'EGP'}
+                                            </span>
+                                            {canConfigureCommissions && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  updateRule(rule.id, (r) => ({
+                                                    ...r,
+                                                    penaltyTiers: r.penaltyTiers.filter((_, i) => i !== tIdx),
+                                                  }))
+                                                }
+                                                className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                              >
+                                                <Trash2 className="w-3 h-3" />
+                                              </button>
+                                            )}
+                                          </div>
+                                        ))}
+                                        {canConfigureCommissions && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              updateRule(rule.id, (r) => ({
+                                                ...r,
+                                                penaltyTiers: [
+                                                  ...(r.penaltyTiers || []),
+                                                  { id: `pt_${Date.now().toString(36)}`, minPct: 0, maxPct: 0.7, mode: 'pct_of_achieved', value: 0.015 },
+                                                ],
+                                              }))
+                                            }
+                                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                          >
+                                            <Plus className="w-3 h-3" />
+                                            <span>{isAr ? 'إضافة شريحة خصم' : 'Add Penalty Tier'}</span>
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                    <span className="font-bold text-slate-700">
-                      {isAr ? 'شرائح خصم عدم التحقيق المحفوظة' : 'Configured Penalty Tiers'}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-white border border-slate-300 font-mono font-black text-slate-800">
-                      {sc.repPenaltyTiers.length}
-                    </span>
-                  </div>
-                </div>
+                )}
               </div>
             );
           })()}

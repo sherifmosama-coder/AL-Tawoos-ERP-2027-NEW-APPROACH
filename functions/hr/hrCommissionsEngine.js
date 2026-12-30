@@ -75,80 +75,67 @@ const VALID_PENALTY_MODES = new Set([
   "fixed_egp",
 ]);
 
+const VALID_CLIENT_STATUSES = new Set(["all", "new", "reactivated"]);
+
 function sanitizeRepScorecardConfig(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
   const expected = Number(src.expectedWorkingDays);
   const expectedWorkingDays = Number.isFinite(expected) && expected > 0 ? Math.round(expected) : 25;
 
-  const normGroups = (val) =>
-    Array.isArray(val)
-      ? Array.from(new Set(val.map((g) => String(g || "").trim()).filter(Boolean))).slice(0, 10)
-      : [];
-
-  const repTargets = (Array.isArray(src.repTargets) ? src.repTargets : [])
-    .slice(0, 100)
-    .map((t, idx) => {
-      if (!t || typeof t !== "object") return null;
-      const productGroups = normGroups(t.productGroups);
-      if (productGroups.length === 0) return null;
-      const target = Number(t.target);
-      return {
-        id: String(t.id || `tgt_${idx + 1}`).trim().slice(0, 80),
-        zoneClass: String(t.zoneClass || "A").toUpperCase() === "B" ? "B" : "A",
-        clientType: String(t.clientType || "retail").trim().slice(0, 40),
-        productGroups,
-        metric: String(t.metric || "QTY").toUpperCase() === "VALUE" ? "VALUE" : "QTY",
-        target: Number.isFinite(target) && target >= 0 ? target : 0,
-      };
-    })
-    .filter(Boolean);
-
-  const repCommissionRates = (Array.isArray(src.repCommissionRates) ? src.repCommissionRates : [])
-    .slice(0, 100)
+  const rules = (Array.isArray(src.rules) ? src.rules : [])
+    .slice(0, 200)
     .map((r, idx) => {
       if (!r || typeof r !== "object") return null;
-      const productGroups = normGroups(r.productGroups);
-      if (productGroups.length === 0) return null;
+      const categoryIds = Array.isArray(r.categoryIds)
+        ? Array.from(new Set(r.categoryIds.map((c) => String(c || "").trim().slice(0, 80)).filter(Boolean))).slice(0, 50)
+        : [];
+      const target = Number(r.target);
       const r1 = Number(r.rate1);
       const r2 = r.rate2 !== undefined && r.rate2 !== null && r.rate2 !== "" ? Number(r.rate2) : r1;
-      const ovT = r.overAchieveThreshold !== undefined && r.overAchieveThreshold !== null && r.overAchieveThreshold !== "" ? Number(r.overAchieveThreshold) : null;
-      const ovR = r.overAchieveRate !== undefined && r.overAchieveRate !== null && r.overAchieveRate !== "" ? Number(r.overAchieveRate) : null;
+      const ovT =
+        r.overAchieveThreshold !== undefined && r.overAchieveThreshold !== null && r.overAchieveThreshold !== ""
+          ? Number(r.overAchieveThreshold)
+          : null;
+      const ovR =
+        r.overAchieveRate !== undefined && r.overAchieveRate !== null && r.overAchieveRate !== ""
+          ? Number(r.overAchieveRate)
+          : null;
+      const rawStatus = String(r.clientStatus || "all").trim().toLowerCase();
+      const penaltyTiers = (Array.isArray(r.penaltyTiers) ? r.penaltyTiers : [])
+        .slice(0, 20)
+        .map((pt, pIdx) => {
+          if (!pt || typeof pt !== "object") return null;
+          const minPct = Number(pt.minPct);
+          const maxPct = Number(pt.maxPct);
+          const val = Number(pt.value);
+          return {
+            id: String(pt.id || `pt_${pIdx + 1}`).trim().slice(0, 80),
+            minPct: Number.isFinite(minPct) && minPct >= 0 ? minPct : 0,
+            maxPct: Number.isFinite(maxPct) && maxPct >= 0 ? maxPct : 1,
+            mode: VALID_PENALTY_MODES.has(pt.mode) ? pt.mode : "pct_of_achieved",
+            value: Number.isFinite(val) && val >= 0 ? val : 0,
+          };
+        })
+        .filter(Boolean);
+
       return {
-        id: String(r.id || `cr_${idx + 1}`).trim().slice(0, 80),
+        id: String(r.id || `rule_${idx + 1}`).trim().slice(0, 80),
         zoneClass: String(r.zoneClass || "A").toUpperCase() === "B" ? "B" : "A",
-        clientType: String(r.clientType || "retail").trim().slice(0, 40),
-        productGroups,
+        segmentId: String(r.segmentId || "").trim().slice(0, 80),
+        clientStatus: VALID_CLIENT_STATUSES.has(rawStatus) ? rawStatus : "all",
+        categoryIds,
+        metric: String(r.metric || "QTY").toUpperCase() === "VALUE" ? "VALUE" : "QTY",
+        target: Number.isFinite(target) && target >= 0 ? target : 0,
         rate1: Number.isFinite(r1) && r1 >= 0 ? r1 : 0,
         rate2: Number.isFinite(r2) && r2 >= 0 ? r2 : 0,
         overAchieveThreshold: Number.isFinite(ovT) && ovT > 0 ? ovT : null,
         overAchieveRate: Number.isFinite(ovR) && ovR >= 0 ? ovR : null,
+        penaltyTiers,
       };
     })
     .filter(Boolean);
 
-  const repPenaltyTiers = (Array.isArray(src.repPenaltyTiers) ? src.repPenaltyTiers : [])
-    .slice(0, 150)
-    .map((p, idx) => {
-      if (!p || typeof p !== "object") return null;
-      const productGroups = normGroups(p.productGroups);
-      if (productGroups.length === 0) return null;
-      const minPct = Number(p.minPct);
-      const maxPct = Number(p.maxPct);
-      const val = Number(p.value);
-      return {
-        id: String(p.id || `pt_${idx + 1}`).trim().slice(0, 80),
-        zoneClass: String(p.zoneClass || "A").toUpperCase() === "B" ? "B" : "A",
-        clientType: String(p.clientType || "retail").trim().slice(0, 40),
-        productGroups,
-        minPct: Number.isFinite(minPct) && minPct >= 0 ? minPct : 0,
-        maxPct: Number.isFinite(maxPct) && maxPct >= 0 ? maxPct : 1,
-        mode: VALID_PENALTY_MODES.has(p.mode) ? p.mode : "pct_of_achieved",
-        value: Number.isFinite(val) && val >= 0 ? val : 0,
-      };
-    })
-    .filter(Boolean);
-
-  return { expectedWorkingDays, repTargets, repCommissionRates, repPenaltyTiers };
+  return { expectedWorkingDays, rules };
 }
 
 function sanitizeCommissionConfig(raw = {}) {

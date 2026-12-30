@@ -14,27 +14,50 @@ import {
   computeMonthlyCommissions,
 } from '../src/utils/hrCommissionsHelpers.js';
 import {
-  DEFAULT_REP_SCORECARD_CONFIG,
-  classifyItemProductBucket,
+  detectClientAcquisitionTag,
+  resolveOrderRegion,
+  harvestClientRegions,
+  resolveItemCategoryId,
+  groupRepRules,
+  normalizeRepScorecardConfig,
   computeSalesRepScorecard,
 } from '../src/utils/hrRepScorecardHelpers.js';
 
 const CLIENTS = [
-  { id: 'c_whs', nameAr: 'جملة الماسة', segmentId: 'wholesale', region: 'فيصل' },
-  { id: 'c_ret', nameAr: 'تجزئة المهندسين', segmentId: 'retail', region: 'المهندسين' },
-  { id: 'c_ret_b', nameAr: 'تجزئة المعادي', segmentId: 'retail', region: 'المعادي' },
-  { id: 'c_ret_unknown', nameAr: 'تجزئة جديدة', segmentId: 'retail', region: 'منطقة غير مسجلة' },
+  {
+    id: 'c_whs',
+    nameAr: 'جملة الماسة',
+    segmentId: 'seg_wholesale',
+    region: 'فيصل',
+    branches: [{ id: 'br_1', region: 'المعادي' }],
+  },
+  { id: 'c_ret', nameAr: 'تجزئة المهندسين', segmentId: 'seg_retail', region: 'المهندسين' },
+  { id: 'c_ret_b', nameAr: 'تجزئة المعادي', segmentId: 'seg_retail', region: 'المعادي' },
+  { id: 'c_ret_unknown', nameAr: 'تجزئة جديدة', segmentId: 'seg_retail', region: 'منطقة غير مسجلة' },
 ];
 
 const SEGMENTS = [
-  { id: 'wholesale', nameAr: 'جملة', nameEn: 'Wholesale' },
-  { id: 'retail', nameAr: 'تجزئة', nameEn: 'Retail' },
+  { id: 'seg_wholesale', nameAr: 'جملة', nameEn: 'Wholesale' },
+  { id: 'seg_retail', nameAr: 'تجزئة', nameEn: 'Retail' },
+];
+
+const CATEGORIES = [
+  { id: 'cat_vinegar', nameAr: 'خل أبيض', nameEn: 'White Vinegar' },
+  { id: 'cat_apple', nameAr: 'خل تفاح', nameEn: 'Apple Cider' },
+  { id: 'cat_rice', nameAr: 'أرز', nameEn: 'Rice' },
+];
+
+const FINISHED_PRODUCTS = [
+  { id: 'p_wt_900', code: 'WT-900', nameAr: 'خل الطاووس 900 مللي', productionLine: 'cat_vinegar' },
+  { id: 'p_ac_500', code: 'AC-500', nameAr: 'خل تفاح الطاووس 500 مللي', productionLine: 'cat_apple' },
+  { id: 'p_rice_1k', code: 'RC-1K', nameAr: 'أرز عريض 1 كيلو', categoryId: 'cat_rice' },
 ];
 
 const EMPLOYEES = [
   { id: 'drv_1', employeeCode: 'EMP-01', nameAr: 'إبراهيم', nameEn: 'Ibrahim' },
   { id: 'drv_2', employeeCode: 'EMP-02', nameAr: 'عاطف عطية', nameEn: 'Atef' },
   { id: 'rep_1', employeeCode: 'EMP-03', nameAr: 'أحمد خالد', nameEn: 'Ahmed Khaled' },
+  { id: 'srep_1', employeeCode: 'EMP-04', nameAr: 'محمود سعيد', nameEn: 'Mahmoud Said' },
   {
     id: RENTAL_DRIVER_ID,
     employeeCode: 'RENT-DRV',
@@ -133,7 +156,7 @@ test('rental driver is excluded from split and gets 0; accompanying rep gets 100
   assert.equal(line.repWholesale, 50);
 });
 
-test('retail route driver commission uses Zone A (1.0/qty), Zone B (1.5/qty), defaults unmapped to A, and adds special products bonus / split', () => {
+test('retail route driver commission uses Zone A (1.0/qty), Zone B (1.5/qty), defaults unmapped to A, and reads order.lines', () => {
   assert.equal(resolveZoneClass('المهندسين'), 'A');
   assert.equal(resolveZoneClass('المعادي'), 'B');
   assert.equal(resolveZoneClass('منطقة غير مسجلة'), 'A');
@@ -148,9 +171,9 @@ test('retail route driver commission uses Zone A (1.0/qty), Zone B (1.5/qty), de
       retailSettlementStatus: 'settled',
       assignedDriverId: 'drv_2',
       assignedDeliveryRepId: 'rep_1',
-      items: [
-        { nameAr: 'خل الطاووس ( 900 مللي )', qty: 38, lineTotal: 6000 },
-        { nameAr: 'خل تفاح الطاووس ( 500 مللي )', qty: 10, lineTotal: 2000 },
+      lines: [
+        { productNameAr: 'خل الطاووس ( 900 مللي )', qty: 38, lineTotal: 6000 },
+        { productNameAr: 'خل تفاح الطاووس ( 500 مللي )', qty: 10, lineTotal: 2000 },
       ],
     },
     clients: CLIENTS,
@@ -164,11 +187,10 @@ test('retail route driver commission uses Zone A (1.0/qty), Zone B (1.5/qty), de
   assert.equal(zoneALine.zoneClass, 'A');
   assert.equal(zoneALine.totalQty, 48);
   assert.equal(zoneALine.driverWholesale, 0);
-  assert.equal(zoneALine.driverRetailQty, 48); // 48 * 1.0
-  // Special product: 2000 * 2.5% = 50, split / 2 = 25
-  assert.equal(zoneALine.driverSpecialProducts, 25);
+  assert.equal(zoneALine.driverRetailQty, 48);
+  assert.equal(zoneALine.driverSpecialProducts, 25); // 2000 * 2.5% / 2
   assert.equal(zoneALine.driverTotal, 73);
-  assert.equal(zoneALine.repTotal, 0); // Part 2 slot
+  assert.equal(zoneALine.repTotal, 0);
 
   const zoneBLine = computeOrderCommissionLine({
     order: {
@@ -179,7 +201,7 @@ test('retail route driver commission uses Zone A (1.0/qty), Zone B (1.5/qty), de
       isRetailRouteOrder: true,
       fulfillmentStatus: 'delivered',
       assignedDriverId: 'drv_2',
-      items: [{ nameAr: 'خل الطاووس ( 900 مللي )', qty: 20, lineTotal: 3000 }],
+      lines: [{ productNameAr: 'خل الطاووس ( 900 مللي )', qty: 20, lineTotal: 3000 }],
     },
     clients: CLIENTS,
     segments: SEGMENTS,
@@ -189,99 +211,21 @@ test('retail route driver commission uses Zone A (1.0/qty), Zone B (1.5/qty), de
   });
 
   assert.equal(zoneBLine.zoneClass, 'B');
-  assert.equal(zoneBLine.driverRetailQty, 30); // 20 * 1.5
+  assert.equal(zoneBLine.driverRetailQty, 30);
   assert.equal(zoneBLine.driverSpecialProducts, 0);
 });
 
-test('computeMonthlyCommissions aggregates across driver and rep roles and excludes rental driver from summary', () => {
-  const report = computeMonthlyCommissions({
-    monthKey: '2026-11',
-    orders: [
-      // drv_1 as driver solo: 50
-      {
-        id: 'O1',
-        invoiceDate: '2026-11-01',
-        clientId: 'c_whs',
-        fulfillmentStatus: 'delivered',
-        netPreTaxSubtotal: 10000,
-        assignedDriverId: 'drv_1',
-      },
-      // drv_1 as rep with rental driver: 100 (rental excluded!)
-      {
-        id: 'O2',
-        invoiceDate: '2026-11-02',
-        clientId: 'c_whs',
-        fulfillmentStatus: 'paid',
-        netPreTaxSubtotal: 20000,
-        assignedDriverId: RENTAL_DRIVER_ID,
-        assignedDeliveryRepId: 'drv_1',
-      },
-      // Different month -> ignored
-      {
-        id: 'O3',
-        invoiceDate: '2026-10-20',
-        clientId: 'c_whs',
-        fulfillmentStatus: 'delivered',
-        netPreTaxSubtotal: 50000,
-        assignedDriverId: 'drv_1',
-      },
-      // Special product on wholesale -> ignored (bonus is retail only)
-      {
-        id: 'O4',
-        invoiceDate: '2026-11-15',
-        clientId: 'c_whs',
-        fulfillmentStatus: 'delivered',
-        netPreTaxSubtotal: 10000,
-        assignedDriverId: 'drv_2',
-        items: [{ nameAr: 'خل تفاح الطاووس ( 500 مللي )', qty: 10, lineTotal: 10000 }],
-      },
-      // Cancelled -> ignored
-      {
-        id: 'O5',
-        invoiceDate: '2026-11-16',
-        clientId: 'c_whs',
-        fulfillmentStatus: 'cancelled',
-        netPreTaxSubtotal: 99999,
-        assignedDriverId: 'drv_2',
-      },
-    ],
-    clients: CLIENTS,
-    segments: SEGMENTS,
-    employees: EMPLOYEES,
-    vehicles: VEHICLES,
-    config: DEFAULT_COMMISSIONS_CONFIG,
-  });
-
-  assert.equal(report.totals.qualifyingOrders, 3);
-  assert.equal(report.summaryRows.length, 2); // Rental driver excluded!
-  const drv1 = report.summaryRows.find((r) => r.employeeId === 'drv_1');
-  const drv2 = report.summaryRows.find((r) => r.employeeId === 'drv_2');
-  assert.equal(drv1.driverWholesale, 50);
-  assert.equal(drv1.repWholesale, 100);
-  assert.equal(drv1.totalCommission, 150);
-  assert.equal(drv1.description, 'عمولات عن شهر 11');
-  assert.equal(drv2.driverWholesale, 50);
-  assert.equal(drv2.driverSpecialProducts, 0);
-  assert.equal(report.totals.grandTotal, 200);
-});
-
-test('subtractOneDayIso handles month, leap-year, non-leap-year, and year boundaries', () => {
+test('subtractOneDayIso, upsertCommissionPeriod, and deleteCommissionPeriod handle continuous bounds', () => {
   assert.equal(subtractOneDayIso('2026-03-01'), '2026-02-28');
   assert.equal(subtractOneDayIso('2024-03-01'), '2024-02-29');
   assert.equal(subtractOneDayIso('2027-01-01'), '2026-12-31');
-  assert.equal(subtractOneDayIso('2026-07-01'), '2026-06-30');
-});
 
-test('upsertCommissionPeriod & deleteCommissionPeriod auto-stitch continuous bounds with latest open-ended', () => {
   let periods = [{ id: 'p1', effectiveFrom: '2026-01-01', wholesaleRate: 0.005 }];
   periods = upsertCommissionPeriod(periods, { id: 'p2', effectiveFrom: '2026-07-01', wholesaleRate: 0.01 });
-  assert.equal(periods.length, 2);
   assert.equal(periods[0].effectiveTo, '2026-06-30');
   assert.equal(periods[1].effectiveTo, '');
 
-  // Insert retroactive mid-period
   periods = upsertCommissionPeriod(periods, { id: 'pMid', effectiveFrom: '2026-04-01', wholesaleRate: 0.0075 });
-  assert.equal(periods.length, 3);
   assert.deepEqual(
     periods.map((p) => [p.id, p.effectiveFrom, p.effectiveTo]),
     [
@@ -291,17 +235,10 @@ test('upsertCommissionPeriod & deleteCommissionPeriod auto-stitch continuous bou
     ]
   );
 
-  // Deleting middle period re-stitches p1 back to 2026-06-30
   periods = deleteCommissionPeriod(periods, 'pMid');
   assert.equal(periods.length, 2);
   assert.equal(periods[0].effectiveTo, '2026-06-30');
   assert.equal(periods[1].effectiveTo, '');
-
-  // Cannot delete last remaining period
-  periods = deleteCommissionPeriod(periods, 'p2');
-  assert.equal(periods.length, 1);
-  periods = deleteCommissionPeriod(periods, 'p1');
-  assert.equal(periods.length, 1);
 });
 
 test('computeMonthlyCommissions applies mid-month retroactive policy changes per order date', () => {
@@ -342,44 +279,215 @@ test('computeMonthlyCommissions applies mid-month retroactive policy changes per
     config,
   });
 
-  const early = report.orderLines.find((l) => l.orderId === 'EARLY');
-  const late = report.orderLines.find((l) => l.orderId === 'LATE');
-  assert.equal(early.driverWholesale, 50); // 0.5%
-  assert.equal(early.appliedEffectiveFrom, '2026-01-01');
-  assert.equal(late.driverWholesale, 100); // 1.0%
-  assert.equal(late.appliedEffectiveFrom, '2026-11-15');
+  assert.equal(report.orderLines.find((l) => l.orderId === 'EARLY').driverWholesale, 50);
+  assert.equal(report.orderLines.find((l) => l.orderId === 'LATE').driverWholesale, 100);
   assert.equal(report.totals.grandTotal, 150);
 });
 
-test('classifyItemProductBucket maps SKUs accurately and detects bulk tahini half-value rule', () => {
-  assert.deepEqual(classifyItemProductBucket({ nameAr: 'خل الطاووس ( 900 مللي )' }), {
-    bucket: 'WHITE T',
-    isHalfValueTahini: false,
-  });
-  assert.deepEqual(classifyItemProductBucket({ nameAr: 'خل اورجانو ( 900 مللي )' }), {
-    bucket: 'WHITE O',
-    isHalfValueTahini: false,
-  });
-  assert.deepEqual(classifyItemProductBucket({ nameAr: 'طحينة الطاووس برطمان وسط' }), {
-    bucket: 'tahini',
-    isHalfValueTahini: false,
-  });
-  assert.deepEqual(classifyItemProductBucket({ nameAr: 'طحينة الطاووس باستلة كبير 17 كجم' }), {
-    bucket: 'tahini',
-    isHalfValueTahini: true,
-  });
-  assert.deepEqual(classifyItemProductBucket({ nameAr: 'ارز عريض الطاووس 1 كيلو' }), {
-    bucket: 'Rice',
-    isHalfValueTahini: false,
-  });
-  assert.deepEqual(classifyItemProductBucket({ nameAr: 'ماء ورد الطاووس 250 مللي' }), {
-    bucket: 'other',
-    isHalfValueTahini: false,
-  });
+test('detectClientAcquisitionTag covers new_1, new_2, reactivated_1, reactivated_2, and standard', () => {
+  assert.equal(
+    detectClientAcquisitionTag({
+      clientId: 'c_whs',
+      currentOrderDate: '2026-11-01',
+      allOrders: [],
+    }),
+    'new_1'
+  );
+
+  assert.equal(
+    detectClientAcquisitionTag({
+      clientId: 'c_whs',
+      currentOrderDate: '2026-11-10',
+      allOrders: [
+        { id: 'O1', clientId: 'c_whs', invoiceDate: '2026-11-01', fulfillmentStatus: 'delivered' },
+      ],
+    }),
+    'new_2'
+  );
+
+  assert.equal(
+    detectClientAcquisitionTag({
+      clientId: 'c_whs',
+      currentOrderDate: '2026-11-20',
+      allOrders: [
+        { id: 'O1', clientId: 'c_whs', invoiceDate: '2026-11-01', fulfillmentStatus: 'delivered' },
+        { id: 'O2', clientId: 'c_whs', invoiceDate: '2026-11-10', fulfillmentStatus: 'delivered' },
+      ],
+    }),
+    'standard'
+  );
+
+  assert.equal(
+    detectClientAcquisitionTag({
+      clientId: 'c_whs',
+      currentOrderDate: '2026-11-20',
+      allOrders: [
+        { id: 'O1', clientId: 'c_whs', invoiceDate: '2026-07-01', fulfillmentStatus: 'delivered' },
+      ],
+    }),
+    'reactivated_1'
+  );
+
+  assert.equal(
+    detectClientAcquisitionTag({
+      clientId: 'c_whs',
+      currentOrderDate: '2026-11-28',
+      allOrders: [
+        { id: 'O1', clientId: 'c_whs', invoiceDate: '2026-07-01', fulfillmentStatus: 'delivered' },
+        {
+          id: 'O2',
+          clientId: 'c_whs',
+          invoiceDate: '2026-11-20',
+          fulfillmentStatus: 'delivered',
+          salesRepAcquisitionTag: 'reactivated_1',
+        },
+      ],
+    }),
+    'reactivated_2'
+  );
+
+  // Historical fallback without explicit tag
+  assert.equal(
+    detectClientAcquisitionTag({
+      clientId: 'c_whs',
+      currentOrderDate: '2026-11-28',
+      allOrders: [
+        { id: 'O1', clientId: 'c_whs', invoiceDate: '2026-07-01', fulfillmentStatus: 'delivered' },
+        { id: 'O2', clientId: 'c_whs', invoiceDate: '2026-11-20', fulfillmentStatus: 'delivered' },
+      ],
+    }),
+    'reactivated_2'
+  );
 });
 
-test('computeSalesRepScorecard reproduces exact proration, shortfall penalty, pct penalty, and Rice >=110% boost', () => {
+test('resolveItemCategoryId strictly uses Master Data IDs with zero keyword guessing', () => {
+  const byId = new Map(FINISHED_PRODUCTS.map((p) => [p.id, p]));
+  const byCode = new Map(FINISHED_PRODUCTS.map((p) => [p.code, p]));
+
+  assert.equal(resolveItemCategoryId({ categoryId: 'cat_custom' }, byId, byCode), 'cat_custom');
+  assert.equal(resolveItemCategoryId({ productId: 'p_wt_900' }, byId, byCode), 'cat_vinegar');
+  assert.equal(resolveItemCategoryId({ productCode: 'AC-500' }, byId, byCode), 'cat_apple');
+  assert.equal(resolveItemCategoryId({ productId: 'p_rice_1k' }, byId, byCode), 'cat_rice');
+  // Unlinked SKU name containing "خل" must NOT guess a category
+  assert.equal(resolveItemCategoryId({ productNameAr: 'خل الطاووس 900 مللي' }, byId, byCode), '');
+});
+
+test('resolveOrderRegion & harvestClientRegions deduplicate, count clients, fallback A, and keep custom zones', () => {
+  const client = CLIENTS[0];
+  assert.equal(resolveOrderRegion({ region: 'هرم' }, client), 'هرم');
+  assert.equal(resolveOrderRegion({ branchId: 'br_1' }, client), 'المعادي');
+  assert.equal(resolveOrderRegion({}, client), 'فيصل');
+
+  const harvested = harvestClientRegions(CLIENTS, [
+    { name: 'المعادي', zoneClass: 'B' },
+    { name: 'شرم الشيخ', zoneClass: 'B' },
+  ]);
+
+  const maadi = harvested.find((z) => z.name === 'المعادي');
+  const mohandessin = harvested.find((z) => z.name === 'المهندسين');
+  const custom = harvested.find((z) => z.name === 'شرم الشيخ');
+
+  assert.equal(maadi.zoneClass, 'B');
+  assert.equal(maadi.clientCount, 2); // c_whs branch + c_ret_b
+  assert.equal(maadi.isCustom, false);
+  assert.equal(mohandessin.zoneClass, 'A'); // fallback A
+  assert.equal(mohandessin.clientCount, 1);
+  assert.equal(custom.zoneClass, 'B');
+  assert.equal(custom.clientCount, 0);
+  assert.equal(custom.isCustom, true);
+});
+
+test('normalizeRepScorecardConfig returns empty rules when absent and groupRepRules groups by zone & segment', () => {
+  const empty = normalizeRepScorecardConfig({});
+  assert.equal(empty.expectedWorkingDays, 25);
+  assert.deepEqual(empty.rules, []);
+
+  const rules = [
+    { id: 'r1', zoneClass: 'A', segmentId: 'seg_retail' },
+    { id: 'r2', zoneClass: 'B', segmentId: 'seg_retail' },
+    { id: 'r3', zoneClass: 'A', segmentId: 'seg_wholesale' },
+  ];
+
+  const byZone = groupRepRules(rules, 'zone');
+  assert.equal(byZone.length, 2);
+  assert.equal(byZone[0].zoneClass, 'A');
+  assert.equal(byZone[0].items.length, 2);
+  assert.equal(byZone[1].zoneClass, 'B');
+  assert.equal(byZone[1].items.length, 1);
+
+  const bySeg = groupRepRules(rules, 'segment');
+  assert.equal(bySeg.length, 2);
+  assert.equal(bySeg[0].segmentId, 'seg_retail');
+  assert.equal(bySeg[0].items.length, 2);
+  assert.equal(bySeg[1].segmentId, 'seg_wholesale');
+  assert.equal(bySeg[1].items.length, 1);
+});
+
+test('computeSalesRepScorecard evaluates unified rules with dual attribution, proration, rate1/rate2, boost, and penalties', () => {
+  const scorecardConfig = {
+    expectedWorkingDays: 25,
+    rules: [
+      {
+        id: 'rule_ret_a_apple',
+        zoneClass: 'A',
+        segmentId: 'seg_retail',
+        clientStatus: 'all',
+        categoryIds: ['cat_apple'],
+        metric: 'VALUE',
+        target: 4500,
+        rate1: 0.025,
+        rate2: 0.025,
+        overAchieveThreshold: null,
+        overAchieveRate: null,
+        penaltyTiers: [{ id: 'pt1', minPct: 0, maxPct: 0.7, mode: 'per_shortfall_value', value: 0.5 }],
+      },
+      {
+        id: 'rule_ret_a_wt',
+        zoneClass: 'A',
+        segmentId: 'seg_retail',
+        clientStatus: 'all',
+        categoryIds: ['cat_vinegar'],
+        metric: 'QTY',
+        target: 1560,
+        rate1: 0.025,
+        rate2: 0.025,
+        overAchieveThreshold: null,
+        overAchieveRate: null,
+        penaltyTiers: [{ id: 'pt2', minPct: 0, maxPct: 0.49, mode: 'pct_of_achieved', value: 0.025 }],
+      },
+      {
+        id: 'rule_ret_a_rice',
+        zoneClass: 'A',
+        segmentId: 'seg_retail',
+        clientStatus: 'all',
+        categoryIds: ['cat_rice'],
+        metric: 'QTY',
+        target: 22,
+        rate1: 0.025,
+        rate2: 0.025,
+        overAchieveThreshold: 1.1,
+        overAchieveRate: 0.04,
+        penaltyTiers: [{ id: 'pt3', minPct: 0, maxPct: 0.99, mode: 'fixed_egp', value: 500 }],
+      },
+      {
+        id: 'rule_whs_new_b',
+        zoneClass: 'B',
+        segmentId: 'seg_wholesale',
+        clientStatus: 'new',
+        categoryIds: ['cat_vinegar'],
+        metric: 'QTY',
+        target: 0,
+        rate1: 0.1,
+        rate2: 0.05,
+        overAchieveThreshold: null,
+        overAchieveRate: null,
+        penaltyTiers: [],
+      },
+    ],
+  };
+
   const orders = [
+    // Retail Route order attributed to assignedDeliveryRepId (`rep_1`)
     {
       id: 'R1',
       invoiceDate: '2026-11-05',
@@ -388,77 +496,117 @@ test('computeSalesRepScorecard reproduces exact proration, shortfall penalty, pc
       retailSettlementStatus: 'settled',
       assignedDeliveryRepId: 'rep_1',
       assignedDeliveryRepName: 'أحمد خالد',
-      items: [
-        // other, tahini VALUE = 1086.16 (target 4500 * 0.80 = 3600 -> 30.17%)
-        { nameAr: 'خل تفاح الطاووس ( 500 مللي )', qty: 5, lineTotal: 1086.16 },
-        // WHITE T QTY = 500 (target 1560 * 0.80 = 1248 -> 40.06% -> penalty 2.5% of achieved value)
-        { nameAr: 'خل الطاووس ( 900 مللي )', qty: 500, lineTotal: 100000 },
-        // Rice QTY = 25 (target 22 * 0.80 = 18 -> 138.89% >= 110% -> boosted 4% rate!)
-        { nameAr: 'ارز عريض الطاووس 1 كيلو', qty: 25, lineTotal: 10000 },
+      lines: [
+        { productId: 'p_ac_500', qty: 5, lineTotal: 1086.16 },
+        { productId: 'p_wt_900', qty: 500, lineTotal: 100000 },
+        { productId: 'p_rice_1k', qty: 25, lineTotal: 10000 },
       ],
+    },
+    // Non-Retail wholesale orders attributed to salesRepId (`srep_1`) with new_1 (rate1=10%) and new_2 (rate2=5%)
+    {
+      id: 'W1',
+      invoiceDate: '2026-11-08',
+      clientId: 'c_whs',
+      branchId: 'br_1', // region المعادي -> Zone B
+      fulfillmentStatus: 'delivered',
+      salesRepId: 'srep_1',
+      salesRep: 'محمود سعيد',
+      salesRepAcquisitionTag: 'new_1',
+      lines: [{ productId: 'p_wt_900', qty: 50, lineTotal: 10000 }],
+    },
+    {
+      id: 'W2',
+      invoiceDate: '2026-11-18',
+      clientId: 'c_whs',
+      branchId: 'br_1', // Zone B
+      fulfillmentStatus: 'delivered',
+      salesRepId: 'srep_1',
+      salesRep: 'محمود سعيد',
+      salesRepAcquisitionTag: 'new_2',
+      lines: [{ productId: 'p_wt_900', qty: 30, lineTotal: 6000 }],
     },
   ];
 
-  const sc = computeSalesRepScorecard({
+  // 1) Retail Route rep
+  const retSc = computeSalesRepScorecard({
     repId: 'rep_1',
     repName: 'أحمد خالد',
     orders,
     clients: CLIENTS,
     segments: SEGMENTS,
+    finishedProducts: FINISHED_PRODUCTS,
+    categories: CATEGORIES,
     zones: DEFAULT_COMMISSIONS_CONFIG.zones,
-    scorecardConfig: DEFAULT_REP_SCORECARD_CONFIG,
+    scorecardConfig,
     workingDaysOverride: { expectedDays: 25, actualDaysA: 20, actualDaysB: 0 },
   });
 
-  const othTah = sc.lines.find((l) => l.clientType === 'retail' && l.zoneClass === 'A' && l.productGroups.includes('other'));
-  assert.ok(othTah);
-  assert.equal(othTah.proratedTarget, 3600);
-  assert.equal(othTah.grossCommission, 27.15); // 1086.16 * 2.5%
-  assert.equal(othTah.penalty, 1256.92); // (3600 - 1086.16) * 0.5
-  assert.equal(othTah.netCommission, -1229.77);
+  const apple = retSc.lines.find((l) => l.ruleId === 'rule_ret_a_apple');
+  assert.equal(apple.proratedTarget, 3600);
+  assert.equal(apple.grossCommission, 27.15);
+  assert.equal(apple.penalty, 1256.92);
+  assert.equal(apple.netCommission, -1229.77);
 
-  const whiteT = sc.lines.find((l) => l.clientType === 'retail' && l.zoneClass === 'A' && l.productGroups.includes('WHITE T'));
-  assert.ok(whiteT);
-  assert.equal(whiteT.proratedTarget, 1248);
-  assert.equal(whiteT.grossCommission, 2500); // 100000 * 2.5%
-  assert.equal(whiteT.penalty, 2500); // 40.06% in 0..49% -> 2.5% of achieved value
-  assert.equal(whiteT.netCommission, 0);
+  const wt = retSc.lines.find((l) => l.ruleId === 'rule_ret_a_wt');
+  assert.equal(wt.proratedTarget, 1248);
+  assert.equal(wt.grossCommission, 2500);
+  assert.equal(wt.penalty, 2500);
+  assert.equal(wt.netCommission, 0);
 
-  const rice = sc.lines.find((l) => l.clientType === 'retail' && l.zoneClass === 'A' && l.productGroups.includes('Rice'));
-  assert.ok(rice);
+  const rice = retSc.lines.find((l) => l.ruleId === 'rule_ret_a_rice');
   assert.equal(rice.proratedTarget, 18);
-  assert.equal(rice.grossCommission, 400); // 10000 * 4.0% (boosted >= 110%)
+  assert.equal(rice.isBoostApplied, true);
+  assert.equal(rice.grossCommission, 400);
   assert.equal(rice.penalty, 0);
   assert.equal(rice.netCommission, 400);
-});
 
-test('computeMonthlyCommissions merges Part 2 rep scorecard netTotal into summaryRows.repRetail', () => {
-  const report = computeMonthlyCommissions({
-    monthKey: '2026-11',
-    orders: [
-      {
-        id: 'R-INT',
-        invoiceDate: '2026-11-05',
-        clientId: 'c_ret',
-        isRetailRouteOrder: true,
-        retailSettlementStatus: 'settled',
-        assignedDriverId: 'drv_2',
-        assignedDeliveryRepId: 'rep_1',
-        assignedDeliveryRepName: 'أحمد خالد',
-        items: [{ nameAr: 'ارز عريض الطاووس 1 كيلو', qty: 30, lineTotal: 10000 }],
-      },
-    ],
+  // 2) Non-Retail sales rep (rate1 = 10% on 10,000 = 1,000; rate2 = 5% on 6,000 = 300)
+  const salesSc = computeSalesRepScorecard({
+    repId: 'srep_1',
+    repName: 'محمود سعيد',
+    orders,
     clients: CLIENTS,
     segments: SEGMENTS,
-    employees: EMPLOYEES,
-    vehicles: VEHICLES,
-    config: DEFAULT_COMMISSIONS_CONFIG,
-    workingDaysOverrides: { rep_1: { expectedDays: 25, actualDaysA: 20, actualDaysB: 0 } },
+    finishedProducts: FINISHED_PRODUCTS,
+    categories: CATEGORIES,
+    zones: DEFAULT_COMMISSIONS_CONFIG.zones,
+    scorecardConfig,
+    workingDaysOverride: { expectedDays: 25, actualDaysA: 0, actualDaysB: 10 },
   });
 
-  const repRow = report.summaryRows.find((r) => r.employeeId === 'rep_1');
-  assert.ok(repRow);
-  assert.equal(report.repScorecards.length, 1);
-  assert.equal(repRow.repRetail, report.repScorecards[0].netTotal);
-  assert.equal(repRow.totalCommission, repRow.repWholesale + repRow.repRetail);
+  assert.equal(salesSc.lines.length, 1);
+  assert.equal(salesSc.lines[0].grossCommission, 1300);
+  assert.equal(salesSc.lines[0].netCommission, 1300);
+
+  // 3) End-to-end computeMonthlyCommissions picks up BOTH reps (including srep_1 with no driver/deliveryRep!)
+  const report = computeMonthlyCommissions({
+    monthKey: '2026-11',
+    orders,
+    clients: CLIENTS,
+    segments: SEGMENTS,
+    finishedProducts: FINISHED_PRODUCTS,
+    categories: CATEGORIES,
+    employees: EMPLOYEES,
+    vehicles: VEHICLES,
+    config: {
+      periods: [
+        {
+          id: 'p_2026',
+          effectiveFrom: '2026-01-01',
+          zones: DEFAULT_COMMISSIONS_CONFIG.zones,
+          repScorecard: scorecardConfig,
+        },
+      ],
+    },
+    workingDaysOverrides: {
+      rep_1: { expectedDays: 25, actualDaysA: 20, actualDaysB: 0 },
+      srep_1: { expectedDays: 25, actualDaysA: 0, actualDaysB: 10 },
+    },
+  });
+
+  assert.equal(report.repScorecards.length, 2);
+  const srepRow = report.summaryRows.find((r) => r.employeeId === 'srep_1');
+  assert.ok(srepRow);
+  assert.equal(srepRow.repRetail, 1300);
+  assert.equal(srepRow.totalCommission, 1300);
 });

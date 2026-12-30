@@ -18,7 +18,7 @@ import {
   DEFAULT_REP_SCORECARD_CONFIG,
   normalizeRepScorecardConfig,
   computeSalesRepScorecard,
-  resolveOrderClientAcquisitionType,
+  resolveOrderRegion,
 } from './hrRepScorecardHelpers.js';
 
 export const RENTAL_DRIVER_ID = 'RENTAL-DRIVER-DEFAULT';
@@ -401,8 +401,14 @@ function getOrderValue(order = {}) {
   return round2(Number(order.grandTotal ?? order.total ?? 0));
 }
 
+function getOrderItems(order = {}) {
+  if (Array.isArray(order?.lines) && order.lines.length > 0) return order.lines;
+  if (Array.isArray(order?.items) && order.items.length > 0) return order.items;
+  return [];
+}
+
 function getOrderTotalQty(order = {}) {
-  const items = Array.isArray(order?.items) ? order.items : [];
+  const items = getOrderItems(order);
   if (items.length > 0) {
     const sum = items.reduce((acc, it) => {
       const q = Number(it?.qty ?? it?.quantity ?? it?.cartons ?? 0);
@@ -414,7 +420,7 @@ function getOrderTotalQty(order = {}) {
 }
 
 function computeSpecialProductsBonusRaw(order = {}, specialProducts = []) {
-  const items = Array.isArray(order?.items) ? order.items : [];
+  const items = getOrderItems(order);
   const rules = Array.isArray(specialProducts) ? specialProducts : [];
   if (items.length === 0 || rules.length === 0) return 0;
 
@@ -423,7 +429,7 @@ function computeSpecialProductsBonusRaw(order = {}, specialProducts = []) {
     if (!it || typeof it !== 'object') continue;
     const itemId = String(it.itemId || it.productId || '').trim();
     const itemNameNorm = normalizeArabicText(
-      it.nameAr || it.itemNameAr || it.name || it.itemName || it.description || ''
+      it.productNameAr || it.nameAr || it.itemNameAr || it.productNameEn || it.name || it.itemName || it.description || ''
     );
     const qty = Number(it.qty ?? it.quantity ?? it.cartons ?? 0);
     const unitPrice = Number(it.unitPrice ?? it.price ?? 0);
@@ -494,7 +500,7 @@ export function computeOrderCommissionLine({
 
   const isRetailRoute = isOrderRetailRoute(order, clients, segments);
   const client = (Array.isArray(clients) ? clients : []).find((c) => c?.id === order.clientId) || null;
-  const region = String(order.region || client?.region || '').trim();
+  const region = resolveOrderRegion(order, client);
   const zoneClass = isRetailRoute ? resolveZoneClass(region, cfg.zones) : '';
 
   const eligibleCount = (hasDriver && !isRentalDriver ? 1 : 0) + (hasRep ? 1 : 0);
@@ -573,6 +579,8 @@ export function computeMonthlyCommissions({
   orders = [],
   clients = [],
   segments = [],
+  finishedProducts = [],
+  categories = [],
   employees = [],
   vehicles = [],
   config = DEFAULT_COMMISSIONS_CONFIG,
@@ -684,23 +692,34 @@ export function computeMonthlyCommissions({
   }
 
   // Part 2: Sales Rep Target, Commission & Under-Achievement Penalty Scorecards
+  // Dual Rep Attribution:
+  // - Retail Route orders -> `assignedDeliveryRepId` / `assignedDeliveryRepName`
+  // - Non-Retail orders   -> `salesRepId` / `salesRep`
   const monthPolicyDate = /^\d{4}-\d{2}$/.test(cleanMonth) ? `${cleanMonth}-28` : '';
   const monthPolicy = resolveCommissionConfigForDate(cfg, monthPolicyDate);
-  const clientById = new Map();
-  (Array.isArray(clients) ? clients : []).forEach((c) => {
-    if (c?.id) clientById.set(String(c.id), c);
-  });
 
   const scorecardReps = new Map();
-  for (const line of orderLines) {
-    if (!line.repId && !line.repName) continue;
-    const ord = monthOrders.find((o) => String(o?.id || '') === line.orderId) || null;
-    const client = ord ? clientById.get(String(ord.clientId || '')) || null : null;
-    const acqType = ord ? resolveOrderClientAcquisitionType(ord, client, line.isRetailRoute) : (line.isRetailRoute ? 'retail' : null);
-    if (!acqType) continue;
-    const key = line.repId || `name:${normalizeArabicText(line.repName)}`;
+  for (const ord of monthOrders) {
+    if (!ord || ord.isDeleted || ord.deleted === true) continue;
+    const ordType = String(ord.orderType || '').toLowerCase().trim();
+    if (EXCLUDED_ORDER_TYPES.has(ordType)) continue;
+    const status = String(ord.fulfillmentStatus || ord.status || '').toLowerCase().trim();
+    const isSettledRetail = String(ord.retailSettlementStatus || '').toLowerCase() === 'settled';
+    if (status === 'cancelled' || status === 'canceled') continue;
+    if (!QUALIFYING_FULFILLMENT_STATUSES.has(status) && !isSettledRetail) continue;
+
+    const isRetail = isOrderRetailRoute(ord, clients, segments);
+    const repId = isRetail
+      ? String(ord.assignedDeliveryRepId || ord.deliveryRepId || '').trim()
+      : String(ord.salesRepId || '').trim();
+    const repName = isRetail
+      ? String(ord.assignedDeliveryRepName || ord.deliveryRepName || '').trim()
+      : String(ord.salesRep || '').trim();
+    if (!repId && !repName) continue;
+
+    const key = repId || `name:${normalizeArabicText(repName)}`;
     if (!scorecardReps.has(key)) {
-      scorecardReps.set(key, { key, repId: line.repId, repName: line.repName });
+      scorecardReps.set(key, { key, repId, repName });
     }
   }
 
@@ -715,6 +734,8 @@ export function computeMonthlyCommissions({
       orders: monthOrders,
       clients,
       segments,
+      finishedProducts,
+      categories,
       zones: monthPolicy.zones,
       scorecardConfig: monthPolicy.repScorecard || DEFAULT_REP_SCORECARD_CONFIG,
       workingDaysOverride: overridesMap[rep.key] || overridesMap[rep.repId] || null,
