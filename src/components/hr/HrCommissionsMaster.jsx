@@ -1064,8 +1064,8 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
             </h1>
             <p className="text-xs text-slate-500">
               {isAr
-                ? 'عمولات التوصيل والسائقين، عمولات وتارجت المبيعات، وعمولات عمال التحميل والتعتيق بفترات سياسة مستقلة.'
-                : 'Independent policies for Delivery & Driver, Sales Rep, and Loading Workers commissions.'}
+                ? 'عمولات التوصيل والسائقين، عمولات وتارجت المبيعات، عمال التحميل والتعتيق، وجودة الإنتاج بفترات سياسة مستقلة.'
+                : 'Independent policies for Delivery & Driver, Sales Rep, Loading Workers, and Production Quality commissions.'}
             </p>
           </div>
         </div>
@@ -3350,8 +3350,8 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   title={isAr ? 'لا توجد عمولات جودة لهذا الشهر' : 'No quality commissions for this month'}
                   subtitle={
                     isAr
-                      ? 'سجّل عدد عبوات الجودة اليومية بالأعلى ليتم التوزيع تلقائياً على عمال الإنتاج الحاضرين.'
-                      : 'Enter daily quality unit counts above to distribute automatically across present production workers.'
+                      ? 'سجّل عدد عبوات الجودة اليومية من تبويب أوامر التشغيل ← سجل الجودة ليتم التوزيع تلقائياً على عمال الإنتاج الحاضرين.'
+                      : 'Enter daily quality unit counts in Work Orders → Quality Log to distribute automatically across present production workers.'
                   }
                 />
               ) : (

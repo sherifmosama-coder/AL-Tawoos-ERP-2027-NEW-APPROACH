@@ -373,7 +373,7 @@ export function getEmployeeAttendanceStatusOnDate(
     if (String(log.status || 'active').toLowerCase() === 'rejected') return;
     if (String(log.date || '').trim().slice(0, 10) !== cleanDate) return;
     const t = String(log.type || log.eventType || '').trim().toLowerCase();
-    if (t === 'absence') hasAbsence = true;
+    if (t === 'absent' || t === 'absence' || t === 'unpaid_absence') hasAbsence = true;
     else if (t === 'half_day') hasHalfDay = true;
   });
 
@@ -699,7 +699,7 @@ function evaluateSingleQualityDay({
       return {
         sourceType: 'pallet',
         id: String(p.id || ''),
-        qty: Number(p.producedQtyLarge ?? p.producedQty ?? p.qty ?? 0),
+        qty: Number(p.producedQtyLarge ?? p.qtyLarge ?? p.producedQty ?? p.qty ?? 0),
         processId: String(p.processId || p.processCode || parentWo?.processId || parentWo?.processCode || ''),
         stepStaffing:
           Array.isArray(p.stepStaffing) && p.stepStaffing.length > 0
@@ -712,7 +712,7 @@ function evaluateSingleQualityDay({
     ...dayFallbackOrders.map((wo) => ({
       sourceType: 'work_order',
       id: String(wo.id || ''),
-      qty: Number(wo.producedQtyLarge ?? wo.producedQty ?? wo.actualQty ?? wo.targetQty ?? 0),
+      qty: Number(wo.producedQtyLarge ?? wo.qtyLarge ?? wo.producedQty ?? wo.actualQty ?? wo.targetQty ?? 0),
       processId: String(wo.processId || wo.processCode || ''),
       stepStaffing: Array.isArray(wo.stepStaffing) ? wo.stepStaffing : [],
     })),

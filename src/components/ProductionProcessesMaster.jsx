@@ -404,7 +404,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       category: defaultCat,
       description: '',
       steps: [
-        { stepNum: 1, name: '', desc: '', mandatory: true }
+        { stepNum: 1, name: '', desc: '', mandatory: true, isQualityInspector: false }
       ],
       compatibleProductIds: []
     });
@@ -429,7 +429,8 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
         stepNum: idx + 1,
         name: s.name || '',
         desc: s.desc || '',
-        mandatory: s.mandatory !== false
+        mandatory: s.mandatory !== false,
+        isQualityInspector: Boolean(s.isQualityInspector)
       })),
       compatibleProductIds: [...(source.compatibleProductIds || [])]
     };
@@ -499,7 +500,8 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
           stepNum: idx + 1,
           name: s.name.trim(),
           desc: (s.desc || '').trim(),
-          mandatory: s.mandatory !== false
+          mandatory: s.mandatory !== false,
+          isQualityInspector: Boolean(s.isQualityInspector)
         }));
 
       const isNew = !formData.id;

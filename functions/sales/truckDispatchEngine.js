@@ -87,10 +87,19 @@ function partitionPalletDeltas(palletDeltaMap = {}) {
 
 function resolveStocktakeLineEffectiveCap(stData = {}, optCode = "") {
   const lines = Array.isArray(stData?.lines) ? stData.lines : [];
-  const matched = lines.find((l) => {
+  const normCode = String(optCode || "").trim();
+  let matched = lines.find((l) => {
     const lCode = String(l?.optionCode || `${l?.skuCode || ""}-${l?.optionSuffix || "A"}`).trim();
-    return lCode === optCode;
+    return lCode === normCode;
   });
+  if (!matched && /-ANY$/i.test(normCode)) {
+    const baseSku = normCode.replace(/-ANY$/i, "").trim().toUpperCase();
+    matched = lines.find((l) => {
+      const lSku = String(l?.skuCode || "").trim().toUpperCase();
+      const lCode = String(l?.optionCode || "").trim().toUpperCase();
+      return (lSku && lSku === baseSku) || (lCode && lCode.startsWith(`${baseSku}-`));
+    });
+  }
   if (!matched) return 0;
   const ratio = Math.max(1, Number(matched.packagingRatio || 1));
   const varLarge =
@@ -148,7 +157,10 @@ function applyStockDeltasInTx({
     const entry = obProdSnapsById[prodKey];
     if (!entry || !entry.snap.exists) return;
     const pData = entry.snap.data() || {};
-    const optCode = d.optionCode || d.palletId.replace(/^OB-/, "");
+    const optCode =
+      d.optionCode && !/-ANY$/i.test(String(d.optionCode).trim())
+        ? String(d.optionCode).trim()
+        : d.palletId.replace(/^OB-/, "");
     const prevTrackingAll =
       updatedObTrackingByProdId[prodKey] || { ...(pData.openingLotTracking || {}) };
     const matchedOpt = (Array.isArray(pData.packagingOptions)
@@ -189,7 +201,9 @@ function applyStockDeltasInTx({
   stDeltas.forEach((d) => {
     const parts = String(d.palletId || "").split("::");
     const stId = String(d.stocktakeId || parts[1] || "").trim();
-    const optCode = String(d.optionCode || parts[2] || "").trim();
+    const optCode = String(
+      parts[2] && !/-ANY$/i.test(parts[2]) ? parts[2] : d.optionCode || parts[2] || ""
+    ).trim();
     const entry = stSnapsById[stId];
     if (!entry || !entry.snap.exists) {
       throw new HttpsError("not-found", `Selected stocktake lot ${d.palletId} does not exist.`);
@@ -1735,7 +1749,9 @@ function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, a
     if (entry.isStocktakeLot) {
       const parts = String(pid).split("::");
       const stId = String(entry.stocktakeId || parts[1] || "").trim();
-      const optCode = String(entry.meta?.optionCode || parts[2] || "").trim();
+      const optCode = String(
+        parts[2] && !/-ANY$/i.test(parts[2]) ? parts[2] : entry.meta?.optionCode || parts[2] || ""
+      ).trim();
       const wrap = reads.stSnapsMap?.[stId];
       if (!wrap || !wrap.snap.exists || !optCode) return;
       const stData = wrap.snap.data() || {};
@@ -1763,7 +1779,10 @@ function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, a
       const wrap = reads.obSnapsMap[prodKey];
       if (!wrap || !wrap.snap.exists) return;
       const pData = wrap.snap.data() || {};
-      const optCode = entry.meta?.optionCode || pid.replace(/^OB-/, "");
+      const optCode =
+        entry.meta?.optionCode && !/-ANY$/i.test(String(entry.meta.optionCode).trim())
+          ? String(entry.meta.optionCode).trim()
+          : pid.replace(/^OB-/, "");
       const prevAll = obUpdatesByProd[prodKey] || { ...(pData.openingLotTracking || {}) };
       const matchedOpt = (Array.isArray(pData.packagingOptions) ? pData.packagingOptions : []).find(
         (o) => String(o.optionCode || `${pData.code || prodKey}-${o.suffix || "A"}`) === optCode

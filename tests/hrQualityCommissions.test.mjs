@@ -343,3 +343,24 @@ test('computeQualityDayBreakdown detects actual production days, absent/leave/ha
   assert.equal(w3.isAdded, true);
   assert.equal(w3.egpShare, 50);
 });
+
+test('computeQualityDayBreakdown handles production schema type="absent" and pallet.qtyLarge', () => {
+  const day = computeQualityDayBreakdown({
+    date: '2026-12-30',
+    count: 100,
+    stagedPallets: [
+      { id: 'PAL-REAL', productionDate: '2026-12-30', qtyLarge: 10, processId: 'PROC-1', stepStaffing: [] },
+    ],
+    productionProcesses: PROCESSES,
+    employees: EMPLOYEES,
+    departments: DEPARTMENTS,
+    attendanceLogs: [
+      { employeeId: 'WOR-2', date: '2026-12-30', type: 'absent', status: 'active' },
+    ],
+    leaveRequests: [],
+  });
+  assert.equal(day.hasActualProduction, true);
+  assert.equal(day.dayProducedQty, 10);
+  assert.deepEqual(day.absentEmployees.map((w) => w.employeeId), ['WOR-2']);
+  assert.equal(day.workers.some((w) => w.employeeId === 'WOR-2'), false);
+});
