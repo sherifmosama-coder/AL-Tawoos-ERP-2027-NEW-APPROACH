@@ -138,6 +138,10 @@ import { useUserPresence } from './hooks/useUserPresence';
 import InAppAlertToast from './components/InAppAlertToast';
 import { highlightTargetRow, resolveModuleAndTab } from './utils/notificationEngine';
 import { parseHashLocation, buildCanonicalHash } from './utils/urlRouting';
+import {
+  buildRecentTabEntry,
+  resolveRecentTabDeepLabels,
+} from './utils/hrDeepLinkHelpers';
 import { syncFcmUserDevice } from './utils/fcmPushEngine';
 import PeacockLoader, { ErpWorkspaceContentSkeleton } from './components/PeacockLoader';
 import AuthActionPage from './components/AuthActionPage';
@@ -1131,10 +1135,17 @@ export default function App() {
       label: isAr ? item.labelAr : item.labelEn,
     }));
 
-  const handleSelectModule = (moduleId, targetTab) => {
+  const handleSelectModule = (moduleId, targetTab, deepHash = '') => {
     const resolved = targetTab ? resolveModuleAndTab(moduleId, targetTab) : { module: moduleId, tab: '' };
     const resolvedModule = resolved.module || moduleId;
     const resolvedTargetTab = resolved.tab || targetTab || '';
+
+    if (deepHash && typeof window !== 'undefined') {
+      const nextRaw = String(deepHash).startsWith('#') ? String(deepHash) : `#${deepHash}`;
+      if (window.location.hash !== nextRaw) {
+        window.location.hash = nextRaw.slice(1);
+      }
+    }
 
     setActiveModule(resolvedModule);
     if (resolvedModule === 'landing') {
@@ -1279,7 +1290,7 @@ export default function App() {
     try {
       const raw = localStorage.getItem('tawoos_recent_tabs_v1');
       const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed.slice(0, 5) : [];
+      return Array.isArray(parsed) ? parsed.slice(0, 8) : [];
     } catch {
       return [];
     }
@@ -1297,21 +1308,40 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleGlobalCmdKey);
   }, []);
 
-  // Track last 5 visited tabs (excluding landing & admin_panel)
+  // Track last 8 visited tabs/deep links (excluding landing & admin_panel)
   useEffect(() => {
     if (!activeTab || activeTab === 'landing' || activeTab === 'admin_panel') return;
-    setRecentTabIds((prev) => {
-      const next = [
-        { id: activeTab, module: activeModule },
-        ...prev.filter((item) => item?.id !== activeTab)
-      ].slice(0, 5);
-      try {
-        localStorage.setItem('tawoos_recent_tabs_v1', JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
-      return next;
-    });
+    const recordCurrent = () => {
+      if (typeof window === 'undefined') return;
+      const entry = buildRecentTabEntry({
+        tabId: activeTab,
+        moduleId: activeModule,
+        hash: window.location.hash || '',
+      });
+      if (!entry) return;
+      setRecentTabIds((prev) => {
+        const entryKey = entry.key || entry.id;
+        const next = [
+          entry,
+          ...prev.filter((item) => (item?.key || item?.id) !== entryKey),
+        ].slice(0, 8);
+        try {
+          localStorage.setItem('tawoos_recent_tabs_v1', JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    };
+
+    recordCurrent();
+    const onHashUpdate = () => recordCurrent();
+    window.addEventListener('app_hash_params_updated', onHashUpdate);
+    window.addEventListener('hashchange', onHashUpdate);
+    return () => {
+      window.removeEventListener('app_hash_params_updated', onHashUpdate);
+      window.removeEventListener('hashchange', onHashUpdate);
+    };
   }, [activeTab, activeModule]);
 
   const moduleAppearanceMap = useMemo(() => getStoredModuleAppearance(), [tabAppearanceMap]);
@@ -1348,13 +1378,22 @@ export default function App() {
 
   const enrichedRecentTabs = useMemo(() => {
     const byId = new Map(permittedCommandItems.map((it) => [it.id, it]));
+    const isAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
     return recentTabIds
       .map((entry) => {
         const meta = byId.get(entry?.id);
         if (!meta) return null;
+        if (entry?.id === 'hr_payroll' && entry?.subTab === 'bank_prep' && !isAdmin) return null;
+        const deepLabels = resolveRecentTabDeepLabels(entry);
         return {
+          key: entry?.key || meta.id,
           id: meta.id,
           module: meta.module,
+          subTab: entry?.subTab || '',
+          view: entry?.view || '',
+          hash: entry?.hash || '',
+          subLabelAr: deepLabels.subLabelAr,
+          subLabelEn: deepLabels.subLabelEn,
           labelAr: meta.labelAr,
           labelEn: meta.labelEn,
           moduleLabelAr: meta.moduleLabelAr,
@@ -1363,7 +1402,7 @@ export default function App() {
         };
       })
       .filter(Boolean);
-  }, [permittedCommandItems, recentTabIds]);
+  }, [permittedCommandItems, recentTabIds, currentUser]);
 
   const workspaceBgColor = useMemo(() => {
     const resolvedHex =

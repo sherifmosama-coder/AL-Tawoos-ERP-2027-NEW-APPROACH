@@ -36,17 +36,20 @@ import {
   summarizeMonthlySocialInsurance,
 } from '../../utils/hrDrop2And3Helpers';
 import { getTodayIsoDate, formatEmployeeCodeWithCollar, normalizeHrProfile } from '../../utils/hrHelpers';
+import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
+
+function parseHrInsuranceHash() {
+  const sp = getScopedHashParams(['hr_insurance']);
+  const st = sp.get('subTab') || sp.get('subtab') || '';
+  const month = sp.get('month') || '';
+  return {
+    subTab: ['social', 'medical', 'salary_tax'].includes(st) ? st : 'social',
+    month: /^\d{4}-\d{2}$/.test(month) ? month : '',
+  };
+}
 
 function getInitialSubTab() {
-  if (typeof window === 'undefined') return 'social';
-  const hash = window.location.hash || '';
-  const qIdx = hash.indexOf('?');
-  if (qIdx >= 0) {
-    const sp = new URLSearchParams(hash.slice(qIdx + 1));
-    const st = sp.get('subTab');
-    if (['social', 'medical', 'salary_tax'].includes(st)) return st;
-  }
-  return 'social';
+  return parseHrInsuranceHash().subTab;
 }
 
 function fmtMoney(n) {
@@ -75,7 +78,7 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
     canAccessAction(permissions, 'employees', 'canEditMedicalInsurance', currentUser);
 
   const [subTab, setSubTab] = useState(getInitialSubTab);
-  const [monthKey, setMonthKey] = useState(() => getTodayIsoDate().slice(0, 7));
+  const [monthKey, setMonthKey] = useState(() => parseHrInsuranceHash().month || getTodayIsoDate().slice(0, 7));
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [medicalFilter, setMedicalFilter] = useState('all');
@@ -92,10 +95,25 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const onHash = () => setSubTab(getInitialSubTab());
+    const onHash = () => {
+      const parsed = parseHrInsuranceHash();
+      setSubTab(parsed.subTab);
+      if (parsed.month) setMonthKey(parsed.month);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  useEffect(() => {
+    syncTabHashParams(['hr_insurance'], 'hr', (params) => {
+      params.set('subTab', subTab);
+      if (subTab === 'social' || subTab === 'salary_tax') {
+        params.set('month', monthKey);
+      } else {
+        params.delete('month');
+      }
+    });
+  }, [subTab, monthKey]);
 
   useEffect(() => {
     const unsubCfg = onSnapshot(

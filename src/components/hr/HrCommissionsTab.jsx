@@ -54,6 +54,13 @@ import {
   groupRepRules,
   normScorecardText,
 } from '../../utils/hrRepScorecardHelpers';
+import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
+
+function parseCommissionsViewFromHash() {
+  const sp = getScopedHashParams(['hr_payroll']);
+  const v = sp.get('view') || '';
+  return ['summary', 'scorecard', 'settings'].includes(v) ? v : 'summary';
+}
 
 function fmtMoney(n) {
   return Number(n || 0).toLocaleString('en-US', {
@@ -75,7 +82,25 @@ export default function HrCommissionsTab({
   const isAr = i18n.language === 'ar';
   const { toast, showConfirm } = useNotification();
 
-  const [view, setView] = useState('summary'); // 'summary' | 'settings'
+  const [view, setView] = useState(parseCommissionsViewFromHash); // 'summary' | 'scorecard' | 'settings'
+
+  useEffect(() => {
+    const onHash = () => {
+      const sp = getScopedHashParams(['hr_payroll']);
+      if ((sp.get('subTab') || sp.get('subtab') || '') !== 'commissions') return;
+      const v = sp.get('view') || '';
+      if (['summary', 'scorecard', 'settings'].includes(v)) setView(v);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    syncTabHashParams(['hr_payroll'], 'hr', (params) => {
+      if ((params.get('subTab') || params.get('subtab') || '') !== 'commissions') return;
+      params.set('view', view);
+    });
+  }, [view]);
   const [config, setConfig] = useState(() => normalizeCommissionsConfig(DEFAULT_COMMISSIONS_CONFIG));
   const [configDraft, setConfigDraft] = useState(() =>
     normalizeCommissionsConfig(DEFAULT_COMMISSIONS_CONFIG)

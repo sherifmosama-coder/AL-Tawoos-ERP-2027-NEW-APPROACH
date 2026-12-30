@@ -40,6 +40,12 @@ export const TAB_ALLOWED_PARAMS = {
   sales_invoicing: ['subTab', 'subSubTab', 'highlight', 'orderId'],
   fg_inward: ['palletId', 'mobileGate', 'highlight'],
   opening_balances: ['subTab', 'recordId', 'highlight', 'mobileCount'],
+  employees: ['empId', 'view', 'filter', 'highlight'],
+  hr_org: ['subTab', 'view', 'highlight'],
+  hr_insurance: ['subTab', 'month', 'empId', 'highlight'],
+  hr_attendance: ['subTab', 'view', 'month', 'year', 'emp', 'empId', 'highlight'],
+  hr_payroll: ['subTab', 'view', 'month', 'empId', 'highlight'],
+  hr_config: ['subTab', 'highlight'],
   ob_safes: ['recordId', 'highlight', 'mobileCount'],
   ob_banks: ['recordId', 'highlight', 'mobileCount'],
   ob_cheques: ['recordId', 'highlight', 'mobileCount'],
@@ -162,5 +168,10 @@ export function syncTabHashParams(expectedTabs = [], expectedModule = '', update
   const nextHash = nextQuery ? `#${tab}?${nextQuery}` : `#${tab}`;
   if (window.location.hash !== nextHash) {
     window.history.replaceState(null, '', nextHash);
+    if (typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent('app_hash_params_updated', { detail: { tab, hash: nextHash } })
+      );
+    }
   }
 }

@@ -1,0 +1,136 @@
+/**
+ * Pure Helpers for HR Module Deep-URL Linking & Deep Recent Tabs
+ * --------------------------------------------------------------
+ * Pure ES module — zero Firebase / browser dependencies.
+ */
+
+import { parseHashLocation, buildCanonicalHash } from './urlRouting.js';
+
+export const HR_SUBTAB_LABELS = {
+  hr_org: {
+    org_chart: { ar: 'الهيكل التنظيمي', en: 'Org Chart' },
+    app_users: { ar: 'مستخدمو النظام', en: 'App Users' },
+  },
+  hr_insurance: {
+    social: { ar: 'التأمينات الاجتماعية', en: 'Social Insurance' },
+    medical: { ar: 'التأمين الطبي', en: 'Medical Insurance' },
+    salary_tax: { ar: 'ضريبة المرتبات', en: 'Salary Tax' },
+  },
+  hr_attendance: {
+    attendance: { ar: 'الحضور اليومي', en: 'Daily Attendance' },
+    calendar: { ar: 'التقويم الشهري', en: 'Monthly Calendar' },
+    leaves: { ar: 'الإجازات', en: 'Leaves' },
+    kpis: { ar: 'مؤشرات الأداء', en: 'KPIs' },
+    adjustments: { ar: 'المكافآت والخصومات', en: 'Adjustments' },
+  },
+  hr_payroll: {
+    structures: { ar: 'هياكل الرواتب', en: 'Salary Structures' },
+    run: { ar: 'مسير الرواتب', en: 'Payroll Run' },
+    installments: { ar: 'أقساط السلف', en: 'Loan Installments' },
+    commissions: { ar: 'العمولات', en: 'Commissions' },
+    bank_accounts: { ar: 'حسابات البنوك', en: 'Bank Accounts' },
+    bank_prep: { ar: 'تجهيز كشف البنك', en: 'Bank Sheet Prep' },
+  },
+  hr_config: {
+    policies: { ar: 'السياسات', en: 'Policies' },
+    leave_entitlements: { ar: 'أرصدة الإجازات', en: 'Leave Entitlements' },
+    insurance_rates: { ar: 'شرائح التأمينات', en: 'Insurance Rates' },
+    salary_tax: { ar: 'ضريبة المرتبات', en: 'Salary Tax' },
+    gl_links: { ar: 'ربط الحسابات', en: 'GL Links' },
+  },
+};
+
+export const HR_VIEW_LABELS = {
+  hr_org: {
+    chart: { ar: 'مخطط الهيكل', en: 'Tree View' },
+  },
+  hr_attendance: {
+    pending: { ar: 'قيد الانتظار', en: 'Pending' },
+    awaiting_signature: { ar: 'بانتظار التوقيع', en: 'Awaiting Signature' },
+    all: { ar: 'الكل', en: 'All Requests' },
+    balances: { ar: 'الأرصدة', en: 'Balances' },
+    encashments: { ar: 'صرف الرصيد', en: 'Encashments' },
+  },
+  hr_payroll: {
+    summary: { ar: 'الملخص والطلبات', en: 'Summary' },
+    scorecard: { ar: 'تقييم المندوب', en: 'Rep Scorecard' },
+    settings: { ar: 'إعدادات العمولات', en: 'Settings' },
+  },
+};
+
+/**
+ * Builds a canonical Recent Tab entry capturing tab + subTab + view deep link.
+ */
+export function buildRecentTabEntry({ tabId = '', moduleId = '', hash = '' } = {}) {
+  const cleanTab = String(tabId || '').trim();
+  const cleanMod = String(moduleId || '').trim();
+  if (!cleanTab) return null;
+
+  const parsed = parseHashLocation(hash || '');
+  const sameTab = !parsed.tab || parsed.tab === cleanTab;
+  const sourceParams = sameTab ? parsed.params : null;
+  const subTab = String(sourceParams?.get('subTab') || sourceParams?.get('subtab') || '').trim();
+  const view = String(sourceParams?.get('view') || '').trim();
+  const canonicalHash = buildCanonicalHash(cleanTab, cleanMod, sourceParams);
+  const key = [cleanTab, subTab, view].filter(Boolean).join('::');
+
+  return {
+    key,
+    id: cleanTab,
+    module: cleanMod,
+    subTab,
+    view,
+    hash: canonicalHash,
+  };
+}
+
+/**
+ * Resolves AR/EN breadcrumb sub-labels for a deep Recent Tab entry.
+ */
+export function resolveRecentTabDeepLabels(entry = {}) {
+  const tabId = String(entry?.id || '').trim();
+  const subTab = String(entry?.subTab || '').trim();
+  const view = String(entry?.view || '').trim();
+
+  const subMeta = subTab ? HR_SUBTAB_LABELS[tabId]?.[subTab] || null : null;
+  const viewMeta = view ? HR_VIEW_LABELS[tabId]?.[view] || null : null;
+
+  const arParts = [];
+  const enParts = [];
+  if (subMeta) {
+    arParts.push(subMeta.ar);
+    enParts.push(subMeta.en);
+  } else if (subTab) {
+    arParts.push(subTab);
+    enParts.push(subTab);
+  }
+  if (viewMeta) {
+    arParts.push(viewMeta.ar);
+    enParts.push(viewMeta.en);
+  } else if (view) {
+    arParts.push(view);
+    enParts.push(view);
+  }
+
+  return {
+    subLabelAr: arParts.join(' · '),
+    subLabelEn: enParts.join(' · '),
+  };
+}
+
+/**
+ * Returns true if the Recent Tab entry matches the currently active tab and deep-link subTab/view.
+ */
+export function isRecentTabEntryActive(entry = {}, activeTab = '', currentHash = '') {
+  if (!entry?.id || entry.id !== activeTab) return false;
+  const entrySub = String(entry.subTab || '').trim();
+  const entryView = String(entry.view || '').trim();
+  if (!entrySub && !entryView) return true;
+
+  const parsed = parseHashLocation(currentHash || '');
+  const curSub = String(parsed.params.get('subTab') || parsed.params.get('subtab') || '').trim();
+  const curView = String(parsed.params.get('view') || '').trim();
+  if (entrySub && curSub !== entrySub) return false;
+  if (entryView && curView !== entryView) return false;
+  return true;
+}

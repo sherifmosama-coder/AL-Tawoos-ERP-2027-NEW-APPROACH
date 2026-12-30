@@ -82,23 +82,23 @@ import { normalizeSalaryStructure } from '../../utils/hrPayrollHelpers';
 import { getTodayIsoDate } from '../../utils/hrHelpers';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { getCompanyLogoSrc } from '../../utils/brandLogos';
+import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
 
 function parseHrAttendanceHash() {
-  if (typeof window === 'undefined') return { subTab: 'attendance', leaveView: '', expandEmp: '' };
-  const hash = window.location.hash || '';
-  const qIdx = hash.indexOf('?');
-  if (qIdx >= 0) {
-    const sp = new URLSearchParams(hash.slice(qIdx + 1));
-    const st = sp.get('subTab') || sp.get('subtab') || '';
-    const lv = sp.get('view') || '';
-    const emp = sp.get('emp') || '';
-    return {
-      subTab: ['attendance', 'calendar', 'leaves', 'kpis', 'adjustments'].includes(st) ? st : 'attendance',
-      leaveView: ['pending', 'awaiting_signature', 'all', 'balances', 'encashments'].includes(lv) ? lv : '',
-      expandEmp: emp,
-    };
-  }
-  return { subTab: 'attendance', leaveView: '', expandEmp: '' };
+  const sp = getScopedHashParams(['hr_attendance']);
+  const st = sp.get('subTab') || sp.get('subtab') || '';
+  const lv = sp.get('view') || '';
+  const emp = sp.get('emp') || sp.get('empId') || '';
+  const month = sp.get('month') || '';
+  const yearStr = sp.get('year') || '';
+  const yr = Number(yearStr);
+  return {
+    subTab: ['attendance', 'calendar', 'leaves', 'kpis', 'adjustments'].includes(st) ? st : 'attendance',
+    leaveView: ['pending', 'awaiting_signature', 'all', 'balances', 'encashments'].includes(lv) ? lv : '',
+    expandEmp: emp,
+    month: /^\d{4}-\d{2}$/.test(month) ? month : '',
+    year: /^\d{4}$/.test(yearStr) && yr >= 2000 && yr <= 2100 ? yr : 0,
+  };
 }
 
 function getInitialSubTab() {
@@ -138,8 +138,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   const todayIso = getTodayIsoDate();
 
   const [subTab, setSubTab] = useState(getInitialSubTab);
-  const [monthKey, setMonthKey] = useState(() => todayIso.slice(0, 7));
-  const [year, setYear] = useState(() => Number(todayIso.slice(0, 4)));
+  const [monthKey, setMonthKey] = useState(() => parseHrAttendanceHash().month || todayIso.slice(0, 7));
+  const [year, setYear] = useState(() => parseHrAttendanceHash().year || Number(todayIso.slice(0, 4)));
   const [leaveView, setLeaveView] = useState(() => parseHrAttendanceHash().leaveView || 'pending');
   const [expandedBalanceEmpIds, setExpandedBalanceEmpIds] = useState(() => {
     const initEmp = parseHrAttendanceHash().expandEmp;
@@ -242,6 +242,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       const parsed = parseHrAttendanceHash();
       setSubTab(parsed.subTab);
       if (parsed.leaveView) setLeaveView(parsed.leaveView);
+      if (parsed.month) setMonthKey(parsed.month);
+      if (parsed.year) setYear(parsed.year);
       if (parsed.expandEmp) {
         setExpandedBalanceEmpIds((prev) => {
           const next = new Set(prev);
@@ -253,6 +255,25 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  useEffect(() => {
+    syncTabHashParams(['hr_attendance'], 'hr', (params) => {
+      params.set('subTab', subTab);
+      if (subTab === 'leaves') {
+        params.set('view', leaveView);
+        params.set('year', String(year));
+        params.delete('month');
+      } else {
+        params.delete('view');
+        params.delete('year');
+        if (subTab === 'attendance' || subTab === 'calendar' || subTab === 'adjustments') {
+          params.set('month', monthKey);
+        } else {
+          params.delete('month');
+        }
+      }
+    });
+  }, [subTab, leaveView, monthKey, year]);
 
   useEffect(() => {
     const uCfg = onSnapshot(

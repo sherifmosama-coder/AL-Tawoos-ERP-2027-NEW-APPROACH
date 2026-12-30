@@ -29,6 +29,7 @@ import CopyableCode from '../CopyableCode';
 import PeacockLoader from '../PeacockLoader';
 import ResponsiveModal from '../ResponsiveModal';
 import HrNumberInput from './HrNumberInput';
+import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
 import {
   DEFAULT_HR_CONFIG,
   DEFAULT_SOCIAL_INSURANCE_RATES,
@@ -65,14 +66,9 @@ const GL_LINK_FIELDS = [
 ];
 
 function getInitialSubTab() {
-  if (typeof window === 'undefined') return 'policies';
-  const hash = window.location.hash || '';
-  const qIdx = hash.indexOf('?');
-  if (qIdx >= 0) {
-    const sp = new URLSearchParams(hash.slice(qIdx + 1));
-    const st = sp.get('subTab');
-    if (['policies', 'leave_entitlements', 'insurance_rates', 'salary_tax', 'gl_links'].includes(st)) return st;
-  }
+  const sp = getScopedHashParams(['hr_config']);
+  const st = sp.get('subTab') || sp.get('subtab') || '';
+  if (['policies', 'leave_entitlements', 'insurance_rates', 'salary_tax', 'gl_links'].includes(st)) return st;
   return 'policies';
 }
 
@@ -87,6 +83,18 @@ export default function HrConfigMaster({ currentUser, permissions }) {
     canAccessAction(permissions, 'hr_config', 'canManageLeaveEntitlements', currentUser);
 
   const [subTab, setSubTab] = useState(getInitialSubTab);
+
+  useEffect(() => {
+    const onHash = () => setSubTab(getInitialSubTab());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    syncTabHashParams(['hr_config'], 'hr', (params) => {
+      params.set('subTab', subTab);
+    });
+  }, [subTab]);
   const [config, setConfig] = useState(() => normalizeHrConfig(DEFAULT_HR_CONFIG));
   const [accounts, setAccounts] = useState([]);
   const [employees, setEmployees] = useState([]);

@@ -37,6 +37,7 @@ import EmployeeProfileModal from './hr/EmployeeProfileModal';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase.js';
 import { canAccessAction } from '../config/appArchitecture.js';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   OPERATIONAL_TAGS,
   DEPARTMENT_COLOR_MAP,
@@ -105,6 +106,28 @@ export default function EmployeesDirectoryMaster({
   useEffect(() => {
     setAccessFilter(initialAccessFilter || 'all');
   }, [initialAccessFilter]);
+
+  // Deep-link support for employee profile modal (`#employees?module=hr&empId=<id>`)
+  useEffect(() => {
+    const syncFromHash = () => {
+      const sp = getScopedHashParams(['employees', 'users', 'production_workers']);
+      const empId = sp.get('empId') || '';
+      if (!empId) return;
+      const found = employees.find((e) => e.id === empId);
+      if (found) setViewProfileEmp(found);
+    };
+    if (employees.length > 0) syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, [employees]);
+
+  const setProfileEmpWithHash = (emp) => {
+    setViewProfileEmp(emp);
+    syncTabHashParams(['employees', 'users', 'production_workers'], 'hr', (params) => {
+      if (emp?.id) params.set('empId', emp.id);
+      else params.delete('empId');
+    });
+  };
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEmpId, setEditingEmpId] = useState(null);
@@ -1089,7 +1112,7 @@ export default function EmployeesDirectoryMaster({
                               label: isAr ? 'عرض الملف (قراءة فقط)' : 'View Profile',
                               icon: User,
                               tone: 'primary',
-                              onClick: () => setViewProfileEmp(emp),
+                              onClick: () => setProfileEmpWithHash(emp),
                             },
                             {
                               key: 'edit',
@@ -1235,7 +1258,7 @@ export default function EmployeesDirectoryMaster({
       {viewProfileEmp && (
         <EmployeeProfileModal
           isOpen={Boolean(viewProfileEmp)}
-          onClose={() => setViewProfileEmp(null)}
+          onClose={() => setProfileEmpWithHash(null)}
           employee={viewProfileEmp}
           currentUser={currentUser}
           permissions={permissions}

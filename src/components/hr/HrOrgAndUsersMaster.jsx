@@ -34,6 +34,17 @@ import CopyableCode from '../CopyableCode';
 import { getRecordDepartmentIds, DEPARTMENT_COLOR_MAP } from '../../utils/personnelDirectory';
 import { getEmployeeManagerIds } from '../../utils/hrHelpers';
 import { isGoogleEmailAddress } from '../../schemas/personnelSchema';
+import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
+
+function parseHrOrgHash() {
+  const sp = getScopedHashParams(['hr_org']);
+  const st = sp.get('subTab') || sp.get('subtab') || '';
+  const view = sp.get('view') || '';
+  return {
+    subTab: ['org_chart', 'app_users'].includes(st) ? st : 'org_chart',
+    isChartOpen: view === 'chart',
+  };
+}
 
 export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
@@ -45,7 +56,7 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
   const canManageHierarchy =
     isGeneralAdmin || permissions?.actions?.['hr_org.canManageHierarchy'] === true;
 
-  const [subTab, setSubTab] = useState('org_chart'); // 'org_chart' | 'app_users'
+  const [subTab, setSubTab] = useState(() => parseHrOrgHash().subTab); // 'org_chart' | 'app_users'
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [users, setUsers] = useState([]);
@@ -53,7 +64,28 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
   const [deptFilter, setDeptFilter] = useState('all');
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isMatrixOpen, setIsMatrixOpen] = useState(false);
-  const [isChartOpen, setIsChartOpen] = useState(false);
+  const [isChartOpen, setIsChartOpen] = useState(() => parseHrOrgHash().isChartOpen);
+
+  useEffect(() => {
+    const onHash = () => {
+      const parsed = parseHrOrgHash();
+      setSubTab(parsed.subTab);
+      setIsChartOpen(parsed.isChartOpen);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    syncTabHashParams(['hr_org'], 'hr', (params) => {
+      params.set('subTab', subTab);
+      if (subTab === 'org_chart' && isChartOpen) {
+        params.set('view', 'chart');
+      } else {
+        params.delete('view');
+      }
+    });
+  }, [subTab, isChartOpen]);
   const [copiedManagers, setCopiedManagers] = useState(null); // { sourceEmpId, sourceName, managerIds: string[] }
   const [emailsModal, setEmailsModal] = useState(null); // { emp, emails: string[] }
   const [pwdModal, setPwdModal] = useState(null); // { emp, email, password, showPwd, mode }

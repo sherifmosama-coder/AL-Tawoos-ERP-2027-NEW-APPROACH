@@ -72,18 +72,23 @@ import {
 } from '../../utils/hrPayrollHelpers';
 import { getTodayIsoDate } from '../../utils/hrHelpers';
 import { getAccountDisplayName } from '../../utils/bankEngine';
+import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
+
+function parseHrPayrollHash(isGeneralAdmin = false) {
+  const sp = getScopedHashParams(['hr_payroll']);
+  const st = sp.get('subTab') || sp.get('subtab') || '';
+  const month = sp.get('month') || '';
+  let subTab = 'run';
+  if (st === 'bank_prep') subTab = isGeneralAdmin ? 'bank_prep' : 'run';
+  else if (['structures', 'run', 'installments', 'bank_accounts', 'commissions'].includes(st)) subTab = st;
+  return {
+    subTab,
+    month: /^\d{4}-\d{2}$/.test(month) ? month : '',
+  };
+}
 
 function getInitialSubTab(isGeneralAdmin = false) {
-  if (typeof window === 'undefined') return 'run';
-  const hash = window.location.hash || '';
-  const qIdx = hash.indexOf('?');
-  if (qIdx >= 0) {
-    const sp = new URLSearchParams(hash.slice(qIdx + 1));
-    const st = sp.get('subTab');
-    if (st === 'bank_prep') return isGeneralAdmin ? 'bank_prep' : 'run';
-    if (['structures', 'run', 'installments', 'bank_accounts', 'commissions'].includes(st)) return st;
-  }
-  return 'run';
+  return parseHrPayrollHash(isGeneralAdmin).subTab;
 }
 
 function fmtMoney(n) {
@@ -138,7 +143,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const [profileEmp, setProfileEmp] = useState(null);
 
   const [subTab, setSubTab] = useState(() => getInitialSubTab(isGeneralAdmin));
-  const [monthKey, setMonthKey] = useState(() => getTodayIsoDate().slice(0, 7));
+  const [monthKey, setMonthKey] = useState(() => parseHrPayrollHash(isGeneralAdmin).month || getTodayIsoDate().slice(0, 7));
   const [search, setSearch] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [collarFilter, setCollarFilter] = useState('all');
@@ -188,10 +193,28 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const [payslipModal, setPayslipModal] = useState(null);
 
   useEffect(() => {
-    const onHash = () => setSubTab(getInitialSubTab(isGeneralAdmin));
+    const onHash = () => {
+      const parsed = parseHrPayrollHash(isGeneralAdmin);
+      setSubTab(parsed.subTab);
+      if (parsed.month) setMonthKey(parsed.month);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, [isGeneralAdmin]);
+
+  useEffect(() => {
+    syncTabHashParams(['hr_payroll'], 'hr', (params) => {
+      params.set('subTab', subTab);
+      if (subTab === 'structures' || subTab === 'bank_accounts') {
+        params.delete('month');
+      } else {
+        params.set('month', monthKey);
+      }
+      if (subTab !== 'commissions') {
+        params.delete('view');
+      }
+    });
+  }, [subTab, monthKey]);
 
   useEffect(() => {
     if (!isGeneralAdmin && subTab === 'bank_prep') {

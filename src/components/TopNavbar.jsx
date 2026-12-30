@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { isRecentTabEntryActive } from '../utils/hrDeepLinkHelpers';
 import { useTranslation } from 'react-i18next';
 import {
   ShoppingCart,
@@ -1405,10 +1406,12 @@ export default function TopNavbar({
                 ) : (
                   <div className="max-h-72 overflow-y-auto py-1 px-1.5 space-y-0.5">
                     {recentTabs.map((item) => {
-                      const isActive = item.id === activeTab;
+                      const currentHash = typeof window !== 'undefined' ? window.location.hash || '' : '';
+                      const isActive = isRecentTabEntryActive(item, activeTab, currentHash);
                       const label = isAr
                         ? item.labelAr || item.labelEn || item.id
                         : item.labelEn || item.labelAr || item.id;
+                      const subLabel = isAr ? item.subLabelAr : item.subLabelEn;
                       const modObj = ERP_NAV_STRUCTURE.find((m) => m.id === item.module);
                       const modLabel = modObj
                         ? isAr
@@ -1421,11 +1424,11 @@ export default function TopNavbar({
 
                       return (
                         <button
-                          key={`${item.module}-${item.id}`}
+                          key={item.key || `${item.module}-${item.id}`}
                           type="button"
                           role="menuitem"
                           onClick={() => {
-                            onSelectModule?.(item.module, item.id);
+                            onSelectModule?.(item.module, item.id, item.hash || '');
                             setRecentMenuOpen(false);
                           }}
                           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-start transition cursor-pointer ${
@@ -1443,7 +1446,7 @@ export default function TopNavbar({
                               {label}
                             </div>
                             <div className="text-[10px] font-medium text-slate-400 truncate">
-                              {modLabel}
+                              {subLabel ? `${modLabel} · ${subLabel}` : modLabel}
                             </div>
                           </div>
                           {isActive && (
