@@ -13,6 +13,8 @@ import {
   ChevronDown,
   ChevronUp,
   AlertTriangle,
+  Factory,
+  Plus,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
@@ -73,6 +75,7 @@ export default function WorkOrdersQualityLogSubTab({
   const [savingAll, setSavingAll] = useState(false);
   const [overrideDrawerDate, setOverrideDrawerDate] = useState('');
   const [addEmpPickByDate, setAddEmpPickByDate] = useState({});
+  const [dayFilter, setDayFilter] = useState('all'); // 'all' | 'production'
 
   const qualityYear = /^\d{4}/.test(monthKey) ? monthKey.slice(0, 4) : todayIso.slice(0, 4);
 
@@ -216,17 +219,27 @@ export default function WorkOrdersQualityLogSubTab({
     let totalUnits = 0;
     let totalPool = 0;
     let loggedDays = 0;
+    let productionDays = 0;
     rowBreakdowns.forEach(({ breakdown }) => {
+      if (breakdown.hasActualProduction) productionDays += 1;
       if (breakdown.count > 0) loggedDays += 1;
       totalUnits += breakdown.count;
       totalPool += breakdown.dailyPool;
     });
     return {
       loggedDays,
+      productionDays,
       totalUnits: Math.round(totalUnits * 100) / 100,
       totalPool: Math.round(totalPool * 100) / 100,
     };
   }, [rowBreakdowns]);
+
+  const visibleRows = useMemo(() => {
+    if (dayFilter === 'production') {
+      return rowBreakdowns.filter((r) => r.breakdown.hasActualProduction || r.isSaved || r.draft.dirty);
+    }
+    return rowBreakdowns;
+  }, [rowBreakdowns, dayFilter]);
 
   const saveSingleDate = async (date, { isDelete = false } = {}) => {
     const draft = getEffectiveRowDraft(date);
@@ -363,20 +376,25 @@ export default function WorkOrdersQualityLogSubTab({
     });
   };
 
-  const handleAddWorker = (date) => {
-    const pickedId = addEmpPickByDate[date];
-    if (!pickedId) return;
+  const handleAddSpecificWorker = (date, empId) => {
+    if (!empId) return;
     patchDateDraft(date, (curr) => {
       const ov = normalizeQualityDayOverrides(curr.overrides);
       return {
         ...curr,
         overrides: {
           ...ov,
-          excludedIds: ov.excludedIds.filter((id) => id !== pickedId),
-          addedIds: Array.from(new Set([...ov.addedIds, pickedId])),
+          excludedIds: ov.excludedIds.filter((id) => id !== empId),
+          addedIds: Array.from(new Set([...ov.addedIds, empId])),
         },
       };
     });
+  };
+
+  const handleAddWorker = (date) => {
+    const pickedId = addEmpPickByDate[date];
+    if (!pickedId) return;
+    handleAddSpecificWorker(date, pickedId);
     setAddEmpPickByDate((prev) => ({ ...prev, [date]: '' }));
   };
 
@@ -450,8 +468,29 @@ export default function WorkOrdersQualityLogSubTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setDayFilter('all')}
+              className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                dayFilter === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {isAr ? `كل الأيام (${rowBreakdowns.length})` : `All (${rowBreakdowns.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDayFilter('production')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                dayFilter === 'production' ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Factory className="w-3 h-3" />
+              <span>{isAr ? `أيام الإنتاج (${monthTotals.productionDays})` : `Prod Days (${monthTotals.productionDays})`}</span>
+            </button>
+          </div>
           <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 font-mono">
-            <span className="font-sans font-bold text-slate-500 me-1">{isAr ? 'الأيام:' : 'Days:'}</span>
+            <span className="font-sans font-bold text-slate-500 me-1">{isAr ? 'المسجّل:' : 'Logged:'}</span>
             <strong className="text-slate-900">{monthTotals.loggedDays}</strong>
           </div>
           <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 font-mono">
@@ -481,17 +520,24 @@ export default function WorkOrdersQualityLogSubTab({
       </div>
 
       {/* Legend */}
-      <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold px-1">
+      <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold px-1">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-900">
+          <Factory className="w-3 h-3 text-emerald-700" />
+          <span>{isAr ? 'إنتاج فعلي' : 'Actual production'}</span>
+        </span>
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 border border-teal-400 text-teal-950">
           <ShieldCheck className="w-3.5 h-3.5 text-teal-700" />
           <span>{isAr ? 'مسئول جودة (70%)' : 'QC Inspector (70%)'}</span>
         </span>
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-slate-700">
-          <span>{isAr ? 'إنتاج (30%)' : 'Production (30%)'}</span>
+          <span>{isAr ? 'إنتاج حاضر (30%)' : 'Present prod (30%)'}</span>
         </span>
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-900">
-          <SlidersHorizontal className="w-3 h-3" />
-          <span>{isAr ? 'معدَّل يدوياً' : 'Manual override'}</span>
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50/70 border border-dashed border-amber-300 text-amber-900">
+          <Plus className="w-3 h-3" />
+          <span>{isAr ? 'نصف يوم (مستبعد تلقائياً)' : 'Half-day (ignored)'}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-500 opacity-70">
+          <span>{isAr ? 'غائب / إجازة' : 'Absent / Leave'}</span>
         </span>
       </div>
 
@@ -513,15 +559,16 @@ export default function WorkOrdersQualityLogSubTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rowBreakdowns.map(({ date, draft, isSaved, breakdown }) => {
+              {visibleRows.map(({ date, draft, isSaved, breakdown }) => {
                 const isToday = date === todayIso;
                 const isDrawerOpen = overrideDrawerDate === date;
                 const isSavingRow = savingDates.has(date);
                 const weekday = getWeekdayLabel(date, isAr);
                 const currentWorkerIds = new Set(breakdown.workers.map((w) => w.employeeId));
                 const addableEmployees = activeEmployeesSorted.filter((e) => !currentWorkerIds.has(e.id));
-                const isFriday = new Date(`${date}T00:00:00Z`).getUTCDay() === 5;
                 const hasOv = hasQualityDayOverrides(draft.overrides);
+                const hasProd = breakdown.hasActualProduction;
+                const isMissingCount = hasProd && breakdown.count === 0;
 
                 return (
                   <React.Fragment key={date}>
@@ -531,15 +578,17 @@ export default function WorkOrdersQualityLogSubTab({
                           ? 'bg-amber-50/40'
                           : isToday
                           ? 'bg-teal-50/30'
-                          : isFriday && !isSaved
-                          ? 'bg-slate-50/60'
-                          : 'hover:bg-slate-50/40'
-                      }`}
+                          : hasProd
+                          ? 'bg-white hover:bg-emerald-50/20'
+                          : 'bg-slate-50/50 opacity-65 hover:opacity-100'
+                      } ${hasProd ? 'border-s-4 border-s-emerald-500' : 'border-s-4 border-s-transparent'}`}
                     >
-                      {/* Date + Weekday */}
+                      {/* Date + Weekday + Production Detection */}
                       <td className="py-2 px-2.5 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-bold text-slate-900">{date}</span>
+                          <span className={`font-mono font-bold ${hasProd ? 'text-slate-900' : 'text-slate-500'}`}>
+                            {date}
+                          </span>
                           {isToday && (
                             <span className="text-[9.5px] font-black px-1.5 py-0.5 rounded bg-teal-700 text-white">
                               {isAr ? 'اليوم' : 'Today'}
@@ -554,6 +603,27 @@ export default function WorkOrdersQualityLogSubTab({
                             </span>
                           )}
                         </div>
+                        {hasProd ? (
+                          <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-bold">
+                            <span className="inline-flex items-center gap-1 text-emerald-800">
+                              <Factory className="w-3 h-3 shrink-0" />
+                              <span>
+                                {isAr
+                                  ? `إنتاج فعلي · ${fmtNum(breakdown.dayProducedQty)} كرتونة`
+                                  : `Prod · ${fmtNum(breakdown.dayProducedQty)} ctn`}
+                              </span>
+                            </span>
+                            {isMissingCount && (
+                              <span className="text-amber-700 font-black">
+                                {isAr ? '· غير مسجّل' : '· Missing'}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="mt-0.5 text-[10px] font-medium text-slate-400">
+                            {isAr ? 'بدون إنتاج مسجل' : 'No production'}
+                          </div>
+                        )}
                       </td>
 
                       {/* Inline Unit Count */}
@@ -586,55 +656,145 @@ export default function WorkOrdersQualityLogSubTab({
                         />
                       </td>
 
-                      {/* Employee Chips with Auto-Calculated Shares */}
-                      <td className="py-2 px-2.5">
+                      {/* Employee Chips with Auto-Calculated Shares, Half-Day, Absent & Inline +/- */}
+                      <td className="py-2 px-2.5 space-y-1.5">
+                        {/* 1. Included workers (Present + manually added) */}
                         {breakdown.workers.length === 0 ? (
-                          <div className="text-[11px] text-slate-400 font-medium py-1">
-                            {isAr ? 'لا يوجد عمال إنتاج حاضرون في هذا اليوم' : 'No present production workers detected'}
+                          <div className="text-[11px] text-slate-400 font-medium py-0.5">
+                            {isAr ? 'لا يوجد عمال مشمولون في هذا اليوم' : 'No included workers for this day'}
                           </div>
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
                             {breakdown.workers.map((w) => {
                               const isQc = w.role === 'qc_inspector';
+                              const isAddedHalfDay = w.attendanceStatus === 'half_day' && w.isAdded;
                               const overriddenChip = w.isManualShare || w.isRoleOverridden || w.isWeightOverridden || w.isAdded;
                               return (
-                                <button
+                                <span
                                   key={w.employeeId}
-                                  type="button"
-                                  onClick={() => setOverrideDrawerDate(isDrawerOpen ? '' : date)}
-                                  title={
-                                    isAr
-                                      ? `${w.nameAr} — انقر لتعديل الدور أو النسبة أو الاستبعاد`
-                                      : `${w.nameEn} — click to override role/share/exclusion`
-                                  }
-                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border text-[11px] transition cursor-pointer ${
+                                  className={`inline-flex items-center gap-1 ps-2 pe-1 py-0.5 rounded-full border text-[11px] transition ${
                                     isQc
-                                      ? 'bg-teal-50 border-teal-400 text-teal-950 font-bold hover:bg-teal-100'
-                                      : 'bg-slate-50 border-slate-200 text-slate-700 font-medium hover:bg-slate-100'
+                                      ? 'bg-teal-50 border-teal-400 text-teal-950 font-bold'
+                                      : 'bg-slate-50 border-slate-200 text-slate-800 font-medium'
                                   } ${overriddenChip ? 'ring-1 ring-amber-400' : ''}`}
                                 >
-                                  {isQc && <ShieldCheck className="w-3 h-3 text-teal-700 shrink-0" />}
-                                  <span>{isAr ? w.nameAr : w.nameEn}</span>
-                                  {isQc && breakdown.qcCount > 0 && (
-                                    <span className="font-mono text-[10px] text-teal-700">
-                                      ({fmtNum(w.contributionPct)}%)
-                                    </span>
-                                  )}
-                                  {breakdown.count > 0 || w.isManualShare ? (
-                                    <span
-                                      className={`font-mono text-[10px] font-black px-1 rounded ${
-                                        isQc ? 'bg-teal-700 text-white' : 'bg-white border border-slate-200 text-slate-800'
-                                      }`}
+                                  <button
+                                    type="button"
+                                    onClick={() => setOverrideDrawerDate(isDrawerOpen ? '' : date)}
+                                    title={
+                                      isAr
+                                        ? `${w.nameAr} — انقر لتعديل الدور أو النسبة`
+                                        : `${w.nameEn} — click to override role/share`
+                                    }
+                                    className="inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    {isQc && <ShieldCheck className="w-3 h-3 text-teal-700 shrink-0" />}
+                                    <span>{isAr ? w.nameAr : w.nameEn}</span>
+                                    {isAddedHalfDay && (
+                                      <span className="text-[9.5px] font-bold text-amber-700">
+                                        ({isAr ? 'نصف يوم' : 'half-day'})
+                                      </span>
+                                    )}
+                                    {isQc && breakdown.qcCount > 0 && (
+                                      <span className="font-mono text-[10px] text-teal-700">
+                                        ({fmtNum(w.contributionPct)}%)
+                                      </span>
+                                    )}
+                                    {(breakdown.count > 0 || w.isManualShare) && (
+                                      <span
+                                        className={`font-mono text-[10px] font-black px-1 rounded ${
+                                          isQc ? 'bg-teal-700 text-white' : 'bg-white border border-slate-200 text-slate-800'
+                                        }`}
+                                      >
+                                        {fmtMoney(w.egpShare)}
+                                      </span>
+                                    )}
+                                  </button>
+                                  {canEdit && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleExcludeWorker(date, w.employeeId)}
+                                      title={isAr ? 'استبعاد من هذا اليوم' : 'Exclude from this day'}
+                                      className="p-0.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-100 cursor-pointer"
                                     >
-                                      {fmtMoney(w.egpShare)}
-                                    </span>
-                                  ) : null}
-                                  {overriddenChip && (
-                                    <SlidersHorizontal className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                                      <X className="w-3 h-3" />
+                                    </button>
                                   )}
-                                </button>
+                                </span>
                               );
                             })}
+                          </div>
+                        )}
+
+                        {/* 2. Ignored half-day workers + Excluded present + Dimmed absent/leave */}
+                        {(breakdown.halfDayEmployees.length > 0 ||
+                          breakdown.autoExcludedEmployees.length > 0 ||
+                          breakdown.absentEmployees.length > 0 ||
+                          breakdown.leaveEmployees.length > 0) && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {breakdown.halfDayEmployees.map((hw) => (
+                              <span
+                                key={`hd_${hw.employeeId}`}
+                                className="inline-flex items-center gap-1 ps-2 pe-1 py-0.5 rounded-full border border-dashed border-amber-300 bg-amber-50/50 text-[10.5px] font-semibold text-amber-900/80"
+                                title={isAr ? 'حضور نصف يوم — مستبعد تلقائياً (انقر + للإضافة)' : 'Half-day presence — ignored (click + to add)'}
+                              >
+                                <span>{isAr ? hw.nameAr : hw.nameEn}</span>
+                                <span className="text-[9.5px] text-amber-700">
+                                  ({isAr ? 'نصف يوم' : 'half-day'})
+                                </span>
+                                {canEdit && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAddSpecificWorker(date, hw.employeeId)}
+                                    title={isAr ? 'إضافة عامل نصف اليوم لهذا اليوم' : 'Include half-day worker'}
+                                    className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-200/80 hover:bg-teal-700 hover:text-white text-amber-950 cursor-pointer transition"
+                                  >
+                                    <Plus className="w-2.5 h-2.5" />
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+
+                            {breakdown.autoExcludedEmployees.map((ex) => (
+                              <span
+                                key={`ex_${ex.employeeId}`}
+                                className="inline-flex items-center gap-1 ps-2 pe-1 py-0.5 rounded-full border border-dashed border-rose-200 bg-rose-50/50 text-[10.5px] text-rose-700/80 line-through opacity-75"
+                              >
+                                <span>{isAr ? ex.nameAr : ex.nameEn}</span>
+                                {canEdit && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRestoreExcluded(date, ex.employeeId)}
+                                    title={isAr ? 'استعادة' : 'Restore'}
+                                    className="p-0.5 rounded-full hover:bg-emerald-100 hover:text-emerald-700 no-underline cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-2.5 h-2.5" />
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+
+                            {breakdown.absentEmployees.map((ab) => (
+                              <span
+                                key={`ab_${ab.employeeId}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-slate-200 bg-slate-100 text-[10px] text-slate-400 opacity-55"
+                                title={isAr ? 'غائب' : 'Absent'}
+                              >
+                                <span>{isAr ? ab.nameAr : ab.nameEn}</span>
+                                <span>({isAr ? 'غائب' : 'absent'})</span>
+                              </span>
+                            ))}
+
+                            {breakdown.leaveEmployees.map((lv) => (
+                              <span
+                                key={`lv_${lv.employeeId}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-slate-200 bg-slate-100 text-[10px] text-slate-400 opacity-55"
+                                title={isAr ? 'إجازة معتمدة' : 'Approved leave'}
+                              >
+                                <span>{isAr ? lv.nameAr : lv.nameEn}</span>
+                                <span>({isAr ? 'إجازة' : 'leave'})</span>
+                              </span>
+                            ))}
                           </div>
                         )}
 

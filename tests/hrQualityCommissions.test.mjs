@@ -290,4 +290,56 @@ test('per-day overrides support exclude, add, role flip, QC weight override, and
   });
   assert.equal(preview.eligibleCount, 4);
   assert.equal(preview.dailyPool, 0);
+  assert.equal(preview.hasActualProduction, false);
+});
+
+test('computeQualityDayBreakdown detects actual production days, absent/leave/half-day buckets, and adding a half-day worker', () => {
+  const attendanceLogs = [
+    { employeeId: 'WOR-2', date: '2026-11-08', type: 'absence', status: 'active' },
+    { employeeId: 'WOR-3', date: '2026-11-08', type: 'half_day', status: 'active' },
+  ];
+  const leaveRequests = [
+    { employeeId: 'WOR-4', startDate: '2026-11-08', endDate: '2026-11-08', status: 'approved' },
+  ];
+  const stagedPallets = [
+    { id: 'PAL-D8', productionDate: '2026-11-08', producedQtyLarge: 120, processId: 'PROC-1', stepStaffing: [] },
+  ];
+
+  // Auto view: WOR-1 present, WOR-2 absent (dimmed), WOR-3 half-day (ignored), WOR-4 leave (dimmed)
+  const autoDay = computeQualityDayBreakdown({
+    date: '2026-11-08',
+    count: 100,
+    stagedPallets,
+    productionProcesses: PROCESSES,
+    employees: EMPLOYEES,
+    departments: DEPARTMENTS,
+    attendanceLogs,
+    leaveRequests,
+  });
+  assert.equal(autoDay.hasActualProduction, true);
+  assert.equal(autoDay.palletCount, 1);
+  assert.equal(autoDay.dayProducedQty, 120);
+  assert.deepEqual(autoDay.workers.map((w) => w.employeeId), ['WOR-1']);
+  assert.deepEqual(autoDay.halfDayEmployees.map((w) => w.employeeId), ['WOR-3']);
+  assert.deepEqual(autoDay.absentEmployees.map((w) => w.employeeId), ['WOR-2']);
+  assert.deepEqual(autoDay.leaveEmployees.map((w) => w.employeeId), ['WOR-4']);
+
+  // Manually add the half-day worker (WOR-3) and exclude nothing -> 50/50 split of 100
+  const withHalfDayAdded = computeQualityDayBreakdown({
+    date: '2026-11-08',
+    count: 100,
+    overrides: { addedIds: ['WOR-3'] },
+    stagedPallets,
+    productionProcesses: PROCESSES,
+    employees: EMPLOYEES,
+    departments: DEPARTMENTS,
+    attendanceLogs,
+    leaveRequests,
+  });
+  assert.equal(withHalfDayAdded.halfDayEmployees.length, 0);
+  assert.equal(withHalfDayAdded.workers.length, 2);
+  const w3 = withHalfDayAdded.workers.find((w) => w.employeeId === 'WOR-3');
+  assert.equal(w3.attendanceStatus, 'half_day');
+  assert.equal(w3.isAdded, true);
+  assert.equal(w3.egpShare, 50);
 });

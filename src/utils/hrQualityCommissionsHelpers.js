@@ -350,6 +350,56 @@ export function isEmployeeInProductionDepartments(employee, period = {}, departm
 }
 
 /**
+ * Classifies a production employee's attendance status on `isoDate`.
+ * Returns `{ status: 'present' | 'half_day' | 'absent' | 'leave', leaveType }`.
+ */
+export function getEmployeeAttendanceStatusOnDate(
+  emp,
+  isoDate,
+  attendanceLogs = [],
+  leaveRequests = []
+) {
+  const empId = String(emp?.id || '').trim();
+  const cleanDate = String(isoDate || '').trim().slice(0, 10);
+  if (!empId || !ISO_DATE_RE.test(cleanDate)) {
+    return { status: 'absent', leaveType: '' };
+  }
+
+  let hasHalfDay = false;
+  let hasAbsence = false;
+  (Array.isArray(attendanceLogs) ? attendanceLogs : []).forEach((log) => {
+    if (!log || typeof log !== 'object') return;
+    if (String(log.employeeId || '').trim() !== empId) return;
+    if (String(log.status || 'active').toLowerCase() === 'rejected') return;
+    if (String(log.date || '').trim().slice(0, 10) !== cleanDate) return;
+    const t = String(log.type || log.eventType || '').trim().toLowerCase();
+    if (t === 'absence') hasAbsence = true;
+    else if (t === 'half_day') hasHalfDay = true;
+  });
+
+  if (hasAbsence) return { status: 'absent', leaveType: '' };
+
+  const matchedLeave = (Array.isArray(leaveRequests) ? leaveRequests : []).find((req) => {
+    if (!req || typeof req !== 'object') return false;
+    if (String(req.employeeId || '').trim() !== empId) return false;
+    if (String(req.status || '').trim().toLowerCase() !== 'approved') return false;
+    const start = String(req.startDate || req.fromDate || '').trim().slice(0, 10);
+    const end = String(req.endDate || req.toDate || start).trim().slice(0, 10);
+    if (!ISO_DATE_RE.test(start)) return false;
+    return cleanDate >= start && cleanDate <= (ISO_DATE_RE.test(end) ? end : start);
+  });
+  if (matchedLeave) {
+    return {
+      status: 'leave',
+      leaveType: String(matchedLeave.leaveType || matchedLeave.type || '').trim(),
+    };
+  }
+
+  if (hasHalfDay) return { status: 'half_day', leaveType: '' };
+  return { status: 'present', leaveType: '' };
+}
+
+/**
  * Checks whether an employee is an active, present production worker on `isoDate`.
  * Excludes `absence`, `half_day`, and any approved leave covering `isoDate`.
  */
@@ -381,33 +431,7 @@ export function isEligibleProductionEmployeeOnDate(
 
   if (!isEmployeeInProductionDepartments(emp, period, departments)) return false;
 
-  const empId = String(emp.id || '').trim();
-
-  // Exclude absence AND half_day attendance exceptions on this date
-  const hasAbsenceOrHalfDay = (Array.isArray(attendanceLogs) ? attendanceLogs : []).some((log) => {
-    if (!log || typeof log !== 'object') return false;
-    if (String(log.employeeId || '').trim() !== empId) return false;
-    if (String(log.status || 'active').toLowerCase() === 'rejected') return false;
-    const logDate = String(log.date || '').trim().slice(0, 10);
-    if (logDate !== cleanDate) return false;
-    const t = String(log.type || log.eventType || '').trim().toLowerCase();
-    return t === 'absence' || t === 'half_day';
-  });
-  if (hasAbsenceOrHalfDay) return false;
-
-  // Exclude any approved leave covering this date
-  const hasApprovedLeave = (Array.isArray(leaveRequests) ? leaveRequests : []).some((req) => {
-    if (!req || typeof req !== 'object') return false;
-    if (String(req.employeeId || '').trim() !== empId) return false;
-    if (String(req.status || '').trim().toLowerCase() !== 'approved') return false;
-    const start = String(req.startDate || req.fromDate || '').trim().slice(0, 10);
-    const end = String(req.endDate || req.toDate || start).trim().slice(0, 10);
-    if (!ISO_DATE_RE.test(start)) return false;
-    return cleanDate >= start && cleanDate <= (ISO_DATE_RE.test(end) ? end : start);
-  });
-  if (hasApprovedLeave) return false;
-
-  return true;
+  return getEmployeeAttendanceStatusOnDate(emp, cleanDate, attendanceLogs, leaveRequests).status === 'present';
 }
 
 /**
@@ -549,25 +573,70 @@ function evaluateSingleQualityDay({
 
   const { processById, woById, palletsByDate, orderIdsWithPalletsByDate, ordersByDate, empById, empByNormName } = lookups;
 
-  // 1. Auto-detect eligible present production employees on this date
+  // 1. Classify ALL active production employees employed on this date
   const autoEligibleMap = new Map();
+  const attendanceStatusByEmpId = new Map();
+  const halfDayEmployees = [];
+  const absentEmployees = [];
+  const leaveEmployees = [];
+  const addedSet = new Set(ov.addedIds);
+  const excludedSet = new Set(ov.excludedIds);
+
   (Array.isArray(employees) ? employees : []).forEach((emp) => {
-    if (
-      isEligibleProductionEmployeeOnDate(
-        emp,
-        date,
-        period,
-        departments,
-        attendanceLogs,
-        leaveRequests
-      )
-    ) {
-      autoEligibleMap.set(String(emp.id), emp);
+    if (!emp || typeof emp !== 'object') return;
+    if (emp.isRentalPlaceholder || emp.excludeFromPayroll) return;
+    if (String(emp.id || '') === RENTAL_DRIVER_ID_PLACEHOLDER) return;
+    if (emp.status === 'inactive' || emp.isActive === false) return;
+
+    const joinDate = String(emp.hrProfile?.joinDate || emp.hrProfile?.hireDate || emp.hireDate || '')
+      .trim()
+      .slice(0, 10);
+    if (ISO_DATE_RE.test(joinDate) && date < joinDate) return;
+
+    const termDate = String(emp.hrProfile?.terminationDate || emp.terminationDate || '')
+      .trim()
+      .slice(0, 10);
+    if (ISO_DATE_RE.test(termDate) && date > termDate) return;
+
+    if (!isEmployeeInProductionDepartments(emp, period, departments)) return;
+
+    const eid = String(emp.id);
+    const attMeta = getEmployeeAttendanceStatusOnDate(emp, date, attendanceLogs, leaveRequests);
+    attendanceStatusByEmpId.set(eid, attMeta.status);
+
+    const summaryItem = {
+      employeeId: eid,
+      employeeCode: String(emp.employeeCode || eid).trim(),
+      nameAr: String(emp.nameAr || emp.nameEn || eid).trim(),
+      nameEn: String(emp.nameEn || emp.nameAr || eid).trim(),
+      attendanceStatus: attMeta.status,
+      leaveType: attMeta.leaveType || '',
+    };
+
+    if (attMeta.status === 'present') {
+      autoEligibleMap.set(eid, emp);
+    } else if (attMeta.status === 'half_day') {
+      if (!addedSet.has(eid) || excludedSet.has(eid)) {
+        halfDayEmployees.push(summaryItem);
+      }
+    } else if (attMeta.status === 'absent') {
+      if (!addedSet.has(eid) || excludedSet.has(eid)) {
+        absentEmployees.push(summaryItem);
+      }
+    } else if (attMeta.status === 'leave') {
+      if (!addedSet.has(eid) || excludedSet.has(eid)) {
+        leaveEmployees.push(summaryItem);
+      }
     }
   });
 
+  // Sort non-present lists alphabetically
+  const sortAr = (a, b) => a.nameAr.localeCompare(b.nameAr, 'ar');
+  halfDayEmployees.sort(sortAr);
+  absentEmployees.sort(sortAr);
+  leaveEmployees.sort(sortAr);
+
   // 2. Apply exclude/add overrides
-  const excludedSet = new Set(ov.excludedIds);
   const eligibleMap = new Map();
   const autoExcludedEmployees = [];
   autoEligibleMap.forEach((emp, eid) => {
@@ -577,6 +646,7 @@ function evaluateSingleQualityDay({
         employeeCode: String(emp.employeeCode || eid).trim(),
         nameAr: String(emp.nameAr || emp.nameEn || eid).trim(),
         nameEn: String(emp.nameEn || emp.nameAr || eid).trim(),
+        attendanceStatus: 'present',
       });
     } else {
       eligibleMap.set(eid, emp);
@@ -717,7 +787,6 @@ function evaluateSingleQualityDay({
   const qcDetails = [];
   const prodDetails = [];
   const workers = [];
-  const addedSet = new Set(ov.addedIds);
 
   qcIds.forEach((eid) => {
     const empObj = eligibleMap.get(eid);
@@ -735,6 +804,7 @@ function evaluateSingleQualityDay({
       nameAr: String(empObj?.nameAr || empObj?.nameEn || eid).trim(),
       nameEn: String(empObj?.nameEn || empObj?.nameAr || eid).trim(),
       name: String(empObj?.nameAr || empObj?.nameEn || eid).trim(),
+      attendanceStatus: attendanceStatusByEmpId.get(eid) || 'other_dept',
       role: 'qc_inspector',
       autoRole: autoQcSet.has(eid) ? 'qc_inspector' : 'production',
       isAdded: addedSet.has(eid) && !autoEligibleMap.has(eid),
@@ -768,6 +838,7 @@ function evaluateSingleQualityDay({
         nameAr: String(empObj?.nameAr || empObj?.nameEn || eid).trim(),
         nameEn: String(empObj?.nameEn || empObj?.nameAr || eid).trim(),
         name: String(empObj?.nameAr || empObj?.nameEn || eid).trim(),
+        attendanceStatus: attendanceStatusByEmpId.get(eid) || 'other_dept',
         role: 'production',
         autoRole: autoQcSet.has(eid) ? 'qc_inspector' : 'production',
         isAdded: addedSet.has(eid) && !autoEligibleMap.has(eid),
@@ -804,12 +875,18 @@ function evaluateSingleQualityDay({
       ? 'no_eligible'
       : 'split';
 
+  const hasActualProduction =
+    dayPallets.length > 0 || dayFallbackOrders.length > 0 || dayProducedQty > 0;
+
   return {
     date,
     count: safeCount,
     notes,
     ratePerUnit: period.ratePerUnit,
     dailyPool: round2(dailyPool),
+    hasActualProduction,
+    palletCount: dayPallets.length,
+    workOrderCount: dayFallbackOrders.length,
     dayProducedQty: round2(dayProducedQty),
     totalQcQty: round2(totalQcQty),
     eligibleCount: eligibleMap.size,
@@ -821,6 +898,9 @@ function evaluateSingleQualityDay({
     hasOverrides: hasOv,
     overrides: ov,
     autoExcludedEmployees,
+    halfDayEmployees,
+    absentEmployees,
+    leaveEmployees,
     qcDetails,
     prodDetails,
     workers,
