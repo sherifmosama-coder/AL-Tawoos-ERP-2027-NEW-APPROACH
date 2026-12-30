@@ -22,6 +22,7 @@ import {
   Layers,
   ChevronDown,
   ChevronUp,
+  Printer,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -31,6 +32,8 @@ import CopyableCode from '../CopyableCode';
 import HairlineEmptyState from '../HairlineEmptyState';
 import ResponsiveModal from '../ResponsiveModal';
 import HrNumberInput from './HrNumberInput';
+import SalesPolicyPrintModal from './SalesPolicyPrintModal';
+import CommissionReportPrintModal from './CommissionReportPrintModal';
 import { SEGMENT_ICON_MAP } from '../ClientSegmentsMaster';
 import { getTodayIsoDate } from '../../utils/hrHelpers';
 import {
@@ -313,6 +316,8 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
   const [selectedSalesPeriodId, setSelectedSalesPeriodId] = useState('');
   const [periodModal, setPeriodModal] = useState(null); // { scope: 'delivery'|'sales', effectiveFrom, note, error }
   const [savingConfig, setSavingConfig] = useState(false);
+  const [policyPrintOpen, setPolicyPrintOpen] = useState(false);
+  const [reportPrintState, setReportPrintState] = useState(null); // { mode, employeeRow?, scorecard? }
 
   const [employees, setEmployees] = useState([]);
   const [salaryAdjustments, setSalaryAdjustments] = useState([]);
@@ -470,6 +475,14 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
     });
     return m;
   }, [segments]);
+
+  const categoryById = useMemo(() => {
+    const m = new Map();
+    categories.forEach((c) => {
+      if (c?.id) m.set(String(c.id), c);
+    });
+    return m;
+  }, [categories]);
 
   const hasRentalDriver = useMemo(
     () => employees.some((e) => e.id === RENTAL_DRIVER_ID || e.isRentalPlaceholder),
@@ -779,12 +792,23 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
 
         <div className="flex flex-wrap items-center gap-2">
           {view === 'overview' && (
-            <input
-              type="month"
-              value={monthKey}
-              onChange={(e) => setMonthKey(e.target.value)}
-              className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-mono font-bold bg-white text-slate-800"
-            />
+            <>
+              <input
+                type="month"
+                value={monthKey}
+                onChange={(e) => setMonthKey(e.target.value)}
+                className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-mono font-bold bg-white text-slate-800"
+              />
+              <button
+                type="button"
+                onClick={() => setReportPrintState({ mode: 'combined_summary' })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
+                title={isAr ? 'طباعة الملخص الشهري المجمع (توصيل + مبيعات)' : 'Print combined monthly summary (Delivery + Sales)'}
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{isAr ? 'طباعة الملخص المجمع' : 'Print Summary'}</span>
+              </button>
+            </>
           )}
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-bold">
             <button
@@ -998,6 +1022,14 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                       <span>{isAr ? 'للرواتب' : 'To Payroll'}</span>
                                     </button>
                                   )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setReportPrintState({ mode: 'delivery_emp', employeeRow: row })}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-bold cursor-pointer"
+                                    title={isAr ? 'طباعة كشف عمولة التوصيل بالتفصيل اليومي' : 'Print delivery commission slip with daily breakdown'}
+                                  >
+                                    <Printer className="w-2.5 h-2.5" />
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => handleCopyVoucherMemo(row)}
@@ -1372,6 +1404,15 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       >
                         {isAr ? 'تجميع: فئة العميل' : 'Group by: Segment'}
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setScorecardGroupBy('category')}
+                        className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                          scorecardGroupBy === 'category' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {isAr ? 'تجميع: تصنيف المنتج' : 'Group by: Category'}
+                      </button>
                     </div>
                     {canManageCommissions && report.salesSummaryRows.some((r) => r.isLinkedEmployee && r.totalCommission > 0) && (
                       <button
@@ -1459,6 +1500,17 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                   )}
                                   <button
                                     type="button"
+                                    onClick={() => {
+                                      const matchedSc = (report.repScorecards || []).find((s) => s.key === row.key || s.repId === row.employeeId);
+                                      if (matchedSc) setReportPrintState({ mode: 'sales_emp', employeeRow: row, scorecard: matchedSc });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-bold cursor-pointer"
+                                    title={isAr ? 'طباعة كشف عمولة المبيعات بالتفصيل اليومي' : 'Print sales commission slip with daily breakdown'}
+                                  >
+                                    <Printer className="w-2.5 h-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => handleCopyVoucherMemo(row)}
                                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-bold cursor-pointer"
                                   >
@@ -1479,7 +1531,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
               {/* Detailed Rep Scorecards */}
               {(report.repScorecards || []).map((sc) => {
                 const hasOv = Boolean(workingDaysOverrides[sc.key]);
-                const groupedLines = groupRepRules(sc.lines, scorecardGroupBy);
+                const groupedLines = groupRepRules(sc.lines, scorecardGroupBy, categories);
                 return (
                   <section key={sc.key} className="border border-slate-200 rounded-2xl p-4 bg-white space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1487,6 +1539,15 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                         <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
                           <Target className="w-4 h-4 text-sky-700" />
                           <span>{sc.repName}</span>
+                          <button
+                            type="button"
+                            onClick={() => setReportPrintState({ mode: 'sales_emp', scorecard: sc })}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[10px] font-bold cursor-pointer"
+                            title={isAr ? 'طباعة كشف التقييم بالتفصيل اليومي' : 'Print rep scorecard with daily breakdown'}
+                          >
+                            <Printer className="w-3 h-3" />
+                            <span>{isAr ? 'طباعة' : 'Print'}</span>
+                          </button>
                         </h3>
                         <p className="text-[11px] text-slate-500 mt-0.5">
                           {isAr
@@ -1555,6 +1616,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                         <tbody className="divide-y divide-slate-100">
                           {groupedLines.map((grp) => {
                             const grpSeg = grp.segmentId ? segmentById.get(grp.segmentId) : null;
+                            const grpCat = grp.categoryId ? categoryById.get(grp.categoryId) : null;
                             const GrpIcon = grpSeg ? SEGMENT_ICON_MAP[grpSeg.icon] || Layers : Layers;
                             const grpGross = grp.items.reduce((a, b) => a + b.grossCommission, 0);
                             const grpPenalty = grp.items.reduce((a, b) => a + b.penalty, 0);
@@ -1565,6 +1627,17 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                   <td colSpan={6} className="py-1.5 px-2.5 font-black text-slate-800">
                                     {scorecardGroupBy === 'zone' ? (
                                       <span>{isAr ? `منطقة ${grp.zoneClass}` : `Zone ${grp.zoneClass}`}</span>
+                                    ) : scorecardGroupBy === 'category' ? (
+                                      <span className="inline-flex items-center gap-1.5">
+                                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: grpCat?.color || '#64748b' }} />
+                                        <span>
+                                          {grp.key === '__all__'
+                                            ? (isAr ? 'كل التصنيفات' : 'All Categories')
+                                            : grpCat
+                                            ? (isAr ? grpCat.nameAr || grpCat.nameEn : grpCat.nameEn || grpCat.nameAr)
+                                            : grp.categoryId}
+                                        </span>
+                                      </span>
                                     ) : (
                                       <span className="inline-flex items-center gap-1.5">
                                         <GrpIcon className="w-3.5 h-3.5 shrink-0" style={{ color: grpSeg?.color || '#475569' }} />
@@ -1581,7 +1654,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                   const SegIcon = seg ? SEGMENT_ICON_MAP[seg.icon] || Layers : Layers;
                                   const statusObj = CLIENT_STATUS_MODIFIER_MAP[ln.clientStatus];
                                   return (
-                                    <tr key={ln.id} className="hover:bg-slate-50/70">
+                                    <tr key={`${grp.key}__${ln.id}`} className="hover:bg-slate-50/70">
                                       <td className="py-1.5 px-2.5">
                                         <div className="flex items-center gap-1.5 font-bold text-slate-800">
                                           <SegIcon className="w-3.5 h-3.5 shrink-0" style={{ color: seg?.color || '#64748b' }} />
@@ -1701,7 +1774,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                 ],
               }));
             };
-            const groupedRules = groupRepRules(sc.rules, settingsGroupBy);
+            const groupedRules = groupRepRules(sc.rules, settingsGroupBy, categories);
 
             return (
               <div className="space-y-4">
@@ -1711,17 +1784,27 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       ? 'إعدادات وقواعد تارجت وعمولات المبيعات بفترات سريان مستقلة تماماً عن عمولات التوصيل.'
                       : 'Sales rep targets, rates & penalties with effective date periods completely independent from Delivery commissions.'}
                   </p>
-                  {canConfigureCommissions && (
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      disabled={savingConfig}
-                      onClick={() => handleSaveSettings('عمولات المبيعات', 'Sales Commission')}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
+                      onClick={() => setPolicyPrintOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
                     >
-                      <Save className="w-3.5 h-3.5" />
-                      <span>{savingConfig ? (isAr ? 'جارٍ الحفظ...' : 'Saving...') : (isAr ? 'حفظ إعدادات المبيعات' : 'Save Sales Settings')}</span>
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'طباعة إقرار السياسة' : 'Print Policy'}</span>
                     </button>
-                  )}
+                    {canConfigureCommissions && (
+                      <button
+                        type="button"
+                        disabled={savingConfig}
+                        onClick={() => handleSaveSettings('عمولات المبيعات', 'Sales Commission')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>{savingConfig ? (isAr ? 'جارٍ الحفظ...' : 'Saving...') : (isAr ? 'حفظ إعدادات المبيعات' : 'Save Sales Settings')}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <PolicyPeriodsBar
@@ -1766,6 +1849,15 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                         >
                           {isAr ? 'تجميع: فئة العميل' : 'Group by: Segment'}
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setSettingsGroupBy('category')}
+                          className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                            settingsGroupBy === 'category' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {isAr ? 'تجميع: تصنيف المنتج' : 'Group by: Category'}
+                        </button>
                       </div>
                       <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
                         <span>{isAr ? 'أيام العمل المتوقعة:' : 'Expected Days:'}</span>
@@ -1800,12 +1892,25 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                     <div className="space-y-4">
                       {groupedRules.map((grp) => {
                         const grpSeg = grp.segmentId ? segmentById.get(grp.segmentId) : null;
+                        const grpCat = grp.categoryId ? categoryById.get(grp.categoryId) : null;
                         const GrpIcon = grpSeg ? SEGMENT_ICON_MAP[grpSeg.icon] || Layers : Layers;
                         return (
                           <div key={grp.key} className="space-y-2.5">
                             <div className="flex items-center gap-2 border-b border-slate-200 pb-1.5 text-xs font-black text-slate-800">
                               {settingsGroupBy === 'zone' ? (
                                 <span>{isAr ? `منطقة ${grp.zoneClass} (${grp.items.length})` : `Zone ${grp.zoneClass} (${grp.items.length})`}</span>
+                              ) : settingsGroupBy === 'category' ? (
+                                <>
+                                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: grpCat?.color || '#64748b' }} />
+                                  <span>
+                                    {grp.key === '__all__'
+                                      ? (isAr ? 'كل التصنيفات' : 'All Categories')
+                                      : grpCat
+                                      ? (isAr ? grpCat.nameAr || grpCat.nameEn : grpCat.nameEn || grpCat.nameAr)
+                                      : grp.categoryId}{' '}
+                                    ({grp.items.length})
+                                  </span>
+                                </>
                               ) : (
                                 <>
                                   <GrpIcon className="w-4 h-4 shrink-0" style={{ color: grpSeg?.color || '#475569' }} />
@@ -1827,7 +1932,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
 
                                 return (
                                   <div
-                                    key={rule.id}
+                                    key={`${grp.key}__${rule.id}`}
                                     className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-2.5"
                                     style={ruleSeg?.color ? { borderInlineStartWidth: '4px', borderInlineStartColor: ruleSeg.color } : undefined}
                                   >
@@ -2240,6 +2345,30 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
           </div>
         </form>
       </ResponsiveModal>
+
+      <SalesPolicyPrintModal
+        isOpen={policyPrintOpen}
+        onClose={() => setPolicyPrintOpen(false)}
+        period={selectedSalesPeriod}
+        segments={segments}
+        categories={categories}
+        clients={clients}
+        employees={employees}
+        isAr={isAr}
+      />
+
+      <CommissionReportPrintModal
+        isOpen={Boolean(reportPrintState)}
+        onClose={() => setReportPrintState(null)}
+        mode={reportPrintState?.mode || 'combined_summary'}
+        monthKey={monthKey}
+        report={report}
+        employeeRow={reportPrintState?.employeeRow || null}
+        scorecard={reportPrintState?.scorecard || null}
+        segments={segments}
+        categories={categories}
+        isAr={isAr}
+      />
     </div>
   );
 }

@@ -390,10 +390,51 @@ export function normalizeRepScorecardConfig(raw = {}) {
 }
 
 /**
- * Groups unified rules (or scorecard result lines) by Zone (`A`/`B`) or Client Segment (`segmentId`).
+ * Groups unified rules (or scorecard result lines) by:
+ * - `'zone'` (default): Zone A / Zone B
+ * - `'segment'`: Sales Client Segment ID
+ * - `'category'`: Individual Product Category ID — multi-category rules repeat
+ *   under EVERY category they belong to (ordered by `categories` sortOrder).
  */
-export function groupRepRules(items = [], groupBy = 'zone') {
+export function groupRepRules(items = [], groupBy = 'zone', categories = []) {
   const list = Array.isArray(items) ? items : [];
+  if (groupBy === 'category') {
+    const map = new Map();
+    const catOrder = new Map();
+    (Array.isArray(categories) ? categories : []).forEach((c, idx) => {
+      if (c?.id) catOrder.set(String(c.id), idx);
+    });
+
+    const pushTo = (key, categoryId, item) => {
+      if (!map.has(key)) {
+        map.set(key, { key, categoryId, items: [] });
+      }
+      map.get(key).items.push(item);
+    };
+
+    for (const item of list) {
+      const catIds = Array.isArray(item?.categoryIds)
+        ? Array.from(new Set(item.categoryIds.map((c) => String(c || '').trim()).filter(Boolean)))
+        : [];
+      if (catIds.length === 0) {
+        pushTo('__all__', '', item);
+      } else {
+        for (const cid of catIds) {
+          pushTo(cid, cid, item);
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.key === '__all__') return 1;
+      if (b.key === '__all__') return -1;
+      const oa = catOrder.has(a.key) ? catOrder.get(a.key) : 9999;
+      const ob = catOrder.has(b.key) ? catOrder.get(b.key) : 9999;
+      if (oa !== ob) return oa - ob;
+      return a.key.localeCompare(b.key);
+    });
+  }
+
   if (groupBy === 'segment') {
     const map = new Map();
     for (const item of list) {
@@ -515,6 +556,7 @@ export function computeSalesRepScorecard({
 
   // Normalized attributed line items for this rep
   const attributedItems = [];
+  const dailyMap = new Map(); // date -> { date, zoneSet, orders: [], dayQty, dayValue }
 
   for (const order of Array.isArray(orders) ? orders : []) {
     if (!order || order.isDeleted || order.deleted === true) continue;
@@ -556,6 +598,10 @@ export function computeSalesRepScorecard({
     }
 
     const items = getOrderLineItems(order);
+    let orderQtySum = 0;
+    let orderValSum = 0;
+    const orderCatIds = new Set();
+
     for (const it of items) {
       if (!it || typeof it !== 'object') continue;
       const qty = Number(it.qty ?? it.quantity ?? it.cartons ?? 0);
@@ -569,6 +615,7 @@ export function computeSalesRepScorecard({
       const lineVal = Number.isFinite(rawLineVal) ? rawLineVal : 0;
       if (qty <= 0 && lineVal <= 0) continue;
 
+      const safeQty = Number.isFinite(qty) ? qty : 0;
       const categoryId = resolveItemCategoryId(it, finishedProductsById, finishedProductsByCode);
       attributedItems.push({
         zoneClass,
@@ -576,8 +623,44 @@ export function computeSalesRepScorecard({
         clientStatus,
         orderSequence,
         categoryId,
-        qty: Number.isFinite(qty) ? qty : 0,
+        qty: safeQty,
         value: lineVal,
+      });
+
+      orderQtySum = round2(orderQtySum + safeQty);
+      orderValSum = round2(orderValSum + lineVal);
+      if (categoryId) orderCatIds.add(categoryId);
+    }
+
+    if (orderQtySum > 0 || orderValSum > 0) {
+      const dateKey = ordDate || '—';
+      if (!dailyMap.has(dateKey)) {
+        dailyMap.set(dateKey, {
+          date: dateKey,
+          zoneSet: new Set(),
+          dayQty: 0,
+          dayValue: 0,
+          orders: [],
+        });
+      }
+      const bucket = dailyMap.get(dateKey);
+      bucket.zoneSet.add(zoneClass);
+      bucket.dayQty = round2(bucket.dayQty + orderQtySum);
+      bucket.dayValue = round2(bucket.dayValue + orderValSum);
+      bucket.orders.push({
+        orderId: String(order.id || ''),
+        serial: String(order.serial || order.orderNumber || order.id || ''),
+        clientName: String(order.clientName || client?.nameAr || client?.name || ''),
+        segmentId,
+        zoneClass,
+        acqTag,
+        isRetail,
+        totalQty: orderQtySum,
+        totalValue: orderValSum,
+        categoryNames: Array.from(orderCatIds).map((cid) => {
+          const cat = categoryById.get(cid);
+          return cat ? String(cat.nameAr || cat.nameEn || cid) : cid;
+        }),
       });
     }
   }
@@ -690,6 +773,17 @@ export function computeSalesRepScorecard({
     });
   }
 
+  const dailyBreakdown = Array.from(dailyMap.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((d) => ({
+      date: d.date,
+      zones: Array.from(d.zoneSet).sort(),
+      orderCount: d.orders.length,
+      dayQty: d.dayQty,
+      dayValue: d.dayValue,
+      orders: d.orders,
+    }));
+
   return {
     repId: cleanRepId,
     repName: String(repName || cleanRepId),
@@ -701,6 +795,7 @@ export function computeSalesRepScorecard({
     factorA: round2(factorA * 100) / 100,
     factorB: round2(factorB * 100) / 100,
     lines,
+    dailyBreakdown,
     grossTotal,
     penaltyTotal,
     netTotal: round2(grossTotal - penaltyTotal),
