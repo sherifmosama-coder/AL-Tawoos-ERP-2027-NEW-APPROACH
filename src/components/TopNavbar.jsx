@@ -341,6 +341,7 @@ export default function TopNavbar({
             { id: 'plan', labelAr: '١- إدارة وتوزيع خطة الإنتاج (Plan)', labelEn: '1. Production Plan Manager' },
             { id: 'today_prod', labelAr: '٢- تشغيل اليوم والبالتات (Today\'s Prod)', labelEn: '2. Today\'s Pallet Production' },
             { id: 'live_tracking', labelAr: '٣- المتابعة الحية للورديات (Live Tracking)', labelEn: '3. Live Shift Timeline' },
+            { id: 'quality_log', labelAr: '٤- سجل جودة الإنتاج (Quality Log)', labelEn: '4. Daily Quality Log' },
           ]
         },
         { id: 'liquid_tanks', moduleKey: 'liquid_tanks', labelAr: 'تشغيل وتانكات الخامات (M)', labelEn: 'Bulk Liquid Tanks (M)', icon: Cog },

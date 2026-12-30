@@ -153,6 +153,7 @@ import {
   exportShiftAnalyticsToExcel,
 } from './workOrders/workOrderUtils';
 import ShiftAnalyticsSubTab from './workOrders/ShiftAnalyticsSubTab';
+import WorkOrdersQualityLogSubTab from './workOrders/WorkOrdersQualityLogSubTab';
 import PalletPassportInspectionModal from './workOrders/PalletPassportInspectionModal';
 import WorkOrderAuditAndFeasibilityModals from './workOrders/WorkOrderAuditAndFeasibilityModals';
 import ReworkReconcileModal from './workOrders/ReworkReconcileModal';
@@ -235,7 +236,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
       const s = getScopedHashParams(['work_orders']).get('subTab');
-      if (s && ['plan', 'today_prod', 'live_tracking'].includes(s)) {
+      if (s && ['plan', 'today_prod', 'live_tracking', 'shift_analytics', 'quality_log'].includes(s)) {
         return s;
       }
     }
@@ -9829,12 +9830,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               icon: FileSpreadsheet,
               label: isAr ? 'الجدول والتقارير' : 'Reports',
             },
+            {
+              id: 'quality_log',
+              icon: ShieldCheck,
+              label: isAr ? 'جودة الإنتاج (العمولة)' : 'Quality Log',
+            },
           ]}
         />
 
         <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
 
-      {/* Global Date & Plan Boundaries Bar */}
+      {/* Global Date & Plan Boundaries Bar (hidden on Quality Log which has its own month picker) */}
+      {activeSubTab !== 'quality_log' && (
       <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2">
           <Calendar className="h-4 w-4 text-blue-600 shrink-0" />
@@ -9909,6 +9916,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           )}
         </div>
       </div>
+      )}
 
       {/* ========================================================================= */}
       {/* SUB-TAB 1: PRODUCTION PLAN MANAGER (خطة الإنتاج وفحص الخامات)             */}
@@ -12269,6 +12277,26 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           setAnalyticsProductFilter={setAnalyticsProductFilter}
           todayCalendarDateStr={todayCalendarDateStr}
           workOrders={workOrders}
+        />
+      )}
+      {/* SUB-TAB 5: DAILY QUALITY COUNT & CREW OVERRIDE LOG */}
+      {activeSubTab === 'quality_log' && (
+        <WorkOrdersQualityLogSubTab
+          workOrders={workOrders}
+          stagedPallets={stagedFloorPallets}
+          productionProcesses={productionProcesses}
+          employees={manualWorkers}
+          currentUser={currentUser}
+          canEdit={
+            isGeneralAdmin ||
+            canEdit ||
+            canCreate ||
+            permissions?.actions?.['work_orders.canRegisterPallet'] === true ||
+            permissions?.actions?.['work_orders.canCloseShift'] === true ||
+            permissions?.actions?.['hr_commissions.canManageCommissions'] === true ||
+            permissions?.actions?.['hr_commissions.canConfigureCommissions'] === true
+          }
+          isAr={isAr}
         />
       )}
         </div>

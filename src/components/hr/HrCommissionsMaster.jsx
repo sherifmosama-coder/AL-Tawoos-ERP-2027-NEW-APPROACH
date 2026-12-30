@@ -370,10 +370,6 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
   const [showDedicatedPreview, setShowDedicatedPreview] = useState(false);
   const [expandedQualityWorkerKey, setExpandedQualityWorkerKey] = useState('');
   const [showQualityProdPreview, setShowQualityProdPreview] = useState(false);
-  const [qualityLogDate, setQualityLogDate] = useState(() => getTodayIsoDate());
-  const [qualityLogCount, setQualityLogCount] = useState('');
-  const [qualityLogNotes, setQualityLogNotes] = useState('');
-  const [savingQualityLog, setSavingQualityLog] = useState(false);
   const [workingDaysOverrides, setWorkingDaysOverrides] = useState({});
   const [scorecardGroupBy, setScorecardGroupBy] = useState('zone');
   const [settingsGroupBy, setSettingsGroupBy] = useState('zone');
@@ -899,46 +895,6 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       toast.error(err?.message || (isAr ? 'فشل حفظ الإعدادات.' : 'Failed to save settings.'));
     } finally {
       setSavingConfig(false);
-    }
-  };
-
-  const handleSaveQualityDailyLog = async (e, overridePayload = null) => {
-    if (e?.preventDefault) e.preventDefault();
-    const targetDate = overridePayload?.date || qualityLogDate;
-    const isDelete = Boolean(overridePayload?.delete);
-    const parsedCount = isDelete ? 0 : Number(overridePayload?.count ?? qualityLogCount);
-    if (!ISO_DATE_PATTERN.test(String(targetDate || ''))) {
-      toast.error(isAr ? 'يرجى تحديد تاريخ صحيح.' : 'Please enter a valid date.');
-      return;
-    }
-    if (!isDelete && (!Number.isFinite(parsedCount) || parsedCount < 0)) {
-      toast.error(isAr ? 'يرجى إدخال عدد صحيح غير سالب.' : 'Please enter a valid non-negative count.');
-      return;
-    }
-
-    setSavingQualityLog(true);
-    try {
-      const fn = httpsCallable(functions, 'hrSaveQualityDailyLog');
-      await fn({
-        date: targetDate,
-        count: parsedCount,
-        notes: isDelete ? '' : String(overridePayload?.notes ?? qualityLogNotes ?? '').trim(),
-        delete: isDelete,
-        currentUser,
-      });
-      if (!overridePayload) {
-        setQualityLogCount('');
-        setQualityLogNotes('');
-      }
-      toast.success(
-        isDelete
-          ? isAr ? `تم حذف سجل يوم ${targetDate}.` : `Cleared quality log for ${targetDate}.`
-          : isAr ? `تم حفظ عدد الجودة ليوم ${targetDate}.` : `Saved quality count for ${targetDate}.`
-      );
-    } catch (err) {
-      toast.error(err?.message || (isAr ? 'فشل حفظ السجل اليومي.' : 'Failed to save daily log.'));
-    } finally {
-      setSavingQualityLog(false);
     }
   };
 
@@ -3292,59 +3248,27 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
           {/* ===================================================================== */}
           {subTab === 'quality' && view === 'overview' && (
             <div className="space-y-4">
-              {/* Daily Quality Count Entry Bar */}
-              {(canManageCommissions || canConfigureCommissions) && (
-                <form
-                  onSubmit={handleSaveQualityDailyLog}
-                  className="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/40 flex flex-wrap items-end gap-3"
+              {/* Info bar redirecting daily entry to Work Orders Quality Log subtab */}
+              <div className="p-3.5 rounded-2xl border border-teal-200 bg-teal-50/50 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2.5 text-teal-950 font-bold">
+                  <ShieldCheck className="w-4 h-4 text-teal-700 shrink-0" />
+                  <span>
+                    {isAr
+                      ? 'يتم إدخال أعداد الجودة اليومية وتعديل الطاقم والأنصبة مباشرةً من تبويب أوامر التشغيل ← سجل جودة الإنتاج.'
+                      : 'Daily quality counts and crew/share overrides are managed in Work Orders → Quality Log.'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.hash = '#work_orders?module=production&subTab=quality_log';
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold cursor-pointer"
                 >
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      {isAr ? 'التاريخ *' : 'Date *'}
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={qualityLogDate}
-                      onChange={(e) => setQualityLogDate(e.target.value)}
-                      className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-mono text-xs"
-                    />
-                  </div>
-                  <div className="w-40">
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      {isAr ? 'عدد عبوات الجودة *' : 'Quality Units *'}
-                    </label>
-                    <HrNumberInput
-                      min="0"
-                      step="1"
-                      placeholder={isAr ? 'مثال: 34' : 'e.g. 34'}
-                      value={qualityLogCount}
-                      onValueChange={(val) => setQualityLogCount(val)}
-                      className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-mono text-xs"
-                    />
-                  </div>
-                  <div className="flex-1 min-w-[180px]">
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      {isAr ? 'ملاحظات (اختياري)' : 'Notes (optional)'}
-                    </label>
-                    <input
-                      type="text"
-                      value={qualityLogNotes}
-                      onChange={(e) => setQualityLogNotes(e.target.value)}
-                      placeholder={isAr ? 'ملاحظة اليوم...' : 'Daily note...'}
-                      className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={savingQualityLog || qualityLogCount === ''}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 text-white text-xs font-bold cursor-pointer h-[34px]"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>{savingQualityLog ? (isAr ? 'جارٍ الحفظ...' : 'Saving...') : (isAr ? 'حفظ عدد اليوم' : 'Save Daily Count')}</span>
-                  </button>
-                </form>
-              )}
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'فتح سجل جودة الإنتاج' : 'Open Quality Log'}</span>
+                </button>
+              </div>
 
               {/* KPI Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -3608,15 +3532,19 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                           <th className="py-2 px-2.5 text-center">{isAr ? 'الحاضرون (جودة / آخرون)' : 'Present (QC / Other)'}</th>
                           <th className="py-2 px-2.5 text-start">{isAr ? 'مسئولو الجودة' : 'QC Inspectors'}</th>
                           <th className="py-2 px-2.5 text-start">{isAr ? 'ملاحظات' : 'Notes'}</th>
-                          {(canManageCommissions || canConfigureCommissions) && (
-                            <th className="py-2 px-2.5 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
-                          )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {qualityReport.dayLines.map((dl) => (
                           <tr key={dl.date}>
-                            <td className="py-1.5 px-2.5 font-mono font-bold">{dl.date}</td>
+                            <td className="py-1.5 px-2.5 font-mono font-bold">
+                              {dl.date}
+                              {dl.hasOverrides && (
+                                <span className="ms-1.5 text-[9.5px] font-bold text-amber-800">
+                                  {isAr ? '(معدَّل)' : '(override)'}
+                                </span>
+                              )}
+                            </td>
                             <td className="py-1.5 px-2.5 text-end font-mono">{dl.count}</td>
                             <td className="py-1.5 px-2.5 text-end font-mono font-bold">{fmtMoney(dl.dailyPool)}</td>
                             <td className="py-1.5 px-2.5 text-center font-mono">
@@ -3638,34 +3566,6 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                 : '—'}
                             </td>
                             <td className="py-1.5 px-2.5 text-slate-500">{dl.notes || '—'}</td>
-                            {(canManageCommissions || canConfigureCommissions) && (
-                              <td className="py-1.5 px-2.5 text-center">
-                                <div className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setQualityLogDate(dl.date);
-                                      setQualityLogCount(String(dl.count));
-                                      setQualityLogNotes(dl.notes || '');
-                                    }}
-                                    className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[10px] font-bold text-slate-700 cursor-pointer"
-                                  >
-                                    {isAr ? 'تعديل' : 'Edit'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={savingQualityLog}
-                                    onClick={() =>
-                                      handleSaveQualityDailyLog(null, { date: dl.date, delete: true })
-                                    }
-                                    className="p-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 cursor-pointer disabled:opacity-45"
-                                    title={isAr ? 'حذف' : 'Delete'}
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              </td>
-                            )}
                           </tr>
                         ))}
                       </tbody>

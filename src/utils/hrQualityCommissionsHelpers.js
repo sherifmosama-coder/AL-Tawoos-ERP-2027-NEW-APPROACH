@@ -2,8 +2,8 @@
  * Pure Helpers for HR Commissions — Production Quality Commission (`جودة`)
  * -------------------------------------------------------------------------
  * Computes monthly production quality commissions from:
- * - Manual daily quality counts (`عدد عبوات الجودة`) stored per year in
- *   `system_config/hr_commissions_quality_logs_<YYYY>`.
+ * - Manual daily quality counts (`عدد عبوات الجودة`) + optional per-day crew/share
+ *   overrides stored per year in `system_config/hr_commissions_quality_logs_<YYYY>`.
  * - Active & present Production department employees (default `DEPT-PROD`):
  *   excludes `absence`, `half_day`, and any approved leave covering the date.
  * - QC Inspector attribution via `step.isQualityInspector === true`
@@ -14,6 +14,8 @@
  *   falling back to `work_orders` if no pallets exist for that order on date);
  *   30% split equally among other present production workers.
  *   If either group is empty on a day, 100% goes to the present group.
+ * - Supports full per-day overrides: exclude/add workers, flip QC ↔ Production role,
+ *   override QC weight, or override exact EGP share.
  * - Supports effective-dated continuous `qualityPeriods[]` and `ROUNDUP(..., 0)`.
  *
  * Pure ES module — zero Firebase / browser dependencies.
@@ -98,6 +100,107 @@ function toIsoDateOnly(val) {
     return new Date(val.seconds * 1000).toISOString().slice(0, 10);
   }
   return '';
+}
+
+/**
+ * Returns ISO date strings from `YYYY-MM-01` through `min(todayIso, monthEnd)`.
+ * Returns `[]` for future months.
+ */
+export function buildMonthDaysThroughToday(monthKey = '', todayIso = '') {
+  const cleanMonth = String(monthKey || '').trim().slice(0, 7);
+  if (!MONTH_KEY_RE.test(cleanMonth)) return [];
+  const year = Number(cleanMonth.slice(0, 4));
+  const month = Number(cleanMonth.slice(5, 7)); // 1..12
+  if (month < 1 || month > 12) return [];
+
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const monthStart = `${cleanMonth}-01`;
+  const monthEnd = `${cleanMonth}-${String(daysInMonth).padStart(2, '0')}`;
+  const cleanToday = ISO_DATE_RE.test(String(todayIso || '').trim().slice(0, 10))
+    ? String(todayIso).trim().slice(0, 10)
+    : monthEnd;
+
+  if (monthStart > cleanToday) return [];
+  const endDate = cleanToday < monthEnd ? cleanToday : monthEnd;
+  const endDay = Number(endDate.slice(8, 10));
+
+  const out = [];
+  for (let d = 1; d <= endDay; d += 1) {
+    out.push(`${cleanMonth}-${String(d).padStart(2, '0')}`);
+  }
+  return out;
+}
+
+export function normalizeQualityDayOverrides(raw = null) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const excludedIds = Array.from(
+    new Set(
+      (Array.isArray(src.excludedIds) ? src.excludedIds : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 100);
+  const addedIds = Array.from(
+    new Set(
+      (Array.isArray(src.addedIds) ? src.addedIds : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 100);
+
+  const roleOverrides = {};
+  if (src.roleOverrides && typeof src.roleOverrides === 'object') {
+    Object.entries(src.roleOverrides).forEach(([id, role]) => {
+      const cid = String(id || '').trim();
+      const cr = String(role || '').trim().toLowerCase();
+      if (cid && (cr === 'qc_inspector' || cr === 'production')) {
+        roleOverrides[cid] = cr;
+      }
+    });
+  }
+
+  const qcWeightOverrides = {};
+  if (src.qcWeightOverrides && typeof src.qcWeightOverrides === 'object') {
+    Object.entries(src.qcWeightOverrides).forEach(([id, val]) => {
+      const cid = String(id || '').trim();
+      if (!cid || val === '' || val === null || val === undefined) return;
+      const n = Number(val);
+      if (Number.isFinite(n) && n >= 0) {
+        qcWeightOverrides[cid] = round2(n);
+      }
+    });
+  }
+
+  const egpOverrides = {};
+  if (src.egpOverrides && typeof src.egpOverrides === 'object') {
+    Object.entries(src.egpOverrides).forEach(([id, val]) => {
+      const cid = String(id || '').trim();
+      if (!cid || val === '' || val === null || val === undefined) return;
+      const n = Number(val);
+      if (Number.isFinite(n) && n >= 0) {
+        egpOverrides[cid] = round2(n);
+      }
+    });
+  }
+
+  return {
+    excludedIds,
+    addedIds,
+    roleOverrides,
+    qcWeightOverrides,
+    egpOverrides,
+  };
+}
+
+export function hasQualityDayOverrides(overrides = null) {
+  const ov = normalizeQualityDayOverrides(overrides);
+  return (
+    ov.excludedIds.length > 0 ||
+    ov.addedIds.length > 0 ||
+    Object.keys(ov.roleOverrides).length > 0 ||
+    Object.keys(ov.qcWeightOverrides).length > 0 ||
+    Object.keys(ov.egpOverrides).length > 0
+  );
 }
 
 export function normalizeQualityPeriod(raw = {}, fallback = DEFAULT_QUALITY_COMMISSION_PERIOD) {
@@ -340,54 +443,37 @@ export function isQualityInspectorStep(step, processById = null, processId = '')
 
 function normalizeDailyLogsList(dailyLogs, cleanMonth) {
   const byDate = new Map();
+  const pushEntry = (rawDate, rawVal) => {
+    const d = String(rawDate || '').trim().slice(0, 10);
+    if (!ISO_DATE_RE.test(d)) return;
+    if (MONTH_KEY_RE.test(cleanMonth) && !d.startsWith(cleanMonth)) return;
+    const obj = typeof rawVal === 'number' ? { count: rawVal, notes: '' } : rawVal || {};
+    const count = Math.max(0, Number(obj.count || 0) || 0);
+    const overrides = normalizeQualityDayOverrides(obj.overrides);
+    const hasOv = hasQualityDayOverrides(overrides);
+    if (count <= 0 && !hasOv) return;
+    byDate.set(d, {
+      date: d,
+      count,
+      notes: String(obj.notes || '').trim(),
+      overrides,
+    });
+  };
+
   if (Array.isArray(dailyLogs)) {
     dailyLogs.forEach((item) => {
       if (!item || typeof item !== 'object') return;
-      const d = String(item.date || '').trim().slice(0, 10);
-      if (!ISO_DATE_RE.test(d)) return;
-      if (MONTH_KEY_RE.test(cleanMonth) && !d.startsWith(cleanMonth)) return;
-      const count = Number(item.count || 0);
-      if (!Number.isFinite(count) || count <= 0) return;
-      byDate.set(d, { date: d, count, notes: String(item.notes || '').trim() });
+      pushEntry(item.date, item);
     });
   } else if (dailyLogs && typeof dailyLogs === 'object') {
     const srcMap =
       dailyLogs.days && typeof dailyLogs.days === 'object' ? dailyLogs.days : dailyLogs;
-    Object.entries(srcMap).forEach(([dateKey, val]) => {
-      const d = String(dateKey || '').trim().slice(0, 10);
-      if (!ISO_DATE_RE.test(d)) return;
-      if (MONTH_KEY_RE.test(cleanMonth) && !d.startsWith(cleanMonth)) return;
-      const obj = typeof val === 'number' ? { count: val, notes: '' } : val || {};
-      const count = Number(obj.count || 0);
-      if (!Number.isFinite(count) || count <= 0) return;
-      byDate.set(d, { date: d, count, notes: String(obj.notes || '').trim() });
-    });
+    Object.entries(srcMap).forEach(([dateKey, val]) => pushEntry(dateKey, val));
   }
   return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/**
- * Computes monthly Production Quality Commissions (`جودة`).
- */
-export function computeQualityCommissions({
-  monthKey = '',
-  dailyLogs = {},
-  stagedPallets = [],
-  workOrders = [],
-  productionProcesses = [],
-  employees = [],
-  departments = [],
-  attendanceLogs = [],
-  leaveRequests = [],
-  config = {},
-} = {}) {
-  const cleanMonth = String(monthKey || '').trim().slice(0, 7);
-  const periods = recomputeContinuousQualityPeriods(
-    Array.isArray(config?.qualityPeriods) && config.qualityPeriods.length > 0
-      ? config.qualityPeriods
-      : [DEFAULT_QUALITY_COMMISSION_PERIOD]
-  );
-
+function buildQualityLookups({ productionProcesses = [], workOrders = [], stagedPallets = [], employees = [], cleanMonth = '' }) {
   const processById = new Map();
   (Array.isArray(productionProcesses) ? productionProcesses : []).forEach((proc) => {
     if (!proc) return;
@@ -401,7 +487,6 @@ export function computeQualityCommissions({
     woById.set(String(wo.id), wo);
   });
 
-  // Pre-index pallets and work orders by date (YYYY-MM-DD)
   const palletsByDate = new Map();
   const orderIdsWithPalletsByDate = new Map();
   (Array.isArray(stagedPallets) ? stagedPallets : []).forEach((p) => {
@@ -432,12 +517,6 @@ export function computeQualityCommissions({
     ordersByDate.get(d).push(wo);
   });
 
-  const logEntries = normalizeDailyLogsList(dailyLogs, cleanMonth);
-  const monthNum = MONTH_KEY_RE.test(cleanMonth) ? Number(cleanMonth.slice(5, 7)) : 0;
-  const description = monthNum
-    ? `عمولة جودة إنتاج عن شهر ${monthNum}`
-    : 'عمولة جودة إنتاج';
-
   const empById = new Map();
   const empByNormName = new Map();
   (Array.isArray(employees) ? employees : []).forEach((e) => {
@@ -448,16 +527,397 @@ export function computeQualityCommissions({
     if (e.name) empByNormName.set(normText(e.name), e);
   });
 
+  return { processById, woById, palletsByDate, orderIdsWithPalletsByDate, ordersByDate, empById, empByNormName };
+}
+
+function evaluateSingleQualityDay({
+  date,
+  count = 0,
+  notes = '',
+  overrides = null,
+  period,
+  employees = [],
+  departments = [],
+  attendanceLogs = [],
+  leaveRequests = [],
+  lookups,
+}) {
+  const safeCount = Number.isFinite(Number(count)) && Number(count) > 0 ? Number(count) : 0;
+  const ov = normalizeQualityDayOverrides(overrides);
+  const hasOv = hasQualityDayOverrides(ov);
+  const dailyPool = round4(safeCount * period.ratePerUnit);
+
+  const { processById, woById, palletsByDate, orderIdsWithPalletsByDate, ordersByDate, empById, empByNormName } = lookups;
+
+  // 1. Auto-detect eligible present production employees on this date
+  const autoEligibleMap = new Map();
+  (Array.isArray(employees) ? employees : []).forEach((emp) => {
+    if (
+      isEligibleProductionEmployeeOnDate(
+        emp,
+        date,
+        period,
+        departments,
+        attendanceLogs,
+        leaveRequests
+      )
+    ) {
+      autoEligibleMap.set(String(emp.id), emp);
+    }
+  });
+
+  // 2. Apply exclude/add overrides
+  const excludedSet = new Set(ov.excludedIds);
+  const eligibleMap = new Map();
+  const autoExcludedEmployees = [];
+  autoEligibleMap.forEach((emp, eid) => {
+    if (excludedSet.has(eid)) {
+      autoExcludedEmployees.push({
+        employeeId: eid,
+        employeeCode: String(emp.employeeCode || eid).trim(),
+        nameAr: String(emp.nameAr || emp.nameEn || eid).trim(),
+        nameEn: String(emp.nameEn || emp.nameAr || eid).trim(),
+      });
+    } else {
+      eligibleMap.set(eid, emp);
+    }
+  });
+  ov.addedIds.forEach((aid) => {
+    if (excludedSet.has(aid)) return;
+    if (eligibleMap.has(aid)) return;
+    const empObj = empById.get(aid);
+    if (empObj) {
+      eligibleMap.set(aid, empObj);
+    }
+  });
+
+  const eligibleNormNameMap = new Map();
+  eligibleMap.forEach((emp, eid) => {
+    if (emp.nameAr) eligibleNormNameMap.set(normText(emp.nameAr), eid);
+    if (emp.nameEn) eligibleNormNameMap.set(normText(emp.nameEn), eid);
+    if (emp.name) eligibleNormNameMap.set(normText(emp.name), eid);
+  });
+
+  const resolveEligibleEmpId = (w) => {
+    if (!w) return '';
+    const rawId = typeof w === 'object' ? String(w.workerId || w.id || '').trim() : '';
+    if (rawId && eligibleMap.has(rawId)) return rawId;
+    const rawName = typeof w === 'string' ? w : String(w.workerName || w.name || '').trim();
+    if (rawName) {
+      const nm = normText(rawName);
+      if (eligibleNormNameMap.has(nm)) return eligibleNormNameMap.get(nm);
+      const gEmp = empByNormName.get(nm);
+      if (gEmp && eligibleMap.has(String(gEmp.id))) return String(gEmp.id);
+    }
+    if (rawId && empById.has(rawId)) {
+      const eid = String(empById.get(rawId).id);
+      if (eligibleMap.has(eid)) return eid;
+    }
+    return '';
+  };
+
+  // 3. Gather production records for this date (pallets primary, orders without pallets fallback)
+  const dayPallets = palletsByDate.get(date) || [];
+  const palletOrderIds = orderIdsWithPalletsByDate.get(date) || new Set();
+  const dayFallbackOrders = (ordersByDate.get(date) || []).filter(
+    (wo) => !palletOrderIds.has(String(wo.id))
+  );
+
+  const records = [
+    ...dayPallets.map((p) => {
+      const parentWo = woById.get(String(p.workOrderId || p.orderId || '')) || null;
+      return {
+        sourceType: 'pallet',
+        id: String(p.id || ''),
+        qty: Number(p.producedQtyLarge ?? p.producedQty ?? p.qty ?? 0),
+        processId: String(p.processId || p.processCode || parentWo?.processId || parentWo?.processCode || ''),
+        stepStaffing:
+          Array.isArray(p.stepStaffing) && p.stepStaffing.length > 0
+            ? p.stepStaffing
+            : Array.isArray(parentWo?.stepStaffing)
+            ? parentWo.stepStaffing
+            : [],
+      };
+    }),
+    ...dayFallbackOrders.map((wo) => ({
+      sourceType: 'work_order',
+      id: String(wo.id || ''),
+      qty: Number(wo.producedQtyLarge ?? wo.producedQty ?? wo.actualQty ?? wo.targetQty ?? 0),
+      processId: String(wo.processId || wo.processCode || ''),
+      stepStaffing: Array.isArray(wo.stepStaffing) ? wo.stepStaffing : [],
+    })),
+  ];
+
+  const autoQcQtyByEmpId = new Map();
+  const qcPresenceSet = new Set();
+  let dayProducedQty = 0;
+
+  records.forEach((rec) => {
+    const qty = Number.isFinite(rec.qty) && rec.qty > 0 ? rec.qty : 0;
+    const inspectorIdsSet = new Set();
+    (rec.stepStaffing || []).forEach((step) => {
+      if (!isQualityInspectorStep(step, processById, rec.processId)) return;
+      (step.workers || []).forEach((w) => {
+        const eid = resolveEligibleEmpId(w);
+        if (eid) inspectorIdsSet.add(eid);
+      });
+    });
+
+    const inspectorIds = Array.from(inspectorIdsSet);
+    if (qty > 0) dayProducedQty += qty;
+
+    if (inspectorIds.length > 0) {
+      const sharePerInspector = qty > 0 ? qty / inspectorIds.length : 0;
+      inspectorIds.forEach((eid) => {
+        qcPresenceSet.add(eid);
+        autoQcQtyByEmpId.set(eid, round4((autoQcQtyByEmpId.get(eid) || 0) + sharePerInspector));
+      });
+    }
+  });
+
+  // 4. Apply role overrides (`qc_inspector` / `production`)
+  const autoQcSet = new Set(qcPresenceSet);
+  eligibleMap.forEach((_, eid) => {
+    const rOv = ov.roleOverrides[eid];
+    if (rOv === 'qc_inspector') {
+      qcPresenceSet.add(eid);
+    } else if (rOv === 'production') {
+      qcPresenceSet.delete(eid);
+    }
+  });
+
+  const qcIds = Array.from(qcPresenceSet);
+  const otherIds = Array.from(eligibleMap.keys()).filter((eid) => !qcPresenceSet.has(eid));
+
+  // 5. Pool split with 100% empty-group fallback
+  let qcBudget = 0;
+  let prodBudget = 0;
+  if (qcIds.length > 0 && otherIds.length > 0) {
+    qcBudget = dailyPool * period.qcPoolPct;
+    prodBudget = dailyPool * period.productionPoolPct;
+  } else if (qcIds.length > 0 && otherIds.length === 0) {
+    qcBudget = dailyPool;
+    prodBudget = 0;
+  } else if (qcIds.length === 0 && otherIds.length > 0) {
+    qcBudget = 0;
+    prodBudget = dailyPool;
+  }
+
+  // 6. Apply QC weight overrides
+  const effectiveQcQtyByEmpId = new Map();
+  qcIds.forEach((eid) => {
+    if (ov.qcWeightOverrides[eid] !== undefined) {
+      effectiveQcQtyByEmpId.set(eid, ov.qcWeightOverrides[eid]);
+    } else {
+      effectiveQcQtyByEmpId.set(eid, autoQcQtyByEmpId.get(eid) || 0);
+    }
+  });
+  const totalQcQty = Array.from(effectiveQcQtyByEmpId.values()).reduce((s, v) => s + v, 0);
+
+  const qcDetails = [];
+  const prodDetails = [];
+  const workers = [];
+  const addedSet = new Set(ov.addedIds);
+
+  qcIds.forEach((eid) => {
+    const empObj = eligibleMap.get(eid);
+    const autoQty = autoQcQtyByEmpId.get(eid) || 0;
+    const attributedQty = effectiveQcQtyByEmpId.get(eid) || 0;
+    const contribRatio = totalQcQty > 0 ? attributedQty / totalQcQty : 1 / qcIds.length;
+    const autoShareEgp = round4(qcBudget * contribRatio);
+    const hasManualEgp = ov.egpOverrides[eid] !== undefined;
+    const shareEgp = hasManualEgp ? ov.egpOverrides[eid] : autoShareEgp;
+    const unitShare = dailyPool > 0 ? round4(safeCount * (shareEgp / dailyPool)) : 0;
+
+    const item = {
+      employeeId: eid,
+      employeeCode: String(empObj?.employeeCode || eid).trim(),
+      nameAr: String(empObj?.nameAr || empObj?.nameEn || eid).trim(),
+      nameEn: String(empObj?.nameEn || empObj?.nameAr || eid).trim(),
+      name: String(empObj?.nameAr || empObj?.nameEn || eid).trim(),
+      role: 'qc_inspector',
+      autoRole: autoQcSet.has(eid) ? 'qc_inspector' : 'production',
+      isAdded: addedSet.has(eid) && !autoEligibleMap.has(eid),
+      isRoleOverridden: ov.roleOverrides[eid] !== undefined,
+      isWeightOverridden: ov.qcWeightOverrides[eid] !== undefined,
+      isManualShare: hasManualEgp,
+      autoAttributedQty: round2(autoQty),
+      attributedQty: round2(attributedQty),
+      dayTotalQcQty: round2(totalQcQty),
+      contributionPct: round2(contribRatio * 100),
+      unitShare: round2(unitShare),
+      autoEgpShare: round2(autoShareEgp),
+      egpShare: round2(shareEgp),
+    };
+    qcDetails.push(item);
+    workers.push(item);
+  });
+
+  if (otherIds.length > 0) {
+    const eqRatio = 1 / otherIds.length;
+    const autoShareEgp = round4(prodBudget * eqRatio);
+    otherIds.forEach((eid) => {
+      const empObj = eligibleMap.get(eid);
+      const hasManualEgp = ov.egpOverrides[eid] !== undefined;
+      const shareEgp = hasManualEgp ? ov.egpOverrides[eid] : autoShareEgp;
+      const unitShare = dailyPool > 0 ? round4(safeCount * (shareEgp / dailyPool)) : 0;
+
+      const item = {
+        employeeId: eid,
+        employeeCode: String(empObj?.employeeCode || eid).trim(),
+        nameAr: String(empObj?.nameAr || empObj?.nameEn || eid).trim(),
+        nameEn: String(empObj?.nameEn || empObj?.nameAr || eid).trim(),
+        name: String(empObj?.nameAr || empObj?.nameEn || eid).trim(),
+        role: 'production',
+        autoRole: autoQcSet.has(eid) ? 'qc_inspector' : 'production',
+        isAdded: addedSet.has(eid) && !autoEligibleMap.has(eid),
+        isRoleOverridden: ov.roleOverrides[eid] !== undefined,
+        isWeightOverridden: false,
+        isManualShare: hasManualEgp,
+        autoAttributedQty: round2(autoQcQtyByEmpId.get(eid) || 0),
+        attributedQty: 0,
+        dayTotalQcQty: round2(totalQcQty),
+        contributionPct: round2(eqRatio * 100),
+        unitShare: round2(unitShare),
+        autoEgpShare: round2(autoShareEgp),
+        egpShare: round2(shareEgp),
+      };
+      prodDetails.push(item);
+      workers.push(item);
+    });
+  }
+
+  qcDetails.sort((a, b) => b.egpShare - a.egpShare || a.nameAr.localeCompare(b.nameAr, 'ar'));
+  prodDetails.sort((a, b) => a.nameAr.localeCompare(b.nameAr, 'ar'));
+  workers.sort((a, b) => {
+    if (a.role !== b.role) return a.role === 'qc_inspector' ? -1 : 1;
+    if (a.role === 'qc_inspector' && b.egpShare !== a.egpShare) return b.egpShare - a.egpShare;
+    return a.nameAr.localeCompare(b.nameAr, 'ar');
+  });
+
+  const fallbackMode =
+    qcIds.length === 0 && otherIds.length > 0
+      ? 'all_to_prod'
+      : otherIds.length === 0 && qcIds.length > 0
+      ? 'all_to_qc'
+      : eligibleMap.size === 0
+      ? 'no_eligible'
+      : 'split';
+
+  return {
+    date,
+    count: safeCount,
+    notes,
+    ratePerUnit: period.ratePerUnit,
+    dailyPool: round2(dailyPool),
+    dayProducedQty: round2(dayProducedQty),
+    totalQcQty: round2(totalQcQty),
+    eligibleCount: eligibleMap.size,
+    qcCount: qcIds.length,
+    otherCount: otherIds.length,
+    qcBudget: round2(qcBudget),
+    prodBudget: round2(prodBudget),
+    fallbackMode,
+    hasOverrides: hasOv,
+    overrides: ov,
+    autoExcludedEmployees,
+    qcDetails,
+    prodDetails,
+    workers,
+  };
+}
+
+/**
+ * Pure single-day breakdown helper for live inline previews (even when count === 0).
+ */
+export function computeQualityDayBreakdown({
+  date = '',
+  count = 0,
+  notes = '',
+  overrides = null,
+  stagedPallets = [],
+  workOrders = [],
+  productionProcesses = [],
+  employees = [],
+  departments = [],
+  attendanceLogs = [],
+  leaveRequests = [],
+  config = {},
+} = {}) {
+  const cleanDate = String(date || '').trim().slice(0, 10);
+  const cleanMonth = ISO_DATE_RE.test(cleanDate) ? cleanDate.slice(0, 7) : '';
+  const periods = recomputeContinuousQualityPeriods(
+    Array.isArray(config?.qualityPeriods) && config.qualityPeriods.length > 0
+      ? config.qualityPeriods
+      : [DEFAULT_QUALITY_COMMISSION_PERIOD]
+  );
+  const period = resolveQualityPeriodForDate(periods, cleanDate);
+  const lookups = buildQualityLookups({
+    productionProcesses,
+    workOrders,
+    stagedPallets,
+    employees,
+    cleanMonth,
+  });
+  return evaluateSingleQualityDay({
+    date: cleanDate,
+    count,
+    notes,
+    overrides,
+    period,
+    employees,
+    departments,
+    attendanceLogs,
+    leaveRequests,
+    lookups,
+  });
+}
+
+/**
+ * Computes monthly Production Quality Commissions (`جودة`).
+ */
+export function computeQualityCommissions({
+  monthKey = '',
+  dailyLogs = {},
+  stagedPallets = [],
+  workOrders = [],
+  productionProcesses = [],
+  employees = [],
+  departments = [],
+  attendanceLogs = [],
+  leaveRequests = [],
+  config = {},
+} = {}) {
+  const cleanMonth = String(monthKey || '').trim().slice(0, 7);
+  const periods = recomputeContinuousQualityPeriods(
+    Array.isArray(config?.qualityPeriods) && config.qualityPeriods.length > 0
+      ? config.qualityPeriods
+      : [DEFAULT_QUALITY_COMMISSION_PERIOD]
+  );
+  const lookups = buildQualityLookups({
+    productionProcesses,
+    workOrders,
+    stagedPallets,
+    employees,
+    cleanMonth,
+  });
+
+  const logEntries = normalizeDailyLogsList(dailyLogs, cleanMonth);
+  const monthNum = MONTH_KEY_RE.test(cleanMonth) ? Number(cleanMonth.slice(5, 7)) : 0;
+  const description = monthNum
+    ? `عمولة جودة إنتاج عن شهر ${monthNum}`
+    : 'عمولة جودة إنتاج';
+
   const workerAggMap = new Map();
-  const ensureWorker = (empObj, roundingMode) => {
-    const id = String(empObj.id);
+  const ensureWorker = (w, roundingMode) => {
+    const id = String(w.employeeId);
     if (!workerAggMap.has(id)) {
       workerAggMap.set(id, {
         key: id,
         employeeId: id,
-        employeeCode: String(empObj.employeeCode || id).trim(),
-        nameAr: String(empObj.nameAr || empObj.nameEn || id).trim(),
-        nameEn: String(empObj.nameEn || empObj.nameAr || id).trim(),
+        employeeCode: String(w.employeeCode || id).trim(),
+        nameAr: String(w.nameAr || w.nameEn || id).trim(),
+        nameEn: String(w.nameEn || w.nameAr || id).trim(),
         isLinkedEmployee: true,
         qcDaysCount: 0,
         prodDaysCount: 0,
@@ -479,220 +939,54 @@ export function computeQualityCommissions({
   let totalProducedQty = 0;
   let totalPool = 0;
 
-  logEntries.forEach(({ date, count, notes }) => {
+  logEntries.forEach(({ date, count, notes, overrides }) => {
+    if (count <= 0 && !hasQualityDayOverrides(overrides)) return;
     const period = resolveQualityPeriodForDate(periods, date);
-    const dailyPool = round4(count * period.ratePerUnit);
-    totalUnits = round2(totalUnits + count);
-    totalPool = round4(totalPool + dailyPool);
-
-    // 1. Eligible present production workers on this date (excludes absence, half_day, approved leaves)
-    const eligibleMap = new Map();
-    const eligibleNormNameMap = new Map();
-    (Array.isArray(employees) ? employees : []).forEach((emp) => {
-      if (
-        isEligibleProductionEmployeeOnDate(
-          emp,
-          date,
-          period,
-          departments,
-          attendanceLogs,
-          leaveRequests
-        )
-      ) {
-        const eid = String(emp.id);
-        eligibleMap.set(eid, emp);
-        if (emp.nameAr) eligibleNormNameMap.set(normText(emp.nameAr), eid);
-        if (emp.nameEn) eligibleNormNameMap.set(normText(emp.nameEn), eid);
-        if (emp.name) eligibleNormNameMap.set(normText(emp.name), eid);
-      }
-    });
-
-    const resolveEligibleEmpId = (w) => {
-      if (!w) return '';
-      const rawId = typeof w === 'object' ? String(w.workerId || w.id || '').trim() : '';
-      if (rawId && eligibleMap.has(rawId)) return rawId;
-      const rawName = typeof w === 'string' ? w : String(w.workerName || w.name || '').trim();
-      if (rawName) {
-        const nm = normText(rawName);
-        if (eligibleNormNameMap.has(nm)) return eligibleNormNameMap.get(nm);
-        // Check global empByNormName to resolve ID if it exists
-        const gEmp = empByNormName.get(nm);
-        if (gEmp && eligibleMap.has(String(gEmp.id))) return String(gEmp.id);
-      }
-      if (rawId && empById.has(rawId)) {
-        const eid = String(empById.get(rawId).id);
-        if (eligibleMap.has(eid)) return eid;
-      }
-      return '';
-    };
-
-    // 2. Gather production records for this date (pallets primary, orders without pallets fallback)
-    const dayPallets = palletsByDate.get(date) || [];
-    const palletOrderIds = orderIdsWithPalletsByDate.get(date) || new Set();
-    const dayFallbackOrders = (ordersByDate.get(date) || []).filter(
-      (wo) => !palletOrderIds.has(String(wo.id))
-    );
-
-    const records = [
-      ...dayPallets.map((p) => {
-        const parentWo = woById.get(String(p.workOrderId || p.orderId || '')) || null;
-        return {
-          sourceType: 'pallet',
-          id: String(p.id || ''),
-          qty: Number(p.producedQtyLarge ?? p.producedQty ?? p.qty ?? 0),
-          processId: String(p.processId || p.processCode || parentWo?.processId || parentWo?.processCode || ''),
-          stepStaffing:
-            Array.isArray(p.stepStaffing) && p.stepStaffing.length > 0
-              ? p.stepStaffing
-              : Array.isArray(parentWo?.stepStaffing)
-              ? parentWo.stepStaffing
-              : [],
-        };
-      }),
-      ...dayFallbackOrders.map((wo) => ({
-        sourceType: 'work_order',
-        id: String(wo.id || ''),
-        qty: Number(wo.producedQtyLarge ?? wo.producedQty ?? wo.actualQty ?? wo.targetQty ?? 0),
-        processId: String(wo.processId || wo.processCode || ''),
-        stepStaffing: Array.isArray(wo.stepStaffing) ? wo.stepStaffing : [],
-      })),
-    ];
-
-    const qcQtyByEmpId = new Map();
-    const qcPresenceSet = new Set();
-    let dayProducedQty = 0;
-
-    records.forEach((rec) => {
-      const qty = Number.isFinite(rec.qty) && rec.qty > 0 ? rec.qty : 0;
-      const inspectorIdsSet = new Set();
-      (rec.stepStaffing || []).forEach((step) => {
-        if (!isQualityInspectorStep(step, processById, rec.processId)) return;
-        (step.workers || []).forEach((w) => {
-          const eid = resolveEligibleEmpId(w);
-          if (eid) inspectorIdsSet.add(eid);
-        });
-      });
-
-      const inspectorIds = Array.from(inspectorIdsSet);
-      if (qty > 0) dayProducedQty += qty;
-
-      if (inspectorIds.length > 0) {
-        const sharePerInspector = qty > 0 ? qty / inspectorIds.length : 0;
-        inspectorIds.forEach((eid) => {
-          qcPresenceSet.add(eid);
-          qcQtyByEmpId.set(eid, round4((qcQtyByEmpId.get(eid) || 0) + sharePerInspector));
-        });
-      }
-    });
-
-    totalProducedQty = round2(totalProducedQty + dayProducedQty);
-
-    const qcIds = Array.from(qcPresenceSet);
-    const otherIds = Array.from(eligibleMap.keys()).filter((eid) => !qcPresenceSet.has(eid));
-
-    let qcBudget = 0;
-    let prodBudget = 0;
-    if (qcIds.length > 0 && otherIds.length > 0) {
-      qcBudget = dailyPool * period.qcPoolPct;
-      prodBudget = dailyPool * period.productionPoolPct;
-    } else if (qcIds.length > 0 && otherIds.length === 0) {
-      qcBudget = dailyPool;
-      prodBudget = 0;
-    } else if (qcIds.length === 0 && otherIds.length > 0) {
-      qcBudget = 0;
-      prodBudget = dailyPool;
-    }
-
-    const totalQcQty = Array.from(qcQtyByEmpId.values()).reduce((s, v) => s + v, 0);
-    const qcDetails = [];
-    const prodDetails = [];
-
-    qcIds.forEach((eid) => {
-      const empObj = eligibleMap.get(eid);
-      const attributedQty = qcQtyByEmpId.get(eid) || 0;
-      const contribRatio = totalQcQty > 0 ? attributedQty / totalQcQty : 1 / qcIds.length;
-      const shareEgp = round4(qcBudget * contribRatio);
-      const unitShare = round4(count * (qcBudget / (dailyPool || 1)) * contribRatio);
-
-      const entry = ensureWorker(empObj, period.roundingMode);
-      entry.qcDaysCount += 1;
-      entry.totalQcProducedQty = round2(entry.totalQcProducedQty + attributedQty);
-      entry.qcShareTotalRaw = round4(entry.qcShareTotalRaw + shareEgp);
-      entry.totalBeforeRounding = round4(entry.totalBeforeRounding + shareEgp);
-      entry.days.push({
-        date,
-        dailyUnits: count,
-        dailyPool: round2(dailyPool),
-        role: 'qc_inspector',
-        attributedQty: round2(attributedQty),
-        dayTotalQcQty: round2(totalQcQty),
-        contributionPct: round2(contribRatio * 100),
-        unitShare: round2(unitShare),
-        egpShare: round2(shareEgp),
-      });
-
-      qcDetails.push({
-        employeeId: eid,
-        name: entry.nameAr,
-        attributedQty: round2(attributedQty),
-        contributionPct: round2(contribRatio * 100),
-        egpShare: round2(shareEgp),
-      });
-    });
-
-    if (otherIds.length > 0 && prodBudget > 0) {
-      const eqRatio = 1 / otherIds.length;
-      const shareEgp = round4(prodBudget * eqRatio);
-      const unitShare = round4(count * (prodBudget / (dailyPool || 1)) * eqRatio);
-      otherIds.forEach((eid) => {
-        const empObj = eligibleMap.get(eid);
-        const entry = ensureWorker(empObj, period.roundingMode);
-        entry.prodDaysCount += 1;
-        entry.prodShareTotalRaw = round4(entry.prodShareTotalRaw + shareEgp);
-        entry.totalBeforeRounding = round4(entry.totalBeforeRounding + shareEgp);
-        entry.days.push({
-          date,
-          dailyUnits: count,
-          dailyPool: round2(dailyPool),
-          role: 'production',
-          attributedQty: 0,
-          dayTotalQcQty: round2(totalQcQty),
-          contributionPct: round2(eqRatio * 100),
-          unitShare: round2(unitShare),
-          egpShare: round2(shareEgp),
-        });
-        prodDetails.push({
-          employeeId: eid,
-          name: entry.nameAr,
-          egpShare: round2(shareEgp),
-        });
-      });
-    }
-
-    dayLines.push({
+    const dl = evaluateSingleQualityDay({
       date,
       count,
       notes,
-      ratePerUnit: period.ratePerUnit,
-      dailyPool: round2(dailyPool),
-      dayProducedQty: round2(dayProducedQty),
-      totalQcQty: round2(totalQcQty),
-      eligibleCount: eligibleMap.size,
-      qcCount: qcIds.length,
-      otherCount: otherIds.length,
-      qcBudget: round2(qcBudget),
-      prodBudget: round2(prodBudget),
-      fallbackMode:
-        qcIds.length === 0 && otherIds.length > 0
-          ? 'all_to_prod'
-          : otherIds.length === 0 && qcIds.length > 0
-          ? 'all_to_qc'
-          : eligibleMap.size === 0
-          ? 'no_eligible'
-          : 'split',
-      qcDetails,
-      prodDetails,
+      overrides,
+      period,
+      employees,
+      departments,
+      attendanceLogs,
+      leaveRequests,
+      lookups,
     });
+
+    totalUnits = round2(totalUnits + dl.count);
+    totalProducedQty = round2(totalProducedQty + dl.dayProducedQty);
+    totalPool = round4(totalPool + dl.dailyPool);
+
+    dl.workers.forEach((w) => {
+      if (dl.count <= 0 && !w.isManualShare) return;
+      const entry = ensureWorker(w, period.roundingMode);
+      if (w.role === 'qc_inspector') {
+        entry.qcDaysCount += 1;
+        entry.totalQcProducedQty = round2(entry.totalQcProducedQty + w.attributedQty);
+        entry.qcShareTotalRaw = round4(entry.qcShareTotalRaw + w.egpShare);
+      } else {
+        entry.prodDaysCount += 1;
+        entry.prodShareTotalRaw = round4(entry.prodShareTotalRaw + w.egpShare);
+      }
+      entry.totalBeforeRounding = round4(entry.totalBeforeRounding + w.egpShare);
+      entry.days.push({
+        date,
+        dailyUnits: dl.count,
+        dailyPool: dl.dailyPool,
+        role: w.role,
+        attributedQty: w.attributedQty,
+        dayTotalQcQty: w.dayTotalQcQty,
+        contributionPct: w.contributionPct,
+        unitShare: w.unitShare,
+        egpShare: w.egpShare,
+        isManualShare: w.isManualShare,
+        isRoleOverridden: w.isRoleOverridden,
+      });
+    });
+
+    dayLines.push(dl);
   });
 
   const monthRefDate = MONTH_KEY_RE.test(cleanMonth) ? `${cleanMonth}-28` : '';
@@ -736,7 +1030,7 @@ export function computeQualityCommissions({
     dayLines,
     workerRows,
     totals: {
-      daysLogged: dayLines.length,
+      daysLogged: dayLines.filter((d) => d.count > 0 || d.hasOverrides).length,
       totalUnits,
       totalProducedQty,
       totalPool: round2(totalPool),

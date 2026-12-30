@@ -726,6 +726,79 @@ export const hrPushCommissionsToPayroll = onCall(
   }
 );
 
+function sanitizeQualityDayOverrides(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const excludedIds = Array.from(
+    new Set(
+      (Array.isArray(src.excludedIds) ? src.excludedIds : [])
+        .map((id) => String(id || "").trim().slice(0, 80))
+        .filter(Boolean)
+    )
+  ).slice(0, 100);
+  const addedIds = Array.from(
+    new Set(
+      (Array.isArray(src.addedIds) ? src.addedIds : [])
+        .map((id) => String(id || "").trim().slice(0, 80))
+        .filter(Boolean)
+    )
+  ).slice(0, 100);
+
+  const roleOverrides = {};
+  if (src.roleOverrides && typeof src.roleOverrides === "object") {
+    Object.entries(src.roleOverrides)
+      .slice(0, 100)
+      .forEach(([id, role]) => {
+        const cid = String(id || "").trim().slice(0, 80);
+        const cr = String(role || "").trim().toLowerCase();
+        if (cid && (cr === "qc_inspector" || cr === "production")) {
+          roleOverrides[cid] = cr;
+        }
+      });
+  }
+
+  const qcWeightOverrides = {};
+  if (src.qcWeightOverrides && typeof src.qcWeightOverrides === "object") {
+    Object.entries(src.qcWeightOverrides)
+      .slice(0, 100)
+      .forEach(([id, val]) => {
+        const cid = String(id || "").trim().slice(0, 80);
+        if (!cid || val === "" || val === null || val === undefined) return;
+        const n = Number(val);
+        if (Number.isFinite(n) && n >= 0) qcWeightOverrides[cid] = round2(n);
+      });
+  }
+
+  const egpOverrides = {};
+  if (src.egpOverrides && typeof src.egpOverrides === "object") {
+    Object.entries(src.egpOverrides)
+      .slice(0, 100)
+      .forEach(([id, val]) => {
+        const cid = String(id || "").trim().slice(0, 80);
+        if (!cid || val === "" || val === null || val === undefined) return;
+        const n = Number(val);
+        if (Number.isFinite(n) && n >= 0) egpOverrides[cid] = round2(n);
+      });
+  }
+
+  const hasOverrides =
+    excludedIds.length > 0 ||
+    addedIds.length > 0 ||
+    Object.keys(roleOverrides).length > 0 ||
+    Object.keys(qcWeightOverrides).length > 0 ||
+    Object.keys(egpOverrides).length > 0;
+
+  return {
+    overrides: {
+      excludedIds,
+      addedIds,
+      roleOverrides,
+      qcWeightOverrides,
+      egpOverrides,
+    },
+    hasOverrides,
+  };
+}
+
 export const hrSaveQualityDailyLog = onCall(
   { region: "me-central1", cors: ALLOWED_CORS_ORIGINS, maxInstances: 10 },
   async (request) => {
@@ -738,11 +811,12 @@ export const hrSaveQualityDailyLog = onCall(
     }
 
     const shouldDelete = Boolean(data.delete);
-    const count = shouldDelete ? 0 : Number(data.count);
+    const count = shouldDelete ? 0 : Number(data.count || 0);
     if (!shouldDelete && (!Number.isFinite(count) || count < 0)) {
       throw new HttpsError("invalid-argument", "count must be a non-negative finite number.");
     }
     const notes = String(data.notes || "").trim().slice(0, 300);
+    const { overrides, hasOverrides } = sanitizeQualityDayOverrides(data.overrides);
 
     const year = date.slice(0, 4);
     const docId = `hr_commissions_quality_logs_${year}`;
@@ -754,6 +828,12 @@ export const hrSaveQualityDailyLog = onCall(
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
       const allowed =
         caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "work_orders", [
+          "canCreate",
+          "canEdit",
+          "canRegisterPallet",
+          "canCloseShift",
+        ]) ||
         hasServerModuleAction(permsData, caller, "hr_commissions", [
           "canManageCommissions",
           "canConfigureCommissions",
@@ -762,7 +842,7 @@ export const hrSaveQualityDailyLog = onCall(
       if (!allowed) {
         throw new HttpsError(
           "permission-denied",
-          "Missing hr_commissions permission to log daily quality counts."
+          "Missing work_orders or hr_commissions permission to log daily quality counts."
         );
       }
 
@@ -772,13 +852,15 @@ export const hrSaveQualityDailyLog = onCall(
       const days =
         existing.days && typeof existing.days === "object" ? { ...existing.days } : {};
 
-      if (shouldDelete || count === 0) {
+      const isRemove = shouldDelete || (count === 0 && !hasOverrides && !notes);
+      if (isRemove) {
         delete days[date];
       } else {
         days[date] = {
           date,
           count: round2(count),
           notes,
+          overrides,
           updatedBy: actor.effectiveUserName,
           updatedAt: nowIso,
         };
@@ -796,19 +878,18 @@ export const hrSaveQualityDailyLog = onCall(
       );
 
       writeAuditLogInTx(tx, db, {
-        action: shouldDelete || count === 0 ? "hr_delete_quality_daily_log" : "hr_save_quality_daily_log",
+        action: isRemove ? "hr_delete_quality_daily_log" : "hr_save_quality_daily_log",
         module: "hr",
         collectionName: "system_config",
         docId,
         actor,
-        summary:
-          shouldDelete || count === 0
-            ? `Cleared quality daily count for ${date}`
-            : `Saved quality daily count for ${date}: ${round2(count)}`,
-        details: { date, count: shouldDelete ? 0 : round2(count), notes },
+        summary: isRemove
+          ? `Cleared quality daily log for ${date}`
+          : `Saved quality daily log for ${date}: ${round2(count)}${hasOverrides ? " (with overrides)" : ""}`,
+        details: { date, count: shouldDelete ? 0 : round2(count), notes, hasOverrides },
       });
 
-      return { ok: true, date, count: shouldDelete ? 0 : round2(count), removed: shouldDelete || count === 0 };
+      return { ok: true, date, count: shouldDelete ? 0 : round2(count), removed: isRemove, hasOverrides };
     });
   }
 );

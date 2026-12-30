@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_QUALITY_COMMISSION_PERIOD,
+  buildMonthDaysThroughToday,
   isEligibleProductionEmployeeOnDate,
   isQualityInspectorStep,
   upsertQualityPeriod,
   deleteQualityPeriod,
+  computeQualityDayBreakdown,
   computeQualityCommissions,
 } from '../src/utils/hrQualityCommissionsHelpers.js';
 import {
@@ -206,4 +208,86 @@ test('continuous qualityPeriods stitch end dates and normalize cleanly in commis
   const afterDel = deleteQualityPeriod(periods, periods[1].id);
   assert.equal(afterDel.length, 1);
   assert.equal(afterDel[0].effectiveTo, '');
+});
+
+test('buildMonthDaysThroughToday stops at today for current month, full month for past, empty for future', () => {
+  const cur = buildMonthDaysThroughToday('2026-12', '2026-12-05');
+  assert.deepEqual(cur, ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']);
+
+  const past = buildMonthDaysThroughToday('2026-11', '2026-12-30');
+  assert.equal(past.length, 30);
+  assert.equal(past[0], '2026-11-01');
+  assert.equal(past[29], '2026-11-30');
+
+  const future = buildMonthDaysThroughToday('2027-01', '2026-12-30');
+  assert.deepEqual(future, []);
+});
+
+test('per-day overrides support exclude, add, role flip, QC weight override, and exact EGP override', () => {
+  const res = computeQualityCommissions({
+    monthKey: '2026-11',
+    dailyLogs: {
+      '2026-11-06': {
+        count: 100,
+        notes: 'تعديل يدوي',
+        overrides: {
+          excludedIds: ['WOR-4'],
+          addedIds: ['WOR-WH'], // add warehouse worker manually
+          roleOverrides: {
+            'WOR-2': 'qc_inspector', // promote WOR-2 to QC
+            'WOR-1': 'production', // demote WOR-1 to production
+          },
+          qcWeightOverrides: {
+            'WOR-2': 100,
+          },
+          egpOverrides: {
+            'WOR-WH': 25,
+          },
+        },
+      },
+    },
+    stagedPallets: [
+      {
+        id: 'PAL-OV',
+        productionDate: '2026-11-06',
+        producedQtyLarge: 50,
+        stepStaffing: [{ stepNum: 9, stepName: 'مراجع جودة', workers: [{ workerId: 'WOR-1' }] }],
+      },
+    ],
+    workOrders: [],
+    productionProcesses: PROCESSES,
+    employees: EMPLOYEES,
+    departments: DEPARTMENTS,
+    attendanceLogs: [],
+    leaveRequests: [],
+    config: {},
+  });
+
+  const dl = res.dayLines[0];
+  assert.equal(dl.hasOverrides, true);
+  assert.equal(dl.autoExcludedEmployees.length, 1);
+  assert.equal(dl.autoExcludedEmployees[0].employeeId, 'WOR-4');
+
+  const byId = new Map(dl.workers.map((w) => [w.employeeId, w]));
+  assert.equal(byId.has('WOR-4'), false);
+  // WOR-2 is sole QC Inspector -> gets 70 EGP
+  assert.equal(byId.get('WOR-2').role, 'qc_inspector');
+  assert.equal(byId.get('WOR-2').egpShare, 70);
+  // WOR-1, WOR-3, WOR-WH are the 3 production workers (10 EGP auto each), WOR-WH overridden to 25 EGP
+  assert.equal(byId.get('WOR-1').role, 'production');
+  assert.equal(byId.get('WOR-1').egpShare, 10);
+  assert.equal(byId.get('WOR-3').egpShare, 10);
+  assert.equal(byId.get('WOR-WH').isAdded, true);
+  assert.equal(byId.get('WOR-WH').isManualShare, true);
+  assert.equal(byId.get('WOR-WH').egpShare, 25);
+
+  // Live preview helper works even when count === 0
+  const preview = computeQualityDayBreakdown({
+    date: '2026-11-07',
+    count: 0,
+    employees: EMPLOYEES,
+    departments: DEPARTMENTS,
+  });
+  assert.equal(preview.eligibleCount, 4);
+  assert.equal(preview.dailyPool, 0);
 });
