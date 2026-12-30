@@ -5,6 +5,7 @@ import { db, functions } from '../../firebase';
 import { Save, Search, Send, Info, CalendarClock, Lock, Unlock } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
+import HrNumberInput from '../hr/HrNumberInput';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_SESSIONS_COLLECTION,
@@ -432,11 +433,11 @@ export default function OpeningStaffLeavesTab({
                   </td>
                   <td className="py-2 px-3 font-mono font-bold text-slate-700">{fmtMoney(baseSalary)}</td>
                   <td className="py-2 px-3">
-                    <input
-                      type="number"
+                    <HrNumberInput
                       min="2000"
                       max="2100"
                       disabled={isLocked}
+                      allowZero
                       value={row.year}
                       onChange={(e) => setField(emp.id, 'year', Number(e.target.value) || defaultPriorYear)}
                       className="w-20 px-2 py-1 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100"
@@ -444,8 +445,7 @@ export default function OpeningStaffLeavesTab({
                   </td>
                   <td className="py-2 px-3">
                     <div className="flex items-center gap-1.5">
-                      <input
-                        type="number"
+                      <HrNumberInput
                         min={row.committedDays || 0}
                         step="0.5"
                         disabled={isLocked}

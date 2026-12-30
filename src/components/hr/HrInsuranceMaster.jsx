@@ -27,6 +27,7 @@ import CopyableCode from '../CopyableCode';
 import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import ResponsiveModal from '../ResponsiveModal';
+import HrNumberInput from './HrNumberInput';
 import {
   DEFAULT_HR_CONFIG,
   normalizeHrConfig,
@@ -321,7 +322,7 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
         sheets: [
           {
             name: 'Social_Insurance',
-            rows: rows.length > 0 ? rows : [{ id: '', employeeId: '', employeeCode: '', employeeNameAr: '', insuranceNumber: '', startDate: `${monthKey}-01`, endDate: '', insurableWage: 0, status: 'active', form1Submitted: false, form6Submitted: false, notes: '' }],
+            rows: rows.length > 0 ? rows : [{ id: '', employeeId: '', employeeCode: '', employeeNameAr: '', insuranceNumber: '', startDate: `${monthKey}-01`, endDate: '', insurableWage: '', status: 'active', form1Submitted: false, form6Submitted: false, notes: '' }],
             rtl: isAr,
           },
           { name: 'Employees_Ref', rows: empRefRows, rtl: isAr },
@@ -917,8 +918,7 @@ export default function HrInsuranceMaster({ currentUser, permissions }) {
               </label>
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'الأجر التأميني' : 'Insurable Wage'}</span>
-                <input
-                  type="number"
+                <HrNumberInput
                   min="0"
                   step="0.01"
                   value={socialModal.insurableWage}

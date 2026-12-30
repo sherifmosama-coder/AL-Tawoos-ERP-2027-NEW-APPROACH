@@ -19,6 +19,7 @@ import {
 import { functions } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
 import ResponsiveModal from '../ResponsiveModal';
+import HrNumberInput from './HrNumberInput';
 import {
   HR_ATTENDANCE_TYPES,
   checkAttendanceConflict,
@@ -462,8 +463,7 @@ export default function PayrollEmployeeDetailsModal({
                     className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs"
                   />
                   {(attForm.type === 'late' || attForm.type === 'overtime') && (
-                    <input
-                      type="number"
+                    <HrNumberInput
                       min="1"
                       placeholder={isAr ? 'الدقائق' : 'Minutes'}
                       value={attForm.minutes}
@@ -644,8 +644,7 @@ export default function PayrollEmployeeDetailsModal({
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div>
-                    <input
-                      type="number"
+                    <HrNumberInput
                       min="0.01"
                       step="0.01"
                       placeholder={adjForm.valueMode === 'days' ? (isAr ? 'عدد الأيام' : 'Days') : (isAr ? 'المبلغ ج.م' : 'Amount EGP')}
@@ -757,8 +756,7 @@ export default function PayrollEmployeeDetailsModal({
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <input
-                type="number"
+              <HrNumberInput
                 min="0"
                 max={maxLoanAllowed}
                 step="0.01"
@@ -829,8 +827,7 @@ export default function PayrollEmployeeDetailsModal({
               <div className="grid grid-cols-2 gap-2 text-[11px]">
                 <div>
                   <label className="block font-bold text-indigo-700 mb-0.5">{isAr ? 'مبلغ البنك' : 'Bank Amount'}</label>
-                  <input
-                    type="number"
+                  <HrNumberInput
                     min="0"
                     max={Number(line.netPay || 0)}
                     step="0.01"

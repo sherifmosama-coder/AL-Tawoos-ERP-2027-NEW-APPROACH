@@ -30,6 +30,7 @@ import { useNotification } from '../../context/NotificationContext';
 import CopyableCode from '../CopyableCode';
 import HairlineEmptyState from '../HairlineEmptyState';
 import ResponsiveModal from '../ResponsiveModal';
+import HrNumberInput from './HrNumberInput';
 import { SEGMENT_ICON_MAP } from '../ClientSegmentsMaster';
 import { getTodayIsoDate } from '../../utils/hrHelpers';
 import {
@@ -905,8 +906,7 @@ export default function HrCommissionsTab({
                     <div className="flex flex-wrap items-center gap-2 text-[11px]">
                       <label className="inline-flex items-center gap-1 font-bold text-slate-600">
                         <span>{isAr ? 'المتوقع:' : 'Expected:'}</span>
-                        <input
-                          type="number"
+                        <HrNumberInput
                           min="1"
                           value={workingDaysOverrides[sc.key]?.expectedDays ?? sc.expectedDays}
                           onChange={(e) => setRepWorkingDays(sc.key, { expectedDays: Number(e.target.value) || 25 })}
@@ -915,8 +915,7 @@ export default function HrCommissionsTab({
                       </label>
                       <label className="inline-flex items-center gap-1 font-bold text-slate-600">
                         <span>{isAr ? 'فعلي A:' : 'Days A:'}</span>
-                        <input
-                          type="number"
+                        <HrNumberInput
                           min="0"
                           value={workingDaysOverrides[sc.key]?.actualDaysA ?? sc.actualDaysA}
                           onChange={(e) => setRepWorkingDays(sc.key, { actualDaysA: e.target.value })}
@@ -925,8 +924,7 @@ export default function HrCommissionsTab({
                       </label>
                       <label className="inline-flex items-center gap-1 font-bold text-slate-600">
                         <span>{isAr ? 'فعلي B:' : 'Days B:'}</span>
-                        <input
-                          type="number"
+                        <HrNumberInput
                           min="0"
                           value={workingDaysOverrides[sc.key]?.actualDaysB ?? sc.actualDaysB}
                           onChange={(e) => setRepWorkingDays(sc.key, { actualDaysB: e.target.value })}
@@ -1167,8 +1165,7 @@ export default function HrCommissionsTab({
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
                 {isAr ? 'نسبة عمولة الجملة (%)' : 'Wholesale Rate (%)'}
               </label>
-              <input
-                type="number"
+              <HrNumberInput
                 step="0.01"
                 disabled={!canConfigureCommissions}
                 value={Number(((selectedPeriod.wholesaleRate || 0) * 100).toFixed(4))}
@@ -1185,8 +1182,7 @@ export default function HrCommissionsTab({
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
                 {isAr ? 'سائق التجزئة — منطقة A (ج.م / كرتونة)' : 'Retail Driver — Zone A (EGP / QTY)'}
               </label>
-              <input
-                type="number"
+              <HrNumberInput
                 step="0.05"
                 disabled={!canConfigureCommissions}
                 value={selectedPeriod.retailZoneARatePerQty}
@@ -1203,8 +1199,7 @@ export default function HrCommissionsTab({
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
                 {isAr ? 'سائق التجزئة — منطقة B (ج.م / كرتونة)' : 'Retail Driver — Zone B (EGP / QTY)'}
               </label>
-              <input
-                type="number"
+              <HrNumberInput
                 step="0.05"
                 disabled={!canConfigureCommissions}
                 value={selectedPeriod.retailZoneBRatePerQty}
@@ -1234,8 +1229,7 @@ export default function HrCommissionsTab({
                   placeholder={isAr ? 'اسم الصنف للمطابقة...' : 'Product name match...'}
                   className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs"
                 />
-                <input
-                  type="number"
+                <HrNumberInput
                   step="0.1"
                   value={newSpRatePct}
                   onChange={(e) => setNewSpRatePct(e.target.value)}
@@ -1257,8 +1251,7 @@ export default function HrCommissionsTab({
                 <div key={sp.id || idx} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                   <span className="font-bold text-slate-800">{sp.nameMatch}</span>
                   <div className="flex items-center gap-2">
-                    <input
-                      type="number"
+                    <HrNumberInput
                       step="0.1"
                       disabled={!canConfigureCommissions}
                       value={Number(((sp.rate || 0) * 100).toFixed(4))}
@@ -1455,8 +1448,7 @@ export default function HrCommissionsTab({
                     </div>
                     <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
                       <span>{isAr ? 'أيام العمل المتوقعة:' : 'Expected Days:'}</span>
-                      <input
-                        type="number"
+                      <HrNumberInput
                         min="1"
                         max="31"
                         disabled={!canConfigureCommissions}
@@ -1639,8 +1631,7 @@ export default function HrCommissionsTab({
                                     </div>
                                     <div>
                                       <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'التارجت' : 'Target'}</label>
-                                      <input
-                                        type="number"
+                                      <HrNumberInput
                                         min="0"
                                         disabled={!canConfigureCommissions}
                                         value={rule.target}
@@ -1650,8 +1641,7 @@ export default function HrCommissionsTab({
                                     </div>
                                     <div>
                                       <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'نسبة 1 (%)' : 'Rate 1 (%)'}</label>
-                                      <input
-                                        type="number"
+                                      <HrNumberInput
                                         step="0.05"
                                         min="0"
                                         disabled={!canConfigureCommissions}
@@ -1662,8 +1652,7 @@ export default function HrCommissionsTab({
                                     </div>
                                     <div>
                                       <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'نسبة 2 (%)' : 'Rate 2 (%)'}</label>
-                                      <input
-                                        type="number"
+                                      <HrNumberInput
                                         step="0.05"
                                         min="0"
                                         disabled={!canConfigureCommissions}
@@ -1674,8 +1663,7 @@ export default function HrCommissionsTab({
                                     </div>
                                     <div>
                                       <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'عتبة الحافز (%)' : 'Boost At (%)'}</label>
-                                      <input
-                                        type="number"
+                                      <HrNumberInput
                                         step="1"
                                         min="0"
                                         disabled={!canConfigureCommissions}
@@ -1692,8 +1680,7 @@ export default function HrCommissionsTab({
                                     </div>
                                     <div>
                                       <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'نسبة الحافز (%)' : 'Boost Rate (%)'}</label>
-                                      <input
-                                        type="number"
+                                      <HrNumberInput
                                         step="0.05"
                                         min="0"
                                         disabled={!canConfigureCommissions}
@@ -1730,8 +1717,7 @@ export default function HrCommissionsTab({
                                         {(rule.penaltyTiers || []).map((tier, tIdx) => (
                                           <div key={tier.id || tIdx} className="flex flex-wrap items-center gap-1.5 text-[11px]">
                                             <span className="text-slate-500 font-bold">{isAr ? 'من %' : 'Min %'}</span>
-                                            <input
-                                              type="number"
+                                            <HrNumberInput
                                               min="0"
                                               max="300"
                                               disabled={!canConfigureCommissions}
@@ -1747,8 +1733,7 @@ export default function HrCommissionsTab({
                                               className="w-16 px-1.5 py-1 rounded-lg border border-slate-300 bg-white font-mono text-end"
                                             />
                                             <span className="text-slate-500 font-bold">{isAr ? 'إلى %' : 'Max %'}</span>
-                                            <input
-                                              type="number"
+                                            <HrNumberInput
                                               min="0"
                                               max="300"
                                               disabled={!canConfigureCommissions}
@@ -1780,8 +1765,7 @@ export default function HrCommissionsTab({
                                                 <option key={m.id} value={m.id}>{isAr ? m.labelAr : m.labelEn}</option>
                                               ))}
                                             </select>
-                                            <input
-                                              type="number"
+                                            <HrNumberInput
                                               step="0.005"
                                               min="0"
                                               disabled={!canConfigureCommissions}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import HrNumberInput from './HrNumberInput';
 import { createPortal } from 'react-dom';
 import { doc, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -781,12 +782,11 @@ export default function EmployeeFullEditor({
                     ].map((lt) => (
                       <label key={lt.key} className="space-y-1 text-[11px] font-bold text-slate-700">
                         <span>{isAr ? lt.labelAr : lt.labelEn}</span>
-                        <input
-                          type="number"
+                        <HrNumberInput
                           min="0"
                           max="180"
                           disabled={!canEdit}
-                          value={form.hrProfile.leaveEntitlements?.[lt.key] ?? 0}
+                          value={form.hrProfile.leaveEntitlements?.[lt.key] ?? ''}
                           onChange={(e) =>
                             updateHr({
                               leaveEntitlements: {

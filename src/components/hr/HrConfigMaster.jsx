@@ -28,6 +28,7 @@ import SearchableSelect from '../SearchableSelect';
 import CopyableCode from '../CopyableCode';
 import PeacockLoader from '../PeacockLoader';
 import ResponsiveModal from '../ResponsiveModal';
+import HrNumberInput from './HrNumberInput';
 import {
   DEFAULT_HR_CONFIG,
   DEFAULT_SOCIAL_INSURANCE_RATES,
@@ -706,8 +707,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                               <div className="grid grid-cols-2 gap-2 items-end text-[11px] font-bold">
                                 <label className="space-y-1">
                                   <span>{isAr ? 'كل (دقيقة)' : 'Every (min)'}</span>
-                                  <input
-                                    type="number"
+                                  <HrNumberInput
                                     min="1"
                                     step="1"
                                     disabled={!canConfigure}
@@ -718,8 +718,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                                 </label>
                                 <label className="space-y-1">
                                   <span>{isAr ? 'يساوي (يوم)' : 'Equals (day rate)'}</span>
-                                  <input
-                                    type="number"
+                                  <HrNumberInput
                                     min="0"
                                     max="5"
                                     step="0.01"
@@ -1126,8 +1125,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
                 <label className="space-y-1 text-xs font-bold text-slate-700">
                   <span>{isAr ? 'الإعفاء الشخصي السنوي (ج.م)' : 'Annual Personal Exemption (EGP)'}</span>
-                  <input
-                    type="number"
+                  <HrNumberInput
                     min="0"
                     disabled={!canConfigure}
                     value={config.salaryTax?.personalExemptionAnnual ?? DEFAULT_SALARY_TAX_CONFIG.personalExemptionAnnual}
@@ -1158,8 +1156,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                     {(config.salaryTax?.brackets || DEFAULT_SALARY_TAX_CONFIG.brackets).map((b, idx) => (
                       <tr key={b.id || idx} className="hover:bg-slate-50/70">
                         <td className="py-1.5 px-3">
-                          <input
-                            type="number"
+                          <HrNumberInput
                             min="0"
                             disabled={!canConfigure}
                             value={b.fromAnnual}
@@ -1174,8 +1171,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                           />
                         </td>
                         <td className="py-1.5 px-3">
-                          <input
-                            type="number"
+                          <HrNumberInput
                             min="0"
                             disabled={!canConfigure}
                             value={b.toAnnual}
@@ -1190,8 +1186,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                           />
                         </td>
                         <td className="py-1.5 px-3">
-                          <input
-                            type="number"
+                          <HrNumberInput
                             min="0"
                             max="100"
                             step="0.5"
@@ -1297,8 +1292,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                           />
                         </td>
                         <td className="py-2 px-3">
-                          <input
-                            type="number"
+                          <HrNumberInput
                             disabled={!canConfigure}
                             value={r.minInsurableWage}
                             onChange={(e) => updateRateField(r.id, 'minInsurableWage', Number(e.target.value))}
@@ -1306,8 +1300,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                           />
                         </td>
                         <td className="py-2 px-3">
-                          <input
-                            type="number"
+                          <HrNumberInput
                             disabled={!canConfigure}
                             value={r.maxInsurableWage}
                             onChange={(e) => updateRateField(r.id, 'maxInsurableWage', Number(e.target.value))}
@@ -1315,8 +1308,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                           />
                         </td>
                         <td className="py-2 px-3">
-                          <input
-                            type="number"
+                          <HrNumberInput
                             step="0.05"
                             disabled={!canConfigure}
                             value={r.companyRatePct}
@@ -1325,8 +1317,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                           />
                         </td>
                         <td className="py-2 px-3">
-                          <input
-                            type="number"
+                          <HrNumberInput
                             step="0.05"
                             disabled={!canConfigure}
                             value={r.employeeRatePct}
@@ -1388,30 +1379,26 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                       <Plus className="w-3.5 h-3.5" />
                       <span>{isAr ? 'إضافة فترة' : 'Add Period'}</span>
                     </button>
-                    <input
-                      type="number"
+                    <HrNumberInput
                       placeholder={isAr ? 'الحد الأدنى' : 'Min Wage'}
                       value={newRate.minInsurableWage}
                       onChange={(e) => setNewRate((p) => ({ ...p, minInsurableWage: e.target.value }))}
                       className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
                     />
-                    <input
-                      type="number"
+                    <HrNumberInput
                       placeholder={isAr ? 'الحد الأقصى' : 'Max Wage'}
                       value={newRate.maxInsurableWage}
                       onChange={(e) => setNewRate((p) => ({ ...p, maxInsurableWage: e.target.value }))}
                       className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
                     />
-                    <input
-                      type="number"
+                    <HrNumberInput
                       step="0.05"
                       placeholder={isAr ? 'نسبة الشركة %' : 'Company %'}
                       value={newRate.companyRatePct}
                       onChange={(e) => setNewRate((p) => ({ ...p, companyRatePct: e.target.value }))}
                       className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
                     />
-                    <input
-                      type="number"
+                    <HrNumberInput
                       step="0.05"
                       placeholder={isAr ? 'نسبة الموظف %' : 'Employee %'}
                       value={newRate.employeeRatePct}
@@ -1673,8 +1660,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                         </div>
                         <div>
                           <label className="block text-[10px] font-bold text-sky-700 mb-1">{isAr ? 'سنوية (يوم)' : 'Annual (d)'}</label>
-                          <input
-                            type="number"
+                          <HrNumberInput
                             min="0"
                             step="0.5"
                             value={periodForm.annual}
@@ -1684,8 +1670,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                         </div>
                         <div>
                           <label className="block text-[10px] font-bold text-indigo-700 mb-1">{isAr ? 'عارضة (يوم)' : 'Casual (d)'}</label>
-                          <input
-                            type="number"
+                          <HrNumberInput
                             min="0"
                             step="0.5"
                             value={periodForm.casual}
@@ -1695,8 +1680,7 @@ export default function HrConfigMaster({ currentUser, permissions }) {
                         </div>
                         <div>
                           <label className="block text-[10px] font-bold text-amber-700 mb-1">{isAr ? 'مرضية (يوم)' : 'Sick (d)'}</label>
-                          <input
-                            type="number"
+                          <HrNumberInput
                             min="0"
                             step="0.5"
                             value={periodForm.sick}

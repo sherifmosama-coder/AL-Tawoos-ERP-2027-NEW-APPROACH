@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import HrNumberInput from './HrNumberInput';
 import { useTranslation } from 'react-i18next';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -1210,8 +1211,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                               </select>
                             </td>
                             <td className="py-2 px-2.5">
-                              <input
-                                type="number"
+                              <HrNumberInput
                                 min="0"
                                 disabled={!canManageSalaries}
                                 value={d.baseSalary}
@@ -2320,7 +2320,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'الأساسي (يُحسب منه أجر اليوم ÷ 30)' : 'Base Salary (÷ 30 daily rate)'}</span>
-                <input type="number" min="0" value={salaryModal.baseSalary} onChange={(e) => setSalaryModal((p) => ({ ...p, baseSalary: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono font-bold" />
+                <HrNumberInput min="0" value={salaryModal.baseSalary} onChange={(e) => setSalaryModal((p) => ({ ...p, baseSalary: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono font-bold" />
               </label>
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'مركز حساب المصروف' : 'GL Expense Bucket'}</span>
@@ -2374,7 +2374,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                       ...p,
                       allowanceItems: [
                         ...(p.allowanceItems || []),
-                        { id: `alw_${Date.now().toString(36)}`, label: '', amount: 0, frequency: 'monthly' },
+                        { id: `alw_${Date.now().toString(36)}`, label: '', amount: '', frequency: 'monthly' },
                       ],
                     }))
                   }
@@ -2403,8 +2403,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                         }
                         className="col-span-5 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                       />
-                      <input
-                        type="number"
+                      <HrNumberInput
                         min="0"
                         value={it.amount}
                         onChange={(e) =>
@@ -2568,7 +2567,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                       <option value="fixed_add">{isAr ? 'مبلغ ثابت (+EGP)' : 'Fixed +EGP'}</option>
                       <option value="set">{isAr ? 'تعيين قيمة جديدة' : 'Set New Base'}</option>
                     </select>
-                    <input type="number" step="0.5" placeholder={batchAdjModal.baseMode === 'percent' ? '%' : 'EGP'} value={batchAdjModal.baseValue} onChange={(e) => setBatchAdjModal((p) => ({ ...p, baseValue: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                    <HrNumberInput step="0.5" placeholder={batchAdjModal.baseMode === 'percent' ? '%' : 'EGP'} value={batchAdjModal.baseValue} onChange={(e) => setBatchAdjModal((p) => ({ ...p, baseValue: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
                   </div>
                 </div>
                 <div className="space-y-1.5">
@@ -2579,7 +2578,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                       <option value="percent">{isAr ? 'نسبة % زيادة' : '% Increment'}</option>
                       <option value="fixed_add">{isAr ? 'مبلغ ثابت (+EGP)' : 'Fixed +EGP'}</option>
                     </select>
-                    <input type="number" disabled={batchAdjModal.alwMode === 'none'} step="0.5" placeholder={batchAdjModal.alwMode === 'percent' ? '%' : 'EGP'} value={batchAdjModal.alwValue} onChange={(e) => setBatchAdjModal((p) => ({ ...p, alwValue: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100" />
+                    <HrNumberInput disabled={batchAdjModal.alwMode === 'none'} step="0.5" placeholder={batchAdjModal.alwMode === 'percent' ? '%' : 'EGP'} value={batchAdjModal.alwValue} onChange={(e) => setBatchAdjModal((p) => ({ ...p, alwValue: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100" />
                   </div>
                 </div>
               </div>

@@ -28,6 +28,7 @@ import CopyableCode from '../CopyableCode';
 import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import ResponsiveModal from '../ResponsiveModal';
+import HrNumberInput from './HrNumberInput';
 import SearchableSelect from '../SearchableSelect';
 import {
   DEFAULT_REALLOCATION_COLUMNS,
@@ -1456,8 +1457,7 @@ export default function HrBankSheetPrepTab({
                       {/* Declared salary (auto-prefilled from Payroll Run, editable override) */}
                       <td className="py-1 px-1.5 border-x border-slate-200">
                         <div className="space-y-0.5">
-                          <input
-                            type="number"
+                          <HrNumberInput
                             step="any"
                             value={
                               isOverridden
@@ -1495,8 +1495,7 @@ export default function HrBankSheetPrepTab({
                         const rawVal = col.amounts?.[row.employeeId];
                         return (
                           <td key={`${row.employeeId}_${col.id}`} className="py-1 px-1.5 border-x border-slate-200">
-                            <input
-                              type="number"
+                            <HrNumberInput
                               step="any"
                               value={rawVal === undefined || rawVal === null ? '' : rawVal}
                               placeholder="0"
@@ -1516,8 +1515,7 @@ export default function HrBankSheetPrepTab({
 
                       {/* Exceptional (per-session) */}
                       <td className="py-1 px-1.5 border-x border-slate-200 bg-sky-50/50">
-                        <input
-                          type="number"
+                        <HrNumberInput
                           step="any"
                           value={
                             Object.prototype.hasOwnProperty.call(exceptionalAmounts, row.employeeId)
