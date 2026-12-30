@@ -27,9 +27,12 @@ export const HR_SUBTAB_LABELS = {
     structures: { ar: 'هياكل الرواتب', en: 'Salary Structures' },
     run: { ar: 'مسير الرواتب', en: 'Payroll Run' },
     installments: { ar: 'أقساط السلف', en: 'Loan Installments' },
-    commissions: { ar: 'العمولات', en: 'Commissions' },
     bank_accounts: { ar: 'حسابات البنوك', en: 'Bank Accounts' },
     bank_prep: { ar: 'تجهيز كشف البنك', en: 'Bank Sheet Prep' },
+  },
+  hr_commissions: {
+    delivery: { ar: 'عمولات التوصيل', en: 'Delivery Commissions' },
+    sales: { ar: 'عمولات المبيعات', en: 'Sales Commissions' },
   },
   hr_config: {
     policies: { ar: 'السياسات', en: 'Policies' },
@@ -51,10 +54,9 @@ export const HR_VIEW_LABELS = {
     balances: { ar: 'الأرصدة', en: 'Balances' },
     encashments: { ar: 'صرف الرصيد', en: 'Encashments' },
   },
-  hr_payroll: {
-    summary: { ar: 'الملخص والطلبات', en: 'Summary' },
-    scorecard: { ar: 'تقييم المندوب', en: 'Rep Scorecard' },
-    settings: { ar: 'إعدادات العمولات', en: 'Settings' },
+  hr_commissions: {
+    overview: { ar: 'نظرة عامة', en: 'Overview' },
+    settings: { ar: 'الإعدادات', en: 'Settings' },
   },
 };
 

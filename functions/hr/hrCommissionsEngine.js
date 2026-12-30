@@ -138,6 +138,15 @@ function sanitizeRepScorecardConfig(raw) {
   return { expectedWorkingDays, rules };
 }
 
+function stitchPeriods(periods = []) {
+  const sorted = periods.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  for (let i = 0; i < sorted.length; i += 1) {
+    sorted[i].effectiveTo =
+      i < sorted.length - 1 ? subtractOneDayIso(sorted[i + 1].effectiveFrom) : "";
+  }
+  return sorted;
+}
+
 function sanitizeCommissionConfig(raw = {}) {
   const src = raw && typeof raw === "object" ? raw : {};
   const numOr = (val, fallback) => {
@@ -145,36 +154,38 @@ function sanitizeCommissionConfig(raw = {}) {
     return Number.isFinite(n) && n >= 0 ? n : fallback;
   };
 
-  let rawPeriods = [];
-  if (Array.isArray(src.periods) && src.periods.length > 0) {
-    rawPeriods = src.periods.slice(0, 60);
-  } else {
-    rawPeriods = [
-      {
-        id: "cp_default",
-        effectiveFrom: "2026-01-01",
-        note: "",
-        wholesaleRate: src.wholesaleRate,
-        retailZoneARatePerQty: src.retailZoneARatePerQty,
-        retailZoneBRatePerQty: src.retailZoneBRatePerQty,
-        specialProducts: src.specialProducts,
-        zones: src.zones,
-      },
-    ];
-  }
+  const legacyPeriods = Array.isArray(src.periods) && src.periods.length > 0 ? src.periods.slice(0, 60) : [];
 
-  const byStartDate = new Map();
-  rawPeriods.forEach((p, idx) => {
+  const rawDelivery =
+    Array.isArray(src.deliveryPeriods) && src.deliveryPeriods.length > 0
+      ? src.deliveryPeriods.slice(0, 60)
+      : legacyPeriods.length > 0
+      ? legacyPeriods
+      : [
+          {
+            id: "dp_default",
+            effectiveFrom: "2026-01-01",
+            note: "",
+            wholesaleRate: src.wholesaleRate,
+            retailZoneARatePerQty: src.retailZoneARatePerQty,
+            retailZoneBRatePerQty: src.retailZoneBRatePerQty,
+            specialProducts: src.specialProducts,
+            zones: src.zones,
+          },
+        ];
+
+  const delByDate = new Map();
+  rawDelivery.forEach((p, idx) => {
     if (!p || typeof p !== "object") return;
     const effFrom = String(p.effectiveFrom || "").trim();
     if (!DATE_PATTERN.test(effFrom)) {
       throw new HttpsError(
         "invalid-argument",
-        `Commission period requires a valid effectiveFrom date (YYYY-MM-DD).`
+        "Delivery commission period requires a valid effectiveFrom date (YYYY-MM-DD)."
       );
     }
-    byStartDate.set(effFrom, {
-      id: String(p.id || `cp_${effFrom.replace(/-/g, "")}_${idx + 1}`).trim().slice(0, 80),
+    delByDate.set(effFrom, {
+      id: String(p.id || `dp_${effFrom.replace(/-/g, "")}_${idx + 1}`).trim().slice(0, 80),
       effectiveFrom: effFrom,
       effectiveTo: "",
       note: String(p.note || "").trim().slice(0, 200),
@@ -183,19 +194,52 @@ function sanitizeCommissionConfig(raw = {}) {
       retailZoneBRatePerQty: numOr(p.retailZoneBRatePerQty, 1.5),
       specialProducts: sanitizeSpecialProductsList(p.specialProducts),
       zones: sanitizeZonesList(p.zones),
+    });
+  });
+
+  const deliveryPeriods = stitchPeriods(Array.from(delByDate.values()));
+  if (deliveryPeriods.length === 0) {
+    throw new HttpsError("invalid-argument", "At least one delivery commission period is required.");
+  }
+
+  const rawSales =
+    Array.isArray(src.salesPeriods) && src.salesPeriods.length > 0
+      ? src.salesPeriods.slice(0, 60)
+      : legacyPeriods.length > 0
+      ? legacyPeriods
+      : [
+          {
+            id: "sp_default",
+            effectiveFrom: "2026-01-01",
+            note: "",
+            zones: src.zones,
+            repScorecard: src.repScorecard || { expectedWorkingDays: 25, rules: [] },
+          },
+        ];
+
+  const slsByDate = new Map();
+  rawSales.forEach((p, idx) => {
+    if (!p || typeof p !== "object") return;
+    const effFrom = String(p.effectiveFrom || "").trim();
+    if (!DATE_PATTERN.test(effFrom)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Sales commission period requires a valid effectiveFrom date (YYYY-MM-DD)."
+      );
+    }
+    slsByDate.set(effFrom, {
+      id: String(p.id || `sp_${effFrom.replace(/-/g, "")}_${idx + 1}`).trim().slice(0, 80),
+      effectiveFrom: effFrom,
+      effectiveTo: "",
+      note: String(p.note || "").trim().slice(0, 200),
+      zones: sanitizeZonesList(p.zones),
       repScorecard: sanitizeRepScorecardConfig(p.repScorecard),
     });
   });
 
-  const periods = Array.from(byStartDate.values()).sort((a, b) =>
-    a.effectiveFrom.localeCompare(b.effectiveFrom)
-  );
-  if (periods.length === 0) {
-    throw new HttpsError("invalid-argument", "At least one commission period is required.");
-  }
-  for (let i = 0; i < periods.length; i += 1) {
-    periods[i].effectiveTo =
-      i < periods.length - 1 ? subtractOneDayIso(periods[i + 1].effectiveFrom) : "";
+  const salesPeriods = stitchPeriods(Array.from(slsByDate.values()));
+  if (salesPeriods.length === 0) {
+    throw new HttpsError("invalid-argument", "At least one sales commission period is required.");
   }
 
   const rentalDriverIds = Array.from(
@@ -228,7 +272,8 @@ function sanitizeCommissionConfig(raw = {}) {
   ).slice(0, 50);
 
   return {
-    periods,
+    deliveryPeriods,
+    salesPeriods,
     rentalDriverIds,
     rentalDriverNames,
     rentalVehicleIds,
@@ -249,11 +294,12 @@ export const hrSaveCommissionConfig = onCall(
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
       const allowed =
         caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_commissions", ["canConfigureCommissions"]) ||
         hasServerModuleAction(permsData, caller, "hr_config", ["canConfigureHr"]);
       if (!allowed) {
         throw new HttpsError(
           "permission-denied",
-          "Missing hr_config.canConfigureHr permission."
+          "Missing hr_commissions.canConfigureCommissions or hr_config.canConfigureHr permission."
         );
       }
 
@@ -274,7 +320,7 @@ export const hrSaveCommissionConfig = onCall(
         collectionName: "system_config",
         docId: "hr_commissions_config",
         actor,
-        summary: `Updated HR commissions config (${config.periods.length} effective period(s))`,
+        summary: `Updated HR commissions config (${config.deliveryPeriods.length} delivery, ${config.salesPeriods.length} sales period(s))`,
       });
 
       return { ok: true, config };
@@ -385,6 +431,15 @@ export const hrPushCommissionsToPayroll = onCall(
     const data = request.data || {};
     const actor = resolveActorIdentity(caller, data.currentUser);
     const monthKey = String(data.monthKey || "").trim().slice(0, 7);
+    const rawScope = String(data.scope || "combined").trim().toLowerCase();
+    const scope = rawScope === "delivery" || rawScope === "sales" ? rawScope : "combined";
+    const idPrefix = scope === "delivery" ? "ADJ-COMM-DEL" : scope === "sales" ? "ADJ-COMM-SLS" : "ADJ-COMM";
+    const sourceType =
+      scope === "delivery"
+        ? "hr_commissions_delivery"
+        : scope === "sales"
+        ? "hr_commissions_sales"
+        : "hr_commissions";
     const rawEntries = Array.isArray(data.entries) ? data.entries : [];
 
     if (!MONTH_KEY_PATTERN.test(monthKey)) {
@@ -431,6 +486,7 @@ export const hrPushCommissionsToPayroll = onCall(
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
       const allowed =
         caller.isGeneralAdmin ||
+        hasServerModuleAction(permsData, caller, "hr_commissions", ["canManageCommissions"]) ||
         hasServerModuleAction(permsData, caller, "hr_payroll", ["canRunPayroll"]) ||
         hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageAdjustments"]);
       if (!allowed) {
@@ -459,7 +515,7 @@ export const hrPushCommissionsToPayroll = onCall(
         }
 
         const e = entries[i];
-        const adjId = `ADJ-COMM-${compactMonth}-${e.employeeId}`;
+        const adjId = `${idPrefix}-${compactMonth}-${e.employeeId}`;
         const rec = {
           id: adjId,
           employeeId: e.employeeId,
@@ -477,9 +533,14 @@ export const hrPushCommissionsToPayroll = onCall(
           monthKey,
           effectiveDate,
           reason: e.description,
-          notes: "ترحيل تلقائي من تبويب العمولات",
+          notes:
+            scope === "delivery"
+              ? "ترحيل تلقائي من تبويب عمولات التوصيل"
+              : scope === "sales"
+              ? "ترحيل تلقائي من تبويب عمولات المبيعات"
+              : "ترحيل تلقائي من تبويب العمولات",
           attachments: [],
-          sourceType: "hr_commissions",
+          sourceType,
           status: "active",
           approverChain: [],
           createdByEmpId: "",

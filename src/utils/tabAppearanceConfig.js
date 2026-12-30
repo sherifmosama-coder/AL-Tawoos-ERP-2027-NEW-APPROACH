@@ -1022,10 +1022,21 @@ export const DEFAULT_TABS_CONFIG = {
     categoryAr: 'الموارد البشرية',
     categoryEn: 'Human Resources'
   },
+  hr_commissions: {
+    id: 'hr_commissions',
+    moduleKey: 'hr',
+    order: 6,
+    labelAr: 'العمولات',
+    labelEn: 'Commissions',
+    iconName: 'Percent',
+    color: '#0d9488',
+    categoryAr: 'الموارد البشرية',
+    categoryEn: 'Human Resources'
+  },
   hr_config: {
     id: 'hr_config',
     moduleKey: 'hr',
-    order: 6,
+    order: 7,
     labelAr: 'سياسات وإعدادات الموارد البشرية',
     labelEn: 'HR Policies & Config',
     iconName: 'Settings',

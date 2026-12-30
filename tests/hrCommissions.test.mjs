@@ -9,7 +9,13 @@ import {
   subtractOneDayIso,
   upsertCommissionPeriod,
   deleteCommissionPeriod,
+  upsertDeliveryPeriod,
+  deleteDeliveryPeriod,
+  upsertSalesPeriod,
+  deleteSalesPeriod,
   resolveCommissionConfigForDate,
+  resolveDeliveryConfigForDate,
+  resolveSalesConfigForDate,
   computeOrderCommissionLine,
   computeMonthlyCommissions,
 } from '../src/utils/hrCommissionsHelpers.js';
@@ -609,4 +615,85 @@ test('computeSalesRepScorecard evaluates unified rules with dual attribution, pr
   assert.ok(srepRow);
   assert.equal(srepRow.repRetail, 1300);
   assert.equal(srepRow.totalCommission, 1300);
+});
+
+test('independent deliveryPeriods & salesPeriods keep driver commissions strictly under deliverySummaryRows', () => {
+  const splitConfig = {
+    deliveryPeriods: upsertDeliveryPeriod(
+      [{ id: 'dp_1', effectiveFrom: '2026-01-01', wholesaleRate: 0.005, retailZoneARatePerQty: 1.0, retailZoneBRatePerQty: 1.5 }],
+      { id: 'dp_2', effectiveFrom: '2026-11-15', wholesaleRate: 0.01, retailZoneARatePerQty: 2.0, retailZoneBRatePerQty: 3.0 }
+    ),
+    salesPeriods: upsertSalesPeriod(
+      [{ id: 'sp_1', effectiveFrom: '2026-01-01', repScorecard: { expectedWorkingDays: 25, rules: [] } }],
+      {
+        id: 'sp_2',
+        effectiveFrom: '2026-06-01',
+        repScorecard: {
+          expectedWorkingDays: 25,
+          rules: [
+            {
+              id: 'rule_s1',
+              zoneClass: 'A',
+              segmentId: 'seg_retail',
+              clientStatus: 'all',
+              categoryIds: ['cat_rice'],
+              metric: 'QTY',
+              target: 0,
+              rate1: 0.05,
+              rate2: 0.05,
+              overAchieveThreshold: null,
+              overAchieveRate: null,
+              penaltyTiers: [],
+            },
+          ],
+        },
+      }
+    ),
+  };
+
+  assert.equal(splitConfig.deliveryPeriods[0].effectiveTo, '2026-11-14');
+  assert.equal(splitConfig.salesPeriods[0].effectiveTo, '2026-05-31');
+  assert.equal(resolveDeliveryConfigForDate(splitConfig, '2026-11-10').retailZoneARatePerQty, 1.0);
+  assert.equal(resolveDeliveryConfigForDate(splitConfig, '2026-11-20').retailZoneARatePerQty, 2.0);
+  assert.equal(resolveSalesConfigForDate(splitConfig, '2026-05-31').repScorecard.rules.length, 0);
+  assert.equal(resolveSalesConfigForDate(splitConfig, '2026-06-01').repScorecard.rules.length, 1);
+
+  const report = computeMonthlyCommissions({
+    monthKey: '2026-11',
+    orders: [
+      {
+        id: 'RR-1',
+        invoiceDate: '2026-11-20',
+        clientId: 'c_ret',
+        isRetailRouteOrder: true,
+        retailSettlementStatus: 'settled',
+        assignedDriverId: 'drv_2',
+        assignedDeliveryRepId: 'rep_1',
+        lines: [{ productId: 'p_rice_1k', qty: 10, lineTotal: 5000 }],
+      },
+    ],
+    clients: CLIENTS,
+    segments: SEGMENTS,
+    finishedProducts: FINISHED_PRODUCTS,
+    categories: CATEGORIES,
+    employees: EMPLOYEES,
+    vehicles: VEHICLES,
+    config: splitConfig,
+  });
+
+  // Driver on Retail Route MUST appear strictly under deliverySummaryRows (10 * 2.0 = 20)
+  const delDrv = report.deliverySummaryRows.find((r) => r.employeeId === 'drv_2');
+  assert.ok(delDrv);
+  assert.equal(delDrv.totalCommission, 20);
+  assert.equal(report.salesSummaryRows.some((r) => r.employeeId === 'drv_2'), false);
+
+  // Sales rep appears strictly under salesSummaryRows (5000 * 5% = 250)
+  const slsRep = report.salesSummaryRows.find((r) => r.employeeId === 'rep_1');
+  assert.ok(slsRep);
+  assert.equal(slsRep.totalCommission, 250);
+  assert.equal(report.deliverySummaryRows.some((r) => r.employeeId === 'rep_1'), false);
+
+  // Delete helpers still work cleanly
+  assert.equal(deleteDeliveryPeriod(splitConfig.deliveryPeriods, 'dp_2').length, 1);
+  assert.equal(deleteSalesPeriod(splitConfig.salesPeriods, 'sp_2').length, 1);
 });

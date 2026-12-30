@@ -174,6 +174,61 @@ function normalizeZonesList(rawList) {
     : DEFAULT_COMMISSION_ZONES.map((z) => ({ ...z }));
 }
 
+function stitchPeriodBounds(sorted = []) {
+  for (let i = 0; i < sorted.length; i += 1) {
+    sorted[i].effectiveTo =
+      i < sorted.length - 1 ? subtractOneDayIso(sorted[i + 1].effectiveFrom) : '';
+  }
+  return sorted;
+}
+
+export function recomputeContinuousDeliveryPeriods(periods = []) {
+  const byStartDate = new Map();
+  (Array.isArray(periods) ? periods : []).forEach((p, idx) => {
+    if (!p || typeof p !== 'object') return;
+    const effFrom = String(p.effectiveFrom || '').trim();
+    if (!ISO_DATE_PATTERN.test(effFrom)) return;
+    byStartDate.set(effFrom, {
+      id: String(p.id || `dp_${effFrom.replace(/-/g, '')}_${idx + 1}`).trim(),
+      effectiveFrom: effFrom,
+      effectiveTo: '',
+      note: String(p.note || '').trim(),
+      wholesaleRate: numOrNonNegative(p.wholesaleRate, DEFAULT_COMMISSIONS_CONFIG.wholesaleRate),
+      retailZoneARatePerQty: numOrNonNegative(p.retailZoneARatePerQty, DEFAULT_COMMISSIONS_CONFIG.retailZoneARatePerQty),
+      retailZoneBRatePerQty: numOrNonNegative(p.retailZoneBRatePerQty, DEFAULT_COMMISSIONS_CONFIG.retailZoneBRatePerQty),
+      specialProducts: normalizeSpecialProductsList(p.specialProducts),
+      zones: normalizeZonesList(p.zones),
+    });
+  });
+
+  const sorted = Array.from(byStartDate.values()).sort((a, b) =>
+    a.effectiveFrom.localeCompare(b.effectiveFrom)
+  );
+  return stitchPeriodBounds(sorted);
+}
+
+export function recomputeContinuousSalesPeriods(periods = []) {
+  const byStartDate = new Map();
+  (Array.isArray(periods) ? periods : []).forEach((p, idx) => {
+    if (!p || typeof p !== 'object') return;
+    const effFrom = String(p.effectiveFrom || '').trim();
+    if (!ISO_DATE_PATTERN.test(effFrom)) return;
+    byStartDate.set(effFrom, {
+      id: String(p.id || `sp_${effFrom.replace(/-/g, '')}_${idx + 1}`).trim(),
+      effectiveFrom: effFrom,
+      effectiveTo: '',
+      note: String(p.note || '').trim(),
+      zones: normalizeZonesList(p.zones),
+      repScorecard: normalizeRepScorecardConfig(p.repScorecard),
+    });
+  });
+
+  const sorted = Array.from(byStartDate.values()).sort((a, b) =>
+    a.effectiveFrom.localeCompare(b.effectiveFrom)
+  );
+  return stitchPeriodBounds(sorted);
+}
+
 export function recomputeContinuousPeriodBounds(periods = []) {
   const byStartDate = new Map();
   (Array.isArray(periods) ? periods : []).forEach((p, idx) => {
@@ -197,13 +252,41 @@ export function recomputeContinuousPeriodBounds(periods = []) {
   const sorted = Array.from(byStartDate.values()).sort((a, b) =>
     a.effectiveFrom.localeCompare(b.effectiveFrom)
   );
+  return stitchPeriodBounds(sorted);
+}
 
-  for (let i = 0; i < sorted.length; i += 1) {
-    sorted[i].effectiveTo =
-      i < sorted.length - 1 ? subtractOneDayIso(sorted[i + 1].effectiveFrom) : '';
-  }
+export function upsertDeliveryPeriod(periods = [], newPeriod = {}) {
+  const effFrom = String(newPeriod?.effectiveFrom || '').trim();
+  if (!ISO_DATE_PATTERN.test(effFrom)) return recomputeContinuousDeliveryPeriods(periods);
+  const nextId = String(newPeriod.id || `dp_${effFrom.replace(/-/g, '')}`).trim();
+  const filtered = (Array.isArray(periods) ? periods : []).filter(
+    (p) => p && p.id !== nextId && p.effectiveFrom !== effFrom
+  );
+  filtered.push({ ...newPeriod, id: nextId, effectiveFrom: effFrom });
+  return recomputeContinuousDeliveryPeriods(filtered);
+}
 
-  return sorted;
+export function deleteDeliveryPeriod(periods = [], periodId = '') {
+  const list = Array.isArray(periods) ? periods : [];
+  if (list.length <= 1) return recomputeContinuousDeliveryPeriods(list);
+  return recomputeContinuousDeliveryPeriods(list.filter((p) => p?.id !== periodId));
+}
+
+export function upsertSalesPeriod(periods = [], newPeriod = {}) {
+  const effFrom = String(newPeriod?.effectiveFrom || '').trim();
+  if (!ISO_DATE_PATTERN.test(effFrom)) return recomputeContinuousSalesPeriods(periods);
+  const nextId = String(newPeriod.id || `sp_${effFrom.replace(/-/g, '')}`).trim();
+  const filtered = (Array.isArray(periods) ? periods : []).filter(
+    (p) => p && p.id !== nextId && p.effectiveFrom !== effFrom
+  );
+  filtered.push({ ...newPeriod, id: nextId, effectiveFrom: effFrom });
+  return recomputeContinuousSalesPeriods(filtered);
+}
+
+export function deleteSalesPeriod(periods = [], periodId = '') {
+  const list = Array.isArray(periods) ? periods : [];
+  if (list.length <= 1) return recomputeContinuousSalesPeriods(list);
+  return recomputeContinuousSalesPeriods(list.filter((p) => p?.id !== periodId));
 }
 
 export function upsertCommissionPeriod(periods = [], newPeriod = {}) {
@@ -230,17 +313,40 @@ export function deleteCommissionPeriod(periods = [], periodId = '') {
   return recomputeContinuousPeriodBounds(list.filter((p) => p?.id !== periodId));
 }
 
+function pickPeriodForDate(periods = [], isoDate = '') {
+  const target = String(isoDate || '').trim().slice(0, 10);
+  let matched = periods[periods.length - 1];
+  if (ISO_DATE_PATTERN.test(target) && periods.length > 0) {
+    const exact = periods.find(
+      (p) => p.effectiveFrom <= target && (!p.effectiveTo || target <= p.effectiveTo)
+    );
+    if (exact) {
+      matched = exact;
+    } else if (target < periods[0].effectiveFrom) {
+      matched = periods[0];
+    }
+  }
+  return matched;
+}
+
 export function normalizeCommissionsConfig(raw = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
 
-  let periods = [];
-  if (Array.isArray(src.periods) && src.periods.length > 0) {
-    periods = recomputeContinuousPeriodBounds(src.periods);
+  const legacyPeriods =
+    Array.isArray(src.periods) && src.periods.length > 0
+      ? recomputeContinuousPeriodBounds(src.periods)
+      : [];
+
+  let deliveryPeriods = [];
+  if (Array.isArray(src.deliveryPeriods) && src.deliveryPeriods.length > 0) {
+    deliveryPeriods = recomputeContinuousDeliveryPeriods(src.deliveryPeriods);
+  } else if (legacyPeriods.length > 0) {
+    deliveryPeriods = recomputeContinuousDeliveryPeriods(legacyPeriods);
   }
-  if (periods.length === 0) {
-    periods = recomputeContinuousPeriodBounds([
+  if (deliveryPeriods.length === 0) {
+    deliveryPeriods = recomputeContinuousDeliveryPeriods([
       {
-        id: 'cp_default',
+        id: 'dp_default',
         effectiveFrom: '2026-01-01',
         note: '',
         wholesaleRate: src.wholesaleRate,
@@ -252,7 +358,26 @@ export function normalizeCommissionsConfig(raw = {}) {
     ]);
   }
 
-  const latest = periods[periods.length - 1];
+  let salesPeriods = [];
+  if (Array.isArray(src.salesPeriods) && src.salesPeriods.length > 0) {
+    salesPeriods = recomputeContinuousSalesPeriods(src.salesPeriods);
+  } else if (legacyPeriods.length > 0) {
+    salesPeriods = recomputeContinuousSalesPeriods(legacyPeriods);
+  }
+  if (salesPeriods.length === 0) {
+    salesPeriods = recomputeContinuousSalesPeriods([
+      {
+        id: 'sp_default',
+        effectiveFrom: '2026-01-01',
+        note: '',
+        zones: src.zones,
+        repScorecard: src.repScorecard || DEFAULT_REP_SCORECARD_CONFIG,
+      },
+    ]);
+  }
+
+  const latestDelivery = deliveryPeriods[deliveryPeriods.length - 1];
+  const latestSales = salesPeriods[salesPeriods.length - 1];
 
   const rentalDriverIds = Array.from(
     new Set([
@@ -282,36 +407,24 @@ export function normalizeCommissionsConfig(raw = {}) {
   );
 
   return {
-    periods,
-    wholesaleRate: latest.wholesaleRate,
-    retailZoneARatePerQty: latest.retailZoneARatePerQty,
-    retailZoneBRatePerQty: latest.retailZoneBRatePerQty,
-    specialProducts: latest.specialProducts,
-    zones: latest.zones,
-    repScorecard: latest.repScorecard,
+    deliveryPeriods,
+    salesPeriods,
+    periods: deliveryPeriods,
+    wholesaleRate: latestDelivery.wholesaleRate,
+    retailZoneARatePerQty: latestDelivery.retailZoneARatePerQty,
+    retailZoneBRatePerQty: latestDelivery.retailZoneBRatePerQty,
+    specialProducts: latestDelivery.specialProducts,
+    zones: latestDelivery.zones,
+    repScorecard: latestSales.repScorecard,
     rentalDriverIds,
     rentalDriverNames,
     rentalVehicleIds,
   };
 }
 
-export function resolveCommissionConfigForDate(config = DEFAULT_COMMISSIONS_CONFIG, isoDate = '') {
+export function resolveDeliveryConfigForDate(config = DEFAULT_COMMISSIONS_CONFIG, isoDate = '') {
   const norm = normalizeCommissionsConfig(config);
-  const periods = norm.periods;
-  const target = String(isoDate || '').trim().slice(0, 10);
-
-  let matched = periods[periods.length - 1];
-  if (ISO_DATE_PATTERN.test(target)) {
-    const exact = periods.find(
-      (p) => p.effectiveFrom <= target && (!p.effectiveTo || target <= p.effectiveTo)
-    );
-    if (exact) {
-      matched = exact;
-    } else if (target < periods[0].effectiveFrom) {
-      matched = periods[0];
-    }
-  }
-
+  const matched = pickPeriodForDate(norm.deliveryPeriods, isoDate);
   return {
     periodId: matched.id,
     effectiveFrom: matched.effectiveFrom,
@@ -322,10 +435,31 @@ export function resolveCommissionConfigForDate(config = DEFAULT_COMMISSIONS_CONF
     retailZoneBRatePerQty: matched.retailZoneBRatePerQty,
     specialProducts: matched.specialProducts,
     zones: matched.zones,
-    repScorecard: matched.repScorecard,
     rentalDriverIds: norm.rentalDriverIds,
     rentalDriverNames: norm.rentalDriverNames,
     rentalVehicleIds: norm.rentalVehicleIds,
+  };
+}
+
+export function resolveSalesConfigForDate(config = DEFAULT_COMMISSIONS_CONFIG, isoDate = '') {
+  const norm = normalizeCommissionsConfig(config);
+  const matched = pickPeriodForDate(norm.salesPeriods, isoDate);
+  return {
+    periodId: matched.id,
+    effectiveFrom: matched.effectiveFrom,
+    effectiveTo: matched.effectiveTo,
+    note: matched.note || '',
+    zones: matched.zones,
+    repScorecard: matched.repScorecard,
+  };
+}
+
+export function resolveCommissionConfigForDate(config = DEFAULT_COMMISSIONS_CONFIG, isoDate = '') {
+  const del = resolveDeliveryConfigForDate(config, isoDate);
+  const sls = resolveSalesConfigForDate(config, isoDate);
+  return {
+    ...del,
+    repScorecard: sls.repScorecard,
   };
 }
 
@@ -486,7 +620,7 @@ export function computeOrderCommissionLine({
   if (!hasDriver && !hasRep) return null;
 
   const orderDate = resolveOrderCommissionDate(order);
-  const cfg = resolveCommissionConfigForDate(config, orderDate);
+  const cfg = resolveDeliveryConfigForDate(config, orderDate);
   const isRentalDriver =
     hasDriver &&
     isRentalDriverAssignment({
@@ -620,23 +754,28 @@ export function computeMonthlyCommissions({
 
   const monthNumber = /^\d{4}-\d{2}$/.test(cleanMonth) ? Number(cleanMonth.slice(5, 7)) : cleanMonth;
   const description = `عمولات عن شهر ${monthNumber}`;
+  const deliveryDescription = `عمولات توصيل عن شهر ${monthNumber}`;
+  const salesDescription = `عمولات مبيعات عن شهر ${monthNumber}`;
 
   const summaryMap = new Map();
-  const ensureRow = (id, name) => {
+  const deliveryMap = new Map();
+  const salesMap = new Map();
+
+  const ensureRow = (map, id, name, desc) => {
     const cleanId = String(id || '').trim();
     const cleanName = String(name || '').trim();
     const key = cleanId || `name:${normalizeArabicText(cleanName)}`;
     if (!key || key === 'name:') return null;
-    if (!summaryMap.has(key)) {
+    if (!map.has(key)) {
       const emp = cleanId ? employeesById.get(cleanId) : null;
-      summaryMap.set(key, {
+      map.set(key, {
         key,
         employeeId: cleanId,
         employeeCode: String(emp?.employeeCode || cleanId || ''),
         nameAr: String(emp?.nameAr || cleanName || cleanId),
         nameEn: String(emp?.nameEn || cleanName || cleanId),
         isLinkedEmployee: Boolean(emp),
-        description,
+        description: desc,
         driverOrderCount: 0,
         repOrderCount: 0,
         driverWholesale: 0,
@@ -647,7 +786,7 @@ export function computeMonthlyCommissions({
         totalCommission: 0,
       });
     }
-    return summaryMap.get(key);
+    return map.get(key);
   };
 
   let totalWholesaleOrders = 0;
@@ -662,7 +801,7 @@ export function computeMonthlyCommissions({
     else totalWholesaleOrders += 1;
 
     if (!line.isRentalDriver && (line.driverId || line.driverName)) {
-      const drvRow = ensureRow(line.driverId, line.driverName);
+      const drvRow = ensureRow(summaryMap, line.driverId, line.driverName, description);
       if (drvRow) {
         drvRow.driverOrderCount += 1;
         drvRow.driverWholesale = round2(drvRow.driverWholesale + line.driverWholesale);
@@ -672,13 +811,23 @@ export function computeMonthlyCommissions({
           drvRow.driverWholesale + drvRow.driverRetailQty + drvRow.driverSpecialProducts + drvRow.repWholesale + drvRow.repRetail
         );
       }
+      const delDrvRow = ensureRow(deliveryMap, line.driverId, line.driverName, deliveryDescription);
+      if (delDrvRow) {
+        delDrvRow.driverOrderCount += 1;
+        delDrvRow.driverWholesale = round2(delDrvRow.driverWholesale + line.driverWholesale);
+        delDrvRow.driverRetailQty = round2(delDrvRow.driverRetailQty + line.driverRetailQty);
+        delDrvRow.driverSpecialProducts = round2(delDrvRow.driverSpecialProducts + line.driverSpecialProducts);
+        delDrvRow.totalCommission = round2(
+          delDrvRow.driverWholesale + delDrvRow.driverRetailQty + delDrvRow.driverSpecialProducts + delDrvRow.repWholesale
+        );
+      }
       totalDriverWholesale = round2(totalDriverWholesale + line.driverWholesale);
       totalDriverRetailQty = round2(totalDriverRetailQty + line.driverRetailQty);
       totalDriverSpecial = round2(totalDriverSpecial + line.driverSpecialProducts);
     }
 
     if (line.repId || line.repName) {
-      const repRow = ensureRow(line.repId, line.repName);
+      const repRow = ensureRow(summaryMap, line.repId, line.repName, description);
       if (repRow) {
         repRow.repOrderCount += 1;
         repRow.repWholesale = round2(repRow.repWholesale + line.repWholesale);
@@ -687,16 +836,25 @@ export function computeMonthlyCommissions({
           repRow.driverWholesale + repRow.driverRetailQty + repRow.driverSpecialProducts + repRow.repWholesale + repRow.repRetail
         );
       }
+      // Delivery Rep wholesale commission belongs under Delivery Commission scope
+      if (!line.isRetailRoute && line.repWholesale > 0) {
+        const delRepRow = ensureRow(deliveryMap, line.repId, line.repName, deliveryDescription);
+        if (delRepRow) {
+          delRepRow.repOrderCount += 1;
+          delRepRow.repWholesale = round2(delRepRow.repWholesale + line.repWholesale);
+          delRepRow.totalCommission = round2(
+            delRepRow.driverWholesale + delRepRow.driverRetailQty + delRepRow.driverSpecialProducts + delRepRow.repWholesale
+          );
+        }
+      }
       totalRepWholesale = round2(totalRepWholesale + line.repWholesale);
     }
   }
 
   // Part 2: Sales Rep Target, Commission & Under-Achievement Penalty Scorecards
-  // Dual Rep Attribution:
-  // - Retail Route orders -> `assignedDeliveryRepId` / `assignedDeliveryRepName`
-  // - Non-Retail orders   -> `salesRepId` / `salesRep`
+  // Uses independent `salesPeriods` policy effective for the month.
   const monthPolicyDate = /^\d{4}-\d{2}$/.test(cleanMonth) ? `${cleanMonth}-28` : '';
-  const monthPolicy = resolveCommissionConfigForDate(cfg, monthPolicyDate);
+  const salesPolicy = resolveSalesConfigForDate(cfg, monthPolicyDate);
 
   const scorecardReps = new Map();
   for (const ord of monthOrders) {
@@ -736,31 +894,54 @@ export function computeMonthlyCommissions({
       segments,
       finishedProducts,
       categories,
-      zones: monthPolicy.zones,
-      scorecardConfig: monthPolicy.repScorecard || DEFAULT_REP_SCORECARD_CONFIG,
+      zones: salesPolicy.zones,
+      scorecardConfig: salesPolicy.repScorecard || DEFAULT_REP_SCORECARD_CONFIG,
       workingDaysOverride: overridesMap[rep.key] || overridesMap[rep.repId] || null,
     });
     if (sc.lines.length === 0 && sc.netTotal === 0) continue;
-    repScorecards.push({ ...sc, key: rep.key });
+    repScorecards.push({
+      ...sc,
+      key: rep.key,
+      appliedEffectiveFrom: salesPolicy.effectiveFrom || '',
+    });
 
-    const repRow = ensureRow(rep.repId, rep.repName);
+    const repRow = ensureRow(summaryMap, rep.repId, rep.repName, description);
     if (repRow) {
       repRow.repRetail = round2(repRow.repRetail + sc.netTotal);
       repRow.totalCommission = round2(
         repRow.driverWholesale + repRow.driverRetailQty + repRow.driverSpecialProducts + repRow.repWholesale + repRow.repRetail
       );
     }
+
+    const salesRow = ensureRow(salesMap, rep.repId, rep.repName, salesDescription);
+    if (salesRow) {
+      salesRow.repRetail = round2(salesRow.repRetail + sc.netTotal);
+      salesRow.grossTotal = round2((salesRow.grossTotal || 0) + sc.grossTotal);
+      salesRow.penaltyTotal = round2((salesRow.penaltyTotal || 0) + sc.penaltyTotal);
+      salesRow.totalCommission = round2(salesRow.repRetail);
+    }
     totalRepRetail = round2(totalRepRetail + sc.netTotal);
   }
 
+  const deliverySummaryRows = Array.from(deliveryMap.values()).sort(
+    (a, b) => b.totalCommission - a.totalCommission
+  );
+  const salesSummaryRows = Array.from(salesMap.values()).sort(
+    (a, b) => b.totalCommission - a.totalCommission
+  );
   const summaryRows = Array.from(summaryMap.values()).sort(
     (a, b) => b.totalCommission - a.totalCommission
   );
+  const deliveryTotal = round2(deliverySummaryRows.reduce((acc, r) => acc + r.totalCommission, 0));
+  const salesTotal = round2(salesSummaryRows.reduce((acc, r) => acc + r.totalCommission, 0));
   const grandTotal = round2(summaryRows.reduce((acc, r) => acc + r.totalCommission, 0));
 
   return {
     monthKey: cleanMonth,
+    appliedSalesEffectiveFrom: salesPolicy.effectiveFrom || '',
     orderLines,
+    deliverySummaryRows,
+    salesSummaryRows,
     summaryRows,
     repScorecards,
     totals: {
@@ -774,6 +955,8 @@ export function computeMonthlyCommissions({
       repRetailTotal: totalRepRetail,
       wholesaleTotal: round2(totalDriverWholesale + totalRepWholesale),
       retailDriverTotal: round2(totalDriverRetailQty + totalDriverSpecial),
+      deliveryTotal,
+      salesTotal,
       grandTotal,
     },
   };

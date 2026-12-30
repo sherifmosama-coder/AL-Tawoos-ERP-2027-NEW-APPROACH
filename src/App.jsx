@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   TrendingUp,
   BadgeDollarSign,
+  Percent,
   Users,
   Clock,
   Wrench,
@@ -104,6 +105,7 @@ import HrConfigMaster from './components/hr/HrConfigMaster';
 import HrInsuranceMaster from './components/hr/HrInsuranceMaster';
 import HrAttendanceAndLeavesMaster from './components/hr/HrAttendanceAndLeavesMaster';
 import HrPayrollMaster from './components/hr/HrPayrollMaster';
+import HrCommissionsMaster from './components/hr/HrCommissionsMaster';
 import SystemConfigMaster from './components/SystemConfigMaster';
 import LiquidTanksMaster from './components/LiquidTanksMaster';
 import FloorLiquidStorage from './components/FloorLiquidStorage';
@@ -1086,6 +1088,7 @@ export default function App() {
       { id: 'hr_insurance', labelAr: 'التأمينات', labelEn: 'Insurance', icon: ShieldCheck, moduleKey: 'hr_insurance' },
       { id: 'hr_attendance', labelAr: 'الحضور والإجازات', labelEn: 'Attendance & Leaves', icon: Clock, moduleKey: 'hr_attendance' },
       { id: 'hr_payroll', labelAr: 'الرواتب', labelEn: 'Payroll', icon: BadgeDollarSign, moduleKey: 'hr_payroll' },
+      { id: 'hr_commissions', labelAr: 'العمولات', labelEn: 'Commissions', icon: Percent, moduleKey: 'hr_commissions' },
       { id: 'hr_config', labelAr: 'الإعدادات', labelEn: 'HR Config', icon: Settings, moduleKey: 'hr_config' },
     ],
     opening_balances: [
@@ -2370,6 +2373,12 @@ export default function App() {
             )}
             {activeTab === 'hr_payroll' && (
               <HrPayrollMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
+              />
+            )}
+            {activeTab === 'hr_commissions' && (
+              <HrCommissionsMaster
                 currentUser={currentUser}
                 permissions={effectivePermissions}
               />

@@ -1235,6 +1235,18 @@ export const APP_ARCHITECTURE = {
           ],
           fields: {}
         },
+        hr_commissions: {
+          id: "hr_commissions",
+          collection: "system_config",
+          labelAr: "العمولات والحوافز",
+          labelEn: "Commissions",
+          icon: "Percent",
+          actions: [
+            { key: "canManageCommissions", labelAr: "عرض العمولات وترحيلها للرواتب", labelEn: "View Commissions & Push to Payroll" },
+            { key: "canConfigureCommissions", labelAr: "تعديل فترات وقواعد عمولات التوصيل والمبيعات", labelEn: "Configure Delivery & Sales Commission Policies" },
+          ],
+          fields: {}
+        },
         hr_config: {
           id: "hr_config",
           collection: "system_config",
@@ -1321,6 +1333,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       hr_insurance: true,
       hr_attendance: true,
       hr_payroll: true,
+      hr_commissions: true,
       hr_config: true,
       admin_panel: true
     },
@@ -1477,6 +1490,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       hr_insurance: true,
       hr_attendance: true,
       hr_payroll: false,
+      hr_commissions: false,
       hr_config: false,
       admin_panel: false
     },

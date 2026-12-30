@@ -40,7 +40,6 @@ import PayrollSlipPrintModal from './PayrollSlipPrintModal';
 import EmployeeProfileModal from './EmployeeProfileModal';
 import HrBankSheetPrepTab from './HrBankSheetPrepTab';
 import HrBankAccountsBulkTab from './HrBankAccountsBulkTab';
-import HrCommissionsTab from './HrCommissionsTab';
 import FilterToggleButton from '../FilterToggleButton';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -80,7 +79,7 @@ function parseHrPayrollHash(isGeneralAdmin = false) {
   const month = sp.get('month') || '';
   let subTab = 'run';
   if (st === 'bank_prep') subTab = isGeneralAdmin ? 'bank_prep' : 'run';
-  else if (['structures', 'run', 'installments', 'bank_accounts', 'commissions'].includes(st)) subTab = st;
+  else if (['structures', 'run', 'installments', 'bank_accounts'].includes(st)) subTab = st;
   return {
     subTab,
     month: /^\d{4}-\d{2}$/.test(month) ? month : '',
@@ -210,9 +209,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
       } else {
         params.set('month', monthKey);
       }
-      if (subTab !== 'commissions') {
-        params.delete('view');
-      }
+      params.delete('view');
     });
   }, [subTab, monthKey]);
 
@@ -1042,7 +1039,6 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           tabs={[
             { id: 'structures', icon: Wallet, label: isAr ? 'هياكل الرواتب' : 'Salary Structures' },
             { id: 'run', icon: Calendar, label: isAr ? 'مسير الرواتب' : 'Payroll Run' },
-            { id: 'commissions', icon: Percent, label: isAr ? 'العمولات' : 'Commissions' },
             { id: 'installments', icon: CreditCard, label: isAr ? 'السلف والأقساط' : 'Installments' },
             { id: 'bank_accounts', icon: Landmark, label: isAr ? 'الحسابات البنكية' : 'Bank Accounts' },
             ...(isGeneralAdmin
@@ -2022,19 +2018,6 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                 </div>
               )}
             </>
-          )}
-
-          {/* COMMISSIONS TAB (Part 1: Wholesale Delivery + Retail Route Driver) */}
-          {subTab === 'commissions' && (
-            <HrCommissionsTab
-              employees={employees}
-              salaryAdjustments={salaryAdjustments}
-              monthKey={monthKey}
-              onMonthChange={setMonthKey}
-              currentUser={currentUser}
-              canManageCommissions={canManageCommissions}
-              canConfigureCommissions={canConfigureHr}
-            />
           )}
 
           {/* BULK EMPLOYEE BANK ACCOUNTS TAB (RBAC-GATED) */}

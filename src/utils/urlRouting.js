@@ -45,6 +45,7 @@ export const TAB_ALLOWED_PARAMS = {
   hr_insurance: ['subTab', 'month', 'empId', 'highlight'],
   hr_attendance: ['subTab', 'view', 'month', 'year', 'emp', 'empId', 'highlight'],
   hr_payroll: ['subTab', 'view', 'month', 'empId', 'highlight'],
+  hr_commissions: ['subTab', 'view', 'month', 'empId', 'highlight'],
   hr_config: ['subTab', 'highlight'],
   ob_safes: ['recordId', 'highlight', 'mobileCount'],
   ob_banks: ['recordId', 'highlight', 'mobileCount'],
