@@ -20,6 +20,10 @@ import {
   computeSalesRepScorecard,
   resolveOrderRegion,
 } from './hrRepScorecardHelpers.js';
+import {
+  DEFAULT_LOADING_COMMISSION_PERIOD,
+  recomputeContinuousLoadingPeriods,
+} from './hrLoadingCommissionsHelpers.js';
 
 export const RENTAL_DRIVER_ID = 'RENTAL-DRIVER-DEFAULT';
 export const RENTAL_VEHICLE_ID = 'RENTAL-VEHICLE-DEFAULT';
@@ -379,6 +383,14 @@ export function normalizeCommissionsConfig(raw = {}) {
   const latestDelivery = deliveryPeriods[deliveryPeriods.length - 1];
   const latestSales = salesPeriods[salesPeriods.length - 1];
 
+  let loadingPeriods = [];
+  if (Array.isArray(src.loadingPeriods) && src.loadingPeriods.length > 0) {
+    loadingPeriods = recomputeContinuousLoadingPeriods(src.loadingPeriods);
+  }
+  if (loadingPeriods.length === 0) {
+    loadingPeriods = recomputeContinuousLoadingPeriods([DEFAULT_LOADING_COMMISSION_PERIOD]);
+  }
+
   const rentalDriverIds = Array.from(
     new Set([
       RENTAL_DRIVER_ID,
@@ -409,6 +421,7 @@ export function normalizeCommissionsConfig(raw = {}) {
   return {
     deliveryPeriods,
     salesPeriods,
+    loadingPeriods,
     periods: deliveryPeriods,
     wholesaleRate: latestDelivery.wholesaleRate,
     retailZoneARatePerQty: latestDelivery.retailZoneARatePerQty,

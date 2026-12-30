@@ -94,9 +94,10 @@ const BASE_PRINT_CSS = `
 export default function CommissionReportPrintModal({
   isOpen,
   onClose,
-  mode = 'combined_summary', // 'delivery_emp' | 'sales_emp' | 'combined_summary'
+  mode = 'combined_summary', // 'delivery_emp' | 'sales_emp' | 'loading_emp' | 'combined_summary'
   monthKey = '',
   report = null,
+  loadingReport = null,
   employeeRow = null,
   scorecard = null,
   segments = [],
@@ -136,7 +137,7 @@ export default function CommissionReportPrintModal({
   }, [mode, report, employeeRow]);
 
   const combinedRows = useMemo(() => {
-    if (mode !== 'combined_summary' || !report) return [];
+    if (mode !== 'combined_summary' || (!report && !loadingReport)) return [];
     const map = new Map();
     const ensure = (r) => {
       if (!map.has(r.key)) {
@@ -146,36 +147,49 @@ export default function CommissionReportPrintModal({
           nameAr: r.nameAr || r.nameEn || r.key,
           deliveryTotal: 0,
           salesTotal: 0,
+          loadingTotal: 0,
           grandTotal: 0,
         });
       }
       return map.get(r.key);
     };
-    (report.deliverySummaryRows || []).forEach((r) => {
+    (report?.deliverySummaryRows || []).forEach((r) => {
       const entry = ensure(r);
       entry.deliveryTotal = Math.round((entry.deliveryTotal + Number(r.totalCommission || 0)) * 100) / 100;
-      entry.grandTotal = Math.round((entry.deliveryTotal + entry.salesTotal) * 100) / 100;
+      entry.grandTotal = Math.round((entry.deliveryTotal + entry.salesTotal + entry.loadingTotal) * 100) / 100;
     });
-    (report.salesSummaryRows || []).forEach((r) => {
+    (report?.salesSummaryRows || []).forEach((r) => {
       const entry = ensure(r);
       entry.salesTotal = Math.round((entry.salesTotal + Number(r.totalCommission || 0)) * 100) / 100;
-      entry.grandTotal = Math.round((entry.deliveryTotal + entry.salesTotal) * 100) / 100;
+      entry.grandTotal = Math.round((entry.deliveryTotal + entry.salesTotal + entry.loadingTotal) * 100) / 100;
+    });
+    (loadingReport?.workerRows || []).forEach((r) => {
+      const entry = ensure(r);
+      entry.loadingTotal = Math.round((entry.loadingTotal + Number(r.totalCommission || 0)) * 100) / 100;
+      entry.grandTotal = Math.round((entry.deliveryTotal + entry.salesTotal + entry.loadingTotal) * 100) / 100;
     });
     return Array.from(map.values()).sort((a, b) => b.grandTotal - a.grandTotal);
-  }, [mode, report]);
+  }, [mode, report, loadingReport]);
 
   const groupedScorecard = useMemo(() => {
     if (mode !== 'sales_emp' || !scorecard) return [];
     return groupRepRules(scorecard.lines || [], scorecardGroupBy, categories);
   }, [mode, scorecard, scorecardGroupBy, categories]);
 
-  if (!isOpen || !report) return null;
+  if (!isOpen || (!report && !loadingReport)) return null;
+
+  const loadingGrandTotal = Number(loadingReport?.totals?.totalCommission || 0);
+  const deliveryGrandTotal = Number(report?.totals?.deliveryTotal || 0);
+  const salesGrandTotal = Number(report?.totals?.salesTotal || 0);
+  const combinedGrandTotal = Math.round((deliveryGrandTotal + salesGrandTotal + loadingGrandTotal) * 100) / 100;
 
   const modalTitle =
     mode === 'delivery_emp'
       ? (isAr ? 'كشف حساب عمولة التوصيل' : 'Delivery Commission Printout')
       : mode === 'sales_emp'
       ? (isAr ? 'كشف حساب عمولة المبيعات والتارجت' : 'Sales Commission Printout')
+      : mode === 'loading_emp'
+      ? (isAr ? 'كشف حساب عمولة التحميل والتعتيق' : 'Loading Commission Printout')
       : (isAr ? 'الملخص الشهري المجمع للعمولات' : 'Combined Monthly Summary Printout');
 
   const handlePrint = () => {
@@ -416,13 +430,92 @@ export default function CommissionReportPrintModal({
         </table>
         ${sigHtml}
       `;
+    } else if (mode === 'loading_emp' && employeeRow) {
+      const multLabel =
+        employeeRow.appliedMultiplier !== null && employeeRow.appliedMultiplier !== undefined
+          ? `×${employeeRow.appliedMultiplier}`
+          : (employeeRow.multipliers || []).map((m) => `×${m}`).join(' / ');
+      const kpisHtml = `
+        <div class="kpi-grid">
+          <div class="kpi-box"><div class="kpi-label">عمولة التحميل (أساسي)</div><div class="kpi-val">${fmtMoney(employeeRow.loadingTotalRaw)}</div></div>
+          <div class="kpi-box"><div class="kpi-label">عمولة التنزيل (أساسي)</div><div class="kpi-val">${fmtMoney(employeeRow.offloadingTotalRaw)}</div></div>
+          <div class="kpi-box"><div class="kpi-label">التصنيف / المعامل</div><div class="kpi-val">${employeeRow.isDedicated ? 'أساسي' : 'مساعد'} (${escPrintHtml(multLabel || '×1')})</div></div>
+          <div class="kpi-box total"><div class="kpi-label">الصافي المستحق${employeeRow.roundingMode === 'ceil_int' ? ' (تقريب لأعلى)' : ''}</div><div class="kpi-val">${fmtMoney(employeeRow.totalCommission)} EGP</div></div>
+        </div>
+      `;
+      const dailyList = employeeRow.dailyBreakdown || [];
+      let rowsHtml = '';
+      if (dailyMode === 'compact') {
+        rowsHtml = dailyList
+          .map(
+            (d) => `
+            <tr>
+              <td class="mono">${escPrintHtml(d.date)}</td>
+              <td class="ctr mono">${d.tripCount}</td>
+              <td class="num">${fmtNum(d.dayWeightKg)}</td>
+              <td class="num">${fmtMoney(d.dayLoadingRaw)}</td>
+              <td class="num">${fmtMoney(d.dayOffloadingRaw)}</td>
+              <td class="num"><strong>${fmtMoney(d.dayMultipliedTotal)}</strong></td>
+            </tr>`
+          )
+          .join('');
+      } else {
+        rowsHtml = dailyList
+          .map((d) => {
+            const trHtml = (d.trips || [])
+              .map(
+                (t) => `
+                <tr>
+                  <td class="mono">${escPrintHtml(d.date)}</td>
+                  <td class="mono">${escPrintHtml(t.loadingOrderNumber)}</td>
+                  <td>${escPrintHtml(t.vehicleName || '—')}${t.driverName ? ` — ${escPrintHtml(t.driverName)}` : ''}</td>
+                  <td class="ctr">${t.role === 'loading' ? 'تحميل' : 'تنزيل / مرافقة'}</td>
+                  <td class="num">${fmtNum(t.tripWeightKg)}</td>
+                  <td class="ctr mono">${fmtNum(t.effortPct)}%</td>
+                  <td class="ctr mono">×${t.multiplier}</td>
+                  <td class="num"><strong>${fmtMoney(t.finalShare)}</strong></td>
+                </tr>`
+              )
+              .join('');
+            return `${trHtml}
+              <tr class="day-sub">
+                <td colspan="4">إجمالي يوم ${escPrintHtml(d.date)} (${d.tripCount} رحلة)</td>
+                <td class="num">${fmtNum(d.dayWeightKg)}</td>
+                <td colspan="2"></td>
+                <td class="num">${fmtMoney(d.dayMultipliedTotal)}</td>
+              </tr>`;
+          })
+          .join('');
+      }
+      bodyHtml = `
+        ${headerHtml(`كشف عمولات التحميل والتعتيق — ${employeeRow.nameAr}`, `كود: ${employeeRow.employeeCode || '—'} · ${employeeRow.description || ''}`)}
+        ${kpisHtml}
+        <table>
+          <thead>
+            <tr>
+              <th>التاريخ</th>
+              ${dailyMode === 'compact'
+                ? '<th class="ctr">عدد الرحلات</th><th class="num">حصة الوزن (كجم)</th><th class="num">تحميل (أساسي)</th><th class="num">تنزيل (أساسي)</th><th class="num">الإجمالي بعد المعامل</th>'
+                : '<th># إذن الصرف</th><th>السيارة / السائق</th><th class="ctr">الدور</th><th class="num">حمولة الرحلة (كجم)</th><th class="ctr">النسبة</th><th class="ctr">المعامل</th><th class="num">المستحق</th>'}
+            </tr>
+          </thead>
+          <tbody>${rowsHtml || `<tr><td colspan="${dailyMode === 'compact' ? 6 : 8}" class="ctr">لا توجد رحلات منصرفة مسجلة</td></tr>`}</tbody>
+          <tfoot>
+            <tr>
+              <td colspan="${dailyMode === 'compact' ? 5 : 7}">الإجمالي النهائي المستحق للصرف (${employeeRow.roundingMode === 'ceil_int' ? 'بعد التقريب لأعلى' : 'دقيق'})</td>
+              <td class="num">${fmtMoney(employeeRow.totalCommission)}</td>
+            </tr>
+          </tfoot>
+        </table>
+        ${sigHtml}
+      `;
     } else {
       const kpisHtml = `
         <div class="kpi-grid">
-          <div class="kpi-box"><div class="kpi-label">عدد الموظفين</div><div class="kpi-val">${combinedRows.length}</div></div>
-          <div class="kpi-box"><div class="kpi-label">إجمالي التوصيل</div><div class="kpi-val">${fmtMoney(report.totals.deliveryTotal)}</div></div>
-          <div class="kpi-box"><div class="kpi-label">إجمالي المبيعات</div><div class="kpi-val">${fmtMoney(report.totals.salesTotal)}</div></div>
-          <div class="kpi-box total"><div class="kpi-label">الإجمالي العام</div><div class="kpi-val">${fmtMoney(report.totals.deliveryTotal + report.totals.salesTotal)} EGP</div></div>
+          <div class="kpi-box"><div class="kpi-label">إجمالي التوصيل</div><div class="kpi-val">${fmtMoney(deliveryGrandTotal)}</div></div>
+          <div class="kpi-box"><div class="kpi-label">إجمالي المبيعات</div><div class="kpi-val">${fmtMoney(salesGrandTotal)}</div></div>
+          <div class="kpi-box"><div class="kpi-label">إجمالي التحميل والتعتيق</div><div class="kpi-val">${fmtMoney(loadingGrandTotal)}</div></div>
+          <div class="kpi-box total"><div class="kpi-label">الإجمالي العام (${combinedRows.length})</div><div class="kpi-val">${fmtMoney(combinedGrandTotal)} EGP</div></div>
         </div>
       `;
       const rowsHtml = combinedRows
@@ -434,12 +527,13 @@ export default function CommissionReportPrintModal({
             <td><strong>${escPrintHtml(r.nameAr)}</strong></td>
             <td class="num">${fmtMoney(r.deliveryTotal)}</td>
             <td class="num">${fmtMoney(r.salesTotal)}</td>
+            <td class="num">${fmtMoney(r.loadingTotal)}</td>
             <td class="num"><strong>${fmtMoney(r.grandTotal)}</strong></td>
           </tr>`
         )
         .join('');
       bodyHtml = `
-        ${headerHtml('الملخص الشهري المجمع للعمولات', 'توصيل وسائقين + مبيعات وتارجت (حساب 3020102)')}
+        ${headerHtml('الملخص الشهري المجمع للعمولات', 'توصيل وسائقين + مبيعات وتارجت + عمال تحميل وتعتيق (حساب 3020102)')}
         ${kpisHtml}
         <table>
           <thead>
@@ -449,16 +543,18 @@ export default function CommissionReportPrintModal({
               <th>اسم الموظف</th>
               <th class="num">عمولات التوصيل</th>
               <th class="num">عمولات المبيعات</th>
+              <th class="num">عمولات التحميل</th>
               <th class="num">الإجمالي المستحق</th>
             </tr>
           </thead>
-          <tbody>${rowsHtml || '<tr><td colspan="6" class="ctr">لا توجد بيانات</td></tr>'}</tbody>
+          <tbody>${rowsHtml || '<tr><td colspan="7" class="ctr">لا توجد بيانات</td></tr>'}</tbody>
           <tfoot>
             <tr>
               <td colspan="3">الإجمالي العام</td>
-              <td class="num">${fmtMoney(report.totals.deliveryTotal)}</td>
-              <td class="num">${fmtMoney(report.totals.salesTotal)}</td>
-              <td class="num">${fmtMoney(report.totals.deliveryTotal + report.totals.salesTotal)}</td>
+              <td class="num">${fmtMoney(deliveryGrandTotal)}</td>
+              <td class="num">${fmtMoney(salesGrandTotal)}</td>
+              <td class="num">${fmtMoney(loadingGrandTotal)}</td>
+              <td class="num">${fmtMoney(combinedGrandTotal)}</td>
             </tr>
           </tfoot>
         </table>
@@ -481,7 +577,7 @@ export default function CommissionReportPrintModal({
         {/* Controls Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
           <div className="flex flex-wrap items-center gap-2">
-            {(mode === 'delivery_emp' || mode === 'sales_emp') && (
+            {(mode === 'delivery_emp' || mode === 'sales_emp' || mode === 'loading_emp') && (
               <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
                 <button
                   type="button"
@@ -491,7 +587,7 @@ export default function CommissionReportPrintModal({
                   }`}
                 >
                   <List className="w-3.5 h-3.5" />
-                  <span>تفصيلي بالطلبات</span>
+                  <span>{mode === 'loading_emp' ? 'تفصيلي بالرحلات' : 'تفصيلي بالطلبات'}</span>
                 </button>
                 <button
                   type="button"
@@ -760,31 +856,132 @@ export default function CommissionReportPrintModal({
             </>
           )}
 
-          {mode === 'combined_summary' && (
+          {mode === 'loading_emp' && employeeRow && (
             <>
               <div className="flex flex-wrap justify-between border-b-2 border-slate-900 pb-2">
                 <div>
-                  <h2 className="text-base font-black">الملخص الشهري المجمع للعمولات</h2>
-                  <div className="text-[11px] text-slate-500">{companyNameAr} · توصيل وسائقين + مبيعات وتارجت</div>
+                  <h2 className="text-base font-black">كشف عمولات التحميل والتعتيق — {employeeRow.nameAr}</h2>
+                  <div className="text-[11px] text-slate-500">
+                    {companyNameAr} · كود: {employeeRow.employeeCode || '—'} · {employeeRow.description}
+                  </div>
                 </div>
                 <div className="text-[11px] font-mono font-bold">{monthKey}</div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50">
-                  <div className="text-[10px] font-bold text-slate-500">عدد الموظفين</div>
-                  <div className="font-mono font-black text-sm">{combinedRows.length}</div>
+                  <div className="text-[10px] font-bold text-slate-500">عمولة التحميل (أساسي)</div>
+                  <div className="font-mono font-black text-sm">{fmtMoney(employeeRow.loadingTotalRaw)}</div>
                 </div>
+                <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50">
+                  <div className="text-[10px] font-bold text-slate-500">عمولة التنزيل (أساسي)</div>
+                  <div className="font-mono font-black text-sm">{fmtMoney(employeeRow.offloadingTotalRaw)}</div>
+                </div>
+                <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50">
+                  <div className="text-[10px] font-bold text-slate-500">التصنيف / المعامل</div>
+                  <div className="font-mono font-black text-sm">
+                    {employeeRow.isDedicated ? 'أساسي' : 'مساعد'} (
+                    {employeeRow.appliedMultiplier !== null && employeeRow.appliedMultiplier !== undefined
+                      ? `×${employeeRow.appliedMultiplier}`
+                      : (employeeRow.multipliers || []).map((m) => `×${m}`).join(' / ') || '×1'}
+                    )
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900 text-white">
+                  <div className="text-[10px] font-bold text-slate-300">الصافي المستحق</div>
+                  <div className="font-mono font-black text-sm">{fmtMoney(employeeRow.totalCommission)}</div>
+                </div>
+              </div>
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-[11px]">
+                  <thead className="bg-slate-50 font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="py-1.5 px-2 text-start">التاريخ</th>
+                      {dailyMode === 'compact' ? (
+                        <>
+                          <th className="py-1.5 px-2 text-center">الرحلات</th>
+                          <th className="py-1.5 px-2 text-end">حصة الوزن (كجم)</th>
+                          <th className="py-1.5 px-2 text-end">تحميل</th>
+                          <th className="py-1.5 px-2 text-end">تنزيل</th>
+                          <th className="py-1.5 px-2 text-end">المستحق</th>
+                        </>
+                      ) : (
+                        <>
+                          <th className="py-1.5 px-2 text-start"># إذن الصرف</th>
+                          <th className="py-1.5 px-2 text-start">السيارة / السائق</th>
+                          <th className="py-1.5 px-2 text-center">الدور</th>
+                          <th className="py-1.5 px-2 text-end">الحمولة (كجم)</th>
+                          <th className="py-1.5 px-2 text-center">النسبة</th>
+                          <th className="py-1.5 px-2 text-center">المعامل</th>
+                          <th className="py-1.5 px-2 text-end">المستحق</th>
+                        </>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(employeeRow.dailyBreakdown || []).map((d) =>
+                      dailyMode === 'compact' ? (
+                        <tr key={d.date}>
+                          <td className="py-1.5 px-2 font-mono">{d.date}</td>
+                          <td className="py-1.5 px-2 text-center font-mono">{d.tripCount}</td>
+                          <td className="py-1.5 px-2 text-end font-mono">{fmtNum(d.dayWeightKg)}</td>
+                          <td className="py-1.5 px-2 text-end font-mono">{fmtMoney(d.dayLoadingRaw)}</td>
+                          <td className="py-1.5 px-2 text-end font-mono">{fmtMoney(d.dayOffloadingRaw)}</td>
+                          <td className="py-1.5 px-2 text-end font-mono font-bold">{fmtMoney(d.dayMultipliedTotal)}</td>
+                        </tr>
+                      ) : (
+                        <React.Fragment key={d.date}>
+                          {(d.trips || []).map((t, idx) => (
+                            <tr key={`${d.date}_${t.tripId}_${t.role}_${idx}`}>
+                              <td className="py-1 px-2 font-mono text-slate-600">{d.date}</td>
+                              <td className="py-1 px-2 font-mono">{t.loadingOrderNumber}</td>
+                              <td className="py-1 px-2">{t.vehicleName || '—'}{t.driverName ? ` — ${t.driverName}` : ''}</td>
+                              <td className="py-1 px-2 text-center">{t.role === 'loading' ? 'تحميل' : 'تنزيل / مرافقة'}</td>
+                              <td className="py-1 px-2 text-end font-mono">{fmtNum(t.tripWeightKg)}</td>
+                              <td className="py-1 px-2 text-center font-mono">{fmtNum(t.effortPct)}%</td>
+                              <td className="py-1 px-2 text-center font-mono">×{t.multiplier}</td>
+                              <td className="py-1 px-2 text-end font-mono font-bold">{fmtMoney(t.finalShare)}</td>
+                            </tr>
+                          ))}
+                          <tr className="bg-slate-50 font-bold">
+                            <td colSpan={4} className="py-1 px-2">إجمالي يوم {d.date} ({d.tripCount} رحلة)</td>
+                            <td className="py-1 px-2 text-end font-mono">{fmtNum(d.dayWeightKg)}</td>
+                            <td colSpan={2} />
+                            <td className="py-1 px-2 text-end font-mono">{fmtMoney(d.dayMultipliedTotal)}</td>
+                          </tr>
+                        </React.Fragment>
+                      )
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {mode === 'combined_summary' && (
+            <>
+              <div className="flex flex-wrap justify-between border-b-2 border-slate-900 pb-2">
+                <div>
+                  <h2 className="text-base font-black">الملخص الشهري المجمع للعمولات</h2>
+                  <div className="text-[11px] text-slate-500">{companyNameAr} · توصيل وسائقين + مبيعات وتارجت + عمال تحميل وتعتيق</div>
+                </div>
+                <div className="text-[11px] font-mono font-bold">{monthKey}</div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div className="p-2.5 rounded-xl border border-teal-200 bg-teal-50/50">
                   <div className="text-[10px] font-bold text-teal-700">إجمالي التوصيل</div>
-                  <div className="font-mono font-black text-sm text-teal-900">{fmtMoney(report.totals.deliveryTotal)}</div>
+                  <div className="font-mono font-black text-sm text-teal-900">{fmtMoney(deliveryGrandTotal)}</div>
                 </div>
                 <div className="p-2.5 rounded-xl border border-indigo-200 bg-indigo-50/50">
                   <div className="text-[10px] font-bold text-indigo-700">إجمالي المبيعات</div>
-                  <div className="font-mono font-black text-sm text-indigo-900">{fmtMoney(report.totals.salesTotal)}</div>
+                  <div className="font-mono font-black text-sm text-indigo-900">{fmtMoney(salesGrandTotal)}</div>
+                </div>
+                <div className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/50">
+                  <div className="text-[10px] font-bold text-amber-800">إجمالي التحميل والتعتيق</div>
+                  <div className="font-mono font-black text-sm text-amber-900">{fmtMoney(loadingGrandTotal)}</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-900 text-white">
-                  <div className="text-[10px] font-bold text-slate-300">الإجمالي العام</div>
-                  <div className="font-mono font-black text-sm">{fmtMoney(report.totals.deliveryTotal + report.totals.salesTotal)}</div>
+                  <div className="text-[10px] font-bold text-slate-300">الإجمالي العام ({combinedRows.length})</div>
+                  <div className="font-mono font-black text-sm">{fmtMoney(combinedGrandTotal)}</div>
                 </div>
               </div>
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -796,6 +993,7 @@ export default function CommissionReportPrintModal({
                       <th className="py-1.5 px-2 text-start">الموظف</th>
                       <th className="py-1.5 px-2 text-end">عمولات التوصيل</th>
                       <th className="py-1.5 px-2 text-end">عمولات المبيعات</th>
+                      <th className="py-1.5 px-2 text-end">عمولات التحميل</th>
                       <th className="py-1.5 px-2 text-end">الإجمالي</th>
                     </tr>
                   </thead>
@@ -807,6 +1005,7 @@ export default function CommissionReportPrintModal({
                         <td className="py-1.5 px-2 font-bold">{r.nameAr}</td>
                         <td className="py-1.5 px-2 text-end font-mono">{fmtMoney(r.deliveryTotal)}</td>
                         <td className="py-1.5 px-2 text-end font-mono">{fmtMoney(r.salesTotal)}</td>
+                        <td className="py-1.5 px-2 text-end font-mono">{fmtMoney(r.loadingTotal)}</td>
                         <td className="py-1.5 px-2 text-end font-mono font-black">{fmtMoney(r.grandTotal)}</td>
                       </tr>
                     ))}

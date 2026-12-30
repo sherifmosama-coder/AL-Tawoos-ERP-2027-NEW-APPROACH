@@ -121,6 +121,8 @@ export default function TopNavbar({
   const [deviceLinkFeedback, setDeviceLinkFeedback] = useState(null);
   const headerRef = useRef(null);
   const recentMenuRef = useRef(null);
+  const moduleChipsRef = useRef(null);
+  const tabsStripRef = useRef(null);
 
   // Collaborative Comments & Task Drawer Context
   let commentCtx = null;
@@ -166,6 +168,20 @@ export default function TopNavbar({
       window.removeEventListener('app_open_alerts_popover', handleOpenAlertsEvent);
     };
   }, []);
+
+  useEffect(() => {
+    if (!expandedModuleId) return undefined;
+    // Use capture-phase `click` (not `mousedown`) so collapsing the in-flow strip
+    // doesn't shift page layout between mousedown and mouseup and swallow clicks.
+    const handleOutsideStripClick = (e) => {
+      if (!(e?.target instanceof Node)) return;
+      if (moduleChipsRef.current?.contains(e.target)) return;
+      if (tabsStripRef.current?.contains(e.target)) return;
+      setExpandedModuleId(null);
+    };
+    document.addEventListener('click', handleOutsideStripClick, true);
+    return () => document.removeEventListener('click', handleOutsideStripClick, true);
+  }, [expandedModuleId]);
 
   useEffect(() => {
     if (activeModule === 'landing' || activeTab === 'landing') {
@@ -1215,7 +1231,7 @@ export default function TopNavbar({
         className="border-t border-slate-100 bg-slate-50/80"
       >
         <div className="px-2.5 sm:px-3 md:px-5 py-1.5 flex items-center justify-between gap-2">
-          <ul className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto md:flex-wrap snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <ul ref={moduleChipsRef} className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto md:flex-wrap snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {ERP_NAV_STRUCTURE.map((mod) => {
             const ModIcon = mod.icon || FileText;
             const isUpcoming = mod.status === 'upcoming';
@@ -1469,6 +1485,7 @@ export default function TopNavbar({
         const { r: er, g: eg, b: eb } = hexToRgb(expColor);
         return (
         <div
+          ref={tabsStripRef}
           id="erp-module-tabs-strip"
           role="region"
           aria-label={isAr ? `تبويبات ${expandedModule.labelAr}` : `${expandedModule.labelEn} tabs`}

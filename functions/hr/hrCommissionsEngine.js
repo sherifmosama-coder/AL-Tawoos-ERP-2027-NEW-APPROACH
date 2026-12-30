@@ -147,6 +147,71 @@ function stitchPeriods(periods = []) {
   return sorted;
 }
 
+const VALID_DEDICATED_CATEGORIES = new Set(["basic", "pro", "all"]);
+const VALID_LOADING_ROUNDING_MODES = new Set(["ceil_int", "round2"]);
+
+function sanitizeLoadingPeriods(rawList, numOr) {
+  const srcList =
+    Array.isArray(rawList) && rawList.length > 0
+      ? rawList.slice(0, 60)
+      : [
+          {
+            id: "lp_20260101",
+            effectiveFrom: "2026-01-01",
+            note: "",
+            loadingRatePerKg: 0.01,
+            offloadingRatePerKg: 0.005,
+            nonCoreMultiplier: 3,
+            dedicatedDepartmentIds: ["DEPT-WH"],
+            dedicatedCategory: "basic",
+            roundingMode: "ceil_int",
+          },
+        ];
+
+  const byDate = new Map();
+  srcList.forEach((p, idx) => {
+    if (!p || typeof p !== "object") return;
+    const effFrom = String(p.effectiveFrom || "").trim();
+    if (!DATE_PATTERN.test(effFrom)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Loading commission period requires a valid effectiveFrom date (YYYY-MM-DD)."
+      );
+    }
+    const rawDeptIds = Array.isArray(p.dedicatedDepartmentIds)
+      ? Array.from(
+          new Set(
+            p.dedicatedDepartmentIds
+              .map((d) => String(d || "").trim().slice(0, 80))
+              .filter(Boolean)
+          )
+        ).slice(0, 30)
+      : [];
+    const dedicatedDepartmentIds = rawDeptIds.length > 0 ? rawDeptIds : ["DEPT-WH"];
+    const rawCat = String(p.dedicatedCategory || "basic").trim().toLowerCase();
+    const rawRound = String(p.roundingMode || "ceil_int").trim().toLowerCase();
+
+    byDate.set(effFrom, {
+      id: String(p.id || `lp_${effFrom.replace(/-/g, "")}_${idx + 1}`).trim().slice(0, 80),
+      effectiveFrom: effFrom,
+      effectiveTo: "",
+      note: String(p.note || "").trim().slice(0, 200),
+      loadingRatePerKg: numOr(p.loadingRatePerKg, 0.01),
+      offloadingRatePerKg: numOr(p.offloadingRatePerKg, 0.005),
+      nonCoreMultiplier: numOr(p.nonCoreMultiplier, 3),
+      dedicatedDepartmentIds,
+      dedicatedCategory: VALID_DEDICATED_CATEGORIES.has(rawCat) ? rawCat : "basic",
+      roundingMode: VALID_LOADING_ROUNDING_MODES.has(rawRound) ? rawRound : "ceil_int",
+    });
+  });
+
+  const loadingPeriods = stitchPeriods(Array.from(byDate.values()));
+  if (loadingPeriods.length === 0) {
+    throw new HttpsError("invalid-argument", "At least one loading commission period is required.");
+  }
+  return loadingPeriods;
+}
+
 function sanitizeCommissionConfig(raw = {}) {
   const src = raw && typeof raw === "object" ? raw : {};
   const numOr = (val, fallback) => {
@@ -271,9 +336,12 @@ function sanitizeCommissionConfig(raw = {}) {
     ])
   ).slice(0, 50);
 
+  const loadingPeriods = sanitizeLoadingPeriods(src.loadingPeriods, numOr);
+
   return {
     deliveryPeriods,
     salesPeriods,
+    loadingPeriods,
     rentalDriverIds,
     rentalDriverNames,
     rentalVehicleIds,
@@ -320,7 +388,7 @@ export const hrSaveCommissionConfig = onCall(
         collectionName: "system_config",
         docId: "hr_commissions_config",
         actor,
-        summary: `Updated HR commissions config (${config.deliveryPeriods.length} delivery, ${config.salesPeriods.length} sales period(s))`,
+        summary: `Updated HR commissions config (${config.deliveryPeriods.length} delivery, ${config.salesPeriods.length} sales, ${config.loadingPeriods.length} loading period(s))`,
       });
 
       return { ok: true, config };
@@ -432,13 +500,25 @@ export const hrPushCommissionsToPayroll = onCall(
     const actor = resolveActorIdentity(caller, data.currentUser);
     const monthKey = String(data.monthKey || "").trim().slice(0, 7);
     const rawScope = String(data.scope || "combined").trim().toLowerCase();
-    const scope = rawScope === "delivery" || rawScope === "sales" ? rawScope : "combined";
-    const idPrefix = scope === "delivery" ? "ADJ-COMM-DEL" : scope === "sales" ? "ADJ-COMM-SLS" : "ADJ-COMM";
+    const scope =
+      rawScope === "delivery" || rawScope === "sales" || rawScope === "loading"
+        ? rawScope
+        : "combined";
+    const idPrefix =
+      scope === "delivery"
+        ? "ADJ-COMM-DEL"
+        : scope === "sales"
+        ? "ADJ-COMM-SLS"
+        : scope === "loading"
+        ? "ADJ-COMM-LDG"
+        : "ADJ-COMM";
     const sourceType =
       scope === "delivery"
         ? "hr_commissions_delivery"
         : scope === "sales"
         ? "hr_commissions_sales"
+        : scope === "loading"
+        ? "hr_commissions_loading"
         : "hr_commissions";
     const rawEntries = Array.isArray(data.entries) ? data.entries : [];
 
@@ -538,6 +618,8 @@ export const hrPushCommissionsToPayroll = onCall(
               ? "ترحيل تلقائي من تبويب عمولات التوصيل"
               : scope === "sales"
               ? "ترحيل تلقائي من تبويب عمولات المبيعات"
+              : scope === "loading"
+              ? "ترحيل تلقائي من تبويب عمولات التحميل"
               : "ترحيل تلقائي من تبويب العمولات",
           attachments: [],
           sourceType,

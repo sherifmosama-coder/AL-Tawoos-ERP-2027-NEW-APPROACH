@@ -23,6 +23,9 @@ import {
   ChevronDown,
   ChevronUp,
   Printer,
+  AlertTriangle,
+  Users,
+  Boxes,
 } from 'lucide-react';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -59,6 +62,13 @@ import {
   groupRepRules,
   normScorecardText,
 } from '../../utils/hrRepScorecardHelpers';
+import {
+  DEFAULT_LOADING_COMMISSION_PERIOD,
+  upsertLoadingPeriod,
+  deleteLoadingPeriod,
+  isDedicatedLoadingWorker,
+  computeLoadingCommissions,
+} from '../../utils/hrLoadingCommissionsHelpers';
 import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
 
 function parseHrCommissionsHash() {
@@ -67,7 +77,7 @@ function parseHrCommissionsHash() {
   const v = sp.get('view') || '';
   const month = sp.get('month') || '';
   return {
-    subTab: st === 'sales' ? 'sales' : 'delivery',
+    subTab: st === 'sales' ? 'sales' : st === 'loading' ? 'loading' : 'delivery',
     view: v === 'settings' ? 'settings' : 'overview',
     month: /^\d{4}-\d{2}$/.test(month) ? month : '',
   };
@@ -314,12 +324,15 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
   );
   const [selectedDeliveryPeriodId, setSelectedDeliveryPeriodId] = useState('');
   const [selectedSalesPeriodId, setSelectedSalesPeriodId] = useState('');
-  const [periodModal, setPeriodModal] = useState(null); // { scope: 'delivery'|'sales', effectiveFrom, note, error }
+  const [selectedLoadingPeriodId, setSelectedLoadingPeriodId] = useState('');
+  const [periodModal, setPeriodModal] = useState(null); // { scope: 'delivery'|'sales'|'loading', effectiveFrom, note, error }
   const [savingConfig, setSavingConfig] = useState(false);
   const [policyPrintOpen, setPolicyPrintOpen] = useState(false);
   const [reportPrintState, setReportPrintState] = useState(null); // { mode, employeeRow?, scorecard? }
 
   const [employees, setEmployees] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [truckDispatches, setTruckDispatches] = useState([]);
   const [salaryAdjustments, setSalaryAdjustments] = useState([]);
   const [orders, setOrders] = useState([]);
   const [clients, setClients] = useState([]);
@@ -330,6 +343,9 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
 
   const [empFilter, setEmpFilter] = useState('all');
   const [channelFilter, setChannelFilter] = useState('all');
+  const [loadingRoleFilter, setLoadingRoleFilter] = useState('all'); // 'all' | 'dedicated' | 'helper'
+  const [expandedLoadingWorkerKey, setExpandedLoadingWorkerKey] = useState('');
+  const [showDedicatedPreview, setShowDedicatedPreview] = useState(false);
   const [workingDaysOverrides, setWorkingDaysOverrides] = useState({});
   const [scorecardGroupBy, setScorecardGroupBy] = useState('zone');
   const [settingsGroupBy, setSettingsGroupBy] = useState('zone');
@@ -358,6 +374,11 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
             ? prev
             : next.salesPeriods[next.salesPeriods.length - 1]?.id || ''
         );
+        setSelectedLoadingPeriodId((prev) =>
+          prev && next.loadingPeriods.some((p) => p.id === prev)
+            ? prev
+            : next.loadingPeriods[next.loadingPeriods.length - 1]?.id || ''
+        );
       },
       () => {}
     );
@@ -365,6 +386,16 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       collection(db, 'employees'),
       (snap) => setEmployees(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
       () => setEmployees([])
+    );
+    const uDept = onSnapshot(
+      collection(db, 'departments'),
+      (snap) => setDepartments(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => setDepartments([])
+    );
+    const uDisp = onSnapshot(
+      collection(db, 'truck_dispatches'),
+      (snap) => setTruckDispatches(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => setTruckDispatches([])
     );
     const uAdj = onSnapshot(
       collection(db, 'hr_salary_adjustments'),
@@ -408,6 +439,8 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
     return () => {
       uCfg();
       uEmp();
+      uDept();
+      uDisp();
       uAdj();
       uOrd();
       uCli();
@@ -420,6 +453,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
 
   const deliveryPeriods = configDraft.deliveryPeriods || [];
   const salesPeriods = configDraft.salesPeriods || [];
+  const loadingPeriods = configDraft.loadingPeriods || [];
   const selectedDeliveryPeriod =
     deliveryPeriods.find((p) => p.id === selectedDeliveryPeriodId) ||
     deliveryPeriods[deliveryPeriods.length - 1] ||
@@ -427,6 +461,10 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
   const selectedSalesPeriod =
     salesPeriods.find((p) => p.id === selectedSalesPeriodId) ||
     salesPeriods[salesPeriods.length - 1] ||
+    null;
+  const selectedLoadingPeriod =
+    loadingPeriods.find((p) => p.id === selectedLoadingPeriodId) ||
+    loadingPeriods[loadingPeriods.length - 1] ||
     null;
 
   const patchDeliveryPeriod = (updater) => {
@@ -447,6 +485,18 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       ...prev,
       salesPeriods: (prev.salesPeriods || []).map((p) =>
         p.id === selectedSalesPeriod.id
+          ? (typeof updater === 'function' ? updater(p) : { ...p, ...updater })
+          : p
+      ),
+    }));
+  };
+
+  const patchLoadingPeriod = (updater) => {
+    if (!selectedLoadingPeriod?.id) return;
+    setConfigDraft((prev) => ({
+      ...prev,
+      loadingPeriods: (prev.loadingPeriods || []).map((p) =>
+        p.id === selectedLoadingPeriod.id
           ? (typeof updater === 'function' ? updater(p) : { ...p, ...updater })
           : p
       ),
@@ -510,10 +560,47 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
     [monthKey, orders, clients, segments, finishedProducts, categories, employees, vehicles, config, workingDaysOverrides]
   );
 
+  const loadingReport = useMemo(
+    () =>
+      computeLoadingCommissions({
+        monthKey,
+        truckDispatches,
+        finishedProducts,
+        employees,
+        departments,
+        config,
+      }),
+    [monthKey, truckDispatches, finishedProducts, employees, departments, config]
+  );
+
+  const filteredLoadingWorkers = useMemo(() => {
+    return loadingReport.workerRows.filter((r) => {
+      if (loadingRoleFilter === 'dedicated') return r.isDedicated;
+      if (loadingRoleFilter === 'helper') return !r.isDedicated;
+      return true;
+    });
+  }, [loadingReport.workerRows, loadingRoleFilter]);
+
+  const matchedDedicatedEmployees = useMemo(() => {
+    if (!selectedLoadingPeriod) return [];
+    return (Array.isArray(employees) ? employees : [])
+      .filter(
+        (e) =>
+          e &&
+          !e.isRentalPlaceholder &&
+          !e.excludeFromPayroll &&
+          e.status !== 'inactive' &&
+          e.isActive !== false &&
+          isDedicatedLoadingWorker(e, selectedLoadingPeriod, departments)
+      )
+      .sort((a, b) => String(a.nameAr || a.nameEn || '').localeCompare(String(b.nameAr || b.nameEn || ''), 'ar'));
+  }, [employees, departments, selectedLoadingPeriod]);
+
   const pushedMaps = useMemo(() => {
     const compact = String(monthKey || '').replace('-', '');
     const delivery = new Map();
     const sales = new Map();
+    const loading = new Map();
     (Array.isArray(salaryAdjustments) ? salaryAdjustments : []).forEach((adj) => {
       if (adj?.monthKey !== monthKey) return;
       const id = String(adj?.id || '');
@@ -521,9 +608,11 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
         delivery.set(String(adj.employeeId), adj);
       } else if (adj?.sourceType === 'hr_commissions_sales' || id.startsWith(`ADJ-COMM-SLS-${compact}-`)) {
         sales.set(String(adj.employeeId), adj);
+      } else if (adj?.sourceType === 'hr_commissions_loading' || id.startsWith(`ADJ-COMM-LDG-${compact}-`)) {
+        loading.set(String(adj.employeeId), adj);
       }
     });
-    return { delivery, sales };
+    return { delivery, sales, loading };
   }, [salaryAdjustments, monthKey]);
 
   const filteredOrders = useMemo(() => {
@@ -597,7 +686,9 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
     const scopeLabel =
       scope === 'delivery'
         ? isAr ? 'عمولات التوصيل' : 'Delivery Commissions'
-        : isAr ? 'عمولات المبيعات' : 'Sales Commissions';
+        : scope === 'sales'
+        ? isAr ? 'عمولات المبيعات' : 'Sales Commissions'
+        : isAr ? 'عمولات التحميل والتعتيق' : 'Loading Commissions';
 
     const ok = await showConfirm({
       variant: 'primary',
@@ -654,6 +745,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       const payload = {
         deliveryPeriods: configDraft.deliveryPeriods,
         salesPeriods: configDraft.salesPeriods,
+        loadingPeriods: configDraft.loadingPeriods,
         rentalDriverIds: configDraft.rentalDriverIds,
         rentalDriverNames: configDraft.rentalDriverNames,
         rentalVehicleIds: configDraft.rentalVehicleIds,
@@ -698,6 +790,22 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       });
       setConfigDraft((prev) => ({ ...prev, deliveryPeriods: nextPeriods }));
       setSelectedDeliveryPeriodId(newId);
+    } else if (periodModal.scope === 'loading') {
+      const base = selectedLoadingPeriod || loadingPeriods[loadingPeriods.length - 1];
+      const newId = `lp_${effFrom.replace(/-/g, '')}`;
+      const nextPeriods = upsertLoadingPeriod(loadingPeriods, {
+        id: newId,
+        effectiveFrom: effFrom,
+        note: String(periodModal.note || '').trim(),
+        loadingRatePerKg: base?.loadingRatePerKg ?? DEFAULT_LOADING_COMMISSION_PERIOD.loadingRatePerKg,
+        offloadingRatePerKg: base?.offloadingRatePerKg ?? DEFAULT_LOADING_COMMISSION_PERIOD.offloadingRatePerKg,
+        nonCoreMultiplier: base?.nonCoreMultiplier ?? DEFAULT_LOADING_COMMISSION_PERIOD.nonCoreMultiplier,
+        dedicatedDepartmentIds: [...(base?.dedicatedDepartmentIds || DEFAULT_LOADING_COMMISSION_PERIOD.dedicatedDepartmentIds)],
+        dedicatedCategory: base?.dedicatedCategory || DEFAULT_LOADING_COMMISSION_PERIOD.dedicatedCategory,
+        roundingMode: base?.roundingMode || DEFAULT_LOADING_COMMISSION_PERIOD.roundingMode,
+      });
+      setConfigDraft((prev) => ({ ...prev, loadingPeriods: nextPeriods }));
+      setSelectedLoadingPeriodId(newId);
     } else {
       const base = selectedSalesPeriod || salesPeriods[salesPeriods.length - 1];
       const newId = `sp_${effFrom.replace(/-/g, '')}`;
@@ -721,8 +829,14 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
   };
 
   const handleDeletePeriod = async (scope) => {
-    const list = scope === 'delivery' ? deliveryPeriods : salesPeriods;
-    const selected = scope === 'delivery' ? selectedDeliveryPeriod : selectedSalesPeriod;
+    const list =
+      scope === 'delivery' ? deliveryPeriods : scope === 'loading' ? loadingPeriods : salesPeriods;
+    const selected =
+      scope === 'delivery'
+        ? selectedDeliveryPeriod
+        : scope === 'loading'
+        ? selectedLoadingPeriod
+        : selectedSalesPeriod;
     if (!selected || list.length <= 1) return;
 
     const ok = await showConfirm({
@@ -740,6 +854,10 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
       const next = deleteDeliveryPeriod(deliveryPeriods, selected.id);
       setConfigDraft((prev) => ({ ...prev, deliveryPeriods: next }));
       setSelectedDeliveryPeriodId(next[next.length - 1]?.id || '');
+    } else if (scope === 'loading') {
+      const next = deleteLoadingPeriod(loadingPeriods, selected.id);
+      setConfigDraft((prev) => ({ ...prev, loadingPeriods: next }));
+      setSelectedLoadingPeriodId(next[next.length - 1]?.id || '');
     } else {
       const next = deleteSalesPeriod(salesPeriods, selected.id);
       setConfigDraft((prev) => ({ ...prev, salesPeriods: next }));
@@ -784,8 +902,8 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
             </h1>
             <p className="text-xs text-slate-500">
               {isAr
-                ? 'عمولات التوصيل والسائقين (شامل سائقي خط سير التجزئة) وعمولات وتارجت المبيعات بفترات سياسة مستقلة.'
-                : 'Independent policies for Delivery & Driver Commissions (incl. Retail Route drivers) and Sales Rep Commissions.'}
+                ? 'عمولات التوصيل والسائقين، عمولات وتارجت المبيعات، وعمولات عمال التحميل والتعتيق بفترات سياسة مستقلة.'
+                : 'Independent policies for Delivery & Driver, Sales Rep, and Loading Workers commissions.'}
             </p>
           </div>
         </div>
@@ -803,7 +921,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                 type="button"
                 onClick={() => setReportPrintState({ mode: 'combined_summary' })}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
-                title={isAr ? 'طباعة الملخص الشهري المجمع (توصيل + مبيعات)' : 'Print combined monthly summary (Delivery + Sales)'}
+                title={isAr ? 'طباعة الملخص الشهري المجمع (توصيل + مبيعات + تحميل)' : 'Print combined monthly summary (Delivery + Sales + Loading)'}
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>{isAr ? 'طباعة الملخص المجمع' : 'Print Summary'}</span>
@@ -845,6 +963,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
           tabs={[
             { id: 'delivery', icon: Truck, label: isAr ? 'عمولات التوصيل والسائقين' : 'Delivery Commission' },
             { id: 'sales', icon: Target, label: isAr ? 'عمولات المبيعات والتارجت' : 'Sales Commission' },
+            { id: 'loading', icon: Boxes, label: isAr ? 'عمولات التحميل والتعتيق' : 'Loading Commission' },
           ]}
         />
 
@@ -2268,6 +2387,698 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
               </div>
             );
           })()}
+
+          {/* ===================================================================== */}
+          {/* SUBTAB 3: LOADING WORKERS COMMISSION (`عمال تحميل`)                    */}
+          {/* ===================================================================== */}
+          {subTab === 'loading' && view === 'overview' && (
+            <div className="space-y-4">
+              {loadingReport.missingWeightTrips.length > 0 && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-dashed border-amber-400 text-amber-950 text-xs space-y-1">
+                  <div className="flex items-center gap-2 font-black">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>
+                      {isAr
+                        ? `تنبيه: ${loadingReport.missingWeightTrips.length} رحلة منصرفة تحتوي على أصناف بدون وزن كرتونة (largeUnitWeightKg)`
+                        : `Warning: ${loadingReport.missingWeightTrips.length} dispatched trip(s) contain SKUs missing carton weight (largeUnitWeightKg)`}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-amber-900">
+                    {loadingReport.missingWeightTrips.slice(0, 5).map((t) => (
+                      <span key={t.tripId} className="inline-block me-3 font-mono">
+                        #{t.loadingOrderNumber} ({t.missingSkus.join(', ')})
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {loadingReport.unlinkedWorkerTrips.length > 0 && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-dashed border-rose-300 text-rose-900 text-xs flex items-center gap-2 font-bold">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>
+                    {isAr
+                      ? `يوجد عمال غير مرتبطين بملف موظف في ${loadingReport.unlinkedWorkerTrips.length} رحلة — لن يمكن ترحيلهم للرواتب قبل الربط.`
+                      : `${loadingReport.unlinkedWorkerTrips.length} trip(s) contain crew members not linked to an HR employee record.`}
+                  </span>
+                </div>
+              )}
+
+              {/* KPIs */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50">
+                  <div className="text-[11px] font-bold text-slate-500">
+                    {isAr ? 'الوزن المحمّل (منصرف)' : 'Loaded Weight (Dispatched)'}
+                  </div>
+                  <div className="text-lg font-black font-mono text-slate-900 mt-1">
+                    {loadingReport.totals.totalWeightTon.toLocaleString('en-US', { maximumFractionDigits: 2 })}{' '}
+                    <span className="text-xs font-bold text-slate-500">{isAr ? 'طن' : 'Ton'}</span>
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                    {loadingReport.totals.totalWeightKg.toLocaleString('en-US')} {isAr ? 'كجم' : 'kg'}
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50">
+                  <div className="text-[11px] font-bold text-slate-500">
+                    {isAr ? 'عدد الرحلات المنصرفة' : 'Dispatched Trips'}
+                  </div>
+                  <div className="text-lg font-black font-mono text-slate-900 mt-1">
+                    {loadingReport.totals.tripCount}
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    {isAr ? 'الحالة: منصرف / مرتجع' : 'Status: dispatched / returned'}
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-2xl border border-teal-200 bg-teal-50/60">
+                  <div className="text-[11px] font-bold text-teal-800">
+                    {isAr ? 'وعاء التحميل (أساسي)' : 'Loading Pool (Base)'}
+                  </div>
+                  <div className="text-lg font-black font-mono text-teal-950 mt-1">
+                    {fmtMoney(loadingReport.totals.loadingPoolTotal)}
+                  </div>
+                  <div className="text-[10px] font-mono text-teal-700 mt-0.5">
+                    {loadingReport.activePeriod.loadingRatePerKg} / kg
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-2xl border border-indigo-200 bg-indigo-50/60">
+                  <div className="text-[11px] font-bold text-indigo-800">
+                    {isAr ? 'وعاء التنزيل (أساسي)' : 'Offloading Pool (Base)'}
+                  </div>
+                  <div className="text-lg font-black font-mono text-indigo-950 mt-1">
+                    {fmtMoney(loadingReport.totals.offloadingPoolTotal)}
+                  </div>
+                  <div className="text-[10px] font-mono text-indigo-700 mt-0.5">
+                    {loadingReport.activePeriod.offloadingRatePerKg} / kg
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-2xl border border-slate-900 bg-slate-900 text-white col-span-2 sm:col-span-1">
+                  <div className="text-[11px] font-bold text-slate-300">
+                    {isAr ? 'الإجمالي المستحق للصرف' : 'Total Payout'}
+                  </div>
+                  <div className="text-lg font-black font-mono mt-1">
+                    {fmtMoney(loadingReport.totals.totalCommission)}
+                  </div>
+                  <div className="text-[10px] text-slate-300 mt-0.5">
+                    {isAr
+                      ? `${loadingReport.totals.dedicatedCount} أساسي · ${loadingReport.totals.helperCount} مساعد`
+                      : `${loadingReport.totals.dedicatedCount} core · ${loadingReport.totals.helperCount} helper`}
+                  </div>
+                </div>
+              </div>
+
+              {/* Filter & Push Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-bold">
+                  {[
+                    { id: 'all', ar: 'الكل', en: 'All' },
+                    { id: 'dedicated', ar: 'عمال التحميل الأساسيين (1×)', en: 'Dedicated (1×)' },
+                    { id: 'helper', ar: 'مساعدين من أقسام أخرى', en: 'Helpers' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setLoadingRoleFilter(opt.id)}
+                      className={`px-3 py-1.5 rounded-lg cursor-pointer transition ${
+                        loadingRoleFilter === opt.id
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {isAr ? opt.ar : opt.en}
+                    </button>
+                  ))}
+                </div>
+
+                {canManageCommissions && (
+                  <button
+                    type="button"
+                    disabled={
+                      pushingKey === 'loading_all' ||
+                      loadingReport.workerRows.filter(
+                        (r) => r.isLinkedEmployee && !r.isExcludedFromPayroll && r.totalCommission > 0
+                      ).length === 0
+                    }
+                    onClick={() =>
+                      handlePushEntries(
+                        loadingReport.workerRows.filter((r) => !r.isExcludedFromPayroll),
+                        'loading',
+                        'loading_all'
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>
+                      {pushingKey === 'loading_all'
+                        ? isAr ? 'جارٍ الترحيل...' : 'Pushing...'
+                        : isAr ? 'ترحيل الكل للرواتب' : 'Push All to Payroll'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {/* Worker Summary Table */}
+              {filteredLoadingWorkers.length === 0 ? (
+                <HairlineEmptyState
+                  icon={Boxes}
+                  title={isAr ? 'لا توجد عمولات تحميل لهذا الشهر' : 'No loading commissions for this month'}
+                  subtitle={
+                    isAr
+                      ? 'تظهر هنا الرحلات المنصرفة (dispatched / returned) المسجل عليها عمال تحميل أو تفريغ.'
+                      : 'Dispatched/returned trips with assigned loading or offloading crews appear here.'
+                  }
+                />
+              ) : (
+                <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                      <tr>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'العامل / الموظف' : 'Worker'}</th>
+                        <th className="py-2.5 px-2 text-center">{isAr ? 'الفئة' : 'Type'}</th>
+                        <th className="py-2.5 px-2 text-center">{isAr ? 'رحلات (تحميل/تنزيل)' : 'Trips (L/O)'}</th>
+                        <th className="py-2.5 px-2 text-end">{isAr ? 'عمولة التحميل' : 'Loading'}</th>
+                        <th className="py-2.5 px-2 text-end">{isAr ? 'عمولة التنزيل' : 'Offloading'}</th>
+                        <th className="py-2.5 px-2 text-center">{isAr ? 'المعامل' : 'Mult.'}</th>
+                        <th className="py-2.5 px-3 text-end">{isAr ? 'الإجمالي المستحق' : 'Final Payout'}</th>
+                        <th className="py-2.5 px-2 text-center">{isAr ? 'الرواتب' : 'Payroll'}</th>
+                        <th className="py-2.5 px-2 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredLoadingWorkers.map((row) => {
+                        const isExpanded = expandedLoadingWorkerKey === row.key;
+                        const pushedAdj = row.employeeId ? pushedMaps.loading.get(row.employeeId) : null;
+                        const multText =
+                          row.appliedMultiplier !== null && row.appliedMultiplier !== undefined
+                            ? `×${row.appliedMultiplier}`
+                            : (row.multipliers || []).map((m) => `×${m}`).join(' / ');
+                        return (
+                          <React.Fragment key={row.key}>
+                            <tr className="hover:bg-slate-50/70">
+                              <td className="py-2.5 px-3">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedLoadingWorkerKey((prev) => (prev === row.key ? '' : row.key))
+                                  }
+                                  className="flex items-center gap-2 text-start cursor-pointer group"
+                                >
+                                  {isExpanded ? (
+                                    <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                  ) : (
+                                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                  )}
+                                  <div>
+                                    <div className="font-bold text-slate-900 group-hover:text-teal-700">
+                                      {isAr ? row.nameAr : row.nameEn}
+                                    </div>
+                                    <div className="text-[10px] font-mono text-slate-500">
+                                      {row.employeeCode || (row.isLinkedEmployee ? row.employeeId : (isAr ? 'غير مرتبط' : 'Unlinked'))}
+                                    </div>
+                                  </div>
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-2 text-center text-[11px] font-bold">
+                                <span className={row.isDedicated ? 'text-teal-800' : 'text-amber-800'}>
+                                  {row.isDedicated
+                                    ? (isAr ? 'أساسي' : 'Core')
+                                    : (isAr ? 'مساعد' : 'Helper')}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-2 text-center font-mono text-slate-700">
+                                {row.loadingTripsCount} / {row.offloadingTripsCount}
+                              </td>
+                              <td className="py-2.5 px-2 text-end font-mono text-slate-800">
+                                {fmtMoney(row.loadingTotalRaw)}
+                              </td>
+                              <td className="py-2.5 px-2 text-end font-mono text-slate-800">
+                                {fmtMoney(row.offloadingTotalRaw)}
+                              </td>
+                              <td className="py-2.5 px-2 text-center font-mono font-bold text-slate-700">
+                                {multText || '×1'}
+                              </td>
+                              <td className="py-2.5 px-3 text-end">
+                                <div className="font-mono font-black text-slate-900">
+                                  {fmtMoney(row.totalCommission)}
+                                </div>
+                                {Math.abs(row.totalCommission - row.subtotalRaw) > 0.01 && (
+                                  <div className="text-[10px] font-mono text-slate-400">
+                                    {isAr ? `أساسي ${fmtMoney(row.subtotalRaw)}` : `base ${fmtMoney(row.subtotalRaw)}`}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2 text-center">
+                                {pushedAdj ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700"
+                                    title={pushedAdj.id}
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>{fmtMoney(pushedAdj.value)}</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] text-slate-400">—</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2">
+                                <div className="flex items-center justify-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setReportPrintState({ mode: 'loading_emp', employeeRow: row })
+                                    }
+                                    title={isAr ? 'طباعة كشف العامل' : 'Print worker statement'}
+                                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyVoucherMemo(row)}
+                                    title={isAr ? 'نسخ بيان الصرف' : 'Copy voucher memo'}
+                                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                  >
+                                    {copiedKey === row.key ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                  {canManageCommissions &&
+                                    row.isLinkedEmployee &&
+                                    !row.isExcludedFromPayroll &&
+                                    row.totalCommission > 0 && (
+                                      <button
+                                        type="button"
+                                        disabled={pushingKey === row.key}
+                                        onClick={() => handlePushEntries([row], 'loading', row.key)}
+                                        title={isAr ? 'ترحيل للرواتب' : 'Push to payroll'}
+                                        className="p-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-45 text-white cursor-pointer"
+                                      >
+                                        <Send className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                </div>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr>
+                                <td colSpan={9} className="bg-slate-50/80 p-3">
+                                  <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
+                                    <table className="w-full text-[11px]">
+                                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                                        <tr>
+                                          <th className="py-1.5 px-2 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                                          <th className="py-1.5 px-2 text-start">{isAr ? '# إذن الصرف' : 'Dispatch #'}</th>
+                                          <th className="py-1.5 px-2 text-start">{isAr ? 'السيارة / السائق' : 'Vehicle / Driver'}</th>
+                                          <th className="py-1.5 px-2 text-center">{isAr ? 'الدور' : 'Role'}</th>
+                                          <th className="py-1.5 px-2 text-end">{isAr ? 'الحمولة (كجم)' : 'Weight (kg)'}</th>
+                                          <th className="py-1.5 px-2 text-center">{isAr ? 'نسبة المجهود' : 'Effort %'}</th>
+                                          <th className="py-1.5 px-2 text-end">{isAr ? 'الأساسي' : 'Base'}</th>
+                                          <th className="py-1.5 px-2 text-center">{isAr ? 'المعامل' : 'Mult.'}</th>
+                                          <th className="py-1.5 px-2 text-end">{isAr ? 'الصافي' : 'Share'}</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-100">
+                                        {row.trips.map((t, idx) => (
+                                          <tr key={`${t.tripId}_${t.role}_${idx}`}>
+                                            <td className="py-1.5 px-2 font-mono">{t.date}</td>
+                                            <td className="py-1.5 px-2 font-mono">
+                                              <CopyableCode code={t.loadingOrderNumber} />
+                                            </td>
+                                            <td className="py-1.5 px-2">
+                                              {t.vehicleName || '—'}
+                                              {t.driverName ? ` — ${t.driverName}` : ''}
+                                            </td>
+                                            <td className="py-1.5 px-2 text-center font-bold">
+                                              {t.role === 'loading'
+                                                ? (isAr ? 'تحميل' : 'Loading')
+                                                : (isAr ? 'تنزيل / مرافقة' : 'Offloading')}
+                                            </td>
+                                            <td className="py-1.5 px-2 text-end font-mono">
+                                              {t.tripWeightKg.toLocaleString('en-US')}
+                                            </td>
+                                            <td className="py-1.5 px-2 text-center font-mono">
+                                              {t.effortPct}%
+                                            </td>
+                                            <td className="py-1.5 px-2 text-end font-mono text-slate-600">
+                                              {fmtMoney(t.rawShare)}
+                                            </td>
+                                            <td className="py-1.5 px-2 text-center font-mono">
+                                              ×{t.multiplier}
+                                            </td>
+                                            <td className="py-1.5 px-2 text-end font-mono font-bold text-slate-900">
+                                              {fmtMoney(t.finalShare)}
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* Dispatched Trips Reference Table */}
+              {loadingReport.tripLines.length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <h3 className="text-xs font-black text-slate-800">
+                    {isAr
+                      ? `سجل الرحلات المنصرفة (${loadingReport.tripLines.length})`
+                      : `Dispatched Trips (${loadingReport.tripLines.length})`}
+                  </h3>
+                  <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                    <table className="w-full text-[11px]">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                        <tr>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? '# إذن الصرف' : 'Dispatch #'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'السيارة / السائق' : 'Vehicle / Driver'}</th>
+                          <th className="py-2 px-2.5 text-end">{isAr ? 'الوزن (كجم)' : 'Weight (kg)'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'عمال التحميل' : 'Loading Crew'}</th>
+                          <th className="py-2 px-2.5 text-start">{isAr ? 'عمال التنزيل' : 'Offloading Crew'}</th>
+                          <th className="py-2 px-2.5 text-end">{isAr ? 'وعاء التحميل' : 'Load Pool'}</th>
+                          <th className="py-2 px-2.5 text-end">{isAr ? 'وعاء التنزيل' : 'Offload Pool'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {loadingReport.tripLines.map((tr) => (
+                          <tr key={tr.tripId} className={tr.hasMissingWeight ? 'bg-amber-50/40' : ''}>
+                            <td className="py-1.5 px-2.5 font-mono">{tr.date}</td>
+                            <td className="py-1.5 px-2.5 font-mono font-bold">
+                              {tr.loadingOrderNumber}
+                              {tr.hasMissingWeight && (
+                                <AlertTriangle
+                                  className="inline w-3.5 h-3.5 text-amber-600 ms-1"
+                                  title={tr.missingSkus.join(', ')}
+                                />
+                              )}
+                            </td>
+                            <td className="py-1.5 px-2.5">
+                              {tr.vehicleName || '—'}
+                              {tr.driverName ? ` — ${tr.driverName}` : ''}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-end font-mono font-bold">
+                              {tr.tripWeightKg.toLocaleString('en-US')}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-slate-700">
+                              {tr.loadingWorkers.length > 0
+                                ? tr.loadingWorkers.map((w) => `${w.name} (${w.effortPct}%)`).join('، ')
+                                : '—'}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-slate-700">
+                              {tr.offloadingWorkers.length > 0
+                                ? tr.offloadingWorkers.map((w) => `${w.name} (${w.effortPct}%)`).join('، ')
+                                : '—'}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-end font-mono">{fmtMoney(tr.loadingPool)}</td>
+                            <td className="py-1.5 px-2.5 text-end font-mono">{fmtMoney(tr.offloadingPool)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {subTab === 'loading' && view === 'settings' && selectedLoadingPeriod && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">
+                    {isAr ? 'إعدادات عمولات عمال التحميل والتعتيق' : 'Loading Workers Commission Settings'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {isAr
+                      ? 'تُحتسب على الوزن الإجمالي المحمّل (الكميات المقفلة + الزيادات) للرحلات المنصرفة فقط، مع توزيع الحصص حسب نسب المجهود.'
+                      : 'Calculated on total loaded weight (locked + extras) for dispatched trips only, split by crew effort %.'}
+                  </p>
+                </div>
+                {canConfigureCommissions && (
+                  <button
+                    type="button"
+                    disabled={savingConfig}
+                    onClick={() => handleSaveSettings('عمولات التحميل والتعتيق', 'Loading Commissions')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>
+                      {savingConfig
+                        ? isAr ? 'جارٍ الحفظ...' : 'Saving...'
+                        : isAr ? 'حفظ الإعدادات' : 'Save Settings'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <PolicyPeriodsBar
+                isAr={isAr}
+                title={isAr ? 'فترات السياسة:' : 'Policy Periods:'}
+                addLabel={isAr ? 'إضافة فترة تحميل' : 'Add Loading Period'}
+                periods={loadingPeriods}
+                selectedPeriod={selectedLoadingPeriod}
+                onSelectPeriod={setSelectedLoadingPeriodId}
+                onAddPeriod={() =>
+                  setPeriodModal({
+                    scope: 'loading',
+                    effectiveFrom: getTodayIsoDate(),
+                    note: '',
+                    error: '',
+                  })
+                }
+                onDeletePeriod={() => handleDeletePeriod('loading')}
+                canConfigure={canConfigureCommissions}
+              />
+
+              {/* Rates & Rounding */}
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+                <h4 className="text-xs font-black text-slate-900">
+                  {isAr ? 'معدلات الاحتساب والتقريب' : 'Rates & Rounding'}
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'فئة التحميل (ج.م / كجم)' : 'Loading Rate (EGP / kg)'}
+                    </label>
+                    <HrNumberInput
+                      disabled={!canConfigureCommissions}
+                      step="0.001"
+                      min="0"
+                      placeholder="0.010"
+                      value={selectedLoadingPeriod.loadingRatePerKg}
+                      onValueChange={(val) =>
+                        patchLoadingPeriod({
+                          loadingRatePerKg: val === '' ? 0 : Math.max(0, Number(val) || 0),
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs bg-white disabled:opacity-60"
+                    />
+                    <div className="text-[10px] font-mono text-slate-500 mt-1">
+                      = {((Number(selectedLoadingPeriod.loadingRatePerKg) || 0) * 1000).toLocaleString('en-US')}{' '}
+                      {isAr ? 'ج.م / طن' : 'EGP / ton'}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'فئة التنزيل / المرافقة (ج.م / كجم)' : 'Offloading Rate (EGP / kg)'}
+                    </label>
+                    <HrNumberInput
+                      disabled={!canConfigureCommissions}
+                      step="0.001"
+                      min="0"
+                      placeholder="0.005"
+                      value={selectedLoadingPeriod.offloadingRatePerKg}
+                      onValueChange={(val) =>
+                        patchLoadingPeriod({
+                          offloadingRatePerKg: val === '' ? 0 : Math.max(0, Number(val) || 0),
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs bg-white disabled:opacity-60"
+                    />
+                    <div className="text-[10px] font-mono text-slate-500 mt-1">
+                      = {((Number(selectedLoadingPeriod.offloadingRatePerKg) || 0) * 1000).toLocaleString('en-US')}{' '}
+                      {isAr ? 'ج.م / طن' : 'EGP / ton'}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'معامل المساعدين (غير الأساسيين)' : 'Helper Multiplier (non-core)'}
+                    </label>
+                    <HrNumberInput
+                      disabled={!canConfigureCommissions}
+                      step="0.5"
+                      min="0"
+                      placeholder="3"
+                      value={selectedLoadingPeriod.nonCoreMultiplier}
+                      onValueChange={(val) =>
+                        patchLoadingPeriod({
+                          nonCoreMultiplier: val === '' ? 1 : Math.max(0, Number(val) || 0),
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs bg-white disabled:opacity-60"
+                    />
+                    <div className="text-[10px] text-slate-500 mt-1">
+                      {isAr ? 'يُطبَّق على العاملين من خارج القسم/الفئة الأساسية' : 'Applied to staff outside core department/category'}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'تقريب الإجمالي الشهري' : 'Monthly Rounding'}
+                    </label>
+                    <select
+                      disabled={!canConfigureCommissions}
+                      value={selectedLoadingPeriod.roundingMode || 'ceil_int'}
+                      onChange={(e) => patchLoadingPeriod({ roundingMode: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white disabled:opacity-60"
+                    >
+                      <option value="ceil_int">
+                        {isAr ? 'تقريب لأعلى جنيه صحيح (ROUNDUP)' : 'Round up to whole EGP (ROUNDUP)'}
+                      </option>
+                      <option value="round2">
+                        {isAr ? 'دقيق (رقمين عشريين)' : 'Exact (2 decimals)'}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Dedicated Loading Workers Criteria */}
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                      <Users className="w-4 h-4 text-teal-700" />
+                      <span>
+                        {isAr
+                          ? 'تحديد عمال التحميل الأساسيين (تلقائياً من ملفات الموظفين — معامل 1×)'
+                          : 'Dedicated Loading Workers Rule (auto-derived from profiles — 1×)'}
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {isAr
+                        ? 'أي موظف ينتمي للأقسام المحددة والفئة المختارة يُعامل كعامل تحميل أساسي (1×)، وباقي الموظفين يحصلون على معامل المساعدين.'
+                        : 'Employees matching both the selected department(s) and collar category get 1×; all others receive the helper multiplier.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowDedicatedPreview((p) => !p)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
+                  >
+                    <span>
+                      {isAr
+                        ? `المطابقون حالياً: ${matchedDedicatedEmployees.length}`
+                        : `Currently matching: ${matchedDedicatedEmployees.length}`}
+                    </span>
+                    {showDedicatedPreview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="md:col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
+                      {isAr ? 'الأقسام الأساسية' : 'Dedicated Department(s)'}
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      {departments.map((dept) => {
+                        const activeIds = selectedLoadingPeriod.dedicatedDepartmentIds || [];
+                        const isChecked = activeIds.includes(dept.id);
+                        return (
+                          <label
+                            key={dept.id}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                              isChecked
+                                ? 'bg-teal-50 border-teal-500 text-teal-900'
+                                : 'bg-white border-slate-200 text-slate-700 hover:border-slate-400'
+                            } ${!canConfigureCommissions ? 'opacity-60 cursor-not-allowed' : ''}`}
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={!canConfigureCommissions}
+                              checked={isChecked}
+                              onChange={() => {
+                                patchLoadingPeriod((p) => {
+                                  const curr = Array.isArray(p.dedicatedDepartmentIds)
+                                    ? p.dedicatedDepartmentIds
+                                    : [];
+                                  const exists = curr.includes(dept.id);
+                                  if (exists && curr.length <= 1) return p; // keep at least one
+                                  return {
+                                    ...p,
+                                    dedicatedDepartmentIds: exists
+                                      ? curr.filter((x) => x !== dept.id)
+                                      : [...curr, dept.id],
+                                  };
+                                });
+                              }}
+                              className="accent-teal-700"
+                            />
+                            <span>{isAr ? (dept.nameAr || dept.nameEn) : (dept.nameEn || dept.nameAr)}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
+                      {isAr ? 'فئة الموظفين (Collar)' : 'Employee Category'}
+                    </label>
+                    <select
+                      disabled={!canConfigureCommissions}
+                      value={selectedLoadingPeriod.dedicatedCategory || 'basic'}
+                      onChange={(e) => patchLoadingPeriod({ dedicatedCategory: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white disabled:opacity-60"
+                    >
+                      <option value="basic">
+                        {isAr ? 'عمال — Blue Collar (WOR)' : 'Blue Collar (WOR / basic)'}
+                      </option>
+                      <option value="pro">
+                        {isAr ? 'موظفون — White Collar (EMP)' : 'White Collar (EMP / pro)'}
+                      </option>
+                      <option value="all">
+                        {isAr ? 'الجميع داخل القسم' : 'All in department'}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                {showDedicatedPreview && (
+                  <div className="pt-2 border-t border-slate-100">
+                    {matchedDedicatedEmployees.length === 0 ? (
+                      <div className="text-xs text-slate-500">
+                        {isAr ? 'لا يوجد موظفون نشطون يطابقون هذه المعايير حالياً.' : 'No active employees match this criteria yet.'}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {matchedDedicatedEmployees.map((emp) => (
+                          <span
+                            key={emp.id}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-800"
+                          >
+                            <span className="font-mono text-[10px] text-slate-500">{emp.employeeCode || emp.id}</span>
+                            <span>{isAr ? (emp.nameAr || emp.nameEn) : (emp.nameEn || emp.nameAr)}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -2278,6 +3089,8 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
         title={
           periodModal?.scope === 'delivery'
             ? (isAr ? 'إضافة فترة سياسة توصيل جديدة' : 'New Delivery Policy Period')
+            : periodModal?.scope === 'loading'
+            ? (isAr ? 'إضافة فترة سياسة تحميل جديدة' : 'New Loading Policy Period')
             : (isAr ? 'إضافة فترة سياسة مبيعات جديدة' : 'New Sales Policy Period')
         }
         maxWidthClass="sm:max-w-md"
@@ -2318,6 +3131,8 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
               placeholder={
                 periodModal?.scope === 'delivery'
                   ? (isAr ? 'مثال: تعديل عمولة سائق التجزئة' : 'e.g. Retail driver rate update')
+                  : periodModal?.scope === 'loading'
+                  ? (isAr ? 'مثال: تعديل فئة التحميل أو معامل المساعدين' : 'e.g. Loading rate or helper multiplier update')
                   : (isAr ? 'مثال: تعديل تارجت النصف الثاني' : 'e.g. H2 sales target update')
               }
               className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900"
@@ -2363,6 +3178,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
         mode={reportPrintState?.mode || 'combined_summary'}
         monthKey={monthKey}
         report={report}
+        loadingReport={loadingReport}
         employeeRow={reportPrintState?.employeeRow || null}
         scorecard={reportPrintState?.scorecard || null}
         segments={segments}
