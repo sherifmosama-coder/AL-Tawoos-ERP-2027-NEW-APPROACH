@@ -358,6 +358,9 @@ export default function CommissionReportPrintModal({
         .join('');
 
       const daily = scorecard.dailyBreakdown || [];
+      const dailyTotalQty = Math.round(daily.reduce((s, d) => s + Number(d.dayQty || 0), 0) * 100) / 100;
+      const dailyTotalVal = Math.round(daily.reduce((s, d) => s + Number(d.dayValue || 0), 0) * 100) / 100;
+      const dailyTotalComm = Math.round(daily.reduce((s, d) => s + Number(d.dayGrossCommission || 0), 0) * 100) / 100;
       let dailyRowsHtml = '';
       if (dailyMode === 'compact') {
         dailyRowsHtml = daily
@@ -369,6 +372,7 @@ export default function CommissionReportPrintModal({
               <td class="ctr mono">${d.orderCount}</td>
               <td class="num">${fmtNum(d.dayQty)}</td>
               <td class="num">${fmtMoney(d.dayValue)}</td>
+              <td class="num pos"><strong>${fmtMoney(d.dayGrossCommission)}</strong></td>
             </tr>`
           )
           .join('');
@@ -377,25 +381,50 @@ export default function CommissionReportPrintModal({
           .map((d) => {
             const ords = d.orders
               .map((o) => {
-                const tag = SALES_REP_ACQUISITION_TAG_MAP[o.acqTag];
+                const cats = Array.isArray(o.categoryBreakdown) && o.categoryBreakdown.length > 0
+                  ? o.categoryBreakdown
+                  : [{ categoryName: (o.categoryNames || []).join('، ') || '—', qty: o.totalQty, value: o.totalValue, commission: o.grossCommission || 0, formulaAr: '—' }];
+                const catsHtml = cats
+                  .map(
+                    (c) => `
+                    <div style="padding:2px 0;${cats.length > 1 ? 'border-bottom:1px dashed #e2e8f0;' : ''}">
+                      <div style="font-weight:700;">${escPrintHtml(c.categoryName)}</div>
+                      <div style="font-size:8.3px;color:#64748b;white-space:nowrap;" class="mono">${fmtNum(c.qty)} × (${fmtMoney(c.value)})</div>
+                    </div>`
+                  )
+                  .join('');
+                const commHtml = cats
+                  .map(
+                    (c) => `
+                    <div style="padding:2px 0;${cats.length > 1 ? 'border-bottom:1px dashed #e2e8f0;' : ''}">
+                      <div class="${c.commission > 0 ? 'pos' : ''}" style="font-weight:800;">${fmtMoney(c.commission)}</div>
+                      <div style="font-size:8.3px;color:#64748b;white-space:nowrap;">${escPrintHtml(c.formulaAr || '—')}</div>
+                    </div>`
+                  )
+                  .join('');
+                const ordTotalLine =
+                  cats.length > 1
+                    ? `<div style="font-size:8.5px;font-weight:900;color:#0f172a;padding-top:2px;">إجمالي: ${fmtMoney(o.grossCommission)}</div>`
+                    : '';
                 return `
                   <tr>
                     <td class="mono">${escPrintHtml(d.date)}</td>
                     <td class="mono">${escPrintHtml(o.serial)}</td>
                     <td>${escPrintHtml(o.clientName || '—')}</td>
                     <td class="ctr mono">${escPrintHtml(o.zoneClass)}</td>
-                    <td class="ctr">${escPrintHtml(o.isRetail ? 'خط تجزئة' : (tag?.labelAr || 'عادي'))}</td>
-                    <td>${escPrintHtml((o.categoryNames || []).join('، ') || '—')}</td>
+                    <td>${catsHtml}</td>
                     <td class="num">${fmtNum(o.totalQty)}</td>
                     <td class="num">${fmtMoney(o.totalValue)}</td>
+                    <td class="num">${commHtml}${ordTotalLine}</td>
                   </tr>`;
               })
               .join('');
             return `${ords}
               <tr class="day-sub">
-                <td colspan="6">إجمالي يوم ${escPrintHtml(d.date)} (${d.orderCount} طلب)</td>
+                <td colspan="5">إجمالي يوم ${escPrintHtml(d.date)} (${d.orderCount} طلب)</td>
                 <td class="num">${fmtNum(d.dayQty)}</td>
                 <td class="num">${fmtMoney(d.dayValue)}</td>
+                <td class="num pos">${fmtMoney(d.dayGrossCommission)}</td>
               </tr>`;
           })
           .join('');
@@ -436,13 +465,25 @@ export default function CommissionReportPrintModal({
               <th>التاريخ</th>
               ${dailyMode === 'compact'
                 ? '<th class="ctr">المناطق</th><th class="ctr">عدد الطلبات</th>'
-                : '<th># الطلب</th><th>العميل</th><th class="ctr">منطقة</th><th class="ctr">الحالة</th><th>التصنيفات</th>'}
+                : '<th># الطلب</th><th>العميل</th><th class="ctr">منطقة</th><th>تصنيفات المنتجات</th>'}
               <th class="num">الكمية</th>
               <th class="num">القيمة</th>
+              <th class="num">العمولة (قبل الخصم)</th>
             </tr>
           </thead>
-          <tbody>${dailyRowsHtml || '<tr><td colspan="8" class="ctr">لا توجد طلبات</td></tr>'}</tbody>
+          <tbody>${dailyRowsHtml || `<tr><td colspan="${dailyMode === 'compact' ? 6 : 8}" class="ctr">لا توجد طلبات</td></tr>`}</tbody>
+          <tfoot>
+            <tr>
+              <td colspan="${dailyMode === 'compact' ? 3 : 5}">الإجمالي الكلي (العمولة قبل خصم التارجت)</td>
+              <td class="num">${fmtNum(dailyTotalQty)}</td>
+              <td class="num">${fmtMoney(dailyTotalVal)}</td>
+              <td class="num pos">${fmtMoney(dailyTotalComm)}</td>
+            </tr>
+          </tfoot>
         </table>
+        <div style="font-size:8.5px;color:#64748b;margin-top:-4px;margin-bottom:6px;">
+          * إجمالي عمولات الطلبات أعلاه (${fmtMoney(dailyTotalComm)}) يطابق إجمالي العمولة قبل خصومات عدم تحقيق التارجت (${scorecard.penaltyTotal > 0 ? `-${fmtMoney(scorecard.penaltyTotal)}` : '0.00'}) المطبّقة على مستوى البند الشهري.
+        </div>
         ${sigHtml}
       `;
     } else if (mode === 'loading_emp' && employeeRow) {
@@ -879,10 +920,12 @@ export default function CommissionReportPrintModal({
                           <th className="py-1.5 px-2 text-start"># الطلب</th>
                           <th className="py-1.5 px-2 text-start">العميل</th>
                           <th className="py-1.5 px-2 text-center">منطقة</th>
+                          <th className="py-1.5 px-2 text-start">تصنيفات المنتجات</th>
                         </>
                       )}
                       <th className="py-1.5 px-2 text-end">الكمية</th>
                       <th className="py-1.5 px-2 text-end">القيمة</th>
+                      <th className="py-1.5 px-2 text-end">العمولة</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -894,29 +937,86 @@ export default function CommissionReportPrintModal({
                           <td className="py-1.5 px-2 text-center font-mono">{d.orderCount}</td>
                           <td className="py-1.5 px-2 text-end font-mono">{fmtNum(d.dayQty)}</td>
                           <td className="py-1.5 px-2 text-end font-mono font-bold">{fmtMoney(d.dayValue)}</td>
+                          <td className="py-1.5 px-2 text-end font-mono font-bold text-emerald-800">{fmtMoney(d.dayGrossCommission)}</td>
                         </tr>
                       ) : (
                         <React.Fragment key={d.date}>
-                          {d.orders.map((o) => (
-                            <tr key={`${d.date}_${o.orderId}`}>
-                              <td className="py-1 px-2 font-mono text-slate-600">{d.date}</td>
-                              <td className="py-1 px-2 font-mono">{o.serial}</td>
-                              <td className="py-1 px-2">{o.clientName || '—'}</td>
-                              <td className="py-1 px-2 text-center font-mono">{o.zoneClass}</td>
-                              <td className="py-1 px-2 text-end font-mono">{fmtNum(o.totalQty)}</td>
-                              <td className="py-1 px-2 text-end font-mono">{fmtMoney(o.totalValue)}</td>
-                            </tr>
-                          ))}
+                          {d.orders.map((o) => {
+                            const cats = Array.isArray(o.categoryBreakdown) && o.categoryBreakdown.length > 0
+                              ? o.categoryBreakdown
+                              : [{ categoryName: (o.categoryNames || []).join('، ') || '—', qty: o.totalQty, value: o.totalValue, commission: o.grossCommission || 0, formulaAr: '—' }];
+                            return (
+                              <tr key={`${d.date}_${o.orderId}`} className="align-top">
+                                <td className="py-1.5 px-2 font-mono text-slate-600">{d.date}</td>
+                                <td className="py-1.5 px-2 font-mono">{o.serial}</td>
+                                <td className="py-1.5 px-2">{o.clientName || '—'}</td>
+                                <td className="py-1.5 px-2 text-center font-mono">{o.zoneClass}</td>
+                                <td className="py-1.5 px-2">
+                                  <div className="divide-y divide-dashed divide-slate-200">
+                                    {cats.map((c, idx) => (
+                                      <div key={`${c.categoryId || idx}`} className="py-0.5 first:pt-0 last:pb-0">
+                                        <div className="font-bold text-slate-800 leading-tight">{c.categoryName}</div>
+                                        <div className="text-[9.5px] font-mono text-slate-400 leading-tight whitespace-nowrap">
+                                          {fmtNum(c.qty)} × ({fmtMoney(c.value)})
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </td>
+                                <td className="py-1.5 px-2 text-end font-mono">{fmtNum(o.totalQty)}</td>
+                                <td className="py-1.5 px-2 text-end font-mono">{fmtMoney(o.totalValue)}</td>
+                                <td className="py-1.5 px-2 text-end font-mono">
+                                  <div className="divide-y divide-dashed divide-slate-200">
+                                    {cats.map((c, idx) => (
+                                      <div key={`${c.categoryId || idx}`} className="py-0.5 first:pt-0 last:pb-0">
+                                        <div className={`font-bold leading-tight ${c.commission > 0 ? 'text-emerald-800' : 'text-slate-400'}`}>
+                                          {fmtMoney(c.commission)}
+                                        </div>
+                                        <div className="text-[9.5px] text-slate-400 font-sans whitespace-nowrap leading-tight">
+                                          {c.formulaAr || '—'}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                  {cats.length > 1 && (
+                                    <div className="text-[9.5px] font-black text-slate-900 border-t border-slate-200 mt-0.5 pt-0.5">
+                                      {fmtMoney(o.grossCommission)}
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
                           <tr className="bg-slate-50 font-bold">
-                            <td colSpan={4} className="py-1 px-2">إجمالي يوم {d.date} ({d.orderCount})</td>
+                            <td colSpan={5} className="py-1 px-2">إجمالي يوم {d.date} ({d.orderCount})</td>
                             <td className="py-1 px-2 text-end font-mono">{fmtNum(d.dayQty)}</td>
                             <td className="py-1 px-2 text-end font-mono">{fmtMoney(d.dayValue)}</td>
+                            <td className="py-1 px-2 text-end font-mono text-emerald-800">{fmtMoney(d.dayGrossCommission)}</td>
                           </tr>
                         </React.Fragment>
                       )
                     )}
                   </tbody>
+                  <tfoot className="bg-slate-100 font-black border-t-2 border-slate-900">
+                    <tr>
+                      <td colSpan={dailyMode === 'compact' ? 3 : 5} className="py-1.5 px-2">
+                        الإجمالي الكلي (قبل خصم التارجت)
+                      </td>
+                      <td className="py-1.5 px-2 text-end font-mono">
+                        {fmtNum((scorecard.dailyBreakdown || []).reduce((s, d) => s + Number(d.dayQty || 0), 0))}
+                      </td>
+                      <td className="py-1.5 px-2 text-end font-mono">
+                        {fmtMoney((scorecard.dailyBreakdown || []).reduce((s, d) => s + Number(d.dayValue || 0), 0))}
+                      </td>
+                      <td className="py-1.5 px-2 text-end font-mono text-emerald-900">
+                        {fmtMoney((scorecard.dailyBreakdown || []).reduce((s, d) => s + Number(d.dayGrossCommission || 0), 0))}
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
+              </div>
+              <div className="text-[10px] text-slate-500 -mt-1">
+                * عمولات الطلبات أعلاه هي العمولة الإجمالية قبل خصومات عدم تحقيق التارجت ({scorecard.penaltyTotal > 0 ? `-${fmtMoney(scorecard.penaltyTotal)}` : '0.00'}) المطبّقة على مستوى البند الشهري.
               </div>
             </>
           )}

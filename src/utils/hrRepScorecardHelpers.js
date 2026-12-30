@@ -618,6 +618,8 @@ export function computeSalesRepScorecard({
       const safeQty = Number.isFinite(qty) ? qty : 0;
       const categoryId = resolveItemCategoryId(it, finishedProductsById, finishedProductsByCode);
       attributedItems.push({
+        orderId: String(order.id || ''),
+        ordDate: ordDate || '—',
         zoneClass,
         segmentId,
         clientStatus,
@@ -661,6 +663,8 @@ export function computeSalesRepScorecard({
           const cat = categoryById.get(cid);
           return cat ? String(cat.nameAr || cat.nameEn || cid) : cid;
         }),
+        categoryBreakdown: [],
+        grossCommission: 0,
       });
     }
   }
@@ -688,11 +692,40 @@ export function computeSalesRepScorecard({
   let grossTotal = 0;
   let penaltyTotal = 0;
 
+  // Per-(date, orderId) category breakdown tracker so lower printout table reconciles 100% with grossTotal
+  const orderCatAggMap = new Map(); // `${ordDate}__${orderId}` -> Map<catKey, { categoryId, categoryName, qty, value, commission, hits: [] }>
+  const ensureOrderCatEntry = (it) => {
+    const oKey = `${it.ordDate || '—'}__${it.orderId || ''}`;
+    if (!orderCatAggMap.has(oKey)) orderCatAggMap.set(oKey, new Map());
+    const catMap = orderCatAggMap.get(oKey);
+    const catKey = it.categoryId || '__uncategorized__';
+    if (!catMap.has(catKey)) {
+      const catObj = it.categoryId ? categoryById.get(it.categoryId) : null;
+      catMap.set(catKey, {
+        categoryId: it.categoryId || '',
+        categoryName: catObj ? String(catObj.nameAr || catObj.nameEn || it.categoryId) : (it.categoryId || 'أخرى / غير مصنف'),
+        qty: 0,
+        value: 0,
+        commission: 0,
+        hits: [],
+      });
+    }
+    return catMap.get(catKey);
+  };
+  for (const it of attributedItems) {
+    const cEntry = ensureOrderCatEntry(it);
+    cEntry.qty = round2(cEntry.qty + it.qty);
+    cEntry.value = round2(cEntry.value + it.value);
+  }
+
+  const fmtPctLabel = (dec) => `${Number((Number(dec || 0) * 100).toFixed(2))}%`;
+
   for (const rule of cfg.rules) {
     let achievedQty = 0;
     let achievedValue = 0;
     let value1 = 0;
     let value2 = 0;
+    const matchedRuleItems = [];
 
     for (const it of attributedItems) {
       if (it.zoneClass !== rule.zoneClass) continue;
@@ -704,6 +737,7 @@ export function computeSalesRepScorecard({
       achievedValue = round2(achievedValue + it.value);
       if (it.orderSequence === 2) value2 = round2(value2 + it.value);
       else value1 = round2(value1 + it.value);
+      matchedRuleItems.push(it);
     }
 
     const factor = rule.zoneClass === 'B' ? factorB : factorA;
@@ -726,6 +760,58 @@ export function computeSalesRepScorecard({
         ? (value1 + value2) * rule.overAchieveRate
         : value1 * rule.rate1 + value2 * rule.rate2
     );
+
+    // Attribute this rule's commission back to each matching (order, category) line
+    if (grossCommission > 0 && matchedRuleItems.length > 0) {
+      const ruleHitByOrderCat = new Map();
+      for (const it of matchedRuleItems) {
+        const effRate = isBoostApplied
+          ? rule.overAchieveRate
+          : it.orderSequence === 2
+          ? rule.rate2
+          : rule.rate1;
+        if (!(effRate > 0)) continue;
+        const cEntry = ensureOrderCatEntry(it);
+        const hKey = `${it.ordDate || '—'}__${it.orderId || ''}__${it.categoryId || '__uncategorized__'}__${effRate}__${it.orderSequence}`;
+        if (!ruleHitByOrderCat.has(hKey)) {
+          ruleHitByOrderCat.set(hKey, {
+            cEntry,
+            rate: effRate,
+            orderSequence: it.orderSequence,
+            value: 0,
+            qty: 0,
+          });
+        }
+        const h = ruleHitByOrderCat.get(hKey);
+        h.value = round2(h.value + it.value);
+        h.qty = round2(h.qty + it.qty);
+      }
+
+      ruleHitByOrderCat.forEach((h) => {
+        const comm = round2(h.value * h.rate);
+        if (comm <= 0) return;
+        const pctStr = fmtPctLabel(h.rate);
+        const valStr = h.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const flags = [];
+        if (isBoostApplied) flags.push('حافز تجاوز');
+        else if (h.orderSequence === 2 && Math.abs(rule.rate1 - rule.rate2) > 1e-9) flags.push('طلب 2');
+        const formulaAr = `${pctStr} × ${valStr}${flags.length > 0 ? ` · ${flags.join('، ')}` : ''}`;
+        const formulaEn = `${pctStr} × ${valStr}${isBoostApplied ? ' · boost' : (h.orderSequence === 2 && Math.abs(rule.rate1 - rule.rate2) > 1e-9 ? ' · 2nd ord' : '')}`;
+
+        h.cEntry.commission = round2(h.cEntry.commission + comm);
+        h.cEntry.hits.push({
+          ruleId: rule.id,
+          rate: h.rate,
+          value: h.value,
+          qty: h.qty,
+          commission: comm,
+          isBoostApplied,
+          orderSequence: h.orderSequence,
+          formulaAr,
+          formulaEn,
+        });
+      });
+    }
 
     const { penalty, matchedTier } = computePenaltyFromTiers({
       tiers: rule.penaltyTiers,
@@ -775,14 +861,54 @@ export function computeSalesRepScorecard({
 
   const dailyBreakdown = Array.from(dailyMap.values())
     .sort((a, b) => a.date.localeCompare(b.date))
-    .map((d) => ({
-      date: d.date,
-      zones: Array.from(d.zoneSet).sort(),
-      orderCount: d.orders.length,
-      dayQty: d.dayQty,
-      dayValue: d.dayValue,
-      orders: d.orders,
-    }));
+    .map((d) => {
+      let dayGrossCommission = 0;
+      const enrichedOrders = d.orders.map((o) => {
+        const oKey = `${d.date}__${o.orderId}`;
+        const catMap = orderCatAggMap.get(oKey);
+        const categoryBreakdown = catMap
+          ? Array.from(catMap.values()).map((c) => {
+              const formulaAr =
+                c.hits.length > 0
+                  ? c.hits.map((h) => h.formulaAr).join(' + ')
+                  : 'بدون قاعدة عمولة';
+              const formulaEn =
+                c.hits.length > 0
+                  ? c.hits.map((h) => h.formulaEn).join(' + ')
+                  : 'No matching rate';
+              return {
+                categoryId: c.categoryId,
+                categoryName: c.categoryName,
+                qty: c.qty,
+                value: c.value,
+                commission: c.commission,
+                isBoostApplied: c.hits.some((h) => h.isBoostApplied),
+                hits: c.hits,
+                formulaAr,
+                formulaEn,
+              };
+            })
+          : [];
+        const orderGrossCommission = round2(
+          categoryBreakdown.reduce((s, c) => s + Number(c.commission || 0), 0)
+        );
+        dayGrossCommission = round2(dayGrossCommission + orderGrossCommission);
+        return {
+          ...o,
+          categoryBreakdown,
+          grossCommission: orderGrossCommission,
+        };
+      });
+      return {
+        date: d.date,
+        zones: Array.from(d.zoneSet).sort(),
+        orderCount: enrichedOrders.length,
+        dayQty: d.dayQty,
+        dayValue: d.dayValue,
+        dayGrossCommission,
+        orders: enrichedOrders,
+      };
+    });
 
   return {
     repId: cleanRepId,

@@ -260,4 +260,17 @@ test('computeSalesRepScorecard returns chronological dailyBreakdown without doub
   // Grand total summed once across unique rules (7000 * 5% = 350)
   assert.equal(sc.grossTotal, 350);
   assert.equal(sc.netTotal, 350);
+
+  // Per-order & per-category commission breakdown reconciles identically with grossTotal
+  assert.equal(sc.dailyBreakdown[0].dayGrossCommission, 150);
+  assert.equal(sc.dailyBreakdown[1].dayGrossCommission, 200);
+  const so1 = sc.dailyBreakdown[0].orders[0];
+  assert.equal(so1.grossCommission, 150);
+  assert.equal(so1.categoryBreakdown.length, 2);
+  const riceCat = so1.categoryBreakdown.find((c) => c.categoryId === 'rice');
+  const tahiniCat = so1.categoryBreakdown.find((c) => c.categoryId === 'tahini');
+  assert.equal(riceCat.commission, 100);
+  assert.match(riceCat.formulaAr, /5% × 2,000\.00/);
+  assert.equal(tahiniCat.commission, 50);
+  assert.match(tahiniCat.formulaAr, /5% × 1,000\.00/);
 });
