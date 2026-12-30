@@ -426,14 +426,30 @@ export const hrSaveCommissionConfig = onCall(
     return db.runTransaction(async (tx) => {
       const permsSnap = await tx.get(db.collection("system_config").doc("permissions"));
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const reqScope = String(data.scope || "").trim().toLowerCase();
+      const scopeConfigKeys =
+        reqScope === "delivery"
+          ? ["canConfigureDelivery"]
+          : reqScope === "sales"
+          ? ["canConfigureSales"]
+          : reqScope === "loading"
+          ? ["canConfigureLoading"]
+          : reqScope === "quality"
+          ? ["canConfigureQuality"]
+          : [
+              "canConfigureDelivery",
+              "canConfigureSales",
+              "canConfigureLoading",
+              "canConfigureQuality",
+            ];
       const allowed =
         caller.isGeneralAdmin ||
-        hasServerModuleAction(permsData, caller, "hr_commissions", ["canConfigureCommissions"]) ||
+        hasServerModuleAction(permsData, caller, "hr_commissions", scopeConfigKeys) ||
         hasServerModuleAction(permsData, caller, "hr_config", ["canConfigureHr"]);
       if (!allowed) {
         throw new HttpsError(
           "permission-denied",
-          "Missing hr_commissions.canConfigureCommissions or hr_config.canConfigureHr permission."
+          "Missing hr_commissions configure permission or hr_config.canConfigureHr permission."
         );
       }
 
@@ -637,9 +653,24 @@ export const hrPushCommissionsToPayroll = onCall(
     return db.runTransaction(async (tx) => {
       const permsSnap = await tx.get(db.collection("system_config").doc("permissions"));
       const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+      const pushKeys =
+        scope === "delivery"
+          ? ["canConfigureDelivery"]
+          : scope === "sales"
+          ? ["canConfigureSales"]
+          : scope === "loading"
+          ? ["canConfigureLoading"]
+          : scope === "quality"
+          ? ["canConfigureQuality"]
+          : [
+              "canConfigureDelivery",
+              "canConfigureSales",
+              "canConfigureLoading",
+              "canConfigureQuality",
+            ];
       const allowed =
         caller.isGeneralAdmin ||
-        hasServerModuleAction(permsData, caller, "hr_commissions", ["canManageCommissions"]) ||
+        hasServerModuleAction(permsData, caller, "hr_commissions", pushKeys) ||
         hasServerModuleAction(permsData, caller, "hr_payroll", ["canRunPayroll"]) ||
         hasServerModuleAction(permsData, caller, "hr_attendance", ["canManageAdjustments"]);
       if (!allowed) {
@@ -835,8 +866,7 @@ export const hrSaveQualityDailyLog = onCall(
           "canCloseShift",
         ]) ||
         hasServerModuleAction(permsData, caller, "hr_commissions", [
-          "canManageCommissions",
-          "canConfigureCommissions",
+          "canConfigureQuality",
         ]) ||
         hasServerModuleAction(permsData, caller, "hr_config", ["canConfigureHr"]);
       if (!allowed) {

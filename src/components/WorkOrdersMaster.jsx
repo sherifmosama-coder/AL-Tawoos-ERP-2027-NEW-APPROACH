@@ -12293,6 +12293,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             canCreate ||
             permissions?.actions?.['work_orders.canRegisterPallet'] === true ||
             permissions?.actions?.['work_orders.canCloseShift'] === true ||
+            permissions?.actions?.['hr_commissions.canConfigureQuality'] === true ||
             permissions?.actions?.['hr_commissions.canManageCommissions'] === true ||
             permissions?.actions?.['hr_commissions.canConfigureCommissions'] === true
           }

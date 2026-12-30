@@ -1242,8 +1242,14 @@ export const APP_ARCHITECTURE = {
           labelEn: "Commissions",
           icon: "Percent",
           actions: [
-            { key: "canManageCommissions", labelAr: "عرض العمولات وترحيلها للرواتب", labelEn: "View Commissions & Push to Payroll" },
-            { key: "canConfigureCommissions", labelAr: "تعديل فترات وقواعد عمولات التوصيل والمبيعات", labelEn: "Configure Delivery & Sales Commission Policies" },
+            { key: "canReadDelivery", labelAr: "عمولات التوصيل والسائقين — عرض", labelEn: "Delivery Commission — Read" },
+            { key: "canConfigureDelivery", labelAr: "عمولات التوصيل والسائقين — تعديل الإعدادات", labelEn: "Delivery Commission — Edit Settings" },
+            { key: "canReadSales", labelAr: "عمولات المبيعات والتارجت — عرض", labelEn: "Sales Commission — Read" },
+            { key: "canConfigureSales", labelAr: "عمولات المبيعات والتارجت — تعديل الإعدادات", labelEn: "Sales Commission — Edit Settings" },
+            { key: "canReadLoading", labelAr: "عمولات التحميل والتعتيق — عرض", labelEn: "Loading Commission — Read" },
+            { key: "canConfigureLoading", labelAr: "عمولات التحميل والتعتيق — تعديل الإعدادات", labelEn: "Loading Commission — Edit Settings" },
+            { key: "canReadQuality", labelAr: "عمولات جودة الإنتاج — عرض", labelEn: "Quality Commission — Read" },
+            { key: "canConfigureQuality", labelAr: "عمولات جودة الإنتاج — تعديل الإعدادات", labelEn: "Quality Commission — Edit Settings" },
           ],
           fields: {}
         },
@@ -1423,7 +1429,15 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canReverse: true,
       canBuildReworkProcess: true,
       canInheritStaff: true,
-      canAutosaveRework: true
+      canAutosaveRework: true,
+      canReadDelivery: true,
+      canConfigureDelivery: true,
+      canReadSales: true,
+      canConfigureSales: true,
+      canReadLoading: true,
+      canConfigureLoading: true,
+      canReadQuality: true,
+      canConfigureQuality: true
     },
     sensitive: {
       canViewPrices: true,
@@ -1579,7 +1593,15 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canReverse: false,
       canBuildReworkProcess: true,
       canInheritStaff: true,
-      canAutosaveRework: true
+      canAutosaveRework: true,
+      canReadDelivery: false,
+      canConfigureDelivery: false,
+      canReadSales: false,
+      canConfigureSales: false,
+      canReadLoading: false,
+      canConfigureLoading: false,
+      canReadQuality: false,
+      canConfigureQuality: false
     },
     sensitive: {
       canViewPrices: true,

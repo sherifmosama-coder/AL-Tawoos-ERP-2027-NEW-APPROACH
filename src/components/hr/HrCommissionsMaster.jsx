@@ -293,21 +293,96 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
   const isGeneralAdmin = Boolean(
     currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin'
   );
-  const canManageCommissions =
-    isGeneralAdmin ||
-    canAccessAction(permissions, 'hr_commissions', 'canManageCommissions', currentUser) ||
+  const hasExplicitLegacyManage =
+    permissions?.actions?.['hr_commissions.canManageCommissions'] === true;
+  const hasExplicitLegacyConfigure =
+    permissions?.actions?.['hr_commissions.canConfigureCommissions'] === true;
+  const hasHrConfigOverride = canAccessAction(permissions, 'hr_config', 'canConfigureHr', currentUser);
+  const hasPayrollPushOverride =
     canAccessAction(permissions, 'hr_payroll', 'canRunPayroll', currentUser) ||
     canAccessAction(permissions, 'hr_attendance', 'canManageAdjustments', currentUser);
-  const canConfigureCommissions =
-    isGeneralAdmin ||
-    canAccessAction(permissions, 'hr_commissions', 'canConfigureCommissions', currentUser) ||
-    canAccessAction(permissions, 'hr_config', 'canConfigureHr', currentUser);
 
-  const [subTab, setSubTab] = useState(() => parseHrCommissionsHash().subTab); // 'delivery' | 'sales'
+  const canConfigureSubTab = useMemo(
+    () => ({
+      delivery:
+        isGeneralAdmin ||
+        canAccessAction(permissions, 'hr_commissions', 'canConfigureDelivery', currentUser) ||
+        hasExplicitLegacyConfigure ||
+        hasHrConfigOverride,
+      sales:
+        isGeneralAdmin ||
+        canAccessAction(permissions, 'hr_commissions', 'canConfigureSales', currentUser) ||
+        hasExplicitLegacyConfigure ||
+        hasHrConfigOverride,
+      loading:
+        isGeneralAdmin ||
+        canAccessAction(permissions, 'hr_commissions', 'canConfigureLoading', currentUser) ||
+        hasExplicitLegacyConfigure ||
+        hasHrConfigOverride,
+      quality:
+        isGeneralAdmin ||
+        canAccessAction(permissions, 'hr_commissions', 'canConfigureQuality', currentUser) ||
+        hasExplicitLegacyConfigure ||
+        hasHrConfigOverride,
+    }),
+    [isGeneralAdmin, permissions, currentUser, hasExplicitLegacyConfigure, hasHrConfigOverride]
+  );
+
+  const canReadSubTab = useMemo(
+    () => ({
+      delivery:
+        canConfigureSubTab.delivery ||
+        canAccessAction(permissions, 'hr_commissions', 'canReadDelivery', currentUser) ||
+        hasExplicitLegacyManage,
+      sales:
+        canConfigureSubTab.sales ||
+        canAccessAction(permissions, 'hr_commissions', 'canReadSales', currentUser) ||
+        hasExplicitLegacyManage,
+      loading:
+        canConfigureSubTab.loading ||
+        canAccessAction(permissions, 'hr_commissions', 'canReadLoading', currentUser) ||
+        hasExplicitLegacyManage,
+      quality:
+        canConfigureSubTab.quality ||
+        canAccessAction(permissions, 'hr_commissions', 'canReadQuality', currentUser) ||
+        hasExplicitLegacyManage,
+    }),
+    [canConfigureSubTab, permissions, currentUser, hasExplicitLegacyManage]
+  );
+
+  const canPushSubTab = useMemo(
+    () => ({
+      delivery: canConfigureSubTab.delivery || hasPayrollPushOverride || hasExplicitLegacyManage,
+      sales: canConfigureSubTab.sales || hasPayrollPushOverride || hasExplicitLegacyManage,
+      loading: canConfigureSubTab.loading || hasPayrollPushOverride || hasExplicitLegacyManage,
+      quality: canConfigureSubTab.quality || hasPayrollPushOverride || hasExplicitLegacyManage,
+    }),
+    [canConfigureSubTab, hasPayrollPushOverride, hasExplicitLegacyManage]
+  );
+
+  const allowedSubTabIds = useMemo(
+    () => ['delivery', 'sales', 'loading', 'quality'].filter((id) => canReadSubTab[id]),
+    [canReadSubTab]
+  );
+
+  const [subTab, setSubTab] = useState(() => parseHrCommissionsHash().subTab); // 'delivery' | 'sales' | 'loading' | 'quality'
   const [view, setView] = useState(() => parseHrCommissionsHash().view); // 'overview' | 'settings'
   const [monthKey, setMonthKey] = useState(
     () => parseHrCommissionsHash().month || getTodayIsoDate().slice(0, 7)
   );
+
+  // Enforce per-subtab Read & Edit Settings visibility rules (incl. direct deep-link URLs)
+  useEffect(() => {
+    if (allowedSubTabIds.length > 0 && !canReadSubTab[subTab]) {
+      setSubTab(allowedSubTabIds[0]);
+    }
+  }, [allowedSubTabIds, canReadSubTab, subTab]);
+
+  useEffect(() => {
+    if (view === 'settings' && !canConfigureSubTab[subTab]) {
+      setView('overview');
+    }
+  }, [view, subTab, canConfigureSubTab]);
 
   // Sync URL <-> state bidirectionally
   useEffect(() => {
@@ -872,7 +947,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
     }
   };
 
-  const handleSaveSettings = async (scopeLabelAr, scopeLabelEn) => {
+  const handleSaveSettings = async (scopeLabelAr, scopeLabelEn, scopeKey = subTab) => {
     setSavingConfig(true);
     try {
       const fn = httpsCallable(functions, 'hrSaveCommissionConfig');
@@ -885,7 +960,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
         rentalDriverNames: configDraft.rentalDriverNames,
         rentalVehicleIds: configDraft.rentalVehicleIds,
       };
-      await fn({ config: payload, currentUser });
+      await fn({ config: payload, scope: scopeKey, currentUser });
       toast.success(
         isAr
           ? `تم حفظ فترات وإعدادات ${scopeLabelAr}.`
@@ -1101,33 +1176,52 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
               <BarChart3 className="w-3.5 h-3.5" />
               <span>{isAr ? 'نظرة عامة' : 'Overview'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setView('settings')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg cursor-pointer ${
-                view === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Settings className="w-3.5 h-3.5" />
-              <span>{isAr ? 'الإعدادات' : 'Settings'}</span>
-            </button>
+            {canConfigureSubTab[subTab] && (
+              <button
+                type="button"
+                onClick={() => setView('settings')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg cursor-pointer ${
+                  view === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>{isAr ? 'الإعدادات' : 'Settings'}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Main Scope FolderTabs: Delivery vs Sales */}
+      {allowedSubTabIds.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-6">
+          <HairlineEmptyState
+            icon={ShieldCheck}
+            title={isAr ? 'لا توجد صلاحية لعرض أقسام العمولات' : 'No permission to view any commission subtab'}
+            subtitle={
+              isAr
+                ? 'تواصل مع المدير العام لتفعيل صلاحية العرض لأحد أقسام العمولات.'
+                : 'Contact a General Admin to enable Read access for one or more commission subtabs.'
+            }
+          />
+        </div>
+      ) : (
       <div>
         <FolderTabs
           size="md"
           ariaLabel={isAr ? 'أقسام العمولات' : 'Commission scopes'}
           activeId={subTab}
-          onChange={setSubTab}
+          onChange={(nextId) => {
+            setSubTab(nextId);
+            if (view === 'settings' && !canConfigureSubTab[nextId]) {
+              setView('overview');
+            }
+          }}
           tabs={[
             { id: 'delivery', icon: Truck, label: isAr ? 'عمولات التوصيل والسائقين' : 'Delivery Commission' },
             { id: 'sales', icon: Target, label: isAr ? 'عمولات المبيعات والتارجت' : 'Sales Commission' },
             { id: 'loading', icon: Boxes, label: isAr ? 'عمولات التحميل والتعتيق' : 'Loading Commission' },
             { id: 'quality', icon: ShieldCheck, label: isAr ? 'عمولات جودة الإنتاج' : 'Quality Commission' },
-          ]}
+          ].filter((t) => canReadSubTab[t.id])}
         />
 
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 relative z-10 space-y-4">
@@ -1211,7 +1305,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   <h3 className="text-sm font-black text-slate-900">
                     {isAr ? `ملخص عمولات التوصيل والسائقين — شهر ${monthKey}` : `Delivery & Driver Summary — ${monthKey}`}
                   </h3>
-                  {canManageCommissions && report.deliverySummaryRows.some((r) => r.isLinkedEmployee && r.totalCommission > 0) && (
+                  {canPushSubTab.delivery && report.deliverySummaryRows.some((r) => r.isLinkedEmployee && r.totalCommission > 0) && (
                     <button
                       type="button"
                       disabled={Boolean(pushingKey)}
@@ -1293,7 +1387,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                       <span>{pushedMatches ? (isAr ? 'مرحل' : 'Pushed') : (isAr ? 'تحديث؟' : 'Diff')}</span>
                                     </span>
                                   )}
-                                  {canManageCommissions && row.isLinkedEmployee && row.totalCommission > 0 && (
+                                  {canPushSubTab.delivery && row.isLinkedEmployee && row.totalCommission > 0 && (
                                     <button
                                       type="button"
                                       disabled={Boolean(pushingKey)}
@@ -1444,7 +1538,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                     ? 'إعدادات عمولات التوصيل والسائقين (توصيل الجملة + سائقي خط سير التجزئة والمنتجات الخاصة). لها فترات سريان مستقلة عن المبيعات.'
                     : 'Delivery & Driver policy settings (Wholesale delivery + Retail Route drivers & special products) with independent effective dates.'}
                 </p>
-                {canConfigureCommissions && (
+                {canConfigureSubTab.delivery && (
                   <button
                     type="button"
                     disabled={savingConfig}
@@ -1466,7 +1560,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                 onSelectPeriod={setSelectedDeliveryPeriodId}
                 onAddPeriod={() => setPeriodModal({ scope: 'delivery', effectiveFrom: getTodayIsoDate(), note: '', error: '' })}
                 onDeletePeriod={() => handleDeletePeriod('delivery')}
-                canConfigure={canConfigureCommissions}
+                canConfigure={canConfigureSubTab.delivery}
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl border border-slate-200 bg-white">
@@ -1476,7 +1570,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   </label>
                   <HrNumberInput
                     step="0.01"
-                    disabled={!canConfigureCommissions}
+                    disabled={!canConfigureSubTab.delivery}
                     value={Number(((selectedDeliveryPeriod.wholesaleRate || 0) * 100).toFixed(4))}
                     onChange={(e) =>
                       patchDeliveryPeriod((p) => ({
@@ -1493,7 +1587,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   </label>
                   <HrNumberInput
                     step="0.05"
-                    disabled={!canConfigureCommissions}
+                    disabled={!canConfigureSubTab.delivery}
                     value={selectedDeliveryPeriod.retailZoneARatePerQty}
                     onChange={(e) =>
                       patchDeliveryPeriod((p) => ({
@@ -1510,7 +1604,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   </label>
                   <HrNumberInput
                     step="0.05"
-                    disabled={!canConfigureCommissions}
+                    disabled={!canConfigureSubTab.delivery}
                     value={selectedDeliveryPeriod.retailZoneBRatePerQty}
                     onChange={(e) =>
                       patchDeliveryPeriod((p) => ({
@@ -1528,7 +1622,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   <Package className="w-4 h-4 text-sky-700" />
                   <span>{isAr ? 'المنتجات الخاصة (سائقي خط سير التجزئة فقط)' : 'Special Products (Retail Route Drivers Only)'}</span>
                 </h4>
-                {canConfigureCommissions && (
+                {canConfigureSubTab.delivery && (
                   <div className="flex flex-wrap gap-2">
                     <input
                       type="text"
@@ -1561,7 +1655,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       <div className="flex items-center gap-2">
                         <HrNumberInput
                           step="0.1"
-                          disabled={!canConfigureCommissions}
+                          disabled={!canConfigureSubTab.delivery}
                           value={Number(((sp.rate || 0) * 100).toFixed(4))}
                           onChange={(e) => {
                             const pct = Math.max(0, Number(e.target.value) || 0);
@@ -1575,7 +1669,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                           className="w-20 px-2 py-1 rounded-lg border border-slate-300 font-mono text-xs text-end"
                         />
                         <span className="text-slate-500 font-bold">%</span>
-                        {canConfigureCommissions && (
+                        {canConfigureSubTab.delivery && (
                           <button
                             type="button"
                             onClick={() =>
@@ -1599,7 +1693,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                 isAr={isAr}
                 zones={selectedDeliveryPeriod.zones || []}
                 clients={clients}
-                canConfigure={canConfigureCommissions}
+                canConfigure={canConfigureSubTab.delivery}
                 onToggleZone={(name, cls) => toggleZoneInPeriod(patchDeliveryPeriod, name, cls)}
                 onAddZone={(name, zoneClass) =>
                   patchDeliveryPeriod((p) => ({ ...p, zones: [...(p.zones || []), { name, zoneClass }] }))
@@ -1696,7 +1790,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                         {isAr ? 'تجميع: تصنيف المنتج' : 'Group by: Category'}
                       </button>
                     </div>
-                    {canManageCommissions && report.salesSummaryRows.some((r) => r.isLinkedEmployee && r.totalCommission > 0) && (
+                    {canPushSubTab.sales && report.salesSummaryRows.some((r) => r.isLinkedEmployee && r.totalCommission > 0) && (
                       <button
                         type="button"
                         disabled={Boolean(pushingKey)}
@@ -1769,7 +1863,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                       <span>{pushedMatches ? (isAr ? 'مرحل' : 'Pushed') : (isAr ? 'تحديث؟' : 'Diff')}</span>
                                     </span>
                                   )}
-                                  {canManageCommissions && row.isLinkedEmployee && row.totalCommission > 0 && (
+                                  {canPushSubTab.sales && row.isLinkedEmployee && row.totalCommission > 0 && (
                                     <button
                                       type="button"
                                       disabled={Boolean(pushingKey)}
@@ -2075,7 +2169,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       <Printer className="w-3.5 h-3.5" />
                       <span>{isAr ? 'طباعة إقرار السياسة' : 'Print Policy'}</span>
                     </button>
-                    {canConfigureCommissions && (
+                    {canConfigureSubTab.sales && (
                       <button
                         type="button"
                         disabled={savingConfig}
@@ -2098,7 +2192,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   onSelectPeriod={setSelectedSalesPeriodId}
                   onAddPeriod={() => setPeriodModal({ scope: 'sales', effectiveFrom: getTodayIsoDate(), note: '', error: '' })}
                   onDeletePeriod={() => handleDeletePeriod('sales')}
-                  canConfigure={canConfigureCommissions}
+                  canConfigure={canConfigureSubTab.sales}
                 />
 
                 <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-4">
@@ -2146,13 +2240,13 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                         <HrNumberInput
                           min="1"
                           max="31"
-                          disabled={!canConfigureCommissions}
+                          disabled={!canConfigureSubTab.sales}
                           value={sc.expectedWorkingDays}
                           onChange={(e) => patchSc({ expectedWorkingDays: Math.max(1, Number(e.target.value) || 25) })}
                           className="w-14 px-2 py-1 rounded-lg border border-slate-300 font-mono text-center text-xs"
                         />
                       </label>
-                      {canConfigureCommissions && (
+                      {canConfigureSubTab.sales && (
                         <button
                           type="button"
                           onClick={handleAddRule}
@@ -2223,7 +2317,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                         <div>
                                           <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'المنطقة' : 'Zone'}</label>
                                           <select
-                                            disabled={!canConfigureCommissions}
+                                            disabled={!canConfigureSubTab.sales}
                                             value={rule.zoneClass}
                                             onChange={(e) => updateRule(rule.id, { zoneClass: e.target.value })}
                                             className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs font-bold"
@@ -2239,7 +2333,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                             <span>{isAr ? 'فئة العميل' : 'Client Segment'}</span>
                                           </label>
                                           <select
-                                            disabled={!canConfigureCommissions}
+                                            disabled={!canConfigureSubTab.sales}
                                             value={rule.segmentId}
                                             onChange={(e) => updateRule(rule.id, { segmentId: e.target.value })}
                                             className="min-w-[140px] px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
@@ -2256,7 +2350,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                         <div>
                                           <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'حالة العميل' : 'Client Status'}</label>
                                           <select
-                                            disabled={!canConfigureCommissions}
+                                            disabled={!canConfigureSubTab.sales}
                                             value={rule.clientStatus}
                                             onChange={(e) => updateRule(rule.id, { clientStatus: e.target.value })}
                                             className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
@@ -2270,7 +2364,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                         </div>
                                       </div>
 
-                                      {canConfigureCommissions && (
+                                      {canConfigureSubTab.sales && (
                                         <button
                                           type="button"
                                           onClick={() => patchSc((curr) => ({ ...curr, rules: curr.rules.filter((r) => r.id !== rule.id) }))}
@@ -2295,7 +2389,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                             <button
                                               key={cat.id}
                                               type="button"
-                                              disabled={!canConfigureCommissions}
+                                              disabled={!canConfigureSubTab.sales}
                                               onClick={() => toggleRuleCategory(rule.id, cat.id)}
                                               className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold transition cursor-pointer disabled:opacity-60 ${
                                                 selected
@@ -2314,7 +2408,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                       <div>
                                         <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'المعيار' : 'Metric'}</label>
                                         <select
-                                          disabled={!canConfigureCommissions}
+                                          disabled={!canConfigureSubTab.sales}
                                           value={rule.metric}
                                           onChange={(e) => updateRule(rule.id, { metric: e.target.value })}
                                           className="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-xs font-bold"
@@ -2327,7 +2421,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                         <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{isAr ? 'التارجت' : 'Target'}</label>
                                         <HrNumberInput
                                           min="0"
-                                          disabled={!canConfigureCommissions}
+                                          disabled={!canConfigureSubTab.sales}
                                           value={rule.target}
                                           onChange={(e) => updateRule(rule.id, { target: Math.max(0, Number(e.target.value) || 0) })}
                                           className="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-xs text-end"
@@ -2338,7 +2432,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                         <HrNumberInput
                                           step="0.05"
                                           min="0"
-                                          disabled={!canConfigureCommissions}
+                                          disabled={!canConfigureSubTab.sales}
                                           value={Number(((rule.rate1 || 0) * 100).toFixed(4))}
                                           onChange={(e) => updateRule(rule.id, { rate1: Math.max(0, Number(e.target.value) || 0) / 100 })}
                                           className="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-xs text-end"
@@ -2349,7 +2443,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                         <HrNumberInput
                                           step="0.05"
                                           min="0"
-                                          disabled={!canConfigureCommissions}
+                                          disabled={!canConfigureSubTab.sales}
                                           value={Number(((rule.rate2 ?? rule.rate1 ?? 0) * 100).toFixed(4))}
                                           onChange={(e) => updateRule(rule.id, { rate2: Math.max(0, Number(e.target.value) || 0) / 100 })}
                                           className="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-xs text-end"
@@ -2360,7 +2454,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                         <HrNumberInput
                                           step="1"
                                           min="0"
-                                          disabled={!canConfigureCommissions}
+                                          disabled={!canConfigureSubTab.sales}
                                           placeholder="—"
                                           value={rule.overAchieveThreshold !== null ? Number((rule.overAchieveThreshold * 100).toFixed(2)) : ''}
                                           onChange={(e) => {
@@ -2377,7 +2471,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                         <HrNumberInput
                                           step="0.05"
                                           min="0"
-                                          disabled={!canConfigureCommissions}
+                                          disabled={!canConfigureSubTab.sales}
                                           placeholder="—"
                                           value={rule.overAchieveRate !== null ? Number((rule.overAchieveRate * 100).toFixed(4)) : ''}
                                           onChange={(e) => {
@@ -2413,7 +2507,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                               <HrNumberInput
                                                 min="0"
                                                 max="300"
-                                                disabled={!canConfigureCommissions}
+                                                disabled={!canConfigureSubTab.sales}
                                                 value={Number(((tier.minPct || 0) * 100).toFixed(2))}
                                                 onChange={(e) =>
                                                   updateRule(rule.id, (r) => ({
@@ -2429,7 +2523,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                               <HrNumberInput
                                                 min="0"
                                                 max="300"
-                                                disabled={!canConfigureCommissions}
+                                                disabled={!canConfigureSubTab.sales}
                                                 value={Number(((tier.maxPct || 0) * 100).toFixed(2))}
                                                 onChange={(e) =>
                                                   updateRule(rule.id, (r) => ({
@@ -2442,7 +2536,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                                 className="w-16 px-1.5 py-1 rounded-lg border border-slate-300 bg-white font-mono text-end"
                                               />
                                               <select
-                                                disabled={!canConfigureCommissions}
+                                                disabled={!canConfigureSubTab.sales}
                                                 value={tier.mode}
                                                 onChange={(e) =>
                                                   updateRule(rule.id, (r) => ({
@@ -2461,7 +2555,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                               <HrNumberInput
                                                 step="0.005"
                                                 min="0"
-                                                disabled={!canConfigureCommissions}
+                                                disabled={!canConfigureSubTab.sales}
                                                 value={
                                                   tier.mode === 'pct_of_achieved'
                                                     ? Number(((tier.value || 0) * 100).toFixed(4))
@@ -2483,7 +2577,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                               <span className="text-[10px] text-slate-500 font-bold">
                                                 {tier.mode === 'pct_of_achieved' ? '%' : 'EGP'}
                                               </span>
-                                              {canConfigureCommissions && (
+                                              {canConfigureSubTab.sales && (
                                                 <button
                                                   type="button"
                                                   onClick={() =>
@@ -2499,7 +2593,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                               )}
                                             </div>
                                           ))}
-                                          {canConfigureCommissions && (
+                                          {canConfigureSubTab.sales && (
                                             <button
                                               type="button"
                                               onClick={() =>
@@ -2535,7 +2629,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   isAr={isAr}
                   zones={selectedSalesPeriod.zones || []}
                   clients={clients}
-                  canConfigure={canConfigureCommissions}
+                  canConfigure={canConfigureSubTab.sales}
                   onToggleZone={(name, cls) => toggleZoneInPeriod(patchSalesPeriod, name, cls)}
                   onAddZone={(name, zoneClass) =>
                     patchSalesPeriod((p) => ({ ...p, zones: [...(p.zones || []), { name, zoneClass }] }))
@@ -2672,7 +2766,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   ))}
                 </div>
 
-                {canManageCommissions && (
+                {canPushSubTab.loading && (
                   <button
                     type="button"
                     disabled={
@@ -2827,7 +2921,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                       <Copy className="w-3.5 h-3.5" />
                                     )}
                                   </button>
-                                  {canManageCommissions &&
+                                  {canPushSubTab.loading &&
                                     row.isLinkedEmployee &&
                                     !row.isExcludedFromPayroll &&
                                     row.totalCommission > 0 && (
@@ -2986,7 +3080,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       : 'Calculated on total loaded weight (locked + extras) for dispatched trips only, split by crew effort %.'}
                   </p>
                 </div>
-                {canConfigureCommissions && (
+                {canConfigureSubTab.loading && (
                   <button
                     type="button"
                     disabled={savingConfig}
@@ -3019,7 +3113,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   })
                 }
                 onDeletePeriod={() => handleDeletePeriod('loading')}
-                canConfigure={canConfigureCommissions}
+                canConfigure={canConfigureSubTab.loading}
               />
 
               {/* Rates & Rounding */}
@@ -3033,7 +3127,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       {isAr ? 'فئة التحميل (ج.م / كجم)' : 'Loading Rate (EGP / kg)'}
                     </label>
                     <HrNumberInput
-                      disabled={!canConfigureCommissions}
+                      disabled={!canConfigureSubTab.loading}
                       step="0.001"
                       min="0"
                       placeholder="0.010"
@@ -3056,7 +3150,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       {isAr ? 'فئة التنزيل / المرافقة (ج.م / كجم)' : 'Offloading Rate (EGP / kg)'}
                     </label>
                     <HrNumberInput
-                      disabled={!canConfigureCommissions}
+                      disabled={!canConfigureSubTab.loading}
                       step="0.001"
                       min="0"
                       placeholder="0.005"
@@ -3079,7 +3173,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       {isAr ? 'معامل المساعدين (غير الأساسيين)' : 'Helper Multiplier (non-core)'}
                     </label>
                     <HrNumberInput
-                      disabled={!canConfigureCommissions}
+                      disabled={!canConfigureSubTab.loading}
                       step="0.5"
                       min="0"
                       placeholder="3"
@@ -3101,7 +3195,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       {isAr ? 'تقريب الإجمالي الشهري' : 'Monthly Rounding'}
                     </label>
                     <select
-                      disabled={!canConfigureCommissions}
+                      disabled={!canConfigureSubTab.loading}
                       value={selectedLoadingPeriod.roundingMode || 'ceil_int'}
                       onChange={(e) => patchLoadingPeriod({ roundingMode: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white disabled:opacity-60"
@@ -3165,11 +3259,11 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                               isChecked
                                 ? 'bg-teal-50 border-teal-500 text-teal-900'
                                 : 'bg-white border-slate-200 text-slate-700 hover:border-slate-400'
-                            } ${!canConfigureCommissions ? 'opacity-60 cursor-not-allowed' : ''}`}
+                            } ${!canConfigureSubTab.loading ? 'opacity-60 cursor-not-allowed' : ''}`}
                           >
                             <input
                               type="checkbox"
-                              disabled={!canConfigureCommissions}
+                              disabled={!canConfigureSubTab.loading}
                               checked={isChecked}
                               onChange={() => {
                                 patchLoadingPeriod((p) => {
@@ -3200,7 +3294,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       {isAr ? 'فئة الموظفين (Collar)' : 'Employee Category'}
                     </label>
                     <select
-                      disabled={!canConfigureCommissions}
+                      disabled={!canConfigureSubTab.loading}
                       value={selectedLoadingPeriod.dedicatedCategory || 'basic'}
                       onChange={(e) => patchLoadingPeriod({ dedicatedCategory: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white disabled:opacity-60"
@@ -3323,7 +3417,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                     ? 'يُستبعد الغياب، نصف اليوم، والإجازات المعتمدة. تُوزّع حصة 70% على مسئولي الجودة حسب نسبة المساهمة في الإنتاج اليومي.'
                     : 'Excludes absence, half-day, and approved leaves. 70% QC pool is weighted by daily produced quantity contribution.'}
                 </p>
-                {canManageCommissions && (
+                {canPushSubTab.quality && (
                   <button
                     type="button"
                     disabled={
@@ -3456,7 +3550,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                                       <Copy className="w-3.5 h-3.5" />
                                     )}
                                   </button>
-                                  {canManageCommissions && row.totalCommission > 0 && (
+                                  {canPushSubTab.quality && row.totalCommission > 0 && (
                                     <button
                                       type="button"
                                       disabled={pushingKey === row.key}
@@ -3589,7 +3683,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       : 'Distributed daily between QC Inspectors (flagged in Production Processes) and other present production workers.'}
                   </p>
                 </div>
-                {canConfigureCommissions && (
+                {canConfigureSubTab.quality && (
                   <button
                     type="button"
                     disabled={savingConfig}
@@ -3618,7 +3712,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                   })
                 }
                 onDeletePeriod={() => handleDeletePeriod('quality')}
-                canConfigure={canConfigureCommissions}
+                canConfigure={canConfigureSubTab.quality}
               />
 
               <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
@@ -3631,7 +3725,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       {isAr ? 'قيمة العبوة (ج.م / عبوة)' : 'Rate (EGP / unit)'}
                     </label>
                     <HrNumberInput
-                      disabled={!canConfigureCommissions}
+                      disabled={!canConfigureSubTab.quality}
                       step="0.05"
                       min="0"
                       placeholder="1"
@@ -3649,7 +3743,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       {isAr ? 'نسبة مسئولي الجودة (%)' : 'QC Inspectors Pool (%)'}
                     </label>
                     <HrNumberInput
-                      disabled={!canConfigureCommissions}
+                      disabled={!canConfigureSubTab.quality}
                       step="1"
                       min="0"
                       max="100"
@@ -3667,7 +3761,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       {isAr ? 'نسبة باقي الإنتاج (%)' : 'Other Production Pool (%)'}
                     </label>
                     <HrNumberInput
-                      disabled={!canConfigureCommissions}
+                      disabled={!canConfigureSubTab.quality}
                       step="1"
                       min="0"
                       max="100"
@@ -3685,7 +3779,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                       {isAr ? 'تقريب الإجمالي الشهري' : 'Monthly Rounding'}
                     </label>
                     <select
-                      disabled={!canConfigureCommissions}
+                      disabled={!canConfigureSubTab.quality}
                       value={selectedQualityPeriod.roundingMode || 'ceil_int'}
                       onChange={(e) => patchQualityPeriod({ roundingMode: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white disabled:opacity-60"
@@ -3734,11 +3828,11 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
                           isChecked
                             ? 'bg-teal-50 border-teal-500 text-teal-900'
                             : 'bg-white border-slate-200 text-slate-700 hover:border-slate-400'
-                        } ${!canConfigureCommissions ? 'opacity-60 cursor-not-allowed' : ''}`}
+                        } ${!canConfigureSubTab.quality ? 'opacity-60 cursor-not-allowed' : ''}`}
                       >
                         <input
                           type="checkbox"
-                          disabled={!canConfigureCommissions}
+                          disabled={!canConfigureSubTab.quality}
                           checked={isChecked}
                           onChange={() => {
                             patchQualityPeriod((p) => {
@@ -3788,6 +3882,7 @@ export default function HrCommissionsMaster({ currentUser = null, permissions = 
           )}
         </div>
       </div>
+      )}
 
       {/* NEW EFFECTIVE PERIOD MODAL (scoped to Delivery or Sales) */}
       <ResponsiveModal
