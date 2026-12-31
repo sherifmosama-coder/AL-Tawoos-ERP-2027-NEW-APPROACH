@@ -147,7 +147,7 @@ import {
 import { syncFcmUserDevice } from './utils/fcmPushEngine';
 import PeacockLoader, { ErpWorkspaceContentSkeleton } from './components/PeacockLoader';
 import AuthActionPage from './components/AuthActionPage';
-import { DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions } from './config/appArchitecture';
+import { DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions, isTabReadOnly } from './config/appArchitecture';
 import { getRecordDepartmentIds } from './utils/personnelDirectory';
 import { collection, doc, onSnapshot, getDocs, setDoc, serverTimestamp } from 'firebase/firestore';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -168,7 +168,6 @@ const INITIAL_SEED_USERS = [
     role: 'general_admin',
     department: 'الإدارة العليا',
     isGeneralAdmin: true,
-    allowedModules: ['master_data', 'purchases', 'production', 'finance', 'sales', 'hr'],
     status: 'active',
   },
   {
@@ -179,7 +178,6 @@ const INITIAL_SEED_USERS = [
     role: 'standard',
     department: 'المشتريات',
     isGeneralAdmin: false,
-    allowedModules: ['purchases'],
     status: 'active',
   },
   {
@@ -190,7 +188,6 @@ const INITIAL_SEED_USERS = [
     role: 'standard',
     department: 'الإنتاج والتشغيل',
     isGeneralAdmin: false,
-    allowedModules: ['purchases', 'production'],
     status: 'active',
   },
   {
@@ -201,7 +198,6 @@ const INITIAL_SEED_USERS = [
     role: 'standard',
     department: 'المشتريات',
     isGeneralAdmin: false,
-    allowedModules: ['purchases'],
     status: 'active',
   },
   {
@@ -212,7 +208,6 @@ const INITIAL_SEED_USERS = [
     role: 'standard',
     department: 'المخازن والتشغيل',
     isGeneralAdmin: false,
-    allowedModules: ['purchases', 'production'],
     status: 'active',
   },
 ];
@@ -1238,6 +1233,19 @@ export default function App() {
         ? (assignedOpeningRouteTabIds[0] || 'ob_safes')
         : 'dashboard';
     const isFallbackPermitted = permittedNav.some((t) => t.id === defaultFallback);
+
+    // If the user has zero permitted tabs in this module, redirect cleanly to the landing hub
+    if (permittedNav.length === 0 && !(currentUser.isGeneralAdmin || currentUser.role === 'general_admin')) {
+      setActiveModule('landing');
+      setActiveTab('landing');
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem('tawoos_last_active_tab', 'landing');
+          sessionStorage.setItem('tawoos_last_active_module', 'landing');
+        }
+      } catch (_) {}
+      return;
+    }
 
     // Pick strictly from visible tabs
     const resolvedTab =
@@ -2270,6 +2278,11 @@ export default function App() {
                     <TabPageHeaderBanner
                     activeTab={activeTab}
                     currentUser={currentUser}
+                    isReadOnly={isTabReadOnly(
+                      effectivePermissions,
+                      currentModuleNavItems.find((n) => n.id === activeTab)?.moduleKey || activeTab,
+                      currentUser
+                    )}
                     onOpenTabCustomizer={(tabId) => {
                       setAdminPanelSubTab('tab_appearance');
                       setAdminPanelTabFocus(tabId);
@@ -2282,6 +2295,7 @@ export default function App() {
                         ...(MODULE_NAV_DEFINITIONS.production || []),
                         ...(MODULE_NAV_DEFINITIONS.finance || []),
                         ...(MODULE_NAV_DEFINITIONS.sales || []),
+                        ...(MODULE_NAV_DEFINITIONS.hr || []),
                         ...(MODULE_NAV_DEFINITIONS.opening_balances || []),
                       ];
                       const item = allNavItems.find((n) => n.id === tabId);
@@ -2692,6 +2706,9 @@ export default function App() {
                 currentUser={currentUser}
                 initialSubTab={adminPanelSubTab || 'users'}
                 initialTabFocus={adminPanelTabFocus}
+                departmentsList={departmentsList}
+                departmentOverrides={cloudDeptPermissions}
+                userOverrides={cloudPermissions}
                 onClose={() => {
                   if (activeModule === 'finance') {
                     handleSelectModule('finance', adminPanelTabFocus || 'cash_safes');

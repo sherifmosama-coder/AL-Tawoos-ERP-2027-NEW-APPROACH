@@ -6,6 +6,7 @@ import {
   APP_ARCHITECTURE,
   DEFAULT_ROLE_PERMISSIONS,
   getPermissionCellMeta,
+  getTabAccessMode,
 } from '../config/appArchitecture';
 import { getStoredModuleOrder, sortModulesByOrder } from '../utils/tabAppearanceConfig';
 import { getRecordDepartmentIds } from '../utils/personnelDirectory';
@@ -20,6 +21,7 @@ import {
   X,
   Layers,
   RotateCcw,
+  Eye,
 } from 'lucide-react';
 import PeacockLoader from './PeacockLoader';
 import { useNotification } from '../context/NotificationContext';
@@ -210,9 +212,14 @@ export default function ScopedPermissionMatrixModal({
 
   // Department-mode cell value resolver
   const getDeptCellValue = (deptId, tier, key) => {
-    if (tier === 'actions' || tier === 'fields') {
+    if (tier === 'fields') {
       const tabId = key.split('.')[0];
       if (!getDeptCellValue(deptId, 'modules', tabId)) return false;
+    }
+    if (tier === 'actions') {
+      const tabId = key.split('.')[0];
+      if (!getDeptCellValue(deptId, 'modules', tabId)) return false;
+      if (getDeptCellValue(deptId, 'readOnlyTabs', tabId)) return false;
     }
     const override = deptOverridesState[deptId] || {};
     if (override[tier] && override[tier][key] !== undefined) {
@@ -220,6 +227,7 @@ export default function ScopedPermissionMatrixModal({
     }
     const baseDefault = DEFAULT_ROLE_PERMISSIONS.standard;
     if (tier === 'modules') return baseDefault.modules[key] !== false;
+    if (tier === 'readOnlyTabs') return baseDefault.readOnlyTabs?.[key] === true;
     if (tier === 'actions') {
       const shortKey = key.includes('.') ? key.split('.').slice(1).join('.') : key;
       return baseDefault.actions[key] !== false && baseDefault.actions[shortKey] !== false;
@@ -231,9 +239,9 @@ export default function ScopedPermissionMatrixModal({
     return getRecordDepartmentIds(user, effectiveDepartments);
   };
 
-  // User-mode 3-layer cell resolver (Role Default -> Multi-Dept Union -> User Override + Cascade)
+  // User-mode 3-layer cell resolver (Role Default -> Multi-Dept Union -> User Override + Cascade + View-Only)
   const getUserCellInfo = (user, tier, key) => {
-    if (tier === 'actions' || tier === 'fields') {
+    if (tier === 'fields') {
       const tabId = key.split('.')[0];
       const tabInfo = getUserCellInfo(user, 'modules', tabId);
       if (!tabInfo.effectiveValue) {
@@ -242,6 +250,29 @@ export default function ScopedPermissionMatrixModal({
           source: tabInfo.source,
           hasUserOverride: tabInfo.hasUserOverride,
           cascadeDisabled: true,
+        };
+      }
+    }
+    if (tier === 'actions') {
+      const tabId = key.split('.')[0];
+      const tabInfo = getUserCellInfo(user, 'modules', tabId);
+      if (!tabInfo.effectiveValue) {
+        return {
+          effectiveValue: false,
+          source: tabInfo.source,
+          hasUserOverride: tabInfo.hasUserOverride,
+          cascadeDisabled: true,
+          viewOnlyLocked: false,
+        };
+      }
+      const roInfo = getUserCellInfo(user, 'readOnlyTabs', tabId);
+      if (roInfo.effectiveValue) {
+        return {
+          effectiveValue: false,
+          source: roInfo.source,
+          hasUserOverride: roInfo.hasUserOverride,
+          cascadeDisabled: true,
+          viewOnlyLocked: true,
         };
       }
     }
@@ -254,14 +285,126 @@ export default function ScopedPermissionMatrixModal({
       key,
       defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
     });
-    return { ...meta, cascadeDisabled: false };
+    return { ...meta, cascadeDisabled: false, viewOnlyLocked: false };
+  };
+
+  // 3-state tab access setter: 'off' | 'view_only' | 'enabled'
+  const handleSetTabMode = (entityId, tabId, nextMode) => {
+    const isDeptMode = activeMode === 'departments';
+    const userObj = isDeptMode ? null : usersList.find((u) => u.id === entityId);
+    const prevMode = isDeptMode
+      ? getTabAccessMode(
+          getDeptCellValue(entityId, 'modules', tabId),
+          getDeptCellValue(entityId, 'readOnlyTabs', tabId)
+        )
+      : getTabAccessMode(
+          getUserCellInfo(userObj, 'modules', tabId).effectiveValue,
+          getUserCellInfo(userObj, 'readOnlyTabs', tabId).effectiveValue
+        );
+    if (prevMode === nextMode) return;
+
+    const setter = isDeptMode ? setDeptOverridesState : setUserOverridesState;
+    setter((prev) => {
+      const entityOverrides = prev[entityId] || {};
+      const updatedModules = { ...(entityOverrides.modules || {}) };
+      const updatedReadOnly = { ...(entityOverrides.readOnlyTabs || {}) };
+      const updatedActions = { ...(entityOverrides.actions || {}) };
+      const updatedFields = { ...(entityOverrides.fields || {}) };
+      const tabSchema = scopedTabsList.find((t) => t.id === tabId);
+      const baseDefault = DEFAULT_ROLE_PERMISSIONS.standard;
+
+      if (nextMode === 'off') {
+        updatedModules[tabId] = false;
+        updatedReadOnly[tabId] = false;
+        if (tabSchema) {
+          (tabSchema.actions || []).forEach((act) => {
+            updatedActions[`${tabSchema.id}.${act.key}`] = false;
+          });
+          Object.keys(tabSchema.fields || {}).forEach((fKey) => {
+            updatedFields[`${tabSchema.id}.${fKey}`] = false;
+          });
+        }
+      } else if (nextMode === 'view_only') {
+        updatedModules[tabId] = true;
+        updatedReadOnly[tabId] = true;
+        if (tabSchema) {
+          (tabSchema.actions || []).forEach((act) => {
+            updatedActions[`${tabSchema.id}.${act.key}`] = false;
+          });
+        }
+        // If coming from 'off', leave Level 3 fields untouched / independently configurable
+        if (prevMode === 'off' && tabSchema) {
+          Object.keys(tabSchema.fields || {}).forEach((fKey) => {
+            delete updatedFields[`${tabSchema.id}.${fKey}`];
+          });
+        }
+      } else {
+        // nextMode === 'enabled'
+        updatedModules[tabId] = true;
+        updatedReadOnly[tabId] = false;
+        if (tabSchema) {
+          // If dept was view_only or off in user mode, restore role defaults so Full actually unlocks actions
+          const deptWasBlocked =
+            !isDeptMode &&
+            resolveUserDeptIds(userObj).some((dId) => {
+              const dOv = deptOverridesState[dId];
+              return dOv?.modules?.[tabId] === false || dOv?.readOnlyTabs?.[tabId] === true;
+            });
+          (tabSchema.actions || []).forEach((act) => {
+            const permKey = `${tabSchema.id}.${act.key}`;
+            if (deptWasBlocked) {
+              const defAllowed =
+                baseDefault.actions?.[permKey] !== false &&
+                baseDefault.actions?.[act.key] !== false;
+              updatedActions[permKey] = defAllowed;
+            } else {
+              delete updatedActions[permKey];
+            }
+          });
+          if (prevMode === 'off') {
+            Object.keys(tabSchema.fields || {}).forEach((fKey) => {
+              delete updatedFields[`${tabSchema.id}.${fKey}`];
+            });
+          }
+        }
+      }
+
+      return {
+        ...prev,
+        [entityId]: {
+          ...entityOverrides,
+          modules: updatedModules,
+          readOnlyTabs: updatedReadOnly,
+          actions: updatedActions,
+          fields: updatedFields,
+        },
+      };
+    });
   };
 
   // Toggle cell for Department or User with Cascade Rule
   const handleToggleCell = (entityId, tier, key) => {
     const isDeptMode = activeMode === 'departments';
 
-    if (tier === 'actions' || tier === 'fields') {
+    if (tier === 'modules') {
+      const userObj = isDeptMode ? null : usersList.find((u) => u.id === entityId);
+      const tabOn = isDeptMode
+        ? getDeptCellValue(entityId, 'modules', key)
+        : getUserCellInfo(userObj, 'modules', key).effectiveValue;
+      handleSetTabMode(entityId, key, tabOn ? 'off' : 'enabled');
+      return;
+    }
+
+    if (tier === 'actions') {
+      const tabId = key.split('.')[0];
+      const userObj = isDeptMode ? null : usersList.find((u) => u.id === entityId);
+      const tabEnabled = isDeptMode
+        ? getDeptCellValue(entityId, 'modules', tabId) && !getDeptCellValue(entityId, 'readOnlyTabs', tabId)
+        : getUserCellInfo(userObj, 'modules', tabId).effectiveValue && !getUserCellInfo(userObj, 'readOnlyTabs', tabId).effectiveValue;
+      if (!tabEnabled) return;
+    }
+
+    if (tier === 'fields') {
       const tabId = key.split('.')[0];
       const tabEnabled = isDeptMode
         ? getDeptCellValue(entityId, 'modules', tabId)
@@ -279,32 +422,16 @@ export default function ScopedPermissionMatrixModal({
       const entityOverrides = prev[entityId] || {};
       const tierOverrides = entityOverrides[tier] || {};
 
-      const updatedEntity = {
-        ...entityOverrides,
-        [tier]: {
-          ...tierOverrides,
-          [key]: nextVal,
+      return {
+        ...prev,
+        [entityId]: {
+          ...entityOverrides,
+          [tier]: {
+            ...tierOverrides,
+            [key]: nextVal,
+          },
         },
       };
-
-      // CASCADE RULE: disabling a tab automatically disables its child actions & fields
-      if (tier === 'modules' && nextVal === false) {
-        const tabSchema = scopedTabsList.find((t) => t.id === key);
-        if (tabSchema) {
-          const updatedActions = { ...(updatedEntity.actions || entityOverrides.actions || {}) };
-          (tabSchema.actions || []).forEach((act) => {
-            updatedActions[`${tabSchema.id}.${act.key}`] = false;
-          });
-          const updatedFields = { ...(updatedEntity.fields || entityOverrides.fields || {}) };
-          Object.keys(tabSchema.fields || {}).forEach((fKey) => {
-            updatedFields[`${tabSchema.id}.${fKey}`] = false;
-          });
-          updatedEntity.actions = updatedActions;
-          updatedEntity.fields = updatedFields;
-        }
-      }
-
-      return { ...prev, [entityId]: updatedEntity };
     });
   };
 
@@ -319,7 +446,7 @@ export default function ScopedPermissionMatrixModal({
   const hasAnyUserOverride = (userId) => {
     const ov = userOverridesState[userId];
     if (!ov) return false;
-    return ['modules', 'actions', 'fields', 'sensitive'].some(
+    return ['modules', 'readOnlyTabs', 'actions', 'fields', 'sensitive'].some(
       (k) => ov[k] && Object.keys(ov[k]).length > 0
     );
   };
@@ -608,32 +735,83 @@ export default function ScopedPermissionMatrixModal({
                         <span className="text-[10px] font-mono text-slate-400">({tab.id})</span>
                       </td>
                       {activeColumns.map((col) => {
-                        if (isDeptMode) {
-                          const checked = getDeptCellValue(col.id, 'modules', tab.id);
-                          return (
-                            <td key={col.id} className="p-2.5 text-center border-e border-slate-200">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => handleToggleCell(col.id, 'modules', tab.id)}
-                                className="h-4 w-4 rounded accent-indigo-600 cursor-pointer"
-                              />
-                            </td>
-                          );
-                        }
-                        const info = getUserCellInfo(col, 'modules', tab.id);
+                        const mode = isDeptMode
+                          ? getTabAccessMode(
+                              getDeptCellValue(col.id, 'modules', tab.id),
+                              getDeptCellValue(col.id, 'readOnlyTabs', tab.id)
+                            )
+                          : getTabAccessMode(
+                              getUserCellInfo(col, 'modules', tab.id).effectiveValue,
+                              getUserCellInfo(col, 'readOnlyTabs', tab.id).effectiveValue
+                            );
+                        const modInfo = isDeptMode ? null : getUserCellInfo(col, 'modules', tab.id);
+                        const roInfo = isDeptMode ? null : getUserCellInfo(col, 'readOnlyTabs', tab.id);
+                        const isCustom = !isDeptMode && (modInfo.hasUserOverride || roInfo.hasUserOverride);
+                        const sourceLabel = !isDeptMode
+                          ? isCustom
+                            ? (isAr ? 'مخصّص' : 'Custom')
+                            : modInfo.source === 'department' || roInfo.source === 'department'
+                            ? (isAr ? 'قسم' : 'Dept')
+                            : (isAr ? 'افتراضي' : 'Def')
+                          : '';
                         return (
-                          <td key={col.id} className={`p-2 text-center border-e border-slate-200 ${info.hasUserOverride ? 'bg-amber-50/70' : ''}`}>
-                            <div className="inline-flex flex-col items-center gap-0.5">
-                              <input
-                                type="checkbox"
-                                checked={info.effectiveValue}
-                                onChange={() => handleToggleCell(col.id, 'modules', tab.id)}
-                                className={`h-4 w-4 rounded cursor-pointer ${info.hasUserOverride ? 'accent-amber-600 ring-2 ring-amber-400' : 'accent-emerald-600'}`}
-                              />
-                              <span className={`text-[10px] font-black ${info.hasUserOverride ? 'text-amber-700' : 'text-slate-400'}`}>
-                                {info.hasUserOverride ? (isAr ? 'مخصّص' : 'Custom') : info.source === 'department' ? (isAr ? 'قسم' : 'Dept') : (isAr ? 'افتراضي' : 'Def')}
-                              </span>
+                          <td
+                            key={col.id}
+                            className={`p-2 text-center border-e border-slate-200 ${
+                              isCustom ? 'bg-amber-50/70' : ''
+                            }`}
+                          >
+                            <div className="inline-flex flex-col items-center gap-1">
+                              <div
+                                className={`inline-flex items-center rounded-lg border p-0.5 bg-white shadow-2xs ${
+                                  isCustom ? 'border-amber-400 ring-1 ring-amber-300' : 'border-slate-200'
+                                }`}
+                                role="group"
+                                aria-label={isAr ? `مستوى الوصول لتبويب ${tab.labelAr}` : `Access level for ${tab.labelEn}`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetTabMode(col.id, tab.id, 'off')}
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                                    mode === 'off'
+                                      ? 'bg-slate-700 text-white shadow-2xs'
+                                      : 'text-slate-500 hover:bg-slate-100'
+                                  }`}
+                                  title={isAr ? 'إخفاء التبويب وتعطيل كافة الإجراءات والحقول' : 'Hide tab and disable all actions & fields'}
+                                >
+                                  {isAr ? 'مغلق' : 'Off'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetTabMode(col.id, tab.id, 'view_only')}
+                                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                                    mode === 'view_only'
+                                      ? 'bg-sky-600 text-white shadow-2xs'
+                                      : 'text-sky-700 hover:bg-sky-50'
+                                  }`}
+                                  title={isAr ? 'عرض وتصفح التبويب فقط — تعطيل كافة الإجراءات (الحقول الحساسة تظل مستقلة)' : 'View & navigate tab only — disables all actions (sensitive fields stay independent)'}
+                                >
+                                  <Eye className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{isAr ? 'عرض' : 'View'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetTabMode(col.id, tab.id, 'enabled')}
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                                    mode === 'enabled'
+                                      ? 'bg-emerald-600 text-white shadow-2xs'
+                                      : 'text-emerald-700 hover:bg-emerald-50'
+                                  }`}
+                                  title={isAr ? 'إتاحة التبويب مع التحكم الفردي في الإجراءات أدناه' : 'Enable tab with individual action permissions below'}
+                                >
+                                  {isAr ? 'مفعل' : 'Full'}
+                                </button>
+                              </div>
+                              {!isDeptMode && (
+                                <span className={`text-[10px] font-black ${isCustom ? 'text-amber-700' : 'text-slate-400'}`}>
+                                  {sourceLabel}
+                                </span>
+                              )}
                             </div>
                           </td>
                         );
@@ -654,22 +832,42 @@ export default function ScopedPermissionMatrixModal({
                           {activeColumns.map((col) => {
                             if (isDeptMode) {
                               const tabOn = getDeptCellValue(col.id, 'modules', tab.id);
+                              const isRo = tabOn && getDeptCellValue(col.id, 'readOnlyTabs', tab.id);
+                              const locked = !tabOn || isRo;
                               const checked = getDeptCellValue(col.id, 'actions', permKey);
                               return (
-                                <td key={col.id} className={`p-2 text-center border-e border-slate-100 ${!tabOn ? 'bg-slate-100/50' : ''}`}>
+                                <td
+                                  key={col.id}
+                                  className={`p-2 text-center border-e border-slate-100 ${
+                                    isRo ? 'bg-sky-50/40' : !tabOn ? 'bg-slate-100/50' : ''
+                                  }`}
+                                  title={isRo ? (isAr ? 'مقفل في وضع العرض فقط' : 'Locked by View Only mode') : undefined}
+                                >
                                   <input
                                     type="checkbox"
                                     checked={checked}
-                                    disabled={!tabOn}
+                                    disabled={locked}
                                     onChange={() => handleToggleCell(col.id, 'actions', permKey)}
-                                    className={`h-4 w-4 rounded accent-indigo-600 ${!tabOn ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer'}`}
+                                    className={`h-4 w-4 rounded accent-indigo-600 ${locked ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer'}`}
                                   />
                                 </td>
                               );
                             }
                             const info = getUserCellInfo(col, 'actions', permKey);
                             return (
-                              <td key={col.id} className={`p-1.5 text-center border-e border-slate-100 ${info.cascadeDisabled ? 'bg-slate-100/50' : info.hasUserOverride ? 'bg-amber-50/60' : ''}`}>
+                              <td
+                                key={col.id}
+                                className={`p-1.5 text-center border-e border-slate-100 ${
+                                  info.viewOnlyLocked
+                                    ? 'bg-sky-50/40'
+                                    : info.cascadeDisabled
+                                    ? 'bg-slate-100/50'
+                                    : info.hasUserOverride
+                                    ? 'bg-amber-50/60'
+                                    : ''
+                                }`}
+                                title={info.viewOnlyLocked ? (isAr ? 'مقفل في وضع العرض فقط' : 'Locked by View Only mode') : undefined}
+                              >
                                 <div className="inline-flex items-center gap-1">
                                   <input
                                     type="checkbox"

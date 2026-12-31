@@ -105,7 +105,10 @@ async function assertEtaApprover(db, caller) {
 
   const permsData = permsSnap.exists ? permsSnap.data() : {};
   const userOverride = permsData?.userOverrides?.[caller.erpUserId] || {};
-  if (userOverride?.modules?.sales_invoicing === false) {
+  if (
+    userOverride?.modules?.sales_invoicing === false ||
+    userOverride?.readOnlyTabs?.sales_invoicing === true
+  ) {
     throw new HttpsError(
       "permission-denied",
       "Permission `canApproveAndSubmitEta` is required to approve or submit invoices to ETA."
@@ -137,7 +140,7 @@ async function assertEtaApprover(db, caller) {
   let deptGranted = false;
   for (const dId of deptIds) {
     const dOv = permsData?.departmentOverrides?.[dId] || {};
-    if (dOv?.modules?.sales_invoicing === false) continue;
+    if (dOv?.modules?.sales_invoicing === false || dOv?.readOnlyTabs?.sales_invoicing === true) continue;
     const dFlag = pickScopedActionFlag(
       dOv?.actions,
       "sales_invoicing",

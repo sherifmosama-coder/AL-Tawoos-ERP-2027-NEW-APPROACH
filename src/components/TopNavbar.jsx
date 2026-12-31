@@ -57,6 +57,7 @@ import {
   ExternalLink,
   GitBranch,
   Search,
+  Percent,
 } from 'lucide-react';
 import { applyModuleFavicon, resetDefaultFavicon } from '../utils/dynamicFavicon';
 import { HeaderPresencePill } from './UIUXComponents';
@@ -506,6 +507,7 @@ export default function TopNavbar({
         { id: 'hr_insurance', moduleKey: 'hr_insurance', labelAr: 'التأمينات', labelEn: 'Insurance', icon: ShieldCheck },
         { id: 'hr_attendance', moduleKey: 'hr_attendance', labelAr: 'الحضور والإجازات', labelEn: 'Attendance & Leaves', icon: Clock },
         { id: 'hr_payroll', moduleKey: 'hr_payroll', labelAr: 'الرواتب', labelEn: 'Salaries & Payroll', icon: BadgeDollarSign },
+        { id: 'hr_commissions', moduleKey: 'hr_commissions', labelAr: 'العمولات', labelEn: 'Commissions', icon: Percent },
         { id: 'hr_config', moduleKey: 'hr_config', labelAr: 'السياسات', labelEn: 'HR Policies & Config', icon: Settings },
       ]
     },
@@ -559,10 +561,8 @@ export default function TopNavbar({
 
   const isModulePermitted = (mod) => {
     if (mod.id === 'opening_balances') return canSeeOpeningBalances;
-    if (isGeneralAdmin) return true;
-    if (currentUser?.allowedModules && currentUser.allowedModules.length > 0) {
-      if (!currentUser.allowedModules.includes(mod.id)) return false;
-    }
+    // Module visibility is derived strictly from having at least 1 permitted tab
+    // (filtered below via `mod.tabs.length > 0`). General Admin always sees all.
     return true;
   };
 

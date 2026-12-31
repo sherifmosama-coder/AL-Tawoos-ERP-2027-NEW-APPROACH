@@ -29,13 +29,17 @@ export function hasServerModuleAction(permsData = {}, caller = {}, tabId = "", a
 
   const mergedModules = {};
   const mergedActions = {};
+  const activeDeptLayers = [];
   for (const dId of deptIds) {
     const dLayer = deptOverrides[dId];
     if (!dLayer || typeof dLayer !== "object") continue;
+    activeDeptLayers.push(dLayer);
     if (dLayer.modules && typeof dLayer.modules === "object") {
       Object.assign(mergedModules, dLayer.modules);
     }
-    if (dLayer.actions && typeof dLayer.actions === "object") {
+    const isDeptRo = dLayer.readOnlyTabs?.[tabId] === true;
+    const isDeptHidden = dLayer.modules?.[tabId] === false;
+    if (!isDeptRo && !isDeptHidden && dLayer.actions && typeof dLayer.actions === "object") {
       for (const [k, v] of Object.entries(dLayer.actions)) {
         if (v === true) mergedActions[k] = true;
         else if (mergedActions[k] === undefined) mergedActions[k] = v;
@@ -43,15 +47,24 @@ export function hasServerModuleAction(permsData = {}, caller = {}, tabId = "", a
     }
   }
 
+  let isTabReadOnly = false;
+  const grantingDepts = activeDeptLayers.filter((d) => d.modules?.[tabId] !== false);
+  if (grantingDepts.length > 0 && grantingDepts.some((d) => d.readOnlyTabs?.[tabId] !== undefined)) {
+    isTabReadOnly = grantingDepts.every((d) => d.readOnlyTabs?.[tabId] === true);
+  }
+
   const uLayer = userId && userOverrides[userId] ? userOverrides[userId] : {};
   if (uLayer.modules && typeof uLayer.modules === "object") {
     Object.assign(mergedModules, uLayer.modules);
+  }
+  if (uLayer.readOnlyTabs && uLayer.readOnlyTabs[tabId] !== undefined) {
+    isTabReadOnly = uLayer.readOnlyTabs[tabId] === true;
   }
   if (uLayer.actions && typeof uLayer.actions === "object") {
     Object.assign(mergedActions, uLayer.actions);
   }
 
-  if (mergedModules[tabId] === false) {
+  if (mergedModules[tabId] === false || isTabReadOnly) {
     return false;
   }
 

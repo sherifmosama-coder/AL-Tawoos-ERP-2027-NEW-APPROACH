@@ -6,6 +6,7 @@ import PeacockLoader from './PeacockLoader';
 import HairlineEmptyState from './HairlineEmptyState';
 import { db, functions } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
+import { canAccessAction, isTabReadOnly } from '../config/appArchitecture';
 import {
   collection,
   getDocs,
@@ -140,6 +141,11 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
   const { showAlert, showConfirm } = useNotification();
   const { t, i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
+  const isReadOnlyPriceLists = isTabReadOnly(permissions, 'price_lists', currentUser);
+  const canCreatePriceList = !isReadOnlyPriceLists && (isGeneralAdmin || canAccessAction(permissions, 'price_lists', 'canCreate', currentUser));
+  const canEditPriceList = !isReadOnlyPriceLists && (isGeneralAdmin || canAccessAction(permissions, 'price_lists', 'canEdit', currentUser));
+  const canDeletePriceList = !isReadOnlyPriceLists && (isGeneralAdmin || canAccessAction(permissions, 'price_lists', 'canDelete', currentUser));
 
   const currentUserName =
     currentUser?.name ||
@@ -972,15 +978,17 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                 </button>
 
                 {/* Primary New Period Button */}
-                <button
-                  type="button"
-                  onClick={handleOpenNewPeriod}
-                  className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
-                  title={isAr ? 'إضافة فترة أسعار جديدة' : 'Add a new price period'}
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{isAr ? 'فترة جديدة' : 'New Period'}</span>
-                </button>
+                {canCreatePriceList && (
+                  <button
+                    type="button"
+                    onClick={handleOpenNewPeriod}
+                    className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                    title={isAr ? 'إضافة فترة أسعار جديدة' : 'Add a new price period'}
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isAr ? 'فترة جديدة' : 'New Period'}</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1442,7 +1450,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
               }}
               className="bg-white rounded-xl shadow-2xl border border-slate-200 py-1 text-xs font-bold text-slate-700 divide-y divide-slate-100 animate__animated animate__fadeIn animate__faster"
             >
-              {status === 'draft' && (
+              {status === 'draft' && canEditPriceList && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1458,33 +1466,37 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveActionsMenuId(null);
-                  setActionsMenuAnchor(null);
-                  handleOpenEditPeriod(period);
-                }}
-                title={isAr ? 'تعديل الأسعار وبيانات الفترة' : 'Edit prices and period details'}
-                className="w-full px-3 py-2 text-start hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-blue-600" />
-                <span>{isAr ? 'تعديل الفترة' : 'Edit Period'}</span>
-              </button>
+              {canEditPriceList && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveActionsMenuId(null);
+                    setActionsMenuAnchor(null);
+                    handleOpenEditPeriod(period);
+                  }}
+                  title={isAr ? 'تعديل الأسعار وبيانات الفترة' : 'Edit prices and period details'}
+                  className="w-full px-3 py-2 text-start hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-blue-600" />
+                  <span>{isAr ? 'تعديل الفترة' : 'Edit Period'}</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveActionsMenuId(null);
-                  setActionsMenuAnchor(null);
-                  handleDuplicatePeriod(period);
-                }}
-                title={isAr ? 'تكرار الأسعار كفترة جديدة' : 'Duplicate prices as a new period'}
-                className="w-full px-3 py-2 text-start hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-              >
-                <Copy className="w-3.5 h-3.5 text-slate-600" />
-                <span>{isAr ? 'تكرار الفترة' : 'Duplicate'}</span>
-              </button>
+              {canCreatePriceList && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveActionsMenuId(null);
+                    setActionsMenuAnchor(null);
+                    handleDuplicatePeriod(period);
+                  }}
+                  title={isAr ? 'تكرار الأسعار كفترة جديدة' : 'Duplicate prices as a new period'}
+                  className="w-full px-3 py-2 text-start hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-slate-600" />
+                  <span>{isAr ? 'تكرار الفترة' : 'Duplicate'}</span>
+                </button>
+              )}
 
               {/* Audit Trail History */}
               <button
@@ -1506,7 +1518,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                 )}
               </button>
 
-              {status === 'active' && (
+              {status === 'active' && canEditPriceList && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1522,18 +1534,20 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteConfirmPeriod(period);
-                  setActiveActionsMenuId(null);
-                  setActionsMenuAnchor(null);
-                }}
-                className="w-full px-3 py-2 text-start hover:bg-rose-50 text-rose-600 flex items-center gap-2 cursor-pointer"
-              >
+              {canDeletePriceList && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteConfirmPeriod(period);
+                    setActiveActionsMenuId(null);
+                    setActionsMenuAnchor(null);
+                  }}
+                  className="w-full px-3 py-2 text-start hover:bg-rose-50 text-rose-600 flex items-center gap-2 cursor-pointer"
+                >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{isAr ? 'حذف' : 'Delete'}</span>
               </button>
+              )}
             </div>
           );
         })(),
@@ -1654,7 +1668,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
         isOpen={isStratModalOpen}
         onClose={() => setIsStratModalOpen(false)}
         isAr={isAr}
-        canManage={permissions?.canManagePricingStrategies !== false}
+        canManage={canEditPriceList && permissions?.canManagePricingStrategies !== false}
       />
 
       {/* Price List Editor Modal */}

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { db, functions } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
 import { getNextSequentialId } from '../utils/sequentialId';
+import { canAccessAction, isTabReadOnly } from '../config/appArchitecture';
 import {
   collection,
   onSnapshot,
@@ -261,6 +262,10 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
+  const isReadOnlyProcesses = isTabReadOnly(permissions, 'production_processes', currentUser);
+  const canCreateProcess = !isReadOnlyProcesses && (isGeneralAdmin || canAccessAction(permissions, 'production_processes', 'canCreate', currentUser));
+  const canEditProcess = !isReadOnlyProcesses && (isGeneralAdmin || canAccessAction(permissions, 'production_processes', 'canEdit', currentUser));
+  const canDeleteProcess = !isReadOnlyProcesses && (isGeneralAdmin || canAccessAction(permissions, 'production_processes', 'canDelete', currentUser));
 
   // State
   const [processes, setProcesses] = useState([]);
@@ -394,6 +399,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Open Create Process Modal with pre-configured step
   const handleOpenCreateProcess = () => {
+    if (!canCreateProcess) return;
     const nextCode = getNextProcessCode();
     const defaultCat = selectedCategory !== 'all' ? selectedCategory : 'vinegar';
     setEditingProcess({
@@ -412,6 +418,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Duplicate an existing process
   const handleDuplicateProcess = (source) => {
+    if (!canCreateProcess) return;
     if (!source) return;
     const nextCode = getNextProcessCode();
     const duplicated = {
@@ -470,6 +477,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Handle Save Process from Editor
   const handleSaveProcess = async (formData) => {
+    if (isReadOnlyProcesses) return;
     try {
       const code = (formData.processCode || '').trim();
       if (!code) {
@@ -543,6 +551,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Handle Delete Process
   const handleDeleteProcess = async (p) => {
+    if (isReadOnlyProcesses || !canDeleteProcess) return;
     const confirmMsg = isAr
       ? `هل أنت متأكد من حذف مسار التشغيل (${p.processCode} - ${p.nameAr})؟`
       : `Are you sure you want to delete process (${p.processCode} - ${p.nameEn || p.nameAr})?`;
@@ -558,6 +567,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Handle Save Product Compatibility Mapping
   const handleSaveCompatibility = async (processId, selectedProductIds) => {
+    if (!canEditProcess) return;
     try {
       await setDoc(
         doc(db, 'production_processes', processId),
@@ -577,6 +587,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
   // Handle Add Manual Worker
   const handleAddManualWorker = async (e) => {
     e.preventDefault();
+    if (isReadOnlyProcesses) return;
     if (!newWorkerName.trim()) return;
     try {
       const workerId = getNextSequentialId(manualWorkers, { prefix: 'EMP-', field: ['employeeCode', 'id'], minNumber: 0 });
@@ -613,6 +624,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Handle Delete Manual Worker
   const handleDeleteWorker = async (wId) => {
+    if (isReadOnlyProcesses || !canDeleteProcess) return;
     try {
       const deleteEmpFn = httpsCallable(functions, 'hrDeleteEmployee');
       await deleteEmpFn({
@@ -660,15 +672,17 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleOpenCreateProcess}
-            title={isAr ? 'إضافة مسار تشغيل جديد' : 'Add a new production process'}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
-          >
-            <Plus className="h-4 w-4 shrink-0" />
-            <span>{isAr ? 'مسار جديد' : 'New Process'}</span>
-          </button>
+          {canCreateProcess && (
+            <button
+              type="button"
+              onClick={handleOpenCreateProcess}
+              title={isAr ? 'إضافة مسار تشغيل جديد' : 'Add a new production process'}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'مسار جديد' : 'New Process'}</span>
+            </button>
+          )}
         </div>
 
         {isFiltersOpen && (
@@ -753,28 +767,28 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                       isAr={isAr}
                       size="xs"
                       items={[
-                        {
+                        ...(canEditProcess ? [{
                           key: 'edit',
                           label: isAr ? 'تعديل الخطوات' : 'Edit Steps',
                           icon: Edit3,
                           tone: 'primary',
                           onClick: () => setEditingProcess(process),
-                        },
-                        {
+                        }] : []),
+                        ...(canCreateProcess ? [{
                           key: 'duplicate',
                           label: isAr ? 'نسخ' : 'Clone',
                           icon: Copy,
                           tone: 'info',
                           onClick: () => handleDuplicateProcess(process),
-                        },
-                        {
+                        }] : []),
+                        ...(canDeleteProcess ? [{
                           key: 'delete',
                           label: isAr ? 'حذف' : 'Delete',
                           icon: Trash2,
                           tone: 'danger',
                           dividerBefore: true,
                           onClick: () => handleDeleteProcess(process),
-                        },
+                        }] : []),
                       ]}
                     />
                   </div>

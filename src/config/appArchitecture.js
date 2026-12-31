@@ -1439,6 +1439,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canReadQuality: true,
       canConfigureQuality: true
     },
+    readOnlyTabs: {},
     sensitive: {
       canViewPrices: true,
       canViewTotals: true,
@@ -1603,6 +1604,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canReadQuality: false,
       canConfigureQuality: false
     },
+    readOnlyTabs: {},
     sensitive: {
       canViewPrices: true,
       canViewTotals: true,
@@ -1611,6 +1613,133 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     },
   },
 };
+
+/**
+ * Navigation module -> tab moduleKey map (matches TopNavbar / LandingPage / App.jsx).
+ * Used as the single source of truth when deriving accessible top-level modules from permitted tabs.
+ */
+export const NAV_MODULE_TAB_KEYS = {
+  master_data: [
+    'items',
+    'suppliers',
+    'clients',
+    'client_segments',
+    'categories',
+    'finished_products',
+    'finished_product_categories',
+    'bom',
+    'intermediate_bom',
+    'production_processes',
+    'warehouses',
+    'safes',
+    'bank_accounts',
+    'vehicles',
+    'departments',
+    'system_config',
+  ],
+  purchases: [
+    'purchase_orders',
+    'goods_receipts',
+    'transfers',
+    'stock',
+    'stock_count',
+    'spare_parts_issue',
+  ],
+  production: [
+    'work_orders',
+    'liquid_tanks',
+    'liquid_storage',
+    'faulty_fg',
+    'fg_inward',
+    'fg_balances',
+    'production_reports',
+  ],
+  finance: [
+    'cash_safes',
+    'banks',
+    'dues_tracking',
+    'party_statements',
+    'accounts',
+    'financial_statements',
+    'gl_routing',
+  ],
+  sales: [
+    'sales_orders',
+    'loading_plan',
+    'truck_dispatch',
+    'sales_invoicing',
+    'price_lists',
+    'client_contracts',
+  ],
+  hr: [
+    'employees',
+    'hr_org',
+    'hr_insurance',
+    'hr_attendance',
+    'hr_payroll',
+    'hr_commissions',
+    'hr_config',
+  ],
+};
+
+let _cachedTabActionKeysMap = null;
+function getTabActionKeysMap(architecture = APP_ARCHITECTURE) {
+  if (architecture === APP_ARCHITECTURE && _cachedTabActionKeysMap) {
+    return _cachedTabActionKeysMap;
+  }
+  const map = {};
+  Object.values(architecture?.modules || {}).forEach((mod) => {
+    Object.values(mod?.tabs || {}).forEach((tab) => {
+      if (!tab?.id) return;
+      map[tab.id] = (tab.actions || []).map((a) => `${tab.id}.${a.key}`);
+    });
+  });
+  if (architecture === APP_ARCHITECTURE) {
+    _cachedTabActionKeysMap = map;
+  }
+  return map;
+}
+
+/**
+ * Returns 'off' | 'view_only' | 'enabled' for a tab cell.
+ */
+export function getTabAccessMode(tabVisible, readOnly) {
+  if (!tabVisible) return 'off';
+  return readOnly ? 'view_only' : 'enabled';
+}
+
+/**
+ * Returns true if the user has strict View Only (navigate/read only) access to the given tab.
+ * General Admins are never read-only.
+ */
+export function isTabReadOnly(permissions, tabId, currentUser = null) {
+  if (currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') return false;
+  if (!permissions || !tabId) return false;
+  if (permissions.modules && permissions.modules[tabId] === false) return false;
+  return permissions.readOnlyTabs?.[tabId] === true;
+}
+
+/**
+ * Derives accessible top-level module IDs strictly from permitted tabs.
+ * A module is accessible iff the user can access/view at least one tab inside it.
+ */
+export function getPermittedModuleIds({
+  user = null,
+  effectivePermissions = null,
+  canSeeOpeningBalances = false,
+} = {}) {
+  const isAdmin = Boolean(user?.isGeneralAdmin || user?.role === 'general_admin');
+  const modIds = Object.keys(NAV_MODULE_TAB_KEYS);
+  if (isAdmin) {
+    return canSeeOpeningBalances ? [...modIds, 'opening_balances'] : modIds;
+  }
+  const modulesMap = effectivePermissions?.modules || {};
+  const result = modIds.filter((modId) =>
+    NAV_MODULE_TAB_KEYS[modId].some((tabKey) => modulesMap[tabKey] !== false)
+  );
+  if (canSeeOpeningBalances) result.push('opening_balances');
+  return result;
+}
 
 /**
  * Universal Access Control Helper: Checks if a specific field is visible for the current user.
@@ -1651,6 +1780,11 @@ export function canAccessAction(permissions, tabId, actionKey, currentUser = nul
     return false;
   }
 
+  // STRICT VIEW-ONLY RULE: If tab is set to View Only, block all actions (including future/unlisted keys)
+  if (tabId && permissions.readOnlyTabs && permissions.readOnlyTabs[tabId] === true) {
+    return false;
+  }
+
   const specificKey = `${tabId}.${actionKey}`;
   if (permissions.actions && permissions.actions[specificKey] !== undefined) {
     return permissions.actions[specificKey] === true;
@@ -1665,38 +1799,68 @@ export function canAccessAction(permissions, tabId, actionKey, currentUser = nul
 
 /**
  * Helper: Computes the combined multi-department permission layer (union across all assigned departments).
- * For each department, its own tab-level cascade rule is applied first; across multiple departments,
- * if ANY department grants a permission (`true`), the union grants `true`.
+ * For each department, its own tab-level cascade rule and strict View-Only rule are applied first;
+ * across multiple departments, if ANY department grants a permission (`true`), the union grants `true`.
+ * For `readOnlyTabs`, a tab is View-Only ONLY when every department that grants access to that tab is View-Only.
  */
 function resolveMergedDepartmentLayer({ deptIds = [], departmentOverrides = {}, baseDefault }) {
   const activeIds = (Array.isArray(deptIds) ? deptIds : []).filter(
     (id) => id && departmentOverrides && departmentOverrides[id]
   );
   if (activeIds.length === 0) {
-    return { hasAnyDept: false, modules: {}, actions: {}, sensitive: {}, fields: {} };
+    return { hasAnyDept: false, modules: {}, readOnlyTabs: {}, actions: {}, sensitive: {}, fields: {} };
   }
 
-  // Evaluate each department's effective layer (baseDefault + deptOverride + cascade)
+  const tabActionKeysMap = getTabActionKeysMap();
+
+  // Evaluate each department's effective layer (baseDefault + deptOverride + cascade + view-only)
   const perDeptLayers = activeIds.map((id) => {
     const ov = departmentOverrides[id] || {};
     const mods = { ...(baseDefault.modules || {}), ...(ov.modules || {}) };
+    const roTabs = { ...(baseDefault.readOnlyTabs || {}), ...(ov.readOnlyTabs || {}) };
     const acts = { ...(baseDefault.actions || {}), ...(ov.actions || {}) };
     const sens = { ...(baseDefault.sensitive || {}), ...(ov.sensitive || {}) };
     const flds = { ...(ov.fields || {}) };
 
     Object.keys(mods).forEach((tabId) => {
+      const prefix = `${tabId}.`;
       if (mods[tabId] === false) {
-        const prefix = `${tabId}.`;
+        roTabs[tabId] = false;
         Object.keys(acts).forEach((ak) => {
           if (ak.startsWith(prefix)) acts[ak] = false;
+        });
+        (tabActionKeysMap[tabId] || []).forEach((ak) => {
+          acts[ak] = false;
         });
         Object.keys(flds).forEach((fk) => {
           if (fk.startsWith(prefix)) flds[fk] = false;
         });
+      } else if (roTabs[tabId] === true) {
+        Object.keys(acts).forEach((ak) => {
+          if (ak.startsWith(prefix)) acts[ak] = false;
+        });
+        (tabActionKeysMap[tabId] || []).forEach((ak) => {
+          acts[ak] = false;
+        });
       }
     });
 
-    return { ov, modules: mods, actions: acts, sensitive: sens, fields: flds };
+    return { ov, modules: mods, readOnlyTabs: roTabs, actions: acts, sensitive: sens, fields: flds };
+  });
+
+  // Union rule for readOnlyTabs: if ANY department grants access AND is NOT view-only, the tab is editable.
+  const mergedReadOnlyTabs = {};
+  const roTabIds = new Set();
+  perDeptLayers.forEach((layer) => {
+    Object.keys(layer.ov.readOnlyTabs || {}).forEach((tabId) => roTabIds.add(tabId));
+  });
+  roTabIds.forEach((tabId) => {
+    const layersGrantingTab = perDeptLayers.filter((layer) => layer.modules[tabId] !== false);
+    if (layersGrantingTab.length === 0) {
+      mergedReadOnlyTabs[tabId] = false;
+    } else {
+      mergedReadOnlyTabs[tabId] = layersGrantingTab.every((layer) => layer.readOnlyTabs[tabId] === true);
+    }
   });
 
   // Collect all explicitly touched keys across the user's departments and union (OR) their effective values
@@ -1706,12 +1870,19 @@ function resolveMergedDepartmentLayer({ deptIds = [], departmentOverrides = {}, 
     perDeptLayers.forEach((layer) => {
       Object.keys(layer.ov[tier] || {}).forEach((k) => allKeys.add(k));
     });
-    // Also include child keys affected by any department disabling a tab
+    // Also include child keys affected by any department disabling or setting a tab to View-Only
     if (tier === 'actions' || tier === 'fields') {
       perDeptLayers.forEach((layer) => {
         Object.keys(layer[tier] || {}).forEach((k) => {
           const tabId = k.includes('.') ? k.split('.')[0] : null;
-          if (tabId && perDeptLayers.some((l) => l.ov.modules && l.ov.modules[tabId] !== undefined)) {
+          if (
+            tabId &&
+            perDeptLayers.some(
+              (l) =>
+                (l.ov.modules && l.ov.modules[tabId] !== undefined) ||
+                (tier === 'actions' && l.ov.readOnlyTabs && l.ov.readOnlyTabs[tabId] !== undefined)
+            )
+          ) {
             allKeys.add(k);
           }
         });
@@ -1727,7 +1898,7 @@ function resolveMergedDepartmentLayer({ deptIds = [], departmentOverrides = {}, 
         }
         if (tier === 'actions') {
           const tabId = k.includes('.') ? k.split('.')[0] : null;
-          if (tabId && layer.modules[tabId] === false) return false;
+          if (tabId && (layer.modules[tabId] === false || layer.readOnlyTabs[tabId] === true)) return false;
           if (layer.actions[k] !== undefined) return layer.actions[k] === true;
           const shortKey = k.includes('.') ? k.split('.').slice(1).join('.') : k;
           return layer.actions[shortKey] !== false;
@@ -1741,6 +1912,7 @@ function resolveMergedDepartmentLayer({ deptIds = [], departmentOverrides = {}, 
   return {
     hasAnyDept: true,
     modules: mergeTier('modules'),
+    readOnlyTabs: mergedReadOnlyTabs,
     actions: mergeTier('actions'),
     sensitive: mergeTier('sensitive'),
     fields: mergeTier('fields'),
@@ -1787,6 +1959,11 @@ export function resolveEffectivePermissions({
     ...(deptLayer.modules || {}),
     ...(userOverride.modules || {}),
   };
+  const effectiveReadOnlyTabs = {
+    ...(baseDefault.readOnlyTabs || {}),
+    ...(deptLayer.readOnlyTabs || {}),
+    ...(userOverride.readOnlyTabs || {}),
+  };
   const effectiveActions = {
     ...(baseDefault.actions || {}),
     ...(deptLayer.actions || {}),
@@ -1802,21 +1979,38 @@ export function resolveEffectivePermissions({
     ...(userOverride.fields || {}),
   };
 
-  // CASCADE RULE: If parent tab is hidden in navigation, all child actions and fields evaluate to false
+  const tabActionKeysMap = getTabActionKeysMap();
+
+  // CASCADE & STRICT VIEW-ONLY RULES:
+  // - If parent tab is hidden (`modules[tabId] === false`), all child actions & fields evaluate to false.
+  // - If parent tab is View-Only (`readOnlyTabs[tabId] === true`), all child actions evaluate to false
+  //   while Level 3 fields/sensitive remain independently controllable.
   Object.keys(effectiveModules).forEach((tabId) => {
+    const prefix = `${tabId}.`;
     if (effectiveModules[tabId] === false) {
-      const prefix = `${tabId}.`;
+      effectiveReadOnlyTabs[tabId] = false;
       Object.keys(effectiveActions).forEach((ak) => {
         if (ak.startsWith(prefix)) effectiveActions[ak] = false;
       });
+      (tabActionKeysMap[tabId] || []).forEach((ak) => {
+        effectiveActions[ak] = false;
+      });
       Object.keys(effectiveFields).forEach((fk) => {
         if (fk.startsWith(prefix)) effectiveFields[fk] = false;
+      });
+    } else if (effectiveReadOnlyTabs[tabId] === true) {
+      Object.keys(effectiveActions).forEach((ak) => {
+        if (ak.startsWith(prefix)) effectiveActions[ak] = false;
+      });
+      (tabActionKeysMap[tabId] || []).forEach((ak) => {
+        effectiveActions[ak] = false;
       });
     }
   });
 
   return {
     modules: effectiveModules,
+    readOnlyTabs: effectiveReadOnlyTabs,
     actions: effectiveActions,
     sensitive: effectiveSensitive,
     fields: effectiveFields,
@@ -1838,7 +2032,8 @@ export function getPermissionCellMeta({
   defaultRolePermissions = DEFAULT_ROLE_PERMISSIONS,
 } = {}) {
   if (user?.isGeneralAdmin || user?.role === 'general_admin') {
-    return { effectiveValue: true, source: 'admin', deptValue: true, hasUserOverride: false };
+    const isRo = kind === 'readOnlyTabs';
+    return { effectiveValue: !isRo, source: 'admin', deptValue: !isRo, hasUserOverride: false };
   }
 
   const baseDefault = defaultRolePermissions.standard || defaultRolePermissions.general_admin;
@@ -1861,6 +2056,8 @@ export function getPermissionCellMeta({
   let roleVal;
   if (kind === 'fields') {
     roleVal = true;
+  } else if (kind === 'readOnlyTabs') {
+    roleVal = false;
   } else if (kind === 'actions') {
     const shortActionKey = key.includes('.') ? key.split('.').slice(1).join('.') : key;
     if (baseDefault.actions?.[key] !== undefined) {

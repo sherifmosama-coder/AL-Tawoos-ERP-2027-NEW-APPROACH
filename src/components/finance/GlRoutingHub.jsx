@@ -28,6 +28,7 @@ import { db, functions } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
 import SearchableSelect from '../SearchableSelect';
 import CopyableCode from '../CopyableCode';
+import { isTabReadOnly } from '../../config/appArchitecture';
 import { RowCommentButton } from '../comments';
 import { PRECONFIGURED_COA } from '../../utils/preconfiguredChartOfAccounts';
 import {
@@ -79,9 +80,22 @@ export default function GlRoutingHub({
   const { showToast } = useNotification();
 
   const isAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
+  const isReadOnlyGlRouting = isTabReadOnly(effectivePermissions, 'gl_routing', currentUser);
   const tabActions = effectivePermissions?.actions?.gl_routing || {};
-  const canRoute = isAdmin || Boolean(tabActions.canRoute);
-  const canChangePeriod = isAdmin || Boolean(tabActions.canChangePeriod);
+  const canRoute =
+    isAdmin ||
+    (!isReadOnlyGlRouting &&
+      Boolean(
+        tabActions.canRoute ||
+        effectivePermissions?.actions?.['gl_routing.canRoute']
+      ));
+  const canChangePeriod =
+    isAdmin ||
+    (!isReadOnlyGlRouting &&
+      Boolean(
+        tabActions.canChangePeriod ||
+        effectivePermissions?.actions?.['gl_routing.canChangePeriod']
+      ));
 
   const [subView, setSubView] = useState('pending'); // 'pending' | 'all'
   const [sourceFilter, setSourceFilter] = useState('all');
