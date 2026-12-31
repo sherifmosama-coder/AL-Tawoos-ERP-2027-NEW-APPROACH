@@ -27,7 +27,7 @@ import { buildReturnWriteOffJournalEntry } from "./salesAccountingHelpers.js";
 import { syncOrderDeliveryGlCore } from "./salesAccountingEngine.js";
 import { assertBalancedJournalEntryServer } from "../finance/financeValidators.js";
 import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
-import { sendFcmPushToUsers } from "../system/pushNotificationEngine.js";
+import { sendFcmPushToUsers, resolveSsotEventAudience } from "../system/pushNotificationEngine.js";
 
 function formatSeqDocNumber(prefix, seq, padLen = 5) {
   const n = Math.max(1, Math.floor(Number(seq) || 0));
@@ -774,6 +774,12 @@ export const salesRequestDispatchExceptionApproval = onCall(
       .filter(Boolean)
       .join(" + ");
 
+    const ssotAudience = await resolveSsotEventAudience(db, "truck_dispatch_exception_approval", {
+      fallbackRoles: ["general_admin"],
+      fallbackIncludeGeneralAdmins: true,
+      excludeUserId: actor.effectiveUserId,
+    });
+
     const txOut = await db.runTransaction(async (tx) => {
       const dispRef = db.collection("truck_dispatches").doc(tripId);
       const dispSnap = await tx.get(dispRef);
@@ -827,54 +833,38 @@ export const salesRequestDispatchExceptionApproval = onCall(
         { merge: true }
       );
 
-      tx.set(db.collection("user_actions_queue").doc(queueId), {
-        id: queueId,
-        actionType: "truck_dispatch_exception_approval",
-        docId: tripId,
-        docNumber: `LO-${loNum}`,
-        title: `اعتماد استثناء صرف شاحنة #${loNum}: ${flagsLabelAr}`,
-        titleEn: `Approve Dispatch Exception Trip #${loNum}: ${flagsLabelEn}`,
-        message: `طلب ${actor.effectiveUserName} موافقة المسؤول العام (${flagsLabelAr})${reason ? ` — ${reason}` : ""}`,
-        messageEn: `${actor.effectiveUserName} requested General Admin approval (${flagsLabelEn})${reason ? ` — ${reason}` : ""}`,
-        targetTab: "truck_dispatch",
-        targetModule: "sales",
-        highlightId: tripId,
-        createdBy: actor.effectiveUserId,
-        createdByName: actor.effectiveUserName,
-        targetUserId: "",
-        targetUserIds: [],
-        targetDepartmentIds: [],
-        targetRoles: ["general_admin"],
-        includeGeneralAdmins: true,
-        status: "pending",
-        createdAt: nowIso,
-        metadata: {
-          tripId,
-          loadingOrderNumber: loNum,
-          bypassPalletPicking,
-          allowInsufficientStockTempSave,
-          totalShortfall,
-        },
-      });
-
-      const notifId = `notif_td_exc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      tx.set(db.collection("system_notifications").doc(notifId), {
-        id: notifId,
-        type: "action_required",
-        title: `طلب موافقة صرف شاحنة #${loNum}`,
-        titleEn: `Dispatch Approval Required — Trip #${loNum}`,
-        message: `${actor.effectiveUserName}: ${flagsLabelAr}`,
-        messageEn: `${actor.effectiveUserName}: ${flagsLabelEn}`,
-        targetRoles: ["general_admin"],
-        includeGeneralAdmins: true,
-        targetTab: "truck_dispatch",
-        targetModule: "sales",
-        highlightId: tripId,
-        createdBy: actor.effectiveUserId,
-        createdByName: actor.effectiveUserName,
-        readBy: [],
-        createdAt: nowIso,
-      });
+      if (ssotAudience.enabled) {
+        tx.set(db.collection("user_actions_queue").doc(queueId), {
+          id: queueId,
+          actionType: "truck_dispatch_exception_approval",
+          docId: tripId,
+          docNumber: `LO-${loNum}`,
+          title: `اعتماد استثناء صرف شاحنة #${loNum}: ${flagsLabelAr}`,
+          titleEn: `Approve Dispatch Exception Trip #${loNum}: ${flagsLabelEn}`,
+          message: `طلب ${actor.effectiveUserName} موافقة المسؤول العام (${flagsLabelAr})${reason ? ` — ${reason}` : ""}`,
+          messageEn: `${actor.effectiveUserName} requested General Admin approval (${flagsLabelEn})${reason ? ` — ${reason}` : ""}`,
+          targetTab: "truck_dispatch",
+          targetModule: "sales",
+          highlightId: tripId,
+          createdBy: actor.effectiveUserId,
+          createdByName: actor.effectiveUserName,
+          targetUserId: ssotAudience.targetUserIds[0] || "",
+          targetUserIds: ssotAudience.targetUserIds,
+          targetDepartmentIds: ssotAudience.targetDepartmentIds,
+          targetRoles: ssotAudience.targetRoles,
+          includeGeneralAdmins: ssotAudience.includeGeneralAdmins,
+          status: "pending",
+          createdAt: nowIso,
+          metadata: {
+            tripId,
+            loadingOrderNumber: loNum,
+            bypassPalletPicking,
+            allowInsufficientStockTempSave,
+            totalShortfall,
+            eventKey: "truck_dispatch_exception_approval",
+          },
+        });
+      }
 
       writeAuditLogInTx(tx, db, {
         action: "request_truck_dispatch_exception",
@@ -889,21 +879,13 @@ export const salesRequestDispatchExceptionApproval = onCall(
       return { loNum };
     });
 
-    try {
-      const usersSnap = await db.collection("users").get();
-      const adminIds = [];
-      usersSnap.forEach((docSnap) => {
-        const u = docSnap.data() || {};
-        if (u.status === "inactive" || u.isActive === false || u.disabled === true) return;
-        const isAdmin = Boolean(u.isGeneralAdmin || u.role === "general_admin" || u.role === "admin");
-        if (isAdmin && docSnap.id !== actor.effectiveUserId) {
-          adminIds.push(docSnap.id);
-        }
-      });
-      if (adminIds.length > 0) {
+    if (ssotAudience.enabled && ssotAudience.targetUserIds.length > 0) {
+      try {
         const loNum = txOut?.loNum || payload.loadingOrderNumber || tripId;
         await sendFcmPushToUsers(db, {
-          targetUserIds: adminIds,
+          targetUserIds: ssotAudience.targetUserIds,
+          includeGeneralAdmins: false,
+          excludeUserId: actor.effectiveUserId,
           title: `اعتماد استثناء صرف شاحنة #${loNum}: ${flagsLabelAr}`,
           body: `طلب ${actor.effectiveUserName} موافقة المسؤول العام (${flagsLabelAr})${reason ? ` — ${reason}` : ""}`,
           targetModule: "sales",
@@ -913,9 +895,9 @@ export const salesRequestDispatchExceptionApproval = onCall(
           priority: "high",
           tag: queueId,
         });
+      } catch (pushErr) {
+        console.warn("FCM push failed for truck_dispatch_exception_approval:", pushErr?.message || pushErr);
       }
-    } catch (pushErr) {
-      console.warn("FCM push failed for truck_dispatch_exception_approval:", pushErr?.message || pushErr);
     }
 
     return { success: true, tripId, queueId };

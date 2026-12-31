@@ -17,7 +17,7 @@ import {
 import { round2, assertBalancedJournalEntryServer } from "../finance/financeValidators.js";
 import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
 import { reconcilePendingStockDispatchesCore } from "../sales/truckDispatchEngine.js";
-import { sendFcmPushToUsers } from "../system/pushNotificationEngine.js";
+import { sendFcmPushToUsers, resolveSsotEventAudience } from "../system/pushNotificationEngine.js";
 import {
   buildBomCostLookupIndexes,
   resolveBestSameSkuCostPerLarge,
@@ -203,6 +203,14 @@ export const inventorySaveFgDailyStocktake = onCall(
     const db = getFirestore();
     const nowIso = new Date().toISOString();
 
+    const ssotStocktakeAudience = summary.discrepancyCount > 0
+      ? await resolveSsotEventAudience(db, "fg_stocktake_variance", {
+          fallbackRoles: ["general_admin"],
+          fallbackIncludeGeneralAdmins: true,
+          excludeUserId: actor.effectiveUserId,
+        })
+      : { enabled: true, targetUserIds: [], targetDepartmentIds: [], targetRoles: ["general_admin"], includeGeneralAdmins: true };
+
     const saved = await db.runTransaction(async (tx) => {
       // ─── READ PHASE ───
       const docRef = db.collection("fg_daily_stocktakes").doc(stocktakeId);
@@ -275,7 +283,7 @@ export const inventorySaveFgDailyStocktake = onCall(
       // ─── WRITE PHASE ───
       tx.set(docRef, docPayload, { merge: true });
 
-      if (summary.discrepancyCount > 0) {
+      if (summary.discrepancyCount > 0 && ssotStocktakeAudience.enabled) {
         tx.set(
           queueRef,
           {
@@ -290,8 +298,11 @@ export const inventorySaveFgDailyStocktake = onCall(
             targetModule: "production",
             targetTab: "fg_balances",
             highlightId: stocktakeId,
-            targetRoles: ["general_admin"],
-            includeGeneralAdmins: true,
+            targetUserId: ssotStocktakeAudience.targetUserIds[0] || "",
+            targetUserIds: ssotStocktakeAudience.targetUserIds,
+            targetDepartmentIds: ssotStocktakeAudience.targetDepartmentIds,
+            targetRoles: ssotStocktakeAudience.targetRoles,
+            includeGeneralAdmins: ssotStocktakeAudience.includeGeneralAdmins,
             status: "pending",
             createdAt: queueSnap.exists ? queueSnap.data()?.createdAt || nowIso : nowIso,
             createdBy: actor.effectiveUserId,
@@ -336,31 +347,21 @@ export const inventorySaveFgDailyStocktake = onCall(
       return docPayload;
     });
 
-    if (summary.discrepancyCount > 0) {
+    if (summary.discrepancyCount > 0 && ssotStocktakeAudience.enabled && ssotStocktakeAudience.targetUserIds.length > 0) {
       try {
-        const usersSnap = await db.collection("users").get();
-        const adminIds = [];
-        usersSnap.forEach((docSnap) => {
-          const u = docSnap.data() || {};
-          if (u.status === "inactive" || u.isActive === false || u.disabled === true) return;
-          const isAdmin = Boolean(u.isGeneralAdmin || u.role === "general_admin" || u.role === "admin");
-          if (isAdmin && docSnap.id !== actor.effectiveUserId) {
-            adminIds.push(docSnap.id);
-          }
+        await sendFcmPushToUsers(db, {
+          targetUserIds: ssotStocktakeAudience.targetUserIds,
+          includeGeneralAdmins: false,
+          excludeUserId: actor.effectiveUserId,
+          title: `مراجعة واعتماد فروقات جرد المنتج التام ليوم ${stocktakeDate} (${summary.discrepancyCount} بند)`,
+          body: `تم حفظ مسودة جرد ${stocktakeId} بواسطة ${actor.effectiveUserName} مع وجود ${summary.discrepancyCount} بند بفروقات بانتظار اعتماد المسؤول العام.`,
+          targetModule: "production",
+          targetTab: "fg_balances",
+          highlightId: stocktakeId,
+          actionType: "fg_stocktake_variance",
+          priority: "high",
+          tag: queueId,
         });
-        if (adminIds.length > 0) {
-          await sendFcmPushToUsers(db, {
-            targetUserIds: adminIds,
-            title: `مراجعة واعتماد فروقات جرد المنتج التام ليوم ${stocktakeDate} (${summary.discrepancyCount} بند)`,
-            body: `تم حفظ مسودة جرد ${stocktakeId} بواسطة ${actor.effectiveUserName} مع وجود ${summary.discrepancyCount} بند بفروقات بانتظار اعتماد المسؤول العام.`,
-            targetModule: "production",
-            targetTab: "fg_balances",
-            highlightId: stocktakeId,
-            actionType: "fg_stocktake_variance",
-            priority: "high",
-            tag: queueId,
-          });
-        }
       } catch (pushErr) {
         console.warn("FCM push failed for fg_stocktake_variance:", pushErr?.message || pushErr);
       }

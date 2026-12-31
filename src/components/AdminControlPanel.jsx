@@ -24,6 +24,7 @@ import {
 import { APP_ARCHITECTURE } from '../config/appArchitecture';
 import TabAppearanceManager from './TabAppearanceManager';
 import NotificationControlCenter from './NotificationControlCenter';
+import NotificationAudienceSsot from './NotificationAudienceSsot';
 import SystemRestoreHub from './SystemRestoreHub';
 import AuditLogsHub from './AuditLogsHub';
 import DatabaseInspectorHub from './admin/DatabaseInspectorHub';
@@ -107,7 +108,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
     if (typeof window !== 'undefined') {
       const s = getScopedHashParams(['admin_panel']).get('subTab');
       if (s === 'system_restore') return 'backup_restore';
-      if (s && ['users', 'permissions', 'notifications', 'tab_appearance', 'import', 'backup_restore', 'audit_logs', 'factory_reset', 'db_inspector'].includes(s)) {
+      if (s && ['users', 'permissions', 'notifications', 'notification_ssot', 'tab_appearance', 'import', 'backup_restore', 'audit_logs', 'factory_reset', 'db_inspector'].includes(s)) {
         return s;
       }
     }
@@ -2095,6 +2096,19 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
             <span>{isAr ? 'الإشعارات وتوكنات الأجهزة' : 'Notifications & Devices'}</span>
           </button>
 
+          {Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') && (
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('notification_ssot')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                activeSubTab === 'notification_ssot' ? 'bg-teal-600 text-white shadow-xs' : 'text-teal-200 hover:text-white'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-teal-300" />
+              <span>{isAr ? 'توجيه الإشعارات (SSOT)' : 'Audience SSOT'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setActiveSubTab('tab_appearance')}
@@ -2913,7 +2927,17 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       {/* SUB-TAB: LIVE NOTIFICATIONS & DEVICE TOKENS HUB                           */}
       {/* ========================================================================= */}
       {activeSubTab === 'notifications' && (
-        <NotificationControlCenter currentUser={currentUser} />
+        <NotificationControlCenter
+          currentUser={currentUser}
+          onOpenSsot={() => setActiveSubTab('notification_ssot')}
+        />
+      )}
+
+      {/* ========================================================================= */}
+      {/* SUB-TAB: STANDALONE NOTIFICATION & ACTION AUDIENCE SSOT (GENERAL ADMIN)   */}
+      {/* ========================================================================= */}
+      {activeSubTab === 'notification_ssot' && (
+        <NotificationAudienceSsot currentUser={currentUser} />
       )}
 
       {/* ========================================================================= */}

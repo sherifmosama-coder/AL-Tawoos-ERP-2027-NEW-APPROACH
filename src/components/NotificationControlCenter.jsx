@@ -175,7 +175,7 @@ function formatTimestampValue(val, isAr) {
   });
 }
 
-export default function NotificationControlCenter({ currentUser }) {
+export default function NotificationControlCenter({ currentUser, onOpenSsot = null }) {
   const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -845,10 +845,10 @@ export default function NotificationControlCenter({ currentUser }) {
       },
       {
         id: 'routing',
-        label: isAr ? 'مصفوفة التوجيه' : 'Routing Matrix',
+        label: isAr ? 'توجيه الإشعارات (SSOT)' : 'Audience SSOT',
         icon: Building2,
         count: mergedEventCatalog.length,
-        title: isAr ? 'قواعد توجيه الإشعارات والمهام حسب الصلاحيات والأقسام' : 'Workflow event routing by 3-layer permissions or departments',
+        title: isAr ? 'تم نقله إلى قسم مستقل مقيّد للمدير العام فقط' : 'Moved to standalone General Admin SSOT section',
       },
       {
         id: 'policies',
@@ -1312,9 +1312,51 @@ export default function NotificationControlCenter({ currentUser }) {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 2: ROUTING MATRIX                                             */}
+        {/* TAB 2: ROUTING MATRIX -> MOVED TO STANDALONE GENERAL ADMIN SSOT   */}
         {/* ================================================================= */}
         {activeTab === 'routing' && (
+          <div className="p-8 text-center space-y-4 bg-teal-50/40 border border-teal-200 rounded-2xl">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-teal-100 border border-teal-200 flex items-center justify-center text-teal-700">
+              <Shield className="h-6 w-6" />
+            </div>
+            <div className="space-y-1 max-w-lg mx-auto">
+              <h3 className="text-sm sm:text-base font-black text-slate-900">
+                {isAr
+                  ? 'تم نقل مصفوفة التوجيه إلى قسم مستقل (SSOT)'
+                  : 'Audience Routing Moved to Standalone SSOT Section'}
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {isAr
+                  ? 'لضمان مصدر وحيد للحقيقة، أصبحت إعدادات توجيه كافة الإشعارات والمهام واختيار المستخدمين المستهدفين في قسم مستقل مقيّد للمدير العام فقط.'
+                  : 'To guarantee a Single Source of Truth, all event routing and per-user targeting rules now live in a dedicated General Admin-only section.'}
+              </p>
+            </div>
+            {isGeneralAdmin ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof onOpenSsot === 'function') {
+                    onOpenSsot();
+                  } else {
+                    window.location.hash = '#admin_panel?subTab=notification_ssot';
+                  }
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black transition cursor-pointer shadow-xs"
+              >
+                <Shield className="h-4 w-4" />
+                <span>{isAr ? 'فتح سجل توجيه الإشعارات (SSOT)' : 'Open Audience SSOT Section'}</span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-slate-500">
+                <Shield className="h-3.5 w-3.5" />
+                <span>{isAr ? 'متاح للمدير العام فقط' : 'General Admin Only'}</span>
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Legacy hidden block disabled after SSOT extraction */}
+        {false && activeTab === 'routing' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="flex flex-wrap items-center gap-2">

@@ -196,6 +196,7 @@ export default function OpeningSessionBar({
       const tabLabelEn = tab?.shortLabelEn || tab?.labelEn || tab?.id;
       await createNotification({
         type: 'info',
+        notificationType: 'opening_balance_ready_for_review',
         title: `أرصدة افتتاحية جاهزة للمراجعة: ${tabLabelAr}`,
         titleEn: `Opening Balances Ready for Review: ${tabLabelEn}`,
         message: `قام ${actorName} بتحويل تبويب (${tabLabelAr}) إلى جاهز للمراجعة والاعتماد.`,

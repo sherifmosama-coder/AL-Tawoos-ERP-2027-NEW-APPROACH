@@ -25,8 +25,30 @@ export const WORKFLOW_MODULE_GROUPS = [
   { id: 'purchases', labelAr: 'المشتريات والمخازن', labelEn: 'Purchases & Inventory' },
   { id: 'finance', labelAr: 'المالية والخزائن', labelEn: 'Finance & Safes' },
   { id: 'hr', labelAr: 'الموارد البشرية', labelEn: 'Human Resources (HR)' },
+  { id: 'opening_balances', labelAr: 'الأرصدة الافتتاحية', labelEn: 'Opening Balances' },
   { id: 'collaboration', labelAr: 'التعليقات والتعاون', labelEn: 'Comments & Collaboration' },
 ];
+
+/**
+ * Legacy / emitter-specific actionType keys mapped to their canonical SSOT eventKey
+ * so every existing client & server emitter automatically obeys the General Admin SSOT
+ * without breaking historical Firestore document IDs.
+ */
+export const WORKFLOW_EVENT_ALIASES = {
+  po_approval: 'po_pending_approval',
+  stock_transfer_verification: 'stock_transfer_pending_receive',
+  fg_inward_verification: 'fg_inward_pending_receipt',
+  faulty_fg_floor_confirm: 'faulty_fg_return_logged',
+  approve_cash_voucher: 'cash_voucher_pending_approval',
+  truck_return_wh_confirm: 'trip_return_expected_warehouse',
+  truck_return_accountant_review: 'trip_return_variance_accounting',
+};
+
+export function canonicalizeEventKey(rawKey) {
+  const clean = String(rawKey || '').trim();
+  if (!clean) return '';
+  return WORKFLOW_EVENT_ALIASES[clean] || clean;
+}
 
 export const WORKFLOW_EVENT_CATALOG = [
   // 1. Sales & Orders
@@ -85,6 +107,15 @@ export const WORKFLOW_EVENT_CATALOG = [
     labelEn: 'Truck Dispatched Out for Delivery',
     requiredPermission: { tabId: 'loading_plan', actionKey: 'canManageLoadingPlan' },
     defaultIncludeGeneralAdmins: false,
+  },
+  {
+    key: 'truck_dispatch_exception_approval',
+    module: 'dispatch',
+    kind: 'action_required',
+    labelAr: 'طلب اعتماد استثناء صرف شاحنة (تجاوز رصيد / باليتات)',
+    labelEn: 'Truck Dispatch Exception Approval Request',
+    requiredPermission: { tabId: 'truck_dispatch', actionKey: 'canApproveException' },
+    defaultIncludeGeneralAdmins: true,
   },
   {
     key: 'trip_return_variance_accounting',
@@ -158,6 +189,15 @@ export const WORKFLOW_EVENT_CATALOG = [
     labelAr: 'تسجيل مرتجع / معيب منتج تام للفحص',
     labelEn: 'Faulty FG Return Logged for Inspection',
     requiredPermission: { tabId: 'faulty_fg', actionKey: 'canResolve' },
+    defaultIncludeGeneralAdmins: true,
+  },
+  {
+    key: 'liquid_tank_qa',
+    module: 'production',
+    kind: 'action_required',
+    labelAr: 'فحص جودة / اعتماد خزان سوائل',
+    labelEn: 'Liquid Tank QA Inspection Required',
+    requiredPermission: { tabId: 'liquid_tanks', actionKey: 'canApprove' },
     defaultIncludeGeneralAdmins: true,
   },
 
@@ -353,6 +393,35 @@ export const WORKFLOW_EVENT_CATALOG = [
     requiredPermission: { tabId: 'cash_safes', actionKey: 'canApprove' },
     defaultIncludeGeneralAdmins: true,
   },
+  {
+    key: 'confirm_inter_safe_transfer',
+    module: 'finance',
+    kind: 'action_required',
+    labelAr: 'تأكيد استلام تحويل بين الخزائن',
+    labelEn: 'Inter-Safe Cash Transfer Confirmation',
+    requiredPermission: { tabId: 'cash_safes', actionKey: 'canApprove' },
+    defaultIncludeGeneralAdmins: true,
+  },
+  {
+    key: 'dues_cash_payment_finalize',
+    module: 'finance',
+    kind: 'action_required',
+    labelAr: 'اعتماد وصرف دفعة مورد نقداً (من جدول المستحقات)',
+    labelEn: 'Finalize Supplier Cash Payout (Dues Batch)',
+    requiredPermission: { tabId: 'cash_safes', actionKey: 'canApprove' },
+    defaultIncludeGeneralAdmins: true,
+  },
+
+  // 5b. Opening Balances
+  {
+    key: 'opening_balance_ready_for_review',
+    module: 'opening_balances',
+    kind: 'notification',
+    labelAr: 'تبويب أرصدة افتتاحية جاهز للمراجعة والاعتماد',
+    labelEn: 'Opening Balances Tab Ready for Review',
+    requiredPermission: { tabId: 'opening_balances', actionKey: null },
+    defaultIncludeGeneralAdmins: true,
+  },
 
   // 6. Comments & Collaboration
   {
@@ -404,6 +473,35 @@ export const WORKFLOW_EVENT_CATALOG = [
 export const WORKFLOW_EVENTS_BY_KEY = Object.fromEntries(
   WORKFLOW_EVENT_CATALOG.map((ev) => [ev.key, ev])
 );
+
+/**
+ * Returns the legacy/emitter alias keys pointing to a given canonical eventKey.
+ */
+export function getEventAliases(canonicalKey) {
+  return Object.entries(WORKFLOW_EVENT_ALIASES)
+    .filter(([, target]) => target === canonicalKey)
+    .map(([alias]) => alias);
+}
+
+/**
+ * Returns true if an admin routing override diverges from the 3-Layer default for an event.
+ */
+export function isEventRuleCustomized(rule, catalogEv = null) {
+  if (!rule || typeof rule !== 'object') return false;
+  if (rule.enabled === false) return true;
+  if (rule.mode && rule.mode !== 'auto_permission') return true;
+  if (Array.isArray(rule.userIds) && rule.userIds.length > 0) return true;
+  if (Array.isArray(rule.ccUserIds) && rule.ccUserIds.length > 0) return true;
+  if (Array.isArray(rule.departmentIds) && rule.departmentIds.length > 0) return true;
+  if (
+    catalogEv &&
+    rule.includeGeneralAdmins !== undefined &&
+    Boolean(rule.includeGeneralAdmins) !== Boolean(catalogEv.defaultIncludeGeneralAdmins)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 /**
  * Normalizes active system user accounts by merging `users` with linked `employees`
@@ -474,12 +572,13 @@ export function resolveTargetUsers({
   customEvents = [],
   defaultRolePermissions = DEFAULT_ROLE_PERMISSIONS,
 } = {}) {
+  const resolvedKey = eventKey ? canonicalizeEventKey(eventKey) : '';
   const customCatalogMatch =
-    eventKey && Array.isArray(customEvents)
-      ? customEvents.find((ce) => ce && ce.key === eventKey)
+    resolvedKey && Array.isArray(customEvents)
+      ? customEvents.find((ce) => ce && ce.key === resolvedKey)
       : null;
-  const catalogEv = eventKey
-    ? WORKFLOW_EVENTS_BY_KEY[eventKey] ||
+  const catalogEv = resolvedKey
+    ? WORKFLOW_EVENTS_BY_KEY[resolvedKey] ||
       (customCatalogMatch
         ? {
             ...customCatalogMatch,
@@ -489,9 +588,12 @@ export function resolveTargetUsers({
           }
         : null)
     : null;
-  const adminRule = eventKey && eventRoutingOverrides ? eventRoutingOverrides[eventKey] : null;
+  const adminRule =
+    eventRoutingOverrides && (resolvedKey || eventKey)
+      ? eventRoutingOverrides[resolvedKey] || eventRoutingOverrides[eventKey] || null
+      : null;
 
-  // If admin explicitly disabled this workflow event in Notification Control Center
+  // If admin explicitly disabled this workflow event in SSOT
   if (adminRule && adminRule.enabled === false) {
     return {
       enabled: false,
@@ -515,17 +617,15 @@ export function resolveTargetUsers({
   const mode = adminRule?.mode || 'auto_permission'; // 'auto_permission' | 'custom'
   const effPermission = requiredPermission || catalogEv?.requiredPermission || null;
   const ruleDeptIds = Array.isArray(adminRule?.departmentIds) ? adminRule.departmentIds.filter(Boolean) : [];
+  const ruleUserIds = Array.isArray(adminRule?.userIds) ? adminRule.userIds.filter(Boolean) : [];
   const ruleCcUserIds = Array.isArray(adminRule?.ccUserIds) ? adminRule.ccUserIds.filter(Boolean) : [];
 
-  const targetDeptIds = Array.from(
-    new Set([
-      ...(Array.isArray(departmentIds) ? departmentIds.filter(Boolean) : []),
-      ...ruleDeptIds,
-    ])
-  );
+  const callerDeptIds = Array.isArray(departmentIds) ? departmentIds.filter(Boolean) : [];
+  const targetDeptIds = Array.from(new Set([...callerDeptIds, ...ruleDeptIds]));
   const explicitSet = new Set([
     ...(Array.isArray(explicitUserIds) ? explicitUserIds.filter(Boolean) : []),
     ...ruleCcUserIds,
+    ...(mode === 'custom' ? ruleUserIds : []),
   ]);
   const tagFilterSet = new Set(Array.isArray(operationalTags) ? operationalTags.filter(Boolean) : []);
 
@@ -559,11 +659,18 @@ export function resolveTargetUsers({
 
     // 3. Mode-based matching for standard active system users
     if (mode === 'custom') {
-      // Custom admin override: match if user belongs to any selected target department
+      // Custom admin override: match only explicitly selected users (above) or selected departments
       if (targetDeptIds.length > 0 && u.departmentIds.some((dId) => targetDeptIds.includes(dId))) {
         matchedIds.add(u.id);
         matchedUsers.push(u);
       }
+      return;
+    }
+
+    // In auto_permission (3-Layer) mode, admin-added departmentIds act as extra additive audience
+    if (ruleDeptIds.length > 0 && u.departmentIds.some((dId) => ruleDeptIds.includes(dId))) {
+      matchedIds.add(u.id);
+      matchedUsers.push(u);
       return;
     }
 
@@ -638,8 +745,8 @@ export function resolveTargetUsers({
     }
 
     const deptOk =
-      targetDeptIds.length === 0 ||
-      u.departmentIds.some((dId) => targetDeptIds.includes(dId));
+      callerDeptIds.length === 0 ||
+      u.departmentIds.some((dId) => callerDeptIds.includes(dId));
 
     const tagOk =
       tagFilterSet.size === 0 ||
