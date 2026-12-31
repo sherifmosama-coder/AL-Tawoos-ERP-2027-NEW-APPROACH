@@ -24,8 +24,10 @@ export function isOpeningDataRecord(rec) {
 
 /**
  * Flattens all active non-utility items across all variations (`items[].variations[]`).
+ * Includes human-readable `specsLabel`, `packingLabel`, and `supplierName` so variations
+ * are clearly labeled by specs, packing, and supplier instead of cryptic codes.
  */
-export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01') {
+export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01', suppliersMap = {}) {
   const out = [];
   const sorted = (items || [])
     .filter((it) => it && !it.isDeleted && !it.isStocklessUtility)
@@ -47,6 +49,9 @@ export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01') {
               openingWarehouse: defaultWarehouse,
               openingQtySmall: 0,
               openingUnitCost: Number(it.openingUnitCost || it.unitCost || 0),
+              specs: Array.isArray(it.specs) ? it.specs : [],
+              supplierId: it.supplierId || '',
+              supplierName: it.supplierName || '',
             },
           ];
 
@@ -54,6 +59,39 @@ export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01') {
       const suffix = String(v?.suffix || 'A').trim().toUpperCase();
       const variantCode = String(v?.variantCode || `${itemCode}-${suffix}`).trim();
       const variantKey = `${itemCode}::${suffix}`;
+      const smallUnit = v?.smallUnit || it.smallUnit || 'وحدة';
+      const largeUnitName = v?.largeUnitName || it.largeUnitName || '';
+      const packagingRatio = Math.max(1, Number(v?.packagingRatio || it.packagingRatio) || 1);
+
+      const rawSpecs = Array.isArray(v?.specs) ? v.specs : [];
+      const specs = rawSpecs
+        .filter((s) => s && String(s.label || '').trim() && String(s.value || '').trim())
+        .sort((a, b) => (b.isIdentifier ? 1 : 0) - (a.isIdentifier ? 1 : 0))
+        .map((s) => ({
+          label: String(s.label).trim(),
+          value: String(s.value).trim(),
+          isIdentifier: Boolean(s.isIdentifier),
+        }));
+      const specsLabel = specs.map((s) => `${s.label}: ${s.value}`).join(' • ');
+
+      const packingLabel =
+        largeUnitName && packagingRatio > 1
+          ? `${packagingRatio} ${smallUnit} / ${largeUnitName}`
+          : largeUnitName || smallUnit;
+
+      const supplierId = String(v?.supplierId || '').trim();
+      const isInHouse =
+        supplierId === 'IN_HOUSE' ||
+        v?.supplierName === 'إنتاج داخلي' ||
+        v?.supplierName === 'In-House Production';
+      const supObj = supplierId && suppliersMap ? suppliersMap[supplierId] : null;
+      const supplierNameAr = isInHouse
+        ? 'إنتاج داخلي'
+        : String(supObj?.name || supObj?.nameAr || v?.supplierName || '').trim();
+      const supplierNameEn = isInHouse
+        ? 'In-House'
+        : String(supObj?.nameEn || supObj?.name || v?.supplierName || '').trim();
+
       out.push({
         variantKey,
         itemCode,
@@ -62,9 +100,16 @@ export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01') {
         nameAr: it.nameAr || itemCode,
         nameEn: it.nameEn || it.nameAr || itemCode,
         flags: String(it.flags || '').toUpperCase(),
-        smallUnit: v?.smallUnit || it.smallUnit || 'وحدة',
-        largeUnitName: v?.largeUnitName || it.largeUnitName || '',
-        packagingRatio: Math.max(1, Number(v?.packagingRatio || it.packagingRatio) || 1),
+        smallUnit,
+        largeUnitName,
+        packagingRatio,
+        specs,
+        specsLabel,
+        packingLabel,
+        supplierId,
+        isInHouse,
+        supplierNameAr,
+        supplierNameEn,
         defaultWarehouse: v?.openingWarehouse || defaultWarehouse,
         defaultUnitCost: Number(v?.openingUnitCost || it.openingUnitCost || it.unitCost || 0) || 0,
       });

@@ -49,6 +49,7 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
 
   const [items, setItems] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
+  const [suppliersMap, setSuppliersMap] = useState({});
   const [rows, setRows] = useState([]);
   const [savedIds, setSavedIds] = useState(new Set());
   const [removedIds, setRemovedIds] = useState([]);
@@ -69,17 +70,23 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
   }, [warehouses]);
 
   const flattenedVars = useMemo(
-    () => flattenItemVariations(items, defaultWh),
-    [items, defaultWh]
+    () => flattenItemVariations(items, defaultWh, suppliersMap),
+    [items, defaultWh, suppliersMap]
   );
 
   useEffect(() => {
     Promise.all([
       getDocs(collection(db, 'items')).catch(() => ({ docs: [] })),
       getDocs(collection(db, 'warehouses')).catch(() => ({ docs: [] })),
-    ]).then(([iSnap, wSnap]) => {
+      getDocs(collection(db, 'suppliers')).catch(() => ({ docs: [] })),
+    ]).then(([iSnap, wSnap, sSnap]) => {
       setItems(iSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() })));
       setWarehouses(wSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((w) => !w.isDeleted));
+      const sMap = {};
+      sSnap.docs.forEach((d) => {
+        sMap[d.id] = { id: d.id, ...d.data() };
+      });
+      setSuppliersMap(sMap);
     });
   }, []);
 
@@ -160,7 +167,7 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
     return rows.filter((r) => {
       if (flagFilter !== 'all' && !String(r.flags || '').includes(flagFilter)) return false;
       if (q) {
-        const hay = `${r.itemCode} ${r.variantCode} ${r.nameAr} ${r.nameEn} ${r.batchNo}`.toLowerCase();
+        const hay = `${r.itemCode} ${r.variantCode} ${r.nameAr} ${r.nameEn} ${r.specsLabel || ''} ${r.packingLabel || ''} ${r.supplierNameAr || ''} ${r.supplierNameEn || ''} ${r.batchNo}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -379,9 +386,9 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث...' : 'Search...'}
-              title={isAr ? 'بحث بالكود أو الاسم أو اللوط' : 'Search by code, name, or lot'}
-              className="h-8 ps-8 pe-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:border-brand-600 outline-none w-52"
+              placeholder={isAr ? 'بحث بالاسم، المواصفات، المورد...' : 'Search name, specs, supplier...'}
+              title={isAr ? 'بحث بالاسم أو المواصفات أو التعبئة أو المورد أو الكود أو اللوط' : 'Search by name, specs, packing, supplier, code, or lot'}
+              className="h-8 ps-8 pe-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:border-brand-600 outline-none w-60"
             />
           </div>
 
@@ -454,10 +461,10 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
                 <th
-                  className="py-2 px-3 text-start font-black min-w-[200px]"
-                  title={isAr ? 'اسم الصنف والمتغير وكود SKU واللوط' : 'Item name, variation SKU code, and lot'}
+                  className="py-2 px-3 text-start font-black min-w-[270px]"
+                  title={isAr ? 'اسم الصنف مع المواصفات والتعبئة والمورد لكل متغير' : 'Item name with variation specs, packing, and supplier'}
                 >
-                  {isAr ? 'الصنف' : 'Item'}
+                  {isAr ? 'الصنف والمتغير (المواصفات • التعبئة • المورد)' : 'Item & Variation (Specs • Packing • Supplier)'}
                 </th>
                 <th className="py-2 px-2 text-start font-black min-w-[115px]">{isAr ? 'المستودع' : 'Warehouse'}</th>
                 <th
@@ -501,13 +508,37 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
                 return (
                   <tr key={r.id} className={r.isExtraLot ? 'bg-brand-50/25 hover:bg-brand-50/40' : 'hover:bg-slate-50/60'}>
                     <td className="py-2 px-3">
-                      <div className="font-black text-slate-900 truncate max-w-[205px]">
+                      <div className="font-black text-slate-900 leading-snug">
                         {isAr ? r.nameAr : r.nameEn}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                        <CopyableCode code={r.variantCode} />
-                        {r.smallUnit && (
-                          <span className="text-[10px] text-slate-400">{r.smallUnit}</span>
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        {r.specsLabel && (
+                          <span
+                            title={r.specsLabel}
+                            className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700 leading-tight"
+                          >
+                            {r.specsLabel}
+                          </span>
+                        )}
+                        {r.packingLabel && (
+                          <span
+                            title={isAr ? 'التعبئة / الشدة' : 'Packing'}
+                            className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200/80 text-[10px] font-bold text-indigo-800 leading-tight"
+                          >
+                            {r.packingLabel}
+                          </span>
+                        )}
+                        {(isAr ? r.supplierNameAr : r.supplierNameEn) && (
+                          <span
+                            title={isAr ? 'المورد' : 'Supplier'}
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-bold leading-tight ${
+                              r.isInHouse
+                                ? 'bg-violet-50 border-violet-200 text-violet-800'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            }`}
+                          >
+                            {isAr ? r.supplierNameAr : r.supplierNameEn}
+                          </span>
                         )}
                         {String(r.batchNo || '').trim() && (
                           <CopyableCode code={String(r.batchNo).trim()} prefix="LOT" />
