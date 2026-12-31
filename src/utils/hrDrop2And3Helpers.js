@@ -1542,7 +1542,8 @@ export function summarizeEmployeeMonthlyAdjustments(adjustments = [], employeeId
   for (const adj of Array.isArray(adjustments) ? adjustments : []) {
     if (!adj || String(adj.employeeId) !== targetEmp) continue;
     if (String(adj.monthKey || '').slice(0, 7) !== targetMonth) continue;
-    if (String(adj.status || 'active').toLowerCase() !== 'active') continue;
+    const st = String(adj.status || 'active').toLowerCase();
+    if (st !== 'active' && st !== 'approved') continue;
     const amt = computeSalaryAdjustmentValue(adj, dailyRate);
     if (amt <= 0) continue;
     const typeMeta = resolveAdjustmentTypeMeta(adj);

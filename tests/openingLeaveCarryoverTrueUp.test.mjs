@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import {
   normalizeOpeningLeaveCarryover as normalizeClient,
   computeOpeningCarryoverClearance as clearClient,
+  summarizeEmployeeMonthlyAdjustments as sumAdjClient,
 } from '../src/utils/hrDrop2And3Helpers.js';
 import {
   normalizeOpeningLeaveCarryover as normalizeServer,
   computeOpeningCarryoverClearance as clearServer,
+  summarizeEmployeeMonthlyAdjustments as sumAdjServer,
 } from '../functions/hr/hrDrop2And3Helpers.js';
 import { buildPayrollAccrualJournalEntry as buildJeClient } from '../src/utils/hrPayrollHelpers.js';
 import { buildPayrollAccrualJournalEntry as buildJeServer } from '../functions/hr/hrPayrollHelpers.js';
@@ -163,4 +165,18 @@ test('buildPayrollAccrualJournalEntry handles negative variance (salary decrease
   assert.equal(liabLine.debit, 3000);
   const expCreditLine = je.lines.find((l) => l.credit === 500);
   assert.ok(expCreditLine, 'Negative expense delta should be posted on credit side');
+});
+
+test('summarizeEmployeeMonthlyAdjustments includes approved leave encashment awards alongside active awards and excludes reversed', () => {
+  const sample = [
+    { id: 'ADJ-ENC-1', employeeId: 'EMP-001', monthKey: '2027-02', kind: 'award', mode: 'fixed_egp', value: 2200, amountEgp: 2200, source: 'leave_encashment', status: 'approved' },
+    { id: 'ADJ-ACT-1', employeeId: 'EMP-001', monthKey: '2027-02', kind: 'award', mode: 'fixed_egp', value: 300, amountEgp: 300, status: 'active' },
+    { id: 'ADJ-REV-1', employeeId: 'EMP-001', monthKey: '2027-02', kind: 'award', mode: 'fixed_egp', value: 999, amountEgp: 999, status: 'reversed' },
+  ];
+  for (const sumAdj of [sumAdjClient, sumAdjServer]) {
+    const res = sumAdj(sample, 'EMP-001', '2027-02', 0);
+    assert.equal(res.awardsTotal, 2500);
+    assert.equal(res.regularAwardsTotal, 2500);
+    assert.equal(res.activeItems.length, 2);
+  }
 });
