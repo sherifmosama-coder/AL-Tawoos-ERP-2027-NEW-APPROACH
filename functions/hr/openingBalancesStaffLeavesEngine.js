@@ -4,10 +4,13 @@
  * Callable: `openingBalancesPostStaffLeaves`
  *
  * Stores each employee's carried-over unused Annual leave days from the prior year
- * on `employees/{empId}.hrProfile.openingLeaveCarryover`.
- * - Strictly Annual leave only (NOT casual or sick).
- * - Strictly Encash-Only (NEVER usable for taking leave days).
- * - ZERO GL / ZERO Suspense `20105` impact until encashed through Payroll.
+ * on `employees/{empId}.hrProfile.openingLeaveCarryover` AND posts balanced opening
+ * Journal Entry `JE-OB-STAFF-LEAVES` on the cutover date:
+ *   - DR `20105`   Opening Balance Equity / Suspense  = totalLiabilityEgp
+ *   - CR `2020305` Accrued Leave Carryover (per worker) = baseSalary / 30 × days
+ *
+ * Future Payroll encashments proportionally clear `2020305` and expense ONLY any
+ * salary raise variance above the cutover base salary.
  */
 
 import { onCall, HttpsError } from "firebase-functions/v2/https";
@@ -17,6 +20,13 @@ import {
   resolveActorIdentity,
   writeAuditLogInTx,
 } from "../shared/serverAuthAndAudit.js";
+import { normalizeSalaryStructure } from "./hrPayrollHelpers.js";
+import { computeLeaveEncashmentAmount } from "./hrDrop2And3Helpers.js";
+import { getCairoTodayIso } from "../finance/bankTransactionHelpers.js";
+
+const OPENING_SUSPENSE_CODE = "20105";
+const OPENING_LEAVE_LIABILITY_CODE = "2020305";
+const JE_ID = "JE-OB-STAFF-LEAVES";
 
 function round2(val) {
   const num = Number(val);
@@ -73,12 +83,15 @@ export const openingBalancesPostStaffLeaves = onCall(
 
     let postedRowCount = 0;
     let totalDays = 0;
+    let totalLiabilityEgp = 0;
+    let postedJeId = null;
 
     await db.runTransaction(async (tx) => {
-      const [cfgSnap, sessionSnap, recsSnap] = await Promise.all([
+      const [cfgSnap, sessionSnap, recsSnap, liabCoaSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("opening_balances_config")),
         tx.get(db.collection("opening_balance_sessions").doc("staff_leaves")),
         tx.get(db.collection("opening_balance_records").where("tabId", "==", "staff_leaves")),
+        tx.get(db.collection("chart_of_accounts").doc(OPENING_LEAVE_LIABILITY_CODE)),
       ]);
 
       const cfgData = cfgSnap.exists ? cfgSnap.data() || {} : {};
@@ -92,7 +105,10 @@ export const openingBalancesPostStaffLeaves = onCall(
         );
       }
 
+      const cutoverDate = String(cfgData.cutoverDate || "").slice(0, 10) || getCairoTodayIso();
       const sessionData = sessionSnap.exists ? sessionSnap.data() || {} : {};
+      const nextVersion = (Number(sessionData.postedVersion) || 0) + 1;
+
       const recordRows = recsSnap.docs
         .map((d) => d.data() || {})
         .filter((r) => r.recordKind === "staff_leave_carryover" && !r.isDeleted && r.employeeId);
@@ -119,6 +135,8 @@ export const openingBalancesPostStaffLeaves = onCall(
       );
       const empMap = new Map(empSnaps.map((s) => [s.id, s]));
 
+      const creditLines = [];
+
       for (const row of validRows) {
         const snap = empMap.get(row.employeeId);
         if (!snap || !snap.exists) continue;
@@ -126,12 +144,24 @@ export const openingBalancesPostStaffLeaves = onCall(
         const prev = empData?.hrProfile?.openingLeaveCarryover || {};
         const alreadyEncashed = Math.max(0, round2(Number(prev.encashedDays ?? 0) || 0));
         const pendingEncash = Math.max(0, round2(Number(prev.pendingEncashDays ?? 0) || 0));
+        const clearedLiabilityEgp = Math.max(0, round2(Number(prev.clearedLiabilityEgp ?? 0) || 0));
         const committed = round2(alreadyEncashed + pendingEncash);
 
         if (row.days < committed - 0.001) {
           throw new HttpsError(
             "failed-precondition",
             `Cannot lower opening carryover for ${empData.nameAr || row.employeeId} below already committed days (${committed}d).`
+          );
+        }
+
+        const baseSalary = normalizeSalaryStructure(empData?.hrProfile?.salaryStructure).baseSalary;
+        const dailyRate = round2(baseSalary / 30);
+        const openingLiabilityEgp = row.days > 0 ? computeLeaveEncashmentAmount(baseSalary, row.days) : 0;
+
+        if (openingLiabilityEgp < clearedLiabilityEgp - 0.01) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Cannot lower opening leave liability for ${empData.nameAr || row.employeeId} (${openingLiabilityEgp} EGP) below already cleared amount (${clearedLiabilityEgp} EGP).`
           );
         }
 
@@ -144,6 +174,11 @@ export const openingBalancesPostStaffLeaves = onCall(
                 days: row.days,
                 encashedDays: alreadyEncashed,
                 pendingEncashDays: pendingEncash,
+                openingBaseSalary: baseSalary,
+                openingDailyRate: dailyRate,
+                openingLiabilityEgp,
+                clearedLiabilityEgp,
+                jeId: openingLiabilityEgp > 0 ? JE_ID : null,
                 note: row.note,
                 postedAt: nowIso,
                 postedByName: actor.effectiveUserName,
@@ -158,7 +193,96 @@ export const openingBalancesPostStaffLeaves = onCall(
         if (row.days > 0) {
           postedRowCount += 1;
           totalDays = round2(totalDays + row.days);
+          totalLiabilityEgp = round2(totalLiabilityEgp + openingLiabilityEgp);
+
+          if (openingLiabilityEgp > 0) {
+            const empLabel = String(empData.nameAr || empData.nameEn || row.employeeId);
+            creditLines.push({
+              accountCode: OPENING_LEAVE_LIABILITY_CODE,
+              accountNameAr: "مخصص رصيد الإجازات المرحّل",
+              accountNameEn: "Accrued Leave Carryover",
+              nature: "credit",
+              debit: 0,
+              credit: openingLiabilityEgp,
+              subledgerType: "worker",
+              subledgerId: row.employeeId,
+              subledgerName: empLabel,
+              memoAr: `إثبات التزام إجازات سنوية مرحّلة (${row.year}) — ${row.days} يوم × ${dailyRate.toFixed(2)} ج.م/يوم (أساسي ${baseSalary.toFixed(2)})`,
+              memoEn: `Opening leave carryover liability (${row.year}) — ${row.days}d × ${dailyRate.toFixed(2)} EGP/d (base ${baseSalary.toFixed(2)})`,
+              notes: `إثبات التزام إجازات سنوية مرحّلة (${row.year}) — ${row.days} يوم × ${dailyRate.toFixed(2)} ج.م/يوم`,
+            });
+          }
         }
+      }
+
+      // Ensure COA account 2020305 exists server-side (idempotent)
+      if (!liabCoaSnap.exists) {
+        tx.set(db.collection("chart_of_accounts").doc(OPENING_LEAVE_LIABILITY_CODE), {
+          code: OPENING_LEAVE_LIABILITY_CODE,
+          nameAr: "مخصص رصيد الإجازات المرحّل",
+          nameEn: "Accrued Leave Carryover",
+          level: 4,
+          type: "sub",
+          parentCode: "20203",
+          statement: "balance_sheet",
+          reportCategory: "current_liabilities",
+          statementEffect: "add",
+          nature: "credit",
+          cashFlowCategory: "operating",
+          subType: "accrual",
+          requiresCostCenter: false,
+          displayOrder: 58.5,
+          descriptionAr: "التزام مستحق لمقابل الإجازات السنوية المرحّلة من سنوات سابقة (يُقفل عند الصرف في الرواتب مع تحميل فرق زيادة الراتب فقط على المصروف)",
+          descriptionEn: "Accrued liability for prior-year encashable Annual leave carryover (cleared on Payroll encashment; only salary raise variance is expensed)",
+          isSystemAccount: true,
+          createdAt: nowIso,
+        });
+      }
+
+      // Post deterministic balanced opening JE (DR 20105 / CR 2020305)
+      if (totalLiabilityEgp > 0) {
+        postedJeId = JE_ID;
+        const jeLines = [
+          {
+            accountCode: OPENING_SUSPENSE_CODE,
+            accountNameAr: "تسوية الأرصدة الافتتاحية",
+            accountNameEn: "Opening Balance Equity / Suspense",
+            nature: "debit",
+            debit: totalLiabilityEgp,
+            credit: 0,
+            memoAr: `تسوية الأرصدة الافتتاحية — مخصص رصيد الإجازات السنوية المرحّل (${postedRowCount} موظف، ${totalDays} يوم)`,
+            memoEn: `Opening balance suspense offset — Accrued Leave Carryover (${postedRowCount} emp, ${totalDays}d)`,
+            notes: `تسوية الأرصدة الافتتاحية (الإجازات المرحّلة)`,
+          },
+          ...creditLines,
+        ];
+
+        tx.set(
+          db.collection("journal_entries").doc(JE_ID),
+          {
+            id: JE_ID,
+            entryNumber: JE_ID,
+            originType: "opening_balance",
+            sourceDocType: "opening_balances_staff_leaves",
+            sourceDocId: "OB-STAFF-LEAVES",
+            docLabelAr: "قيد الأرصدة الافتتاحية (مخصص الإجازات المرحّلة)",
+            docLabelEn: "Opening Balances JE (Accrued Leave Carryover)",
+            entryDate: cutoverDate,
+            descriptionAr: `إثبات التزام الأرصدة الافتتاحية للإجازات السنوية المرحّلة (${postedRowCount} موظف، ${totalDays} يوم) بتقييم الراتب الأساسي في تاريخ القطع — إصدار v${nextVersion}`,
+            descriptionEn: `Opening Balances liability for Annual leave carryover (${postedRowCount} employees, ${totalDays} days) valued at cutover base salary (v${nextVersion})`,
+            referenceNumber: "OB-STAFF-LEAVES",
+            status: "posted",
+            isTaxOfficial: true,
+            lines: jeLines,
+            totalDebit: totalLiabilityEgp,
+            totalCredit: totalLiabilityEgp,
+            postedVersion: nextVersion,
+            updatedBy: actor.effectiveUserName,
+            updatedAt: nowIso,
+            createdAt: sessionData.postedAt || nowIso,
+          },
+          { merge: false }
+        );
       }
 
       tx.set(
@@ -167,12 +291,21 @@ export const openingBalancesPostStaffLeaves = onCall(
           tabId: "staff_leaves",
           status: "posted_locked",
           postedAt: nowIso,
+          approvedAt: nowIso,
           postedByName: actor.effectiveUserName,
+          approvedByName: actor.effectiveUserName,
           postedByUserId: actor.effectiveUserId,
           postedRowCount,
+          completedItems: postedRowCount,
+          totalItems: empIds.length,
           totalDays,
-          glImpact: 0,
-          jeId: null,
+          totalDebitEgp: 0,
+          totalCreditEgp: totalLiabilityEgp,
+          netSuspenseDeltaEgp: round2(-totalLiabilityEgp),
+          glImpact: totalLiabilityEgp,
+          postedJeId,
+          jeId: postedJeId,
+          postedVersion: nextVersion,
           draftRows: validRows,
           updatedAt: nowIso,
         },
@@ -185,11 +318,18 @@ export const openingBalancesPostStaffLeaves = onCall(
         collectionName: "opening_balance_sessions",
         docId: "staff_leaves",
         actor,
-        summary: `Posted Annual leave opening carryover for ${postedRowCount} employee(s), total ${totalDays} day(s) (Encash-only, 0 GL impact)`,
-        after: { postedRowCount, totalDays, glImpact: 0 },
+        summary: `Posted Annual leave opening carryover for ${postedRowCount} employee(s), ${totalDays} day(s) → ${totalLiabilityEgp} EGP liability (CR 2020305 / DR 20105, JE ${postedJeId || "NONE"})`,
+        after: { postedRowCount, totalDays, totalLiabilityEgp, jeId: postedJeId },
       });
     });
 
-    return { success: true, jeId: "ZERO-GL", postedRowCount, totalDays, glImpact: 0 };
+    return {
+      success: true,
+      jeId: postedJeId || "NONE",
+      postedRowCount,
+      totalDays,
+      totalLiabilityEgp,
+      glImpact: totalLiabilityEgp,
+    };
   }
 );

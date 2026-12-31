@@ -472,12 +472,12 @@ export default function OpeningBalanceSheetTab({
 
   return (
     <div className="space-y-5">
-      {/* 1. Live 10-Tab Reconciliation Banner */}
+      {/* 1. Final Closing & Reconciliation Console Banner */}
       <div
-        className={`p-4 rounded-xl border space-y-3 ${
+        className={`p-4 rounded-xl border-2 space-y-3 ${
           reconciliation.isZeroBalanced
-            ? 'bg-emerald-50/70 border-emerald-200'
-            : 'bg-amber-50/70 border-amber-200'
+            ? 'bg-emerald-50/80 border-emerald-400'
+            : 'bg-slate-900 border-slate-700 text-white'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -485,11 +485,14 @@ export default function OpeningBalanceSheetTab({
             {reconciliation.isZeroBalanced ? (
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
             ) : (
-              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
             )}
             <div className="space-y-0.5">
+              <div className={`text-[10px] font-black uppercase tracking-wide ${reconciliation.isZeroBalanced ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                {isAr ? 'وحدة الإقفال النهائي والتسوية' : 'Final Closing & Reconciliation Console'}
+              </div>
               <div
-                className="text-xs font-black text-slate-900"
+                className={`text-sm font-black ${reconciliation.isZeroBalanced ? 'text-slate-900' : 'text-white'}`}
                 title={
                   reconciliation.isZeroBalanced
                     ? isAr
@@ -508,22 +511,22 @@ export default function OpeningBalanceSheetTab({
                   ? `فرق ${OPENING_SUSPENSE_CODE}: ${Math.abs(delta).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                   : `Variance ${OPENING_SUSPENSE_CODE}: ${Math.abs(delta).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
               </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-semibold text-slate-600">
+              <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-semibold ${reconciliation.isZeroBalanced ? 'text-slate-600' : 'text-slate-300'}`}>
                 <span title={isAr ? 'التبويبات المرحلة' : 'Posted Tabs'}>
                   {isAr ? 'المرحّلة:' : 'Posted:'}{' '}
-                  <strong className="font-mono text-slate-900 tabular-nums">
+                  <strong className={`font-mono tabular-nums ${reconciliation.isZeroBalanced ? 'text-slate-900' : 'text-white'}`}>
                     {reconciliation.postedTabsCount}/{reconciliation.totalTabsCount}
                   </strong>
                 </span>
                 <span>
                   DR{' '}
-                  <strong className="font-mono text-slate-900 tabular-nums">
+                  <strong className={`font-mono tabular-nums ${reconciliation.isZeroBalanced ? 'text-slate-900' : 'text-white'}`}>
                     {reconciliation.totalDebit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </strong>
                 </span>
                 <span>
                   CR{' '}
-                  <strong className="font-mono text-slate-900 tabular-nums">
+                  <strong className={`font-mono tabular-nums ${reconciliation.isZeroBalanced ? 'text-slate-900' : 'text-white'}`}>
                     {reconciliation.totalCredit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </strong>
                 </span>
@@ -570,15 +573,19 @@ export default function OpeningBalanceSheetTab({
           </div>
         </div>
 
-        {/* Compact 10-Tab Status Chips */}
-        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-200/70">
+        {/* Compact 11-Tab Status Chips */}
+        <div className={`flex flex-wrap gap-1.5 pt-2 border-t ${reconciliation.isZeroBalanced ? 'border-emerald-200/70' : 'border-slate-700/80'}`}>
           {reconciliation.tabRows.map((tr) => (
             <span
               key={tr.id}
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${
                 tr.isPosted
-                  ? 'bg-emerald-100/80 border-emerald-300 text-emerald-900'
-                  : 'bg-white/80 border-slate-200 text-slate-600'
+                  ? reconciliation.isZeroBalanced
+                    ? 'bg-emerald-100/80 border-emerald-300 text-emerald-900'
+                    : 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                  : reconciliation.isZeroBalanced
+                  ? 'bg-white/80 border-slate-200 text-slate-600'
+                  : 'bg-slate-800 border-slate-600 text-slate-300'
               }`}
             >
               <span>{isAr ? tr.labelAr : tr.labelEn}</span>

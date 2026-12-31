@@ -106,6 +106,8 @@ export default function OpeningTabSessionsPanel({
   currentUser,
   isAr = true,
   isGloballyLocked = false,
+  isDrawerMode = false,
+  onCloseDrawer,
   onTriggerPostTab,
   onTriggerUnlockTab,
   postingTab = false,
@@ -531,9 +533,15 @@ export default function OpeningTabSessionsPanel({
   }, [activeSession, activePanel, tabId]);
 
   return (
-    <div className="space-y-4">
+    <div
+      className={
+        isDrawerMode
+          ? 'space-y-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/80'
+          : 'space-y-4'
+      }
+    >
       {/* 1. Top Sessions Header + New Session CTA */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
         <div
           className="flex items-center gap-2 text-xs font-black text-slate-800"
           title={
@@ -543,25 +551,37 @@ export default function OpeningTabSessionsPanel({
           }
         >
           <Layers className="w-4 h-4 text-brand-600" />
-          <span>{isAr ? 'جلسات التبويب' : 'Entry Sessions'}</span>
-          <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 font-mono text-[10px] font-bold text-slate-600 tabular-nums">
+          <span>{isAr ? 'سجل الجلسات (متقدم / متعدد المستخدمين)' : 'Sessions History (Multi-User)'}</span>
+          <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 font-mono text-[10px] font-bold text-slate-600 tabular-nums">
             {displaySessions.length}
           </span>
         </div>
 
-        {!isGloballyLocked && (
-          <button
-            type="button"
-            onClick={() => {
-              setNewLabel(isAr ? `جلسة #${nextSessionNumber}` : `Session #${nextSessionNumber}`);
-              setCreating((v) => !v);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-black transition cursor-pointer"
-          >
-            {creating ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-            <span>{creating ? (isAr ? 'إلغاء' : 'Cancel') : (isAr ? 'جلسة جديدة' : 'New Session')}</span>
-          </button>
-        )}
+        <div className="flex items-center gap-1.5">
+          {!isGloballyLocked && (
+            <button
+              type="button"
+              onClick={() => {
+                setNewLabel(isAr ? `جلسة #${nextSessionNumber}` : `Session #${nextSessionNumber}`);
+                setCreating((v) => !v);
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-brand-300 bg-white hover:bg-brand-50 text-brand-800 text-[11px] font-bold transition cursor-pointer"
+            >
+              {creating ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+              <span>{creating ? (isAr ? 'إلغاء' : 'Cancel') : (isAr ? 'جلسة جديدة' : 'New Session')}</span>
+            </button>
+          )}
+          {isDrawerMode && onCloseDrawer && (
+            <button
+              type="button"
+              onClick={onCloseDrawer}
+              title={isAr ? 'إغلاق السجل' : 'Close History'}
+              className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 2. Inline New Session Form */}
@@ -726,7 +746,7 @@ export default function OpeningTabSessionsPanel({
             </span>
           </div>
 
-          <div className="p-3">{children}</div>
+          {!isDrawerMode && <div className="p-3">{children}</div>}
         </div>
       )}
 

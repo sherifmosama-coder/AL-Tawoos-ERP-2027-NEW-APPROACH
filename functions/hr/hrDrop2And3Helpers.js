@@ -1045,15 +1045,66 @@ export function normalizeOpeningLeaveCarryover(employee = null) {
   const encashedDays = Math.max(0, round2(Number(raw.encashedDays ?? 0) || 0));
   const pendingEncashDays = Math.max(0, round2(Number(raw.pendingEncashDays ?? 0) || 0));
   const remainingDays = round2(Math.max(0, days - encashedDays - pendingEncashDays));
+  const openingBaseSalary = Math.max(0, round2(Number(raw.openingBaseSalary ?? 0) || 0));
+  const openingDailyRate = Math.max(
+    0,
+    round2(Number(raw.openingDailyRate ?? (openingBaseSalary > 0 ? openingBaseSalary / 30 : 0)) || 0)
+  );
+  const openingLiabilityEgp = Math.max(0, round2(Number(raw.openingLiabilityEgp ?? 0) || 0));
+  const clearedLiabilityEgp = Math.max(0, round2(Number(raw.clearedLiabilityEgp ?? 0) || 0));
+  const remainingLiabilityEgp = round2(Math.max(0, openingLiabilityEgp - clearedLiabilityEgp));
   return {
     year: Number(raw.year || 0) || (new Date().getFullYear() - 1),
     days,
     encashedDays,
     pendingEncashDays,
     remainingDays,
+    openingBaseSalary,
+    openingDailyRate,
+    openingLiabilityEgp,
+    clearedLiabilityEgp,
+    remainingLiabilityEgp,
+    jeId: String(raw.jeId || ''),
     note: String(raw.note || ''),
     postedAt: String(raw.postedAt || ''),
     postedByName: String(raw.postedByName || ''),
+  };
+}
+
+/**
+ * Computes proportional opening liability draw-down (`2020305`) and salary raise variance
+ * when encashing `days` of prior-year opening leave carryover.
+ */
+export function computeOpeningCarryoverClearance(carryover = {}, daysToEncash = 0, encashAmountEgp = 0) {
+  const days = Math.max(0, round2(Number(carryover?.days ?? 0) || 0));
+  const encashedDays = Math.max(0, round2(Number(carryover?.encashedDays ?? 0) || 0));
+  const openingLiabilityEgp = Math.max(0, round2(Number(carryover?.openingLiabilityEgp ?? 0) || 0));
+  const clearedLiabilityEgp = Math.max(0, round2(Number(carryover?.clearedLiabilityEgp ?? 0) || 0));
+  const openingDailyRate = Math.max(
+    0,
+    round2(Number(carryover?.openingDailyRate ?? (days > 0 ? openingLiabilityEgp / days : 0)) || 0)
+  );
+  const reqDays = Math.max(0, round2(Number(daysToEncash ?? 0) || 0));
+  const amount = Math.max(0, round2(Number(encashAmountEgp ?? 0) || 0));
+
+  const remainingLiability = Math.max(0, round2(openingLiabilityEgp - clearedLiabilityEgp));
+  if (remainingLiability <= 0 || reqDays <= 0) {
+    return {
+      liabilityClearEgp: 0,
+      raiseVarianceEgp: amount,
+      nextClearedLiabilityEgp: clearedLiabilityEgp,
+    };
+  }
+
+  const isFinalSlice = encashedDays + reqDays >= days - 0.001;
+  const liabilityClearEgp = isFinalSlice
+    ? remainingLiability
+    : round2(Math.min(remainingLiability, round2(openingDailyRate * reqDays)));
+
+  return {
+    liabilityClearEgp,
+    raiseVarianceEgp: round2(amount - liabilityClearEgp),
+    nextClearedLiabilityEgp: round2(clearedLiabilityEgp + liabilityClearEgp),
   };
 }
 
