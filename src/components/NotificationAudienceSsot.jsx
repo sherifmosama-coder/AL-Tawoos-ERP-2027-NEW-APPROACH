@@ -46,6 +46,8 @@ import {
   getEventAliases,
   getEventTriggerDescription,
   getEffectiveEventKind,
+  getRecordScopeMeta,
+  isStrictlyRecordScopedEvent,
   isEventRuleCustomized,
 } from '../utils/routingEngine';
 import { invalidateNotificationsSsotCache } from '../utils/notificationEngine';
@@ -314,6 +316,7 @@ export default function NotificationAudienceSsot({ currentUser }) {
 
   const stats = useMemo(() => {
     let defaultCount = 0;
+    let recordScopedCount = 0;
     let customizedCount = 0;
     let disabledCount = 0;
     mergedCatalog.forEach((ev) => {
@@ -322,6 +325,8 @@ export default function NotificationAudienceSsot({ currentUser }) {
         disabledCount += 1;
       } else if (isEventRuleCustomized(rule, ev)) {
         customizedCount += 1;
+      } else if (isStrictlyRecordScopedEvent(ev.key)) {
+        recordScopedCount += 1;
       } else {
         defaultCount += 1;
       }
@@ -329,6 +334,7 @@ export default function NotificationAudienceSsot({ currentUser }) {
     return {
       total: mergedCatalog.length,
       defaultCount,
+      recordScopedCount,
       customizedCount,
       disabledCount,
     };
@@ -341,7 +347,9 @@ export default function NotificationAudienceSsot({ currentUser }) {
       const rule = draftOverrides[ev.key];
       const isDisabled = rule?.enabled === false;
       const isCustomRule = isEventRuleCustomized(rule, ev);
-      if (statusFilter === 'default' && (isCustomRule || isDisabled)) return false;
+      const isRecordScoped = isStrictlyRecordScopedEvent(ev.key);
+      if (statusFilter === 'default' && (isCustomRule || isDisabled || isRecordScoped)) return false;
+      if (statusFilter === 'record_scoped' && !isRecordScoped) return false;
       if (statusFilter === 'customized' && (!isCustomRule || isDisabled)) return false;
       if (statusFilter === 'disabled' && !isDisabled) return false;
       if (statusFilter === 'action_required' && getEffectiveEventKind(ev, rule) !== 'action_required') return false;
@@ -714,7 +722,7 @@ export default function NotificationAudienceSsot({ currentUser }) {
         </div>
 
         {/* KPI Summary Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-800">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-2 border-t border-slate-800">
           <div className="bg-slate-800/70 rounded-xl px-3 py-2 border border-slate-700/70 flex items-center justify-between">
             <span className="text-[11px] font-bold text-slate-300">{isAr ? 'إجمالي الأحداث' : 'Total Events'}</span>
             <span className="text-base font-black font-mono text-white">{stats.total}</span>
@@ -722,9 +730,16 @@ export default function NotificationAudienceSsot({ currentUser }) {
           <div className="bg-teal-950/60 rounded-xl px-3 py-2 border border-teal-500/30 flex items-center justify-between">
             <span className="text-[11px] font-bold text-teal-200 inline-flex items-center gap-1">
               <Layers className="h-3.5 w-3.5" />
-              <span>{isAr ? 'افتراضي 3 طبقات' : '3-Layer Default'}</span>
+              <span>{isAr ? 'افتراضي 3 طبقات' : '3-Layer'}</span>
             </span>
             <span className="text-base font-black font-mono text-teal-300">{stats.defaultCount}</span>
+          </div>
+          <div className="bg-purple-950/60 rounded-xl px-3 py-2 border border-purple-400/30 flex items-center justify-between">
+            <span className="text-[11px] font-bold text-purple-200 inline-flex items-center gap-1">
+              <Users className="h-3.5 w-3.5" />
+              <span>{isAr ? 'مرتبط بالسجل' : 'Record-Scoped'}</span>
+            </span>
+            <span className="text-base font-black font-mono text-purple-300">{stats.recordScopedCount}</span>
           </div>
           <div className="bg-indigo-950/60 rounded-xl px-3 py-2 border border-indigo-400/30 flex items-center justify-between">
             <span className="text-[11px] font-bold text-indigo-200 inline-flex items-center gap-1">
@@ -768,7 +783,8 @@ export default function NotificationAudienceSsot({ currentUser }) {
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
             {[
               { id: 'all', label: isAr ? 'الكل' : 'All' },
-              { id: 'default', label: isAr ? '3 طبقات' : '3-Layer Default' },
+              { id: 'default', label: isAr ? '3 طبقات' : '3-Layer' },
+              { id: 'record_scoped', label: isAr ? 'مرتبط بالسجل' : 'Record-Scoped' },
               { id: 'customized', label: isAr ? 'مخصّص' : 'Customized' },
               { id: 'disabled', label: isAr ? 'معطّل' : 'Disabled' },
               { id: 'action_required', label: isAr ? 'مهام' : 'Actions' },
@@ -884,6 +900,8 @@ export default function NotificationAudienceSsot({ currentUser }) {
                   const effectiveKind = getEffectiveEventKind(ev, rule);
                   const isKindOverridden = effectiveKind !== ev.kind;
                   const canToggleKind = !ev.isSmartWatcher && !ev.isCustom;
+                  const recordScopeMeta = getRecordScopeMeta(ev.key);
+                  const isRecordScoped = Boolean(recordScopeMeta && !recordScopeMeta.hintOnly);
                   const hasExtras = ruleDepts.length > 0 || ruleCcUsers.length > 0;
                   const uiMode =
                     mode === 'custom'
@@ -896,16 +914,21 @@ export default function NotificationAudienceSsot({ currentUser }) {
                       ? Boolean(rule.includeGeneralAdmins)
                       : Boolean(ev.defaultIncludeGeneralAdmins);
 
-                  const preview = resolveTargetUsers({
-                    eventKey: ev.key,
-                    users: usersList,
-                    employees: employeesList,
-                    departments: departmentsList,
-                    departmentOverrides: permsConfig.departmentOverrides,
-                    userOverrides: permsConfig.userOverrides,
-                    eventRoutingOverrides: draftOverrides,
-                    customEvents,
-                  });
+                  const preview = isRecordScoped && uiMode !== 'custom_only'
+                    ? { resolvedUsers: [], enabled: isEnabled }
+                    : resolveTargetUsers({
+                        eventKey: ev.key,
+                        users: usersList,
+                        employees: employeesList,
+                        departments: departmentsList,
+                        departmentOverrides: permsConfig.departmentOverrides,
+                        userOverrides: permsConfig.userOverrides,
+                        eventRoutingOverrides: draftOverrides,
+                        customEvents,
+                      });
+                  const extraCcUsersCount = isRecordScoped && uiMode !== 'custom_only'
+                    ? ruleCcUsers.length + (includeGM ? activeUsers.filter((u) => u.isGeneralAdmin).length : 0)
+                    : 0;
                   const aliases = getEventAliases(ev.key);
                   const isPreviewExpanded = expandedPreviewKey === ev.key;
 
@@ -913,6 +936,8 @@ export default function NotificationAudienceSsot({ currentUser }) {
                     ? 'border-s-4 border-s-rose-400 border-slate-200 bg-slate-100/75 opacity-75'
                     : customized
                     ? 'border-s-4 border-s-indigo-500 border-indigo-200 bg-indigo-50/25'
+                    : isRecordScoped
+                    ? 'border-s-4 border-s-purple-500 border-purple-200/80 bg-purple-50/20'
                     : 'border-s-4 border-s-teal-500 border-teal-200/80 bg-teal-50/20';
 
                   return (
@@ -1004,7 +1029,7 @@ export default function NotificationAudienceSsot({ currentUser }) {
                               </span>
                             )}
 
-                            {/* 3-Layer Default vs Customized vs Disabled Badge */}
+                            {/* 3-Layer Default vs Record-Scoped vs Customized vs Disabled Badge */}
                             {!isEnabled ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-200">
                                 <ShieldAlert className="h-3 w-3" />
@@ -1014,6 +1039,11 @@ export default function NotificationAudienceSsot({ currentUser }) {
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-indigo-100 text-indigo-800 border border-indigo-300">
                                 <SlidersHorizontal className="h-3 w-3" />
                                 <span>{isAr ? 'مخصّص' : 'Customized'}</span>
+                              </span>
+                            ) : isRecordScoped ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-purple-100 text-purple-900 border border-purple-300">
+                                <Users className="h-3 w-3" />
+                                <span>{isAr ? 'مرتبط بالسجل' : 'Record-Scoped'}</span>
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-teal-100 text-teal-900 border border-teal-300">
@@ -1066,6 +1096,21 @@ export default function NotificationAudienceSsot({ currentUser }) {
                                 <span>
                                   {ev.requiredPermission.tabId}
                                   {ev.requiredPermission.actionKey ? `.${ev.requiredPermission.actionKey}` : ''}
+                                </span>
+                              </span>
+                            )}
+                            {recordScopeMeta && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-bold ${
+                                  recordScopeMeta.hintOnly
+                                    ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                    : 'bg-purple-50 border-purple-200 text-purple-800'
+                                }`}
+                                title={isAr ? recordScopeMeta.detailAr : recordScopeMeta.detailEn}
+                              >
+                                <Users className="h-2.5 w-2.5" />
+                                <span>
+                                  {isAr ? recordScopeMeta.shortAr : recordScopeMeta.shortEn}
                                 </span>
                               </span>
                             )}
@@ -1132,20 +1177,29 @@ export default function NotificationAudienceSsot({ currentUser }) {
                             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-black border cursor-pointer transition ${
                               !isEnabled
                                 ? 'bg-slate-200 text-slate-500 border-slate-300'
+                                : isRecordScoped && uiMode !== 'custom_only'
+                                ? 'bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-200'
                                 : preview.resolvedUsers.length > 0
                                 ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
                                 : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
                             }`}
                             title={isAr ? 'عرض المستخدمين المستلمين حالياً' : 'Show live resolved recipients'}
                           >
-                            {preview.resolvedUsers.length === 0 && isEnabled ? (
+                            {!isRecordScoped && preview.resolvedUsers.length === 0 && isEnabled ? (
                               <AlertTriangle className="h-3 w-3" />
                             ) : (
                               <Users className="h-3 w-3" />
                             )}
                             <span>
-                              {isEnabled ? preview.resolvedUsers.length : 0} {isAr ? 'مستلم' : 'users'}
-                              {ruleExcludedUsers.length > 0 && isEnabled ? ` (-${ruleExcludedUsers.length})` : ''}
+                              {!isEnabled
+                                ? (isAr ? '0 مستلم' : '0 users')
+                                : isRecordScoped && uiMode !== 'custom_only'
+                                ? `${isAr ? 'تلقائي' : 'Dynamic'}: ${isAr ? recordScopeMeta.shortAr : recordScopeMeta.shortEn}${
+                                    extraCcUsersCount > 0 ? ` +${extraCcUsersCount}` : ''
+                                  }${ruleDepts.length > 0 ? ` +${ruleDepts.length}${isAr ? ' قسم' : 'd'}` : ''}`
+                                : `${preview.resolvedUsers.length} ${isAr ? 'مستلم' : 'users'}${
+                                    ruleExcludedUsers.length > 0 ? ` (-${ruleExcludedUsers.length})` : ''
+                                  }`}
                             </span>
                             {isPreviewExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                           </button>
@@ -1181,8 +1235,18 @@ export default function NotificationAudienceSsot({ currentUser }) {
                           <div className="flex flex-wrap items-center gap-2">
                             <div className="inline-flex items-center bg-white border border-slate-200 p-0.5 rounded-xl text-[11px] font-bold">
                               {[
-                                { id: 'default_3layer', label: isAr ? '3 طبقات (افتراضي)' : '3-Layer Default' },
-                                { id: 'three_layer_plus', label: isAr ? '3 طبقات + إضافي' : '3-Layer + Extra' },
+                                {
+                                  id: 'default_3layer',
+                                  label: isRecordScoped
+                                    ? (isAr ? 'صاحب السجل فقط' : 'Record Owner Only')
+                                    : (isAr ? '3 طبقات (افتراضي)' : '3-Layer Default'),
+                                },
+                                {
+                                  id: 'three_layer_plus',
+                                  label: isRecordScoped
+                                    ? (isAr ? 'صاحب السجل + CC' : 'Owner + Extra CC')
+                                    : (isAr ? '3 طبقات + إضافي' : '3-Layer + Extra'),
+                                },
                                 { id: 'custom_only', label: isAr ? 'مستخدمون / أقسام فقط' : 'Custom Only' },
                               ].map((opt) => (
                                 <button
@@ -1280,46 +1344,73 @@ export default function NotificationAudienceSsot({ currentUser }) {
                       {/* Live Resolved Recipients Drawer (with 1-click remove / restore for any default user) */}
                       {isPreviewExpanded && (
                         <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-black text-slate-500">
-                            <span>
-                              {isAr
-                                ? 'المستلمون الفعليون الآن (اضغط × لاستبعاد أي مستخدم افتراضي):'
-                                : 'Live Resolved Recipients (click × to remove any default user):'}
-                            </span>
-                            <span className="font-mono text-slate-700">{preview.resolvedUsers.length}</span>
-                          </div>
-                          {!isEnabled ? (
-                            <p className="text-[11px] font-bold text-rose-600">
-                              {isAr ? 'الحدث معطّل — لن يتم إرسال أي إشعار أو مهمة.' : 'Event disabled — no alerts or tasks will be dispatched.'}
-                            </p>
-                          ) : preview.resolvedUsers.length === 0 ? (
-                            <p className="text-[11px] font-bold text-rose-600">
-                              {isAr
-                                ? 'تحذير: لا يوجد أي مستلم مطابق حالياً! اختر مستخدمين أو استعد المستبعدين أو فعّل المدير العام.'
-                                : 'Warning: No active users match this rule right now! Select users, restore excluded users, or enable General Admins.'}
-                            </p>
-                          ) : (
-                            <div className="flex flex-wrap gap-1.5">
-                              {preview.resolvedUsers.map((u) => (
-                                <span
-                                  key={u.id}
-                                  className="inline-flex items-center gap-1 ps-2 pe-1 py-0.5 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 text-[10px] font-bold"
-                                >
-                                  <span>{isAr ? u.nameAr || u.name : u.name || u.nameAr}</span>
-                                  {u.isGeneralAdmin && (
-                                    <span className="text-[9px] text-amber-700 font-black">GM</span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => excludeUserFromEvent(ev.key, u.id)}
-                                    className="p-0.5 rounded text-slate-400 hover:text-rose-700 hover:bg-rose-100 transition cursor-pointer"
-                                    title={isAr ? 'إزالة هذا المستخدم من هذا الحدث' : 'Remove this user from this event'}
-                                  >
-                                    <X className="h-2.5 w-2.5" />
-                                  </button>
-                                </span>
-                              ))}
+                          {isRecordScoped && uiMode !== 'custom_only' ? (
+                            <div className="space-y-1.5">
+                              <p className="text-[11px] font-bold text-purple-900">
+                                {isAr ? recordScopeMeta.detailAr : recordScopeMeta.detailEn}
+                              </p>
+                              {(ruleCcUsers.length > 0 || ruleDepts.length > 0 || includeGM) && (
+                                <p className="text-[10px] font-bold text-slate-600">
+                                  {isAr ? 'إضافات CC مفعّلة:' : 'Active CC extras:'}{' '}
+                                  {[
+                                    includeGM ? (isAr ? 'المدير العام' : 'General Admins') : '',
+                                    ruleCcUsers.length > 0 ? `${ruleCcUsers.length} ${isAr ? 'مستخدم' : 'user(s)'}` : '',
+                                    ruleDepts.length > 0 ? `${ruleDepts.length} ${isAr ? 'قسم' : 'dept(s)'}` : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' • ')}
+                                </p>
+                              )}
                             </div>
+                          ) : (
+                            <>
+                              {recordScopeMeta?.hintOnly && (
+                                <p className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                                  {isAr ? recordScopeMeta.detailAr : recordScopeMeta.detailEn}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-black text-slate-500">
+                                <span>
+                                  {isAr
+                                    ? 'المستلمون الفعليون الآن (اضغط × لاستبعاد أي مستخدم افتراضي):'
+                                    : 'Live Resolved Recipients (click × to remove any default user):'}
+                                </span>
+                                <span className="font-mono text-slate-700">{preview.resolvedUsers.length}</span>
+                              </div>
+                              {!isEnabled ? (
+                                <p className="text-[11px] font-bold text-rose-600">
+                                  {isAr ? 'الحدث معطّل — لن يتم إرسال أي إشعار أو مهمة.' : 'Event disabled — no alerts or tasks will be dispatched.'}
+                                </p>
+                              ) : preview.resolvedUsers.length === 0 ? (
+                                <p className="text-[11px] font-bold text-rose-600">
+                                  {isAr
+                                    ? 'تحذير: لا يوجد أي مستلم مطابق حالياً! اختر مستخدمين أو استعد المستبعدين أو فعّل المدير العام.'
+                                    : 'Warning: No active users match this rule right now! Select users, restore excluded users, or enable General Admins.'}
+                                </p>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {preview.resolvedUsers.map((u) => (
+                                    <span
+                                      key={u.id}
+                                      className="inline-flex items-center gap-1 ps-2 pe-1 py-0.5 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 text-[10px] font-bold"
+                                    >
+                                      <span>{isAr ? u.nameAr || u.name : u.name || u.nameAr}</span>
+                                      {u.isGeneralAdmin && (
+                                        <span className="text-[9px] text-amber-700 font-black">GM</span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => excludeUserFromEvent(ev.key, u.id)}
+                                        className="p-0.5 rounded text-slate-400 hover:text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+                                        title={isAr ? 'إزالة هذا المستخدم من هذا الحدث' : 'Remove this user from this event'}
+                                      >
+                                        <X className="h-2.5 w-2.5" />
+                                      </button>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </>
                           )}
 
                           {ruleExcludedUsers.length > 0 && (

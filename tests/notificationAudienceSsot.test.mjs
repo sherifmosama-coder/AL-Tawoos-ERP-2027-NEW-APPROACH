@@ -8,6 +8,8 @@ import {
   getEventAliases,
   getEventTriggerDescription,
   getEffectiveEventKind,
+  getRecordScopeMeta,
+  isStrictlyRecordScopedEvent,
   isEventRuleCustomized,
   resolveTargetUsers,
 } from '../src/utils/routingEngine.js';
@@ -240,4 +242,55 @@ test('kindOverride switches between action_required and notification cleanly on 
   const notifEv = WORKFLOW_EVENTS_BY_KEY.sales_order_approved; // default: notification
   assert.equal(getEffectiveEventKind(notifEv, { kindOverride: 'action_required' }), 'action_required');
   assert.equal(isEventRuleCustomized({ kindOverride: 'action_required' }, notifEv), true);
+});
+
+test('record-scoped events are classified accurately and onlyExplicitUsers honors admin GM CC opt-in', () => {
+  for (const key of [
+    'hr_leave_decision',
+    'hr_kpi_published',
+    'hr_adjustment_rejected',
+    'comment_added',
+    'comment_reply',
+    'comment_task',
+  ]) {
+    assert.equal(isStrictlyRecordScopedEvent(key), true, `${key} should be strictly record-scoped`);
+    const meta = getRecordScopeMeta(key);
+    assert.ok(meta?.shortAr && meta?.shortEn && meta?.detailAr && meta?.detailEn);
+  }
+
+  for (const key of [
+    'stock_transfer_pending_receive',
+    'confirm_inter_safe_transfer',
+    'trip_return_order_settlement_task',
+  ]) {
+    assert.equal(isStrictlyRecordScopedEvent(key), false, `${key} should be hint-only`);
+    assert.equal(getRecordScopeMeta(key)?.hintOnly, true);
+  }
+
+  // Runtime leave decision strictly targets requester unless admin opts into GM / CC
+  const onlyOwner = resolveTargetUsers({
+    eventKey: 'hr_leave_decision',
+    explicitUserIds: ['u_acct'],
+    onlyExplicitUsers: true,
+    users: USERS,
+    departments: DEPARTMENTS,
+    eventRoutingOverrides: {},
+  });
+  assert.deepEqual(onlyOwner.targetUserIds, ['u_acct']);
+
+  const withGmAndCc = resolveTargetUsers({
+    eventKey: 'hr_leave_decision',
+    explicitUserIds: ['u_acct'],
+    onlyExplicitUsers: true,
+    users: USERS,
+    departments: DEPARTMENTS,
+    eventRoutingOverrides: {
+      hr_leave_decision: {
+        mode: 'auto_permission',
+        includeGeneralAdmins: true,
+        ccUserIds: ['u_fin'],
+      },
+    },
+  });
+  assert.deepEqual(new Set(withGmAndCc.targetUserIds), new Set(['u_acct', 'u_admin', 'u_fin']));
 });

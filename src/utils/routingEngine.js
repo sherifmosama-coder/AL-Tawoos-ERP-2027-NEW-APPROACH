@@ -737,6 +737,89 @@ export function getEventTriggerDescription(ev, isAr = false) {
 }
 
 /**
+ * Metadata for events whose actual runtime recipients come from the specific record
+ * (e.g., leave requester, evaluated employee, @mentioned user, destination custodian)
+ * rather than broadcasting to every user with tab access.
+ * - `hintOnly: false` (default): strictly record-scoped; SSOT preview shows dynamic target instead of all users.
+ * - `hintOnly: true`: operational handoff; SSOT keeps 3-Layer preview plus a subtle contextual hint.
+ */
+export const RECORD_SCOPED_EVENTS = {
+  hr_leave_decision: {
+    hintOnly: false,
+    shortAr: 'صاحب طلب الإجازة',
+    shortEn: 'Leave requester',
+    detailAr: 'يُحدَّد تلقائياً من السجل وقت القرار (الموظف مقدم طلب الإجازة فقط) ولا يُرسل لجميع المستخدمين.',
+    detailEn: 'Resolved dynamically from the leave request (requester only) — never broadcast company-wide.',
+  },
+  hr_kpi_published: {
+    hintOnly: false,
+    shortAr: 'الموظف صاحب التقييم',
+    shortEn: 'Evaluated employee',
+    detailAr: 'يُحدَّد تلقائياً من تقييم الأداء المنشور (الموظف المعني فقط) ولا يُرسل لجميع المستخدمين.',
+    detailEn: 'Resolved dynamically from the published KPI scorecard (evaluated employee only).',
+  },
+  hr_adjustment_rejected: {
+    hintOnly: false,
+    shortAr: 'منشئ الخصم/المكافأة',
+    shortEn: 'Adjustment submitter',
+    detailAr: 'يُحدَّد تلقائياً من السجل (المستخدم الذي سجّل الخصم أو المكافأة المرفوضة فقط).',
+    detailEn: 'Resolved dynamically from the rejected adjustment (original submitter only).',
+  },
+  comment_added: {
+    hintOnly: false,
+    shortAr: 'المشاركون و@الإشارات',
+    shortEn: 'Participants & @mentions',
+    detailAr: 'يُحدَّد تلقائياً من المحادثة (المشاركون ومن تم ذكرهم بـ @ فقط).',
+    detailEn: 'Resolved dynamically from the comment thread (participants and @mentioned users only).',
+  },
+  comment_reply: {
+    hintOnly: false,
+    shortAr: 'المشاركون و@الإشارات',
+    shortEn: 'Participants & @mentions',
+    detailAr: 'يُحدَّد تلقائياً من المحادثة (المشاركون وصاحب التعليق ومن تم ذكرهم فقط).',
+    detailEn: 'Resolved dynamically from the comment thread (participants, author, and @mentioned users only).',
+  },
+  comment_task: {
+    hintOnly: false,
+    shortAr: 'المكلّف عبر @إشارة',
+    shortEn: 'Assigned @mention user(s)',
+    detailAr: 'مهمة معزولة تماماً تُرسل فقط للمستخدم/المستخدمين المذكورين عبر (@) في التعليق.',
+    detailEn: 'Strictly isolated task delivered only to the @mentioned assignee(s) in the comment.',
+  },
+  stock_transfer_pending_receive: {
+    hintOnly: true,
+    shortAr: 'أمين المخزن المستلم',
+    shortEn: 'Destination WH custodian',
+    detailAr: 'يُوجَّه وقت التنفيذ لأمين المخزن المستلم المحدد في إذن التحويل (مع احترام قواعد SSOT).',
+    detailEn: 'At runtime, targets the destination warehouse custodian assigned on the transfer.',
+  },
+  confirm_inter_safe_transfer: {
+    hintOnly: true,
+    shortAr: 'أمين الخزنة المستلمة',
+    shortEn: 'Destination safe custodian',
+    detailAr: 'يُوجَّه وقت التنفيذ لأمين الخزنة المستلمة المحدد في التحويل (مع احترام قواعد SSOT).',
+    detailEn: 'At runtime, targets the destination safe custodian assigned on the transfer.',
+  },
+  trip_return_order_settlement_task: {
+    hintOnly: true,
+    shortAr: 'المعيّنون لتسوية الرحلة',
+    shortEn: 'Trip settlement assignees',
+    detailAr: 'يُوجَّه وقت التنفيذ للمستخدمين المعيّنين لتسوية مرتجع الرحلة.',
+    detailEn: 'At runtime, targets the user(s) assigned to settle the trip return.',
+  },
+};
+
+export function getRecordScopeMeta(eventKey) {
+  const canonical = canonicalizeEventKey(eventKey);
+  return RECORD_SCOPED_EVENTS[canonical] || null;
+}
+
+export function isStrictlyRecordScopedEvent(eventKey) {
+  const meta = getRecordScopeMeta(eventKey);
+  return Boolean(meta && !meta.hintOnly);
+}
+
+/**
  * Returns the effective delivery kind ('action_required' | 'notification') for an event,
  * respecting any General Admin `kindOverride` stored in SSOT.
  */
@@ -919,8 +1002,13 @@ export function resolveTargetUsers({
       return;
     }
 
-    // Strict explicit-assignee mode (e.g. "Pick Specific Users" on Settlement Task Delegation)
+    // Strict explicit-assignee mode (e.g. leave decision / KPI published / settlement delegation)
+    // Still honors explicit admin CC opt-in for General Admins in SSOT.
     if (onlyExplicitUsers && explicitSet.size > 0) {
+      if (u.isGeneralAdmin && adminRule?.includeGeneralAdmins === true) {
+        matchedIds.add(u.id);
+        matchedUsers.push(u);
+      }
       return;
     }
 
