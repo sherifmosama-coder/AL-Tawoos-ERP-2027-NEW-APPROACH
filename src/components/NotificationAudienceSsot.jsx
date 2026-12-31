@@ -44,6 +44,7 @@ import {
   buildActiveSystemUsers,
   resolveTargetUsers,
   getEventAliases,
+  getEventTriggerDescription,
   isEventRuleCustomized,
 } from '../utils/routingEngine';
 import { invalidateNotificationsSsotCache } from '../utils/notificationEngine';
@@ -423,6 +424,7 @@ export default function NotificationAudienceSsot({ currentUser }) {
             departmentIds: [],
             ccUserIds: [],
             userIds: [],
+            excludedUserIds: [],
           },
         }));
         markDirty(ev.key);
@@ -456,6 +458,35 @@ export default function NotificationAudienceSsot({ currentUser }) {
         ? current.filter((d) => d !== deptId)
         : [...current, deptId];
       updateRule(eventKey, { departmentIds: next });
+    },
+    [draftOverrides, updateRule]
+  );
+
+  const excludeUserFromEvent = useCallback(
+    (eventKey, userId) => {
+      const existing = draftOverrides[eventKey] || {};
+      const currentExcluded = Array.isArray(existing.excludedUserIds) ? existing.excludedUserIds : [];
+      if (currentExcluded.includes(userId)) return;
+      const nextExcluded = [...currentExcluded, userId];
+      const nextUserIds = Array.isArray(existing.userIds) ? existing.userIds.filter((id) => id !== userId) : existing.userIds;
+      const nextCcUserIds = Array.isArray(existing.ccUserIds) ? existing.ccUserIds.filter((id) => id !== userId) : existing.ccUserIds;
+      updateRule(eventKey, {
+        excludedUserIds: nextExcluded,
+        ...(nextUserIds !== undefined ? { userIds: nextUserIds } : {}),
+        ...(nextCcUserIds !== undefined ? { ccUserIds: nextCcUserIds } : {}),
+      });
+    },
+    [draftOverrides, updateRule]
+  );
+
+  const restoreExcludedUser = useCallback(
+    (eventKey, userId) => {
+      const currentExcluded = Array.isArray(draftOverrides[eventKey]?.excludedUserIds)
+        ? draftOverrides[eventKey].excludedUserIds
+        : [];
+      updateRule(eventKey, {
+        excludedUserIds: currentExcluded.filter((id) => id !== userId),
+      });
     },
     [draftOverrides, updateRule]
   );
@@ -846,6 +877,8 @@ export default function NotificationAudienceSsot({ currentUser }) {
                   const ruleDepts = Array.isArray(rule.departmentIds) ? rule.departmentIds : [];
                   const ruleCcUsers = Array.isArray(rule.ccUserIds) ? rule.ccUserIds : [];
                   const ruleUsers = Array.isArray(rule.userIds) ? rule.userIds : [];
+                  const ruleExcludedUsers = Array.isArray(rule.excludedUserIds) ? rule.excludedUserIds : [];
+                  const triggerText = getEventTriggerDescription(ev, isAr);
                   const hasExtras = ruleDepts.length > 0 || ruleCcUsers.length > 0;
                   const uiMode =
                     mode === 'custom'
@@ -955,6 +988,12 @@ export default function NotificationAudienceSsot({ currentUser }) {
                             <span className="font-mono text-[10px] text-slate-500">{ev.key}</span>
                           </div>
 
+                          {triggerText && (
+                            <p className="text-[11px] text-slate-600 leading-snug">
+                              {triggerText}
+                            </p>
+                          )}
+
                           <div className="flex flex-wrap items-center gap-2 text-[10px]">
                             {ev.requiredPermission?.tabId && (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white border border-teal-200 font-mono text-teal-800">
@@ -1041,6 +1080,7 @@ export default function NotificationAudienceSsot({ currentUser }) {
                             )}
                             <span>
                               {isEnabled ? preview.resolvedUsers.length : 0} {isAr ? 'مستلم' : 'users'}
+                              {ruleExcludedUsers.length > 0 && isEnabled ? ` (-${ruleExcludedUsers.length})` : ''}
                             </span>
                             {isPreviewExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                           </button>
@@ -1172,14 +1212,14 @@ export default function NotificationAudienceSsot({ currentUser }) {
                         </div>
                       )}
 
-                      {/* Live Resolved Recipients Drawer */}
+                      {/* Live Resolved Recipients Drawer (with 1-click remove / restore for any default user) */}
                       {isPreviewExpanded && (
-                        <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
-                          <div className="flex items-center justify-between text-[10px] font-black text-slate-500">
+                        <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-black text-slate-500">
                             <span>
                               {isAr
-                                ? 'المستلمون الفعليون الآن (بعد تطبيق القاعدة الحالية):'
-                                : 'Live Resolved Recipients (with current rule):'}
+                                ? 'المستلمون الفعليون الآن (اضغط × لاستبعاد أي مستخدم افتراضي):'
+                                : 'Live Resolved Recipients (click × to remove any default user):'}
                             </span>
                             <span className="font-mono text-slate-700">{preview.resolvedUsers.length}</span>
                           </div>
@@ -1190,22 +1230,58 @@ export default function NotificationAudienceSsot({ currentUser }) {
                           ) : preview.resolvedUsers.length === 0 ? (
                             <p className="text-[11px] font-bold text-rose-600">
                               {isAr
-                                ? 'تحذير: لا يوجد أي مستلم مطابق حالياً! اختر مستخدمين أو فعّل المدير العام.'
-                                : 'Warning: No active users match this rule right now! Select users or enable General Admins.'}
+                                ? 'تحذير: لا يوجد أي مستلم مطابق حالياً! اختر مستخدمين أو استعد المستبعدين أو فعّل المدير العام.'
+                                : 'Warning: No active users match this rule right now! Select users, restore excluded users, or enable General Admins.'}
                             </p>
                           ) : (
                             <div className="flex flex-wrap gap-1.5">
                               {preview.resolvedUsers.map((u) => (
                                 <span
                                   key={u.id}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 text-[10px] font-bold"
+                                  className="inline-flex items-center gap-1 ps-2 pe-1 py-0.5 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 text-[10px] font-bold"
                                 >
                                   <span>{isAr ? u.nameAr || u.name : u.name || u.nameAr}</span>
                                   {u.isGeneralAdmin && (
                                     <span className="text-[9px] text-amber-700 font-black">GM</span>
                                   )}
+                                  <button
+                                    type="button"
+                                    onClick={() => excludeUserFromEvent(ev.key, u.id)}
+                                    className="p-0.5 rounded text-slate-400 hover:text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+                                    title={isAr ? 'إزالة هذا المستخدم من هذا الحدث' : 'Remove this user from this event'}
+                                  >
+                                    <X className="h-2.5 w-2.5" />
+                                  </button>
                                 </span>
                               ))}
+                            </div>
+                          )}
+
+                          {ruleExcludedUsers.length > 0 && (
+                            <div className="pt-2 border-t border-slate-100 space-y-1">
+                              <p className="text-[10px] font-black text-rose-600">
+                                {isAr
+                                  ? `مستخدمون مستبعدون (${ruleExcludedUsers.length}) — اضغط للاستعادة:`
+                                  : `Excluded Users (${ruleExcludedUsers.length}) — click to restore:`}
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {ruleExcludedUsers.map((uid) => {
+                                  const u = activeUsers.find((item) => item.id === uid) || usersList.find((item) => item.id === uid);
+                                  const label = u ? (isAr ? u.nameAr || u.name : u.name || u.nameAr) : uid;
+                                  return (
+                                    <button
+                                      key={uid}
+                                      type="button"
+                                      onClick={() => restoreExcludedUser(ev.key, uid)}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-emerald-50 text-rose-700 hover:text-emerald-800 border border-rose-200 hover:border-emerald-300 text-[10px] font-bold transition cursor-pointer"
+                                      title={isAr ? 'استعادة المستخدم' : 'Restore user'}
+                                    >
+                                      <span className="line-through">{label}</span>
+                                      <RotateCcw className="h-2.5 w-2.5" />
+                                    </button>
+                                  );
+                                })}
+                              </div>
                             </div>
                           )}
                         </div>

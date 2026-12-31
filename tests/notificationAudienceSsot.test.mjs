@@ -6,6 +6,7 @@ import {
   WORKFLOW_MODULE_GROUPS,
   canonicalizeEventKey,
   getEventAliases,
+  getEventTriggerDescription,
   isEventRuleCustomized,
   resolveTargetUsers,
 } from '../src/utils/routingEngine.js';
@@ -175,4 +176,44 @@ test('applySsotOverrideToServerAudience supports default, disabled, custom userI
   assert.equal(additive.enabled, true);
   assert.equal(additive.customized, true);
   assert.deepEqual(new Set(additive.targetUserIds), new Set(['u_fin', 'u_wh']));
+});
+
+test('every catalog event has a non-empty AR and EN single-line trigger description', () => {
+  for (const ev of WORKFLOW_EVENT_CATALOG) {
+    const ar = getEventTriggerDescription(ev, true);
+    const en = getEventTriggerDescription(ev, false);
+    assert.ok(ar && ar.trim().length > 10, `Missing AR trigger for ${ev.key}`);
+    assert.ok(en && en.trim().length > 10, `Missing EN trigger for ${ev.key}`);
+  }
+  const customDesc = getEventTriggerDescription(
+    { isCustom: true, triggerType: 'scheduled_condition', scheduleHour: 8, collection: 'purchase_orders' },
+    false
+  );
+  assert.match(customDesc, /08:00/);
+  assert.match(customDesc, /purchase_orders/);
+});
+
+test('excludedUserIds removes default users (including General Admin) on both client and server', () => {
+  const ev = WORKFLOW_EVENTS_BY_KEY.po_pending_approval;
+  const rule = { mode: 'auto_permission', enabled: true, excludedUserIds: ['u_admin', 'u_purch'] };
+  assert.equal(isEventRuleCustomized(rule, ev), true);
+
+  const clientRes = resolveTargetUsers({
+    eventKey: 'po_pending_approval',
+    users: USERS,
+    departments: DEPARTMENTS,
+    eventRoutingOverrides: { po_pending_approval: rule },
+  });
+  assert.ok(!clientRes.targetUserIds.includes('u_admin'));
+  assert.ok(!clientRes.targetUserIds.includes('u_purch'));
+
+  const serverRes = applySsotOverrideToServerAudience(USERS, rule, {
+    fallbackRoles: ['purchasing_manager', 'finance_manager'],
+    fallbackIncludeGeneralAdmins: true,
+  });
+  assert.equal(serverRes.customized, true);
+  assert.equal(serverRes.includeGeneralAdmins, false);
+  assert.deepEqual(serverRes.targetRoles, []);
+  assert.deepEqual(serverRes.targetDepartmentIds, []);
+  assert.deepEqual(serverRes.targetUserIds, ['u_fin']);
 });

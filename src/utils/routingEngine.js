@@ -484,6 +484,259 @@ export function getEventAliases(canonicalKey) {
 }
 
 /**
+ * Single-line trigger / use-case description (AR & EN) for every canonical event.
+ */
+export const WORKFLOW_EVENT_TRIGGERS = {
+  // Sales & Orders
+  sales_order_pending_approval: {
+    ar: 'يُطلق عند حفظ أمر بيع جديد يحتاج اعتماداً قبل دخوله خطة التحميل.',
+    en: 'Fires when a new sales order is saved awaiting approval before loading plan.',
+  },
+  sales_order_approved: {
+    ar: 'يُطلق فور اعتماد أمر البيع ليصبح جاهزاً للإضافة في خطة التحميل.',
+    en: 'Fires once a sales order is approved and ready to be scheduled on a loading plan.',
+  },
+  sales_order_partial_rejection: {
+    ar: 'يُطلق عند تسجيل رفض جزئي أو مرتجع من العميل بعد خروج الشاحنة.',
+    en: 'Fires when a client partially rejects or returns items after truck dispatch.',
+  },
+
+  // Dispatch & Loading Plan
+  trip_ready_to_load: {
+    ar: 'يُطلق عند تحويل رحلة في خطة التحميل إلى جاهزة للتحميل والصرف بالمخزن.',
+    en: 'Fires when a loading plan trip enters Preparing status for warehouse loading.',
+  },
+  trip_post_dispatch_plan_drift: {
+    ar: 'يُطلق عند تعديل خطة التحميل بعد اعتماد صرف الشاحنة فعلياً (تنبيه عاجل).',
+    en: 'Fires urgently if a loading plan is modified after the truck was already dispatched.',
+  },
+  trip_dispatched_out: {
+    ar: 'يُطلق عند تأكيد خروج الشاحنة للتوصيل واعتماد إذن الصرف.',
+    en: 'Fires when a truck is confirmed dispatched out for delivery.',
+  },
+  truck_dispatch_exception_approval: {
+    ar: 'يُطلق عند طلب تجاوز انتقاء الباليتات أو حفظ مؤقت مع نقص رصيد أثناء الصرف.',
+    en: 'Fires when dispatch requests an exception for pallet bypass or insufficient stock.',
+  },
+  trip_return_variance_accounting: {
+    ar: 'يُطلق عند وجود فرق بين كميات مرتجع الرحلة المسجلة والمستلمة بالمخزن.',
+    en: 'Fires when trip return quantities differ between submitted and warehouse-received counts.',
+  },
+  trip_return_expected_warehouse: {
+    ar: 'يُطلق عند تسجيل مرتجع متوقع للرحلة بانتظار تأكيد الاستلام الفعلي بالمخزن.',
+    en: 'Fires when expected trip returns are logged awaiting physical warehouse receipt.',
+  },
+  trip_return_alignment_accounting: {
+    ar: 'يُطلق بعد تطابق الاستلام المخزني لمرتجع الرحلة ليؤكده المحاسب.',
+    en: 'Fires after warehouse return receipt matches and awaits accounting alignment.',
+  },
+  trip_return_order_settlement_task: {
+    ar: 'يُطلق عند إسناد مهمة تعديل أو إنشاء أمر بيع لتسوية مرتجع رحلة.',
+    en: 'Fires when a sales order edit/creation task is assigned to settle a trip return.',
+  },
+  retail_settlement_pending: {
+    ar: 'يُطلق عند عودة رحلة تجزئة (Retail Route) بانتظار إدخال الكميات المباعة.',
+    en: 'Fires when a retail route trip awaits sold-quantity settlement.',
+  },
+
+  // Production & FG
+  work_order_created: {
+    ar: 'يُطلق عند إنشاء أمر تشغيل وإنتاج جديد بصالة الإنتاج.',
+    en: 'Fires when a new production work order is created.',
+  },
+  fg_inward_pending_receipt: {
+    ar: 'يُطلق عند ترحيل باليتات منتج تام من الإنتاج بانتظار استلام مخزن التام.',
+    en: 'Fires when finished goods pallets are transferred awaiting FG warehouse receipt.',
+  },
+  faulty_fg_return_logged: {
+    ar: 'يُطلق عند إصدار إذن مرتجع أو معيب منتج تام يحتاج استلاماً وفحصاً بالإنتاج.',
+    en: 'Fires when a faulty FG return is issued awaiting production floor acceptance.',
+  },
+  liquid_tank_qa: {
+    ar: 'يُطلق عند تحويل دفعة بخزان سوائل بانتظار فحص وموافقة الجودة (QA).',
+    en: 'Fires when a liquid tank batch requires QA inspection and sign-off.',
+  },
+  fg_stocktake_variance: {
+    ar: 'يُطلق عند حفظ جرد يومي للمنتج التام بوجود فروقات بانتظار الاعتماد.',
+    en: 'Fires when an FG daily stocktake is saved with discrepancies awaiting approval.',
+  },
+
+  // Purchases & Inventory
+  po_pending_approval: {
+    ar: 'يُطلق عند إنشاء أمر شراء (PO) أو طلب تعديل عليه بانتظار الاعتماد.',
+    en: 'Fires when a purchase order is submitted or sent back for adjustments.',
+  },
+  grn_pending_receipt: {
+    ar: 'يُطلق بعد اعتماد أمر شراء لبدء استلام الخامات في إذن الاستلام (GRN).',
+    en: 'Fires when an approved PO awaits physical Goods Receipt (GRN).',
+  },
+  stock_transfer_pending_receive: {
+    ar: 'يُطلق عند إنشاء تحويل مخزني بين مخزنين بانتظار تأكيد أمين المخزن المستلم.',
+    en: 'Fires when an inter-warehouse stock transfer awaits receiver confirmation.',
+  },
+  stock_count_variance: {
+    ar: 'يُطلق عند حفظ جرد خامات بوجود فروقات تحتاج مراجعة واعتماداً.',
+    en: 'Fires when a raw materials stock count records variances pending review.',
+  },
+  stock_level_watch: {
+    ar: 'يُطلق عند هبوط رصيد صنف إلى مستوى المراقبة (Watch) دون حد إعادة الطلب.',
+    en: 'Fires once when an item drops into the Watch threshold band.',
+  },
+  stock_level_reorder: {
+    ar: 'يُطلق عند وصول رصيد صنف إلى حد إعادة الطلب لإنشاء أمر شراء.',
+    en: 'Fires once when an item crosses down to its Reorder threshold.',
+  },
+  stock_level_critical: {
+    ar: 'يُطلق عند وصول رصيد صنف إلى المستوى الحرج (Critical).',
+    en: 'Fires once when an item drops into the Critical stock level.',
+  },
+  stock_level_out_of_stock: {
+    ar: 'يُطلق عند نفاد الرصيد المتاح تماماً لصنف أو خامة.',
+    en: 'Fires once when an item reaches zero usable stock (Out of Stock).',
+  },
+  warehouse_replenishment_needed: {
+    ar: 'يُطلق عند هبوط رصيد مخزن فرعي تحت الحد المطلوب مع اقتراح تحويل داخلي.',
+    en: 'Fires when a specific warehouse falls below its minimum override and needs transfer.',
+  },
+
+  // HR
+  hr_document_expiring: {
+    ar: 'يُطلق عند اكتشاف مستند موظف منتهٍ أو قريب الانتهاء من شاشة الموظفين.',
+    en: 'Fires from the Employees screen when a worker document is expired or expiring soon.',
+  },
+  hr_leave_pending_approval: {
+    ar: 'يُطلق عند تقديم موظف طلب إجازة جديد بانتظار قرار المدير.',
+    en: 'Fires when a new employee leave request is submitted for approval.',
+  },
+  hr_leave_decision: {
+    ar: 'يُطلق عند اعتماد أو رفض طلب الإجازة لإبلاغ المعنيين.',
+    en: 'Fires when a leave request is approved or rejected.',
+  },
+  hr_insurance_renewal_due: {
+    ar: 'يُطلق عند اقتراب موعد تجديد التأمين الطبي لموظف أو انتهائه.',
+    en: 'Fires when an employee medical insurance policy is due for renewal or expired.',
+  },
+  hr_kpi_published: {
+    ar: 'يُطلق عند نشر تقييم مؤشرات الأداء (KPIs) للموظف.',
+    en: 'Fires when an employee KPI scorecard is published.',
+  },
+  hr_payroll_pending_approval: {
+    ar: 'يُطلق عند تجهيز مسير الرواتب وإرساله للاعتماد والترحيل المحاسبي.',
+    en: 'Fires when a payroll run is submitted for approval and GL accrual posting.',
+  },
+  hr_payroll_approved: {
+    ar: 'يُطلق فور اعتماد مسير الرواتب وترحيل قيد الاستحقاق.',
+    en: 'Fires once a payroll run is approved and accrued to the general ledger.',
+  },
+  hr_adjustment_added: {
+    ar: 'يُطلق عند إضافة خصم أو مكافأة على راتب موظف.',
+    en: 'Fires when a salary deduction or award is added to an employee.',
+  },
+  hr_adjustment_rejected: {
+    ar: 'يُطلق عند رفض مدير أعلى لخصم أو مكافأة مسجلة.',
+    en: 'Fires when a senior manager rejects a salary deduction or award.',
+  },
+
+  // Finance
+  cash_voucher_pending_approval: {
+    ar: 'يُطلق عند إنشاء إذن صرف أو قبض نقدي يحتاج اعتماداً.',
+    en: 'Fires when a cash receipt or payment voucher awaits approval.',
+  },
+  custody_settlement_review: {
+    ar: 'يُطلق عند إرسال تسوية عهدة للمراجعة والاعتماد المالي.',
+    en: 'Fires when a custody settlement is submitted for financial review.',
+  },
+  confirm_inter_safe_transfer: {
+    ar: 'يُطلق عند تحويل نقدية بين خزنتين بانتظار تأكيد أمين الخزنة المستلمة.',
+    en: 'Fires when cash is transferred between safes awaiting receiver confirmation.',
+  },
+  dues_cash_payment_finalize: {
+    ar: 'يُطلق عند جدولة دفعة مورد نقداً من المستحقات لعد الفئات والاعتماد.',
+    en: 'Fires when a supplier cash payout is queued from Dues for banknote counting.',
+  },
+
+  // Opening Balances
+  opening_balance_ready_for_review: {
+    ar: 'يُطلق عند تحويل أحد تبويبات الأرصدة الافتتاحية إلى جاهز لمراجعة المدير العام.',
+    en: 'Fires when an opening balance tab is marked ready for General Admin review.',
+  },
+
+  // Collaboration
+  comment_added: {
+    ar: 'يُطلق عند إضافة تعليق جديد على سجل أو خلية في النظام.',
+    en: 'Fires when a new comment is posted on a record or cell.',
+  },
+  comment_reply: {
+    ar: 'يُطلق عند إضافة رد جديد داخل محادثة تعليقات قائمة.',
+    en: 'Fires when a reply is added to an existing comment thread.',
+  },
+  comment_task: {
+    ar: 'يُطلق عند إسناد مهمة لمستخدم عبر إشارة (@) داخل التعليقات.',
+    en: 'Fires when an action task is assigned via @mention in a comment thread.',
+  },
+
+  // Smart Watchers
+  supplier_payment_due_soon: {
+    ar: 'مراقب يومي يفحص فواتير الموردين غير المسددة المستحقة خلال الأيام القادمة.',
+    en: 'Daily watcher scanning unpaid supplier bills approaching their due date.',
+  },
+  supplier_payment_overdue: {
+    ar: 'مراقب يومي يفحص فواتير الموردين المتجاوزة لتاريخ الاستحقاق.',
+    en: 'Daily watcher flagging unpaid supplier bills past their due date.',
+  },
+  bank_insufficient_funds: {
+    ar: 'مراقب فوري عند حركات البنوك + فحص يومي لاكتشاف عجز رصيد لتغطية شيك/قسط.',
+    en: 'Instant on bank tx + daily watcher detecting shortfall for upcoming cheques/installments.',
+  },
+  client_payment_due_soon: {
+    ar: 'مراقب يومي يفحص فواتير العملاء المستحقة قريباً للتحصيل.',
+    en: 'Daily watcher tracking client invoices approaching their collection due date.',
+  },
+  client_payment_overdue: {
+    ar: 'مراقب يومي يفحص تحصيلات العملاء المتأخرة عن تاريخ الاستحقاق.',
+    en: 'Daily watcher flagging client invoices overdue for collection.',
+  },
+  stock_approaching_minimum: {
+    ar: 'مراقب يومي يقارن أرصدة الخامات والمنتج التام بالحد الأدنى + هامش الاقتراب.',
+    en: 'Daily watcher comparing raw/FG balances against minimum stock plus buffer.',
+  },
+  hr_documents_expiring: {
+    ar: 'مراقب يومي يفحص تواريخ انتهاء مستندات جميع الموظفين النشطين.',
+    en: 'Daily watcher scanning expiry dates on active employee documents.',
+  },
+  hr_insurance_expiring: {
+    ar: 'مراقب يومي يفحص تواريخ تجديد وثائق التأمين الطبي للموظفين.',
+    en: 'Daily watcher scanning active employee medical insurance renewal dates.',
+  },
+  hr_pending_leaves: {
+    ar: 'مراقب يومي يلخّص طلبات الإجازات المعلقة بانتظار الاعتماد.',
+    en: 'Daily watcher summarizing pending leave requests awaiting approval.',
+  },
+  hr_payroll_pending: {
+    ar: 'مراقب يومي يرصد مسيرات الرواتب غير المعتمدة أو غير المصروفة.',
+    en: 'Daily watcher detecting payroll runs still pending approval or disbursement.',
+  },
+};
+
+export function getEventTriggerDescription(ev, isAr = false) {
+  if (!ev) return '';
+  const entry = WORKFLOW_EVENT_TRIGGERS[ev.key];
+  if (entry) return isAr ? entry.ar : entry.en;
+  if (ev.isCustom) {
+    if (ev.triggerType === 'scheduled_condition') {
+      const hr = `${String(ev.scheduleHour ?? 9).padStart(2, '0')}:00`;
+      return isAr
+        ? `مجدول يومياً الساعة ${hr} لفحص جدول ${ev.collection || '—'} وفق الشروط المخصصة.`
+        : `Scheduled daily at ${hr} scanning ${ev.collection || '—'} against custom conditions.`;
+    }
+    return isAr
+      ? `يُطلق فورياً عند تنفيذ حركة على جدول ${ev.collection || '—'} وفق الشروط المخصصة.`
+      : `Fires immediately on ${ev.collection || '—'} activity matching custom conditions.`;
+  }
+  return '';
+}
+
+/**
  * Returns true if an admin routing override diverges from the 3-Layer default for an event.
  */
 export function isEventRuleCustomized(rule, catalogEv = null) {
@@ -492,6 +745,7 @@ export function isEventRuleCustomized(rule, catalogEv = null) {
   if (rule.mode && rule.mode !== 'auto_permission') return true;
   if (Array.isArray(rule.userIds) && rule.userIds.length > 0) return true;
   if (Array.isArray(rule.ccUserIds) && rule.ccUserIds.length > 0) return true;
+  if (Array.isArray(rule.excludedUserIds) && rule.excludedUserIds.length > 0) return true;
   if (Array.isArray(rule.departmentIds) && rule.departmentIds.length > 0) return true;
   if (
     catalogEv &&
@@ -619,6 +873,9 @@ export function resolveTargetUsers({
   const ruleDeptIds = Array.isArray(adminRule?.departmentIds) ? adminRule.departmentIds.filter(Boolean) : [];
   const ruleUserIds = Array.isArray(adminRule?.userIds) ? adminRule.userIds.filter(Boolean) : [];
   const ruleCcUserIds = Array.isArray(adminRule?.ccUserIds) ? adminRule.ccUserIds.filter(Boolean) : [];
+  const excludedUserSet = new Set(
+    Array.isArray(adminRule?.excludedUserIds) ? adminRule.excludedUserIds.filter(Boolean) : []
+  );
 
   const callerDeptIds = Array.isArray(departmentIds) ? departmentIds.filter(Boolean) : [];
   const targetDeptIds = Array.from(new Set([...callerDeptIds, ...ruleDeptIds]));
@@ -635,6 +892,8 @@ export function resolveTargetUsers({
 
   activeUsers.forEach((u) => {
     if (excludeActorId && u.id === excludeActorId) return;
+    // Admin explicitly removed this user from this event's audience
+    if (excludedUserSet.has(u.id)) return;
 
     // 1. Explicit user target / CC always matches
     if (explicitSet.has(u.id)) {

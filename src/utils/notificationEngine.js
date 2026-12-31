@@ -86,13 +86,25 @@ async function resolveClientSsotOverride(rawEventKey, { excludeActorId = '', fal
     });
 
     const isCustomMode = rule.mode === 'custom';
+    const hasExcludedUsers = Array.isArray(rule.excludedUserIds) && rule.excludedUserIds.length > 0;
+    const strictUserList = isCustomMode || hasExcludedUsers;
     return {
       applied: true,
       enabled: resolved.enabled,
       targetUserIds: resolved.targetUserIds,
-      targetDepartmentIds: resolved.targetDepartmentIds.length > 0 ? resolved.targetDepartmentIds : (isCustomMode ? [] : fallbackTargetDepartmentIds),
-      targetRoles: isCustomMode ? [] : fallbackTargetRoles,
-      includeGeneralAdmins: resolved.includeGeneralAdmins !== undefined ? resolved.includeGeneralAdmins : fallbackIncludeGeneralAdmins,
+      targetDepartmentIds: hasExcludedUsers
+        ? []
+        : resolved.targetDepartmentIds.length > 0
+        ? resolved.targetDepartmentIds
+        : isCustomMode
+        ? []
+        : fallbackTargetDepartmentIds,
+      targetRoles: strictUserList ? [] : fallbackTargetRoles,
+      includeGeneralAdmins: hasExcludedUsers
+        ? false
+        : resolved.includeGeneralAdmins !== undefined
+        ? resolved.includeGeneralAdmins
+        : fallbackIncludeGeneralAdmins,
       routingMode: resolved.mode,
     };
   } catch (err) {
@@ -1432,6 +1444,11 @@ export async function dispatchWorkflowEvent({
     const createdBy = actor?.id || 'system';
     const createdByName = actor?.nameAr || actor?.name || 'System';
 
+    const hasExcludedUsers = Array.isArray(eventRoutingOverrides[canonicalizeEventKey(eventKey)]?.excludedUserIds) &&
+      eventRoutingOverrides[canonicalizeEventKey(eventKey)].excludedUserIds.length > 0;
+    const effDeptIds = hasExcludedUsers ? [] : resolved.targetDepartmentIds;
+    const effIncludeGM = hasExcludedUsers ? false : resolved.includeGeneralAdmins;
+
     if (kind === 'action_required' && docId) {
       await createActionRequired({
         actionType: eventKey,
@@ -1447,8 +1464,8 @@ export async function dispatchWorkflowEvent({
         createdBy,
         createdByName,
         targetUserIds: resolved.targetUserIds,
-        targetDepartmentIds: resolved.targetDepartmentIds,
-        includeGeneralAdmins: resolved.includeGeneralAdmins,
+        targetDepartmentIds: effDeptIds,
+        includeGeneralAdmins: effIncludeGM,
         metadata: { ...metadata, eventKey, routingMode: resolved.mode },
       });
     } else {
@@ -1464,8 +1481,8 @@ export async function dispatchWorkflowEvent({
         createdBy,
         createdByName,
         targetUserIds: resolved.targetUserIds,
-        targetDepartmentIds: resolved.targetDepartmentIds,
-        includeGeneralAdmins: resolved.includeGeneralAdmins,
+        targetDepartmentIds: effDeptIds,
+        includeGeneralAdmins: effIncludeGM,
         metadata: { ...metadata, eventKey, routingMode: resolved.mode },
       });
     }

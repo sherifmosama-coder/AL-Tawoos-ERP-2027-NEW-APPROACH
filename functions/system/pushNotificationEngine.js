@@ -74,6 +74,10 @@ export function applySsotOverrideToServerAudience(
   const ruleUserIds = Array.isArray(rule.userIds) ? rule.userIds.map((v) => String(v || "").trim()).filter(Boolean) : [];
   const ruleCcUserIds = Array.isArray(rule.ccUserIds) ? rule.ccUserIds.map((v) => String(v || "").trim()).filter(Boolean) : [];
   const ruleDeptIds = Array.isArray(rule.departmentIds) ? rule.departmentIds.map((v) => String(v || "").trim()).filter(Boolean) : [];
+  const excludedUserIds = Array.isArray(rule.excludedUserIds)
+    ? rule.excludedUserIds.map((v) => String(v || "").trim()).filter(Boolean)
+    : [];
+  const excludedSet = new Set(excludedUserIds);
   const includeGM =
     rule.includeGeneralAdmins !== undefined
       ? Boolean(rule.includeGeneralAdmins)
@@ -86,14 +90,14 @@ export function applySsotOverrideToServerAudience(
       targetRoles: [],
       includeGeneralAdmins: includeGM,
       excludeUserId,
-    });
+    }).filter((id) => !excludedSet.has(id));
     return {
       enabled: true,
       customized: true,
       targetUserIds: resolved,
-      targetDepartmentIds: ruleDeptIds,
+      targetDepartmentIds: excludedSet.size > 0 ? [] : ruleDeptIds,
       targetRoles: [],
-      includeGeneralAdmins: includeGM,
+      includeGeneralAdmins: excludedSet.size > 0 ? false : includeGM,
     };
   }
 
@@ -116,7 +120,9 @@ export function applySsotOverrideToServerAudience(
           excludeUserId,
         })
       : [];
-  const resolved = Array.from(new Set([...baselineIds, ...extrasIds])).slice(0, 100);
+  const resolved = Array.from(new Set([...baselineIds, ...extrasIds]))
+    .filter((id) => !excludedSet.has(id))
+    .slice(0, 100);
   const mergedDepts = Array.from(
     new Set([
       ...(Array.isArray(fallbackDepartmentIds) ? fallbackDepartmentIds : []),
@@ -127,15 +133,18 @@ export function applySsotOverrideToServerAudience(
   const customized =
     ruleCcUserIds.length > 0 ||
     ruleDeptIds.length > 0 ||
+    excludedSet.size > 0 ||
     (rule.includeGeneralAdmins !== undefined && Boolean(rule.includeGeneralAdmins) !== Boolean(fallbackIncludeGeneralAdmins));
 
   return {
     enabled: true,
     customized,
     targetUserIds: resolved,
-    targetDepartmentIds: mergedDepts,
-    targetRoles: Array.isArray(fallbackRoles) ? fallbackRoles : [],
-    includeGeneralAdmins: includeGM,
+    // When specific users are excluded, lock strictly to the filtered targetUserIds list
+    // so role/dept/GM fallback checks never re-admit an excluded user.
+    targetDepartmentIds: excludedSet.size > 0 ? [] : mergedDepts,
+    targetRoles: excludedSet.size > 0 ? [] : (Array.isArray(fallbackRoles) ? fallbackRoles : []),
+    includeGeneralAdmins: excludedSet.size > 0 ? false : includeGM,
   };
 }
 
