@@ -118,6 +118,7 @@ import {
   hrUpdateOrgHierarchy,
   hrDeleteEmployee,
   hrBatchUpdateEmployeeBankInfo,
+  hrBulkImportEmployees,
 } from "./hr/hrEmployeeEngine.js";
 import {
   hrSaveConfig,
@@ -353,6 +354,7 @@ export {
   hrUpdateOrgHierarchy,
   hrDeleteEmployee,
   hrBatchUpdateEmployeeBankInfo,
+  hrBulkImportEmployees,
   hrSaveConfig,
   hrUpsertSocialInsuranceRecord,
   hrBatchUpdateEmployeePolicies,

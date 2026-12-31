@@ -32,8 +32,10 @@ import {
   Eye,
   EyeOff,
   User,
+  FileSpreadsheet,
 } from 'lucide-react';
 import EmployeeProfileModal from './hr/EmployeeProfileModal';
+import EmployeeBulkImportPage from './hr/EmployeeBulkImportPage.jsx';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase.js';
 import { canAccessAction } from '../config/appArchitecture.js';
@@ -130,6 +132,39 @@ export default function EmployeesDirectoryMaster({
   };
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(() => {
+    const sp = getScopedHashParams(['employees', 'users', 'production_workers']);
+    return sp.get('subTab') === 'bulk_import' || sp.get('subtab') === 'bulk_import';
+  });
+  const [bulkImportInitialFile, setBulkImportInitialFile] = useState(null);
+  const bulkAttachInputRef = React.useRef(null);
+
+  useEffect(() => {
+    const onHash = () => {
+      const sp = getScopedHashParams(['employees', 'users', 'production_workers']);
+      const want = sp.get('subTab') === 'bulk_import' || sp.get('subtab') === 'bulk_import';
+      setIsBulkImportOpen(want);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  const openBulkImport = (file = null) => {
+    setBulkImportInitialFile(file);
+    setIsBulkImportOpen(true);
+    syncTabHashParams(['employees', 'users', 'production_workers'], 'hr', (params) => {
+      params.set('subTab', 'bulk_import');
+    });
+  };
+
+  const closeBulkImport = () => {
+    setBulkImportInitialFile(null);
+    setIsBulkImportOpen(false);
+    syncTabHashParams(['employees', 'users', 'production_workers'], 'hr', (params) => {
+      params.delete('subTab');
+      params.delete('subtab');
+    });
+  };
   const [editingEmpId, setEditingEmpId] = useState(null);
   const [showHrSection, setShowHrSection] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -664,6 +699,19 @@ export default function EmployeesDirectoryMaster({
     }
   };
 
+  if (isGeneralAdmin && isBulkImportOpen) {
+    return (
+      <EmployeeBulkImportPage
+        employees={employees}
+        departments={departments}
+        currentUser={currentUser}
+        isAr={isAr}
+        initialFile={bulkImportInitialFile}
+        onBack={closeBulkImport}
+      />
+    );
+  }
+
   if (isCreatingWizard) {
     return (
       <CreateEmployeeWizard
@@ -768,6 +816,40 @@ export default function EmployeesDirectoryMaster({
             isAr={isAr}
             size="sm"
           />
+
+          {isGeneralAdmin && (
+            <>
+              <input
+                ref={bulkAttachInputRef}
+                type="file"
+                accept=".xlsx"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) openBulkImport(f);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => openBulkImport(null)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
+                title={isAr ? 'استيراد الموظفين عبر Excel (قالب / تصدير / تحقق)' : 'Bulk import employees via Excel (template / export / validate)'}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>{isAr ? 'استيراد Excel' : 'Bulk Excel Import'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => bulkAttachInputRef.current?.click()}
+                className="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-black inline-flex items-center gap-1 transition cursor-pointer"
+                title={isAr ? 'إرفاق ملف Excel والانتقال مباشرة لصفحة التحقق' : 'Attach Excel file and jump straight to validation page'}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isAr ? 'رفع ملف' : 'Attach .xlsx'}</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"
