@@ -328,9 +328,9 @@ test('computeLeaveEncashmentAmount strictly uses Base Salary / 30 * days', () =>
   assert.equal(computeLeaveEncashmentAmount(0, 10), 0);
 });
 
-test('openingBalancesSchema registers staff_leaves tab with 2020305 liability GL account', () => {
+test('openingBalancesSchema registers staff_leaves tab with 2020306 liability GL account', () => {
   const tab = OPENING_BALANCE_TABS.find((t) => t.id === 'staff_leaves');
   assert.ok(tab);
   assert.equal(tab.routeTabId, 'ob_staff_leaves');
-  assert.deepEqual(tab.glAccounts, ['2020305']);
+  assert.deepEqual(tab.glAccounts, ['2020306']);
 });

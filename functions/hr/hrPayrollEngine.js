@@ -852,7 +852,7 @@ export const hrApprovePayrollRun = onCall(
       const hrConfig = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
 
       // Collect approved opening-carryover leave encashments for target employees in this month
-      // so JE clears DR 2020305 (opening liability) and expenses ONLY the raise variance!
+      // so JE clears DR 2020306 (opening liability) and expenses ONLY the raise variance!
       const encDocsToClear = (monthEncSnap?.docs || []).filter((d) => {
         const enc = d.data() || {};
         return (

@@ -550,7 +550,7 @@ export function summarizePayrollLines(lines = []) {
 /**
  * Builds balanced double-entry Accrual Journal Entry (`JE-PAY-${monthKey}`) for a payroll run.
  * - Dr: Factory/Sales/Admin Wages Expense (`netEarnings + companySiShare` minus any cleared opening leave carryover liability)
- * - Dr: Accrued Leave Carryover (`2020305`) = opening liability draw-down for encashed carryover days
+ * - Dr: Accrued Leave Carryover (`2020306`) = opening liability draw-down for encashed carryover days
  *       (so ONLY the salary raise difference remains in Wages Expense!)
  * - Cr: Accrued Wages (`2020301`) = `totalNetPay`
  * - Cr: Social Insurance Authority (`2020204`) = `totalSiPayable`
@@ -652,7 +652,7 @@ export function buildPayrollAccrualJournalEntry({
         : 'zero variance vs opening valuation';
 
     leaveLiabilityDebits.push({
-      accountCode: gl.accruedLeaveCarryoverAccountCode || '2020305',
+      accountCode: gl.accruedLeaveCarryoverAccountCode || '2020306',
       accountNameAr: 'مخصص رصيد الإجازات المرحّل',
       accountNameEn: 'Accrued Leave Carryover',
       nature: 'debit',
@@ -661,7 +661,7 @@ export function buildPayrollAccrualJournalEntry({
       subledgerType: 'worker',
       subledgerId: empId,
       subledgerName: empLabel,
-      notes: `إقفال مخصص رصيد إجازات سنوية مرحّلة${yrLabel} (${daysLabel} يوم) للموظف ${empLabel} — المنصرف: ${encAmt.toFixed(2)} ج.م، المقفل من 2020305: ${clearAmt.toFixed(2)} ج.م، ${raiseTextAr} | Clearing opening leave carryover (${daysLabel}d) — paid: ${encAmt.toFixed(2)}, cleared 2020305: ${clearAmt.toFixed(2)}, ${raiseTextEn}`,
+      notes: `إقفال مخصص رصيد إجازات سنوية مرحّلة${yrLabel} (${daysLabel} يوم) للموظف ${empLabel} — المنصرف: ${encAmt.toFixed(2)} ج.م، المقفل من 2020306: ${clearAmt.toFixed(2)} ج.م، ${raiseTextAr} | Clearing opening leave carryover (${daysLabel}d) — paid: ${encAmt.toFixed(2)}, cleared 2020306: ${clearAmt.toFixed(2)}, ${raiseTextEn}`,
     });
   }
 
@@ -683,7 +683,7 @@ export function buildPayrollAccrualJournalEntry({
       notes: isNegative
         ? `رد فرق تقييم رصيد إجازات مرحّلة أقل من المسجل افتتاحياً — ${monthKey}`
         : leaveClearTotal > 0
-        ? `إثبات أجور ورواتب وحصة شركة تأمينات (بعد خصم مخصص الإجازات المرحّلة المقفل من 2020305 وتضمين فرق زيادة الراتب فقط) — ${monthKey}`
+        ? `إثبات أجور ورواتب وحصة شركة تأمينات (بعد خصم مخصص الإجازات المرحّلة المقفل من 2020306 وتضمين فرق زيادة الراتب فقط) — ${monthKey}`
         : `إثبات أجور ورواتب وحصة شركة تأمينات — ${monthKey}`,
     });
   }
@@ -727,11 +727,11 @@ export function buildPayrollAccrualJournalEntry({
   const nowIso = new Date().toISOString();
   const leaveDescAr =
     leaveClearTotal > 0
-      ? ` — شاملة إقفال مخصص إجازات مرحّلة ${leaveClearTotal.toFixed(2)} ج.م من 2020305${leaveRaiseVarianceTotal !== 0 ? ` (فرق زيادة الراتب على المصروف: ${leaveRaiseVarianceTotal.toFixed(2)} ج.م)` : ''}`
+      ? ` — شاملة إقفال مخصص إجازات مرحّلة ${leaveClearTotal.toFixed(2)} ج.م من 2020306${leaveRaiseVarianceTotal !== 0 ? ` (فرق زيادة الراتب على المصروف: ${leaveRaiseVarianceTotal.toFixed(2)} ج.م)` : ''}`
       : '';
   const leaveDescEn =
     leaveClearTotal > 0
-      ? ` — incl. clearing ${leaveClearTotal.toFixed(2)} EGP opening leave carryover from 2020305${leaveRaiseVarianceTotal !== 0 ? ` (raise variance expensed: ${leaveRaiseVarianceTotal.toFixed(2)} EGP)` : ''}`
+      ? ` — incl. clearing ${leaveClearTotal.toFixed(2)} EGP opening leave carryover from 2020306${leaveRaiseVarianceTotal !== 0 ? ` (raise variance expensed: ${leaveRaiseVarianceTotal.toFixed(2)} EGP)` : ''}`
       : '';
 
   return {

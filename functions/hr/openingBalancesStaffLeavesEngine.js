@@ -7,9 +7,9 @@
  * on `employees/{empId}.hrProfile.openingLeaveCarryover` AND posts balanced opening
  * Journal Entry `JE-OB-STAFF-LEAVES` on the cutover date:
  *   - DR `20105`   Opening Balance Equity / Suspense  = totalLiabilityEgp
- *   - CR `2020305` Accrued Leave Carryover (per worker) = baseSalary / 30 × days
+ *   - CR `2020306` Accrued Leave Carryover (per worker) = baseSalary / 30 × days
  *
- * Future Payroll encashments proportionally clear `2020305` and expense ONLY any
+ * Future Payroll encashments proportionally clear `2020306` and expense ONLY any
  * salary raise variance above the cutover base salary.
  */
 
@@ -25,7 +25,7 @@ import { computeLeaveEncashmentAmount } from "./hrDrop2And3Helpers.js";
 import { getCairoTodayIso } from "../finance/bankTransactionHelpers.js";
 
 const OPENING_SUSPENSE_CODE = "20105";
-const OPENING_LEAVE_LIABILITY_CODE = "2020305";
+const OPENING_LEAVE_LIABILITY_CODE = "2020306";
 const JE_ID = "JE-OB-STAFF-LEAVES";
 
 function round2(val) {
@@ -215,7 +215,7 @@ export const openingBalancesPostStaffLeaves = onCall(
         }
       }
 
-      // Ensure COA account 2020305 exists server-side (idempotent)
+      // Ensure COA account 2020306 exists server-side (idempotent)
       if (!liabCoaSnap.exists) {
         tx.set(db.collection("chart_of_accounts").doc(OPENING_LEAVE_LIABILITY_CODE), {
           code: OPENING_LEAVE_LIABILITY_CODE,
@@ -239,7 +239,7 @@ export const openingBalancesPostStaffLeaves = onCall(
         });
       }
 
-      // Post deterministic balanced opening JE (DR 20105 / CR 2020305)
+      // Post deterministic balanced opening JE (DR 20105 / CR 2020306)
       if (totalLiabilityEgp > 0) {
         postedJeId = JE_ID;
         const jeLines = [
@@ -318,7 +318,7 @@ export const openingBalancesPostStaffLeaves = onCall(
         collectionName: "opening_balance_sessions",
         docId: "staff_leaves",
         actor,
-        summary: `Posted Annual leave opening carryover for ${postedRowCount} employee(s), ${totalDays} day(s) → ${totalLiabilityEgp} EGP liability (CR 2020305 / DR 20105, JE ${postedJeId || "NONE"})`,
+        summary: `Posted Annual leave opening carryover for ${postedRowCount} employee(s), ${totalDays} day(s) → ${totalLiabilityEgp} EGP liability (CR 2020306 / DR 20105, JE ${postedJeId || "NONE"})`,
         after: { postedRowCount, totalDays, totalLiabilityEgp, jeId: postedJeId },
       });
     });

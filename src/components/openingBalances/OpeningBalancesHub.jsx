@@ -78,14 +78,14 @@ export default function OpeningBalancesHub({
     setHistoryOpen(false);
   }, [activeDomainId]);
 
-  // Ensure COA accounts 20105 & 2020305 exist (General Admin only, idempotent)
+  // Ensure COA accounts 20105 & 2020306 exist (General Admin only, idempotent)
   useEffect(() => {
     if (!isAdmin) return;
     ensureOpeningSuspenseAccount(db).catch((err) => {
       console.warn('Could not verify COA 20105:', err?.message);
     });
     ensureOpeningLeaveLiabilityAccount(db).catch((err) => {
-      console.warn('Could not verify COA 2020305:', err?.message);
+      console.warn('Could not verify COA 2020306:', err?.message);
     });
   }, [isAdmin]);
 

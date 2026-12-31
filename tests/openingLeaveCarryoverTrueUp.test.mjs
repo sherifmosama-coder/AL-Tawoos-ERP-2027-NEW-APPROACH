@@ -13,8 +13,8 @@ import { buildPayrollAccrualJournalEntry as buildJeClient } from '../src/utils/h
 import { buildPayrollAccrualJournalEntry as buildJeServer } from '../functions/hr/hrPayrollHelpers.js';
 import { TAB_OWNED_GL_CODES } from '../src/utils/openingBalancesClosingHelpers.js';
 
-test('TAB_OWNED_GL_CODES reserves 2020305 so Balance Sheet tab cannot double-count it', () => {
-  assert.equal(TAB_OWNED_GL_CODES.has('2020305'), true);
+test('TAB_OWNED_GL_CODES reserves 2020306 so Balance Sheet tab cannot double-count it', () => {
+  assert.equal(TAB_OWNED_GL_CODES.has('2020306'), true);
 });
 
 test('computeOpeningCarryoverClearance handles partial slices and zeroes remaining liability without drift', () => {
@@ -59,13 +59,13 @@ test('computeOpeningCarryoverClearance handles partial slices and zeroes remaini
   }
 });
 
-test('buildPayrollAccrualJournalEntry clears DR 2020305 and expenses ONLY the salary raise variance with clear AR/EN description', () => {
+test('buildPayrollAccrualJournalEntry clears DR 2020306 and expenses ONLY the salary raise variance with clear AR/EN description', () => {
   for (const buildJe of [buildJeClient, buildJeServer]) {
     // Employee monthly salary 9,900 + leave encashment after raise 3,300 (10d * 330) = 13,200 netEarnings
     // Opening liability booked at cutover (old 9,000/30 = 300/d * 10d) = 3,000 EGP
     // Expected JE:
     //   DR Salaries Expense (3020201) = 13,200 - 3,000 = 10,200 (9,900 salary + 300 raise variance!)
-    //   DR 2020305 Accrued Leave Carryover = 3,000
+    //   DR 2020306 Accrued Leave Carryover = 3,000
     //   CR 2020301 Accrued Wages = 13,200
     const je = buildJe({
       run: {
@@ -106,20 +106,20 @@ test('buildPayrollAccrualJournalEntry clears DR 2020305 and expenses ONLY the sa
     assert.equal(je.totalCredit, 13200);
 
     const expLine = je.lines.find((l) => l.debit === 10200);
-    const liabLine = je.lines.find((l) => l.accountCode === '2020305');
+    const liabLine = je.lines.find((l) => l.accountCode === '2020306');
     const wagesLine = je.lines.find((l) => l.accountCode === '2020301');
 
     assert.ok(expLine, 'Expense line should equal 10,200 (salary + 300 raise delta only)');
-    assert.ok(liabLine, 'Should include DR 2020305 clearing line');
+    assert.ok(liabLine, 'Should include DR 2020306 clearing line');
     assert.equal(liabLine.debit, 3000);
     assert.equal(liabLine.credit, 0);
     assert.equal(liabLine.subledgerType, 'worker');
     assert.equal(liabLine.subledgerId, 'EMP-001');
-    assert.ok(liabLine.notes.includes('2020305'));
+    assert.ok(liabLine.notes.includes('2020306'));
     assert.ok(liabLine.notes.includes('300.00'));
-    assert.ok(je.descriptionAr.includes('2020305'));
+    assert.ok(je.descriptionAr.includes('2020306'));
     assert.ok(je.descriptionAr.includes('300.00'));
-    assert.ok(je.descriptionEn.includes('2020305'));
+    assert.ok(je.descriptionEn.includes('2020306'));
     assert.equal(wagesLine.credit, 13200);
   }
 });
@@ -159,7 +159,7 @@ test('buildPayrollAccrualJournalEntry handles negative variance (salary decrease
   assert.equal(je.totalDebit, 3000);
   assert.equal(je.totalCredit, 3000);
   assert.ok(je.lines.every((l) => l.debit >= 0 && l.credit >= 0));
-  const liabLine = je.lines.find((l) => l.accountCode === '2020305');
+  const liabLine = je.lines.find((l) => l.accountCode === '2020306');
   assert.equal(liabLine.debit, 3000);
   const expCreditLine = je.lines.find((l) => l.credit === 500);
   assert.ok(expCreditLine, 'Negative expense delta should be posted on credit side');

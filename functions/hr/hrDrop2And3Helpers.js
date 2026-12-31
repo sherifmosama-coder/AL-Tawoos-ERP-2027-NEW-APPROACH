@@ -1072,7 +1072,7 @@ export function normalizeOpeningLeaveCarryover(employee = null) {
 }
 
 /**
- * Computes proportional opening liability draw-down (`2020305`) and salary raise variance
+ * Computes proportional opening liability draw-down (`2020306`) and salary raise variance
  * when encashing `days` of prior-year opening leave carryover.
  */
 export function computeOpeningCarryoverClearance(carryover = {}, daysToEncash = 0, encashAmountEgp = 0) {

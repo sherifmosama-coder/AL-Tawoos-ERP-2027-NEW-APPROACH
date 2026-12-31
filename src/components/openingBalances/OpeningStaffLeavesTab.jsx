@@ -29,8 +29,8 @@ function fmtMoney(n) {
  * Opening Balances — Staff Annual Leave Carryover (`ob_staff_leaves`).
  * - Strictly Annual leave only (NOT casual or sick).
  * - Strictly Encash-Only (cannot be taken as leave days).
- * - Posted as an opening liability: DR 20105 Suspense / CR 2020305 Accrued Leave Carryover at cutover Base/30 × days.
- * - Future Payroll encashments clear 2020305 proportionally and expense ONLY salary raise variance.
+ * - Posted as an opening liability: DR 20105 Suspense / CR 2020306 Accrued Leave Carryover at cutover Base/30 × days.
+ * - Future Payroll encashments clear 2020306 proportionally and expense ONLY salary raise variance.
  */
 export default function OpeningStaffLeavesTab({
   session,
@@ -269,8 +269,8 @@ export default function OpeningStaffLeavesTab({
     const confirmed = await showConfirm({
       title: isAr ? 'اعتماد وترحيل رصيد الإجازات المرحّل' : 'Post Staff Annual Leave Carryover',
       message: isAr
-        ? `سيتم إثبات التزام افتتاحي لإجمالي ${totals.totalDays} يوم لعدد ${totals.empWithDays} موظف بقيمة ${fmtMoney(totals.estValue)} ج.م (مدين 20105 / دائن 2020305). عند الصرف لاحقاً بعد أي زيادة سنوية سيُقفل هذا المخصص وتُحمّل الزيادة فقط على مصروف الرواتب. هل تريد المتابعة؟`
-        : `Post opening liability for ${totals.totalDays} Annual carryover day(s) (${totals.empWithDays} employees) = ${fmtMoney(totals.estValue)} EGP (DR 20105 / CR 2020305)? Future encashments clear 2020305 and expense only raise variance.`,
+        ? `سيتم إثبات التزام افتتاحي لإجمالي ${totals.totalDays} يوم لعدد ${totals.empWithDays} موظف بقيمة ${fmtMoney(totals.estValue)} ج.م (مدين 20105 / دائن 2020306). عند الصرف لاحقاً بعد أي زيادة سنوية سيُقفل هذا المخصص وتُحمّل الزيادة فقط على مصروف الرواتب. هل تريد المتابعة؟`
+        : `Post opening liability for ${totals.totalDays} Annual carryover day(s) (${totals.empWithDays} employees) = ${fmtMoney(totals.estValue)} EGP (DR 20105 / CR 2020306)? Future encashments clear 2020306 and expense only raise variance.`,
       confirmLabel: isAr ? 'اعتماد وترحيل' : 'Post Carryover',
       cancelLabel: isAr ? 'إلغاء' : 'Cancel',
       variant: 'warning',
@@ -289,8 +289,8 @@ export default function OpeningStaffLeavesTab({
       setDirty(false);
       showToast(
         isAr
-          ? `تم ترحيل مخصص الإجازات (${res?.data?.totalDays ?? totals.totalDays} يوم — ${fmtMoney(res?.data?.totalLiabilityEgp ?? totals.estValue)} ج.م في 2020305)`
-          : `Posted ${res?.data?.totalDays ?? totals.totalDays} day(s) — ${fmtMoney(res?.data?.totalLiabilityEgp ?? totals.estValue)} EGP liability to 2020305`
+          ? `تم ترحيل مخصص الإجازات (${res?.data?.totalDays ?? totals.totalDays} يوم — ${fmtMoney(res?.data?.totalLiabilityEgp ?? totals.estValue)} ج.م في 2020306)`
+          : `Posted ${res?.data?.totalDays ?? totals.totalDays} day(s) — ${fmtMoney(res?.data?.totalLiabilityEgp ?? totals.estValue)} EGP liability to 2020306`
       );
     } catch (err) {
       showAlert({
@@ -318,13 +318,13 @@ export default function OpeningStaffLeavesTab({
         <div className="space-y-0.5">
           <div className="font-black">
             {isAr
-              ? 'إجازات سنوية مرحّلة — التزام مستحق (دائن 2020305 مقابل مدين 20105)'
-              : 'Annual Leave Carryover — Accrued Liability (CR 2020305 / DR 20105)'}
+              ? 'إجازات سنوية مرحّلة — التزام مستحق (دائن 2020306 مقابل مدين 20105)'
+              : 'Annual Leave Carryover — Accrued Liability (CR 2020306 / DR 20105)'}
           </div>
           <div className="text-[11px] text-sky-800">
             {isAr
-              ? 'يُقيّم الرصيد في تاريخ القطع بالراتب الأساسي الحالي ÷ 30 × الأيام ويُرحّل كالتزام افتتاحي في حساب 2020305 (مخصص رصيد الإجازات المرحّل). عند الصرف لاحقاً في الرواتب بعد زيادة راتب، يُقفل هذا المخصص تلقائياً وتُحمّل فقط زيادة الراتب على مصروف الرواتب.'
-              : 'Valued at cutover Base Salary ÷ 30 × Days and booked as an opening liability in 2020305 (Accrued Leave Carryover). When encashed later via Payroll after a raise, Payroll clears 2020305 proportionally and expenses only the raise variance.'}
+              ? 'يُقيّم الرصيد في تاريخ القطع بالراتب الأساسي الحالي ÷ 30 × الأيام ويُرحّل كالتزام افتتاحي في حساب 2020306 (مخصص رصيد الإجازات المرحّل). عند الصرف لاحقاً في الرواتب بعد زيادة راتب، يُقفل هذا المخصص تلقائياً وتُحمّل فقط زيادة الراتب على مصروف الرواتب.'
+              : 'Valued at cutover Base Salary ÷ 30 × Days and booked as an opening liability in 2020306 (Accrued Leave Carryover). When encashed later via Payroll after a raise, Payroll clears 2020306 proportionally and expenses only the raise variance.'}
           </div>
         </div>
       </div>

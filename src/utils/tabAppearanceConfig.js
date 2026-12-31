@@ -1490,14 +1490,25 @@ export const DEFAULT_TABS_CONFIG = {
     categoryAr: 'الأرصدة الافتتاحية',
     categoryEn: 'Opening Balances'
   },
+  ob_staff_leaves: {
+    id: 'ob_staff_leaves',
+    moduleKey: 'opening_balances',
+    order: 10,
+    labelAr: 'رصيد الإجازات السنوية المرحّل',
+    labelEn: 'Leave Carryover',
+    iconName: 'Clock',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
   ob_balance_sheet: {
     id: 'ob_balance_sheet',
     moduleKey: 'opening_balances',
-    order: 10,
-    labelAr: 'الأصول الثابتة وحقوق الملكية والتسلسلات',
-    labelEn: 'Balance Sheet, Equity & Serials',
+    order: 11,
+    labelAr: 'الإقفال النهائي',
+    labelEn: 'Final Closing',
     iconName: 'Scale',
-    color: '#014EA8',
+    color: '#059669',
     categoryAr: 'الأرصدة الافتتاحية',
     categoryEn: 'Opening Balances'
   },
