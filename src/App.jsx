@@ -452,39 +452,6 @@ export default function App() {
   const [openingSessionsStatusMap, setOpeningSessionsStatusMap] = useState({});
   const [isBooting, setIsBooting] = useState(true);
 
-  // Subscribe to opening_balance_sessions status map only while inside Opening Balances module
-  useEffect(() => {
-    if (activeModule !== 'opening_balances') return undefined;
-    const isAdminUser = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
-    if (isAdminUser) {
-      return onSnapshot(
-        collection(db, 'opening_balance_sessions'),
-        (snap) => {
-          const map = {};
-          snap.docs.forEach((d) => {
-            map[d.id] = d.data()?.status || 'draft';
-          });
-          setOpeningSessionsStatusMap(map);
-        },
-        () => {}
-      );
-    }
-    if (!assignedOpeningDomainIds.length) return undefined;
-    const unsubs = assignedOpeningDomainIds.map((domId) =>
-      onSnapshot(
-        doc(db, 'opening_balance_sessions', domId),
-        (snap) => {
-          setOpeningSessionsStatusMap((prev) => ({
-            ...prev,
-            [domId]: snap.exists() ? snap.data()?.status || 'draft' : 'draft',
-          }));
-        },
-        () => {}
-      )
-    );
-    return () => unsubs.forEach((u) => u && u());
-  }, [activeModule, currentUser?.isGeneralAdmin, currentUser?.role, assignedOpeningDomainIds.join(',')]);
-
   // Tab Customization (Icons, Labels Ar/En, Watercolor Glows) State & Sync
   const [tabAppearanceMap, setTabAppearanceMap] = useState(() => getStoredTabConfigs());
   const [adminPanelSubTab, setAdminPanelSubTab] = useState(null);
@@ -1007,6 +974,39 @@ export default function App() {
     () => canAccessOpeningBalancesModule(openingBalancesConfig, currentUser),
     [openingBalancesConfig, currentUser]
   );
+
+  // Subscribe to opening_balance_sessions status map only while inside Opening Balances module
+  useEffect(() => {
+    if (activeModule !== 'opening_balances') return undefined;
+    const isAdminUser = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
+    if (isAdminUser) {
+      return onSnapshot(
+        collection(db, 'opening_balance_sessions'),
+        (snap) => {
+          const map = {};
+          snap.docs.forEach((d) => {
+            map[d.id] = d.data()?.status || 'draft';
+          });
+          setOpeningSessionsStatusMap(map);
+        },
+        () => {}
+      );
+    }
+    if (!assignedOpeningDomainIds.length) return undefined;
+    const unsubs = assignedOpeningDomainIds.map((domId) =>
+      onSnapshot(
+        doc(db, 'opening_balance_sessions', domId),
+        (snap) => {
+          setOpeningSessionsStatusMap((prev) => ({
+            ...prev,
+            [domId]: snap.exists() ? snap.data()?.status || 'draft' : 'draft',
+          }));
+        },
+        () => {}
+      )
+    );
+    return () => unsubs.forEach((u) => u && u());
+  }, [activeModule, currentUser?.isGeneralAdmin, currentUser?.role, assignedOpeningDomainIds.join(',')]);
 
   // Auto-redirect if active tab is restricted for the current user
   useEffect(() => {
