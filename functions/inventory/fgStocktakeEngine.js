@@ -284,12 +284,17 @@ export const inventorySaveFgDailyStocktake = onCall(
       tx.set(docRef, docPayload, { merge: true });
 
       if (summary.discrepancyCount > 0 && ssotStocktakeAudience.enabled) {
+        const isNotifOnly = ssotStocktakeAudience.kindOverride === "notification";
+        const targetRef = isNotifOnly
+          ? db.collection("system_notifications").doc(`notif_fg_st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`)
+          : queueRef;
         tx.set(
-          queueRef,
+          targetRef,
           {
-            id: queueId,
-            actionType: "fg_stocktake_variance",
-            docId: stocktakeId,
+            id: targetRef.id,
+            ...(isNotifOnly
+              ? { type: "fg_stocktake_variance", readBy: [] }
+              : { actionType: "fg_stocktake_variance", docId: stocktakeId, status: "pending" }),
             docNumber: stocktakeId,
             title: `مراجعة واعتماد فروقات جرد المنتج التام ليوم ${stocktakeDate} (${summary.discrepancyCount} بند)`,
             titleEn: `Review & Approve FG Daily Stocktake Variances for ${stocktakeDate} (${summary.discrepancyCount} items)`,
@@ -303,8 +308,7 @@ export const inventorySaveFgDailyStocktake = onCall(
             targetDepartmentIds: ssotStocktakeAudience.targetDepartmentIds,
             targetRoles: ssotStocktakeAudience.targetRoles,
             includeGeneralAdmins: ssotStocktakeAudience.includeGeneralAdmins,
-            status: "pending",
-            createdAt: queueSnap.exists ? queueSnap.data()?.createdAt || nowIso : nowIso,
+            createdAt: !isNotifOnly && queueSnap.exists ? queueSnap.data()?.createdAt || nowIso : nowIso,
             createdBy: actor.effectiveUserId,
             createdByName: actor.effectiveUserName,
             updatedAt: nowIso,
@@ -359,7 +363,7 @@ export const inventorySaveFgDailyStocktake = onCall(
           targetTab: "fg_balances",
           highlightId: stocktakeId,
           actionType: "fg_stocktake_variance",
-          priority: "high",
+          priority: ssotStocktakeAudience.kindOverride === "notification" ? "normal" : "high",
           tag: queueId,
         });
       } catch (pushErr) {

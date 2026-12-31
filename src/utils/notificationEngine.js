@@ -19,7 +19,7 @@ import {
   serverTimestamp,
   arrayUnion
 } from 'firebase/firestore';
-import { resolveTargetUsers, WORKFLOW_EVENTS_BY_KEY, canonicalizeEventKey } from './routingEngine';
+import { resolveTargetUsers, WORKFLOW_EVENTS_BY_KEY, canonicalizeEventKey, getEffectiveEventKind } from './routingEngine';
 
 // Lightweight 15-second cache for SSOT routing overrides so direct callers
 // (createActionRequired / createNotification) obey General Admin SSOT rules
@@ -88,9 +88,14 @@ async function resolveClientSsotOverride(rawEventKey, { excludeActorId = '', fal
     const isCustomMode = rule.mode === 'custom';
     const hasExcludedUsers = Array.isArray(rule.excludedUserIds) && rule.excludedUserIds.length > 0;
     const strictUserList = isCustomMode || hasExcludedUsers;
+    const kindOverride =
+      rule.kindOverride === 'action_required' || rule.kindOverride === 'notification'
+        ? rule.kindOverride
+        : null;
     return {
       applied: true,
       enabled: resolved.enabled,
+      kindOverride,
       targetUserIds: resolved.targetUserIds,
       targetDepartmentIds: hasExcludedUsers
         ? []
@@ -692,6 +697,32 @@ export async function createActionRequired({
       effTargetDepartmentIds = ssot.targetDepartmentIds;
       effTargetRoles = ssot.targetRoles;
       effIncludeGeneralAdmins = ssot.includeGeneralAdmins;
+      // Admin switched this Action event to Notification-only in SSOT
+      if (ssot.kindOverride === 'notification') {
+        return createNotification({
+          type: metadata?.eventKey || actionType,
+          notificationType: metadata?.eventKey || actionType,
+          title: title || 'إشعار جديد',
+          titleEn: titleEn || title || 'New Notification',
+          message: message || '',
+          messageEn: messageEn || message || '',
+          targetUserId: resolvedIncomingUserIds[0] || null,
+          targetUserIds: resolvedIncomingUserIds,
+          targetDepartmentIds: effTargetDepartmentIds,
+          targetRoles: effTargetRoles,
+          includeGeneralAdmins: effIncludeGeneralAdmins,
+          targetTab,
+          targetModule,
+          subTab,
+          highlightId: highlightId || docId,
+          docId,
+          docNumber: docNumber || docId,
+          commentThreadId,
+          createdBy,
+          createdByName,
+          metadata: { ...metadata, routingMode: ssot.routingMode || 'ssot_kind_override', convertedFrom: 'action_required' },
+        });
+      }
     }
   }
   const shouldReopen = Boolean(reopen || actionType === 'comment_task');
@@ -951,6 +982,30 @@ export async function createNotification({
       effNotifDeptIds = ssot.targetDepartmentIds;
       effNotifRoles = ssot.targetRoles;
       effNotifIncludeGM = ssot.includeGeneralAdmins;
+      // Admin switched this Notification event to Action Required in SSOT
+      if (ssot.kindOverride === 'action_required' && (docId || effectiveHighlight)) {
+        return createActionRequired({
+          actionType: canonicalizeEventKey(metadata?.eventKey || effectiveType),
+          docId: String(docId || effectiveHighlight),
+          docNumber: docNumber || String(docId || effectiveHighlight),
+          title: title || 'إجراء مطلوب',
+          titleEn: titleEn || title || 'Action Required',
+          message: message || '',
+          messageEn: messageEn || message || '',
+          targetTab,
+          targetModule,
+          subTab,
+          highlightId: effectiveHighlight,
+          commentThreadId: effectiveThreadId,
+          createdBy,
+          createdByName,
+          targetUserIds: resolvedUserIds,
+          targetDepartmentIds: effNotifDeptIds,
+          targetRoles: effNotifRoles,
+          includeGeneralAdmins: effNotifIncludeGM,
+          metadata: { ...metadata, routingMode: ssot.routingMode || 'ssot_kind_override', convertedFrom: 'notification' },
+        });
+      }
     }
   }
 
@@ -1416,7 +1471,8 @@ export async function dispatchWorkflowEvent({
     if (!catalogEv) {
       catalogEv = customEvents.find((ev) => ev && ev.key === eventKey) || null;
     }
-    const kind = catalogEv?.kind || 'notification';
+    const canonicalKey = canonicalizeEventKey(eventKey);
+    const kind = getEffectiveEventKind(catalogEv, eventRoutingOverrides[canonicalKey] || eventRoutingOverrides[eventKey]);
     const permsData = permsSnap.exists() ? permsSnap.data() : {};
     const users = usersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const employees = empsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));

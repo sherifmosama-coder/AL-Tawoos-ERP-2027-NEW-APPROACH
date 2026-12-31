@@ -427,10 +427,14 @@ export const financeReleaseDuesBatchPayment = onCall(
         const queueTitleAr = `اعتماد وصرف دفعة مورد نقداً: ${supplierName} (${netReleaseAmount.toLocaleString()} ج.م)`;
         const queueMsgAr = `تم جدولة دفعة ${batchId} من ${safeData.nameAr || sourceSafeId} — يرجى عد الفئات النقدية والاعتماد.`;
         if (ssotDuesAudience.enabled) {
-          tx.set(db.collection("user_actions_queue").doc(queueId), {
-            id: queueId,
-            actionType: "dues_cash_payment_finalize",
-            docId: linkedCashTxId,
+          const isNotifOnly = ssotDuesAudience.kindOverride === "notification";
+          const targetColl = isNotifOnly ? "system_notifications" : "user_actions_queue";
+          const targetDocId = isNotifOnly ? `notif_dues_cash_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` : queueId;
+          tx.set(db.collection(targetColl).doc(targetDocId), {
+            id: targetDocId,
+            ...(isNotifOnly
+              ? { type: "dues_cash_payment_finalize", readBy: [] }
+              : { actionType: "dues_cash_payment_finalize", docId: linkedCashTxId, status: "pending" }),
             docNumber: linkedCashTxId,
             title: queueTitleAr,
             titleEn: `Finalize Supplier Cash Payout: ${supplierName} (${netReleaseAmount.toLocaleString()} EGP)`,
@@ -446,7 +450,6 @@ export const financeReleaseDuesBatchPayment = onCall(
             targetDepartmentIds: ssotDuesAudience.targetDepartmentIds,
             targetRoles: ssotDuesAudience.targetRoles,
             includeGeneralAdmins: ssotDuesAudience.includeGeneralAdmins,
-            status: "pending",
             createdAt: FieldValue.serverTimestamp(),
             metadata: {
               safeId: sourceSafeId,
@@ -464,7 +467,7 @@ export const financeReleaseDuesBatchPayment = onCall(
             targetTab: "cash_safes",
             highlightId: linkedCashTxId,
             actionType: "dues_cash_payment_finalize",
-            priority: "high",
+            priority: isNotifOnly ? "normal" : "high",
             tag: queueId,
           };
         }

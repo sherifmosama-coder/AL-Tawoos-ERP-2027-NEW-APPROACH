@@ -737,6 +737,17 @@ export function getEventTriggerDescription(ev, isAr = false) {
 }
 
 /**
+ * Returns the effective delivery kind ('action_required' | 'notification') for an event,
+ * respecting any General Admin `kindOverride` stored in SSOT.
+ */
+export function getEffectiveEventKind(catalogEv, rule = null) {
+  if (rule?.kindOverride === 'action_required' || rule?.kindOverride === 'notification') {
+    return rule.kindOverride;
+  }
+  return catalogEv?.kind === 'action_required' ? 'action_required' : 'notification';
+}
+
+/**
  * Returns true if an admin routing override diverges from the 3-Layer default for an event.
  */
 export function isEventRuleCustomized(rule, catalogEv = null) {
@@ -747,6 +758,12 @@ export function isEventRuleCustomized(rule, catalogEv = null) {
   if (Array.isArray(rule.ccUserIds) && rule.ccUserIds.length > 0) return true;
   if (Array.isArray(rule.excludedUserIds) && rule.excludedUserIds.length > 0) return true;
   if (Array.isArray(rule.departmentIds) && rule.departmentIds.length > 0) return true;
+  if (
+    (rule.kindOverride === 'action_required' || rule.kindOverride === 'notification') &&
+    (!catalogEv || rule.kindOverride !== catalogEv.kind)
+  ) {
+    return true;
+  }
   if (
     catalogEv &&
     rule.includeGeneralAdmins !== undefined &&

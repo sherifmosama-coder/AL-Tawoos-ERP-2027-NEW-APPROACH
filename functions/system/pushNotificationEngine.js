@@ -59,10 +59,16 @@ export function applySsotOverrideToServerAudience(
     };
   }
 
+  const kindOverride =
+    rule.kindOverride === "action_required" || rule.kindOverride === "notification"
+      ? rule.kindOverride
+      : null;
+
   if (rule.enabled === false) {
     return {
       enabled: false,
       customized: true,
+      kindOverride,
       targetUserIds: [],
       targetDepartmentIds: [],
       targetRoles: [],
@@ -94,6 +100,7 @@ export function applySsotOverrideToServerAudience(
     return {
       enabled: true,
       customized: true,
+      kindOverride,
       targetUserIds: resolved,
       targetDepartmentIds: excludedSet.size > 0 ? [] : ruleDeptIds,
       targetRoles: [],
@@ -134,11 +141,13 @@ export function applySsotOverrideToServerAudience(
     ruleCcUserIds.length > 0 ||
     ruleDeptIds.length > 0 ||
     excludedSet.size > 0 ||
+    Boolean(kindOverride) ||
     (rule.includeGeneralAdmins !== undefined && Boolean(rule.includeGeneralAdmins) !== Boolean(fallbackIncludeGeneralAdmins));
 
   return {
     enabled: true,
     customized,
+    kindOverride,
     targetUserIds: resolved,
     // When specific users are excluded, lock strictly to the filtered targetUserIds list
     // so role/dept/GM fallback checks never re-admit an excluded user.

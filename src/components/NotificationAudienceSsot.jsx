@@ -45,6 +45,7 @@ import {
   resolveTargetUsers,
   getEventAliases,
   getEventTriggerDescription,
+  getEffectiveEventKind,
   isEventRuleCustomized,
 } from '../utils/routingEngine';
 import { invalidateNotificationsSsotCache } from '../utils/notificationEngine';
@@ -343,8 +344,8 @@ export default function NotificationAudienceSsot({ currentUser }) {
       if (statusFilter === 'default' && (isCustomRule || isDisabled)) return false;
       if (statusFilter === 'customized' && (!isCustomRule || isDisabled)) return false;
       if (statusFilter === 'disabled' && !isDisabled) return false;
-      if (statusFilter === 'action_required' && ev.kind !== 'action_required') return false;
-      if (statusFilter === 'notification' && ev.kind !== 'notification') return false;
+      if (statusFilter === 'action_required' && getEffectiveEventKind(ev, rule) !== 'action_required') return false;
+      if (statusFilter === 'notification' && getEffectiveEventKind(ev, rule) !== 'notification') return false;
       if (statusFilter === 'watcher' && !ev.isSmartWatcher && !ev.isCustom) return false;
       if (!q) return true;
       const aliases = getEventAliases(ev.key).join(' ');
@@ -425,6 +426,7 @@ export default function NotificationAudienceSsot({ currentUser }) {
             ccUserIds: [],
             userIds: [],
             excludedUserIds: [],
+            kindOverride: null,
           },
         }));
         markDirty(ev.key);
@@ -879,6 +881,9 @@ export default function NotificationAudienceSsot({ currentUser }) {
                   const ruleUsers = Array.isArray(rule.userIds) ? rule.userIds : [];
                   const ruleExcludedUsers = Array.isArray(rule.excludedUserIds) ? rule.excludedUserIds : [];
                   const triggerText = getEventTriggerDescription(ev, isAr);
+                  const effectiveKind = getEffectiveEventKind(ev, rule);
+                  const isKindOverridden = effectiveKind !== ev.kind;
+                  const canToggleKind = !ev.isSmartWatcher && !ev.isCustom;
                   const hasExtras = ruleDepts.length > 0 || ruleCcUsers.length > 0;
                   const uiMode =
                     mode === 'custom'
@@ -919,25 +924,85 @@ export default function NotificationAudienceSsot({ currentUser }) {
                       <div className="flex flex-wrap items-start justify-between gap-2.5">
                         <div className="space-y-1 min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {/* Kind Badge */}
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black border ${
-                                ev.kind === 'action_required'
-                                  ? 'bg-amber-100 text-amber-900 border-amber-300'
-                                  : 'bg-sky-100 text-sky-900 border-sky-300'
-                              }`}
-                            >
-                              {ev.kind === 'action_required' ? (
-                                <ClipboardCheck className="h-3 w-3" />
-                              ) : (
-                                <Bell className="h-3 w-3" />
-                              )}
-                              <span>
-                                {ev.kind === 'action_required'
-                                  ? isAr ? 'مهمة مطلوبة' : 'Action'
-                                  : isAr ? 'إشعار' : 'Notification'}
+                            {/* Kind Switcher (Action ⇄ Notification) for live workflow events */}
+                            {canToggleKind ? (
+                              <div
+                                className={`inline-flex items-center p-0.5 rounded-lg border text-[10px] font-black ${
+                                  isKindOverridden
+                                    ? 'bg-white border-indigo-300 ring-1 ring-indigo-200'
+                                    : 'bg-white border-slate-200'
+                                }`}
+                                title={
+                                  isAr
+                                    ? 'بدّل بين مهمة مطلوبة (Action) وإشعار فقط (Notification)'
+                                    : 'Switch between Action Required and Notification only'
+                                }
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateRule(ev.key, {
+                                      kindOverride: ev.kind === 'action_required' ? null : 'action_required',
+                                    })
+                                  }
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md transition cursor-pointer ${
+                                    effectiveKind === 'action_required'
+                                      ? 'bg-amber-100 text-amber-900 shadow-2xs'
+                                      : 'text-slate-400 hover:text-slate-700'
+                                  }`}
+                                >
+                                  <ClipboardCheck className="h-3 w-3" />
+                                  <span>{isAr ? 'مهمة' : 'Action'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateRule(ev.key, {
+                                      kindOverride: ev.kind === 'notification' ? null : 'notification',
+                                    })
+                                  }
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md transition cursor-pointer ${
+                                    effectiveKind === 'notification'
+                                      ? 'bg-sky-100 text-sky-900 shadow-2xs'
+                                      : 'text-slate-400 hover:text-slate-700'
+                                  }`}
+                                >
+                                  <Bell className="h-3 w-3" />
+                                  <span>{isAr ? 'إشعار' : 'Notif'}</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black border ${
+                                  effectiveKind === 'action_required'
+                                    ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                    : 'bg-sky-100 text-sky-900 border-sky-300'
+                                }`}
+                                title={
+                                  ev.isSmartWatcher
+                                    ? (isAr ? 'يُدار عبر المراقب الذكي' : 'Managed by Smart Watcher')
+                                    : (isAr ? 'عدّل النوع من نافذة الحدث المخصص' : 'Edit kind inside custom event builder')
+                                }
+                              >
+                                {effectiveKind === 'action_required' ? (
+                                  <ClipboardCheck className="h-3 w-3" />
+                                ) : (
+                                  <Bell className="h-3 w-3" />
+                                )}
+                                <span>
+                                  {effectiveKind === 'action_required'
+                                    ? isAr ? 'مهمة مطلوبة' : 'Action'
+                                    : isAr ? 'إشعار' : 'Notification'}
+                                </span>
                               </span>
-                            </span>
+                            )}
+                            {isKindOverridden && (
+                              <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded-md">
+                                {isAr
+                                  ? `الأصل: ${ev.kind === 'action_required' ? 'مهمة' : 'إشعار'}`
+                                  : `default: ${ev.kind === 'action_required' ? 'Action' : 'Notif'}`}
+                              </span>
+                            )}
 
                             {/* 3-Layer Default vs Customized vs Disabled Badge */}
                             {!isEnabled ? (

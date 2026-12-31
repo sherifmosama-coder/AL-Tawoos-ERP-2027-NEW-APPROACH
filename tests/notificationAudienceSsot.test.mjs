@@ -7,6 +7,7 @@ import {
   canonicalizeEventKey,
   getEventAliases,
   getEventTriggerDescription,
+  getEffectiveEventKind,
   isEventRuleCustomized,
   resolveTargetUsers,
 } from '../src/utils/routingEngine.js';
@@ -216,4 +217,27 @@ test('excludedUserIds removes default users (including General Admin) on both cl
   assert.deepEqual(serverRes.targetRoles, []);
   assert.deepEqual(serverRes.targetDepartmentIds, []);
   assert.deepEqual(serverRes.targetUserIds, ['u_fin']);
+});
+
+test('kindOverride switches between action_required and notification cleanly on client and server', () => {
+  const poEv = WORKFLOW_EVENTS_BY_KEY.po_pending_approval; // default: action_required
+  assert.equal(getEffectiveEventKind(poEv, null), 'action_required');
+  assert.equal(getEffectiveEventKind(poEv, { kindOverride: 'action_required' }), 'action_required');
+  assert.equal(isEventRuleCustomized({ kindOverride: 'action_required' }, poEv), false);
+
+  const switchedRule = { mode: 'auto_permission', enabled: true, kindOverride: 'notification' };
+  assert.equal(getEffectiveEventKind(poEv, switchedRule), 'notification');
+  assert.equal(isEventRuleCustomized(switchedRule, poEv), true);
+
+  const serverSwitched = applySsotOverrideToServerAudience(USERS, switchedRule, {
+    fallbackRoles: ['purchasing_manager'],
+    fallbackIncludeGeneralAdmins: true,
+  });
+  assert.equal(serverSwitched.kindOverride, 'notification');
+  assert.equal(serverSwitched.customized, true);
+  assert.equal(serverSwitched.enabled, true);
+
+  const notifEv = WORKFLOW_EVENTS_BY_KEY.sales_order_approved; // default: notification
+  assert.equal(getEffectiveEventKind(notifEv, { kindOverride: 'action_required' }), 'action_required');
+  assert.equal(isEventRuleCustomized({ kindOverride: 'action_required' }, notifEv), true);
 });

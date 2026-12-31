@@ -834,10 +834,14 @@ export const salesRequestDispatchExceptionApproval = onCall(
       );
 
       if (ssotAudience.enabled) {
-        tx.set(db.collection("user_actions_queue").doc(queueId), {
-          id: queueId,
-          actionType: "truck_dispatch_exception_approval",
-          docId: tripId,
+        const isNotifOnly = ssotAudience.kindOverride === "notification";
+        const targetColl = isNotifOnly ? "system_notifications" : "user_actions_queue";
+        const targetDocId = isNotifOnly ? `notif_td_exc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` : queueId;
+        tx.set(db.collection(targetColl).doc(targetDocId), {
+          id: targetDocId,
+          ...(isNotifOnly
+            ? { type: "truck_dispatch_exception_approval", readBy: [] }
+            : { actionType: "truck_dispatch_exception_approval", docId: tripId, status: "pending" }),
           docNumber: `LO-${loNum}`,
           title: `اعتماد استثناء صرف شاحنة #${loNum}: ${flagsLabelAr}`,
           titleEn: `Approve Dispatch Exception Trip #${loNum}: ${flagsLabelEn}`,
@@ -853,7 +857,6 @@ export const salesRequestDispatchExceptionApproval = onCall(
           targetDepartmentIds: ssotAudience.targetDepartmentIds,
           targetRoles: ssotAudience.targetRoles,
           includeGeneralAdmins: ssotAudience.includeGeneralAdmins,
-          status: "pending",
           createdAt: nowIso,
           metadata: {
             tripId,
@@ -892,7 +895,7 @@ export const salesRequestDispatchExceptionApproval = onCall(
           targetTab: "truck_dispatch",
           highlightId: tripId,
           actionType: "truck_dispatch_exception_approval",
-          priority: "high",
+          priority: ssotAudience.kindOverride === "notification" ? "normal" : "high",
           tag: queueId,
         });
       } catch (pushErr) {
