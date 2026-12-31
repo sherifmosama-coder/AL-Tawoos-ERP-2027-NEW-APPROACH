@@ -2595,13 +2595,14 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                     ) : (
                       <label
                         className="w-full py-2 flex items-center justify-center gap-2 text-slate-400 hover:text-white cursor-pointer transition"
-                        title={isAr ? 'التقاط أو رفع صورة التانك' : 'Capture or upload tank photo'}
+                        title={isAr ? 'التقاط صورة التانك بالكاميرا' : 'Capture tank photo with camera'}
                       >
                         <Camera className="h-4 w-4 text-blue-400" />
-                        <span className="text-xs font-bold">{isAr ? 'إرفاق صورة' : 'Upload Photo'}</span>
+                        <span className="text-xs font-bold">{isAr ? 'التقاط صورة بالكاميرا' : 'Capture Photo'}</span>
                         <input
                           type="file"
                           accept="image/*"
+                          capture="environment"
                           onChange={async (e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
@@ -2697,13 +2698,14 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                   ) : (
                     <label
                       className="w-full py-3 flex items-center justify-center gap-2 text-slate-400 hover:text-white cursor-pointer transition"
-                      title={isAr ? 'التقاط صورة ملصق السيريال التالي' : 'Capture next serial sticker photo'}
+                      title={isAr ? 'التقاط صورة ملصق السيريال التالي بالكاميرا' : 'Capture next serial sticker photo with camera'}
                     >
                       <Camera className="h-5 w-5 text-amber-400" />
-                      <span className="text-xs font-bold">{isAr ? 'إرفاق صورة' : 'Capture Sticker'}</span>
+                      <span className="text-xs font-bold">{isAr ? 'التقاط صورة بالكاميرا' : 'Capture Sticker'}</span>
                       <input
                         type="file"
                         accept="image/*"
+                        capture="environment"
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
@@ -3281,13 +3283,14 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                   ) : (
                     <label
                       className="w-full py-3 flex items-center justify-center gap-2 text-slate-400 hover:text-white cursor-pointer transition"
-                      title={isAr ? 'التقاط صورة شريط أو تقرير الفحص المعملي' : 'Capture lab test strip or report photo'}
+                      title={isAr ? 'التقاط صورة شريط أو تقرير الفحص المعملي بالكاميرا' : 'Capture lab test strip or report photo with camera'}
                     >
                       <Camera className="h-5 w-5 text-indigo-400" />
-                      <span className="text-xs font-bold">{isAr ? 'إرفاق صورة' : 'Capture Photo'}</span>
+                      <span className="text-xs font-bold">{isAr ? 'التقاط صورة بالكاميرا' : 'Capture Photo'}</span>
                       <input
                         type="file"
                         accept="image/*"
+                        capture="environment"
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
