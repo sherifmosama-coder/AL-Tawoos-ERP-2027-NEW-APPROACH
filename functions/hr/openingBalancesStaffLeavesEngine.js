@@ -87,11 +87,12 @@ export const openingBalancesPostStaffLeaves = onCall(
     let postedJeId = null;
 
     await db.runTransaction(async (tx) => {
-      const [cfgSnap, sessionSnap, recsSnap, liabCoaSnap] = await Promise.all([
+      const [cfgSnap, sessionSnap, recsSnap, liabCoaSnap, prevJeSnap] = await Promise.all([
         tx.get(db.collection("system_config").doc("opening_balances_config")),
         tx.get(db.collection("opening_balance_sessions").doc("staff_leaves")),
         tx.get(db.collection("opening_balance_records").where("tabId", "==", "staff_leaves")),
         tx.get(db.collection("chart_of_accounts").doc(OPENING_LEAVE_LIABILITY_CODE)),
+        tx.get(db.collection("journal_entries").doc(JE_ID)),
       ]);
 
       const cfgData = cfgSnap.exists ? cfgSnap.data() || {} : {};
@@ -129,13 +130,75 @@ export const openingBalancesPostStaffLeaves = onCall(
         }))
         .filter((r) => r.employeeId);
 
-      const empIds = Array.from(new Set(validRows.map((r) => r.employeeId)));
+      const prevJeWorkerIds = prevJeSnap.exists
+        ? Array.from(
+            new Set(
+              (Array.isArray(prevJeSnap.data()?.lines) ? prevJeSnap.data().lines : [])
+                .filter((l) => l && l.accountCode === OPENING_LEAVE_LIABILITY_CODE && l.subledgerId)
+                .map((l) => String(l.subledgerId).trim())
+                .filter(Boolean)
+            )
+          )
+        : [];
+      const rowEmpIds = Array.from(new Set(validRows.map((r) => r.employeeId)));
+      const empIds = Array.from(new Set([...rowEmpIds, ...prevJeWorkerIds]));
+      const rowEmpIdSet = new Set(rowEmpIds);
       const empSnaps = await Promise.all(
         empIds.map((id) => tx.get(db.collection("employees").doc(id)))
       );
       const empMap = new Map(empSnaps.map((s) => [s.id, s]));
 
       const creditLines = [];
+
+      // Clear any employee previously booked in JE-OB-STAFF-LEAVES who is now omitted (0 days)
+      for (const prevId of prevJeWorkerIds) {
+        if (rowEmpIdSet.has(prevId)) continue;
+        const snap = empMap.get(prevId);
+        if (!snap || !snap.exists) continue;
+        const empData = snap.data() || {};
+        const prev = empData?.hrProfile?.openingLeaveCarryover || {};
+        const committed = round2(
+          Math.max(0, Number(prev.encashedDays ?? 0) || 0) +
+          Math.max(0, Number(prev.pendingEncashDays ?? 0) || 0)
+        );
+        const clearedLiabilityEgp = Math.max(0, round2(Number(prev.clearedLiabilityEgp ?? 0) || 0));
+        if (committed > 0.001) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Cannot clear opening carryover for ${empData.nameAr || prevId} because ${committed}d is already committed.`
+          );
+        }
+        if (clearedLiabilityEgp > 0.01) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Cannot clear opening leave liability for ${empData.nameAr || prevId} because ${clearedLiabilityEgp} EGP is already cleared.`
+          );
+        }
+        tx.set(
+          db.collection("employees").doc(prevId),
+          {
+            hrProfile: {
+              openingLeaveCarryover: {
+                year: Number(prev.year || 0) || (new Date().getFullYear() - 1),
+                days: 0,
+                encashedDays: 0,
+                pendingEncashDays: 0,
+                openingBaseSalary: 0,
+                openingDailyRate: 0,
+                openingLiabilityEgp: 0,
+                clearedLiabilityEgp: 0,
+                jeId: null,
+                note: "",
+                postedAt: nowIso,
+                postedByName: actor.effectiveUserName,
+                postedByUserId: actor.effectiveUserId,
+              },
+            },
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      }
 
       for (const row of validRows) {
         const snap = empMap.get(row.employeeId);
@@ -239,7 +302,8 @@ export const openingBalancesPostStaffLeaves = onCall(
         });
       }
 
-      // Post deterministic balanced opening JE (DR 20105 / CR 2020306)
+      // Post deterministic balanced opening JE (DR 20105 / CR 2020306),
+      // or remove stale JE-OB-STAFF-LEAVES cleanly when total liability is reset to 0.
       if (totalLiabilityEgp > 0) {
         postedJeId = JE_ID;
         const jeLines = [
@@ -283,6 +347,8 @@ export const openingBalancesPostStaffLeaves = onCall(
           },
           { merge: false }
         );
+      } else if (prevJeSnap.exists) {
+        tx.delete(db.collection("journal_entries").doc(JE_ID));
       }
 
       tx.set(
