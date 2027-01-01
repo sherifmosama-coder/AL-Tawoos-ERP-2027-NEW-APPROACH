@@ -61,6 +61,7 @@ export const AUTO_ROUTED_CASH_TYPES = new Set([
   'salary_advance',
   'advance_settle',
   'safe_transfer',
+  'bank_transfer',
   'change_exchange',
   'balance_adjustment',
 ]);

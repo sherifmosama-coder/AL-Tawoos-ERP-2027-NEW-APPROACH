@@ -69,6 +69,12 @@ import {
   normalizeDateStr,
   round2
 } from '../utils/clientContractsEngine.js';
+import {
+  isVirtualSafe,
+  computeVirtualSafeFee,
+  evaluateLimitWarnings,
+} from '../utils/virtualSafeHelpers.js';
+import { getCairoTodayDateKey } from '../utils/cairoTime.js';
 
 export default function CashVoucherModal({
   safe,
@@ -82,11 +88,19 @@ export default function CashVoucherModal({
   isOpen,
   initialType = 'disbursement',
   initialClientId = '',
+  limitUsage = {},
   onClose,
   onSuccess
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const safeIsVirtual = isVirtualSafe(safe);
+
+  // Virtual safe optional fee / RRN / counterparty handle
+  const [feeInput, setFeeInput] = useState('');
+  const [feeManuallyEdited, setFeeManuallyEdited] = useState(false);
+  const [transferRef, setTransferRef] = useState('');
+  const [counterpartyHandle, setCounterpartyHandle] = useState('');
 
   // 1. Strict Directional Lock
   const lockedDirection = initialType === 'collection' ? 'in' : 'out';
@@ -98,7 +112,7 @@ export default function CashVoucherModal({
     return CASH_TRANSACTION_TYPES.filter(
       (t) =>
         t.direction === lockedDirection &&
-        !['custody_issue', 'custody_settle', 'salary_advance', 'advance_settle', 'change_exchange', 'balance_adjustment', 'safe_transfer'].includes(t.id)
+        !['custody_issue', 'custody_settle', 'salary_advance', 'advance_settle', 'change_exchange', 'balance_adjustment', 'safe_transfer', 'bank_transfer'].includes(t.id)
     );
   }, [lockedDirection]);
 
@@ -838,8 +852,36 @@ export default function CashVoucherModal({
   }, [denominations]);
 
   const numAmount = Number(amount) || 0;
-  const isBanknoteBalanced = currency !== 'EGP' || Math.abs(countedBanknotesTotal - numAmount) < 0.005;
+  const isBanknoteBalanced = safeIsVirtual || currency !== 'EGP' || Math.abs(countedBanknotesTotal - numAmount) < 0.005;
   const banknoteDifference = numAmount - countedBanknotesTotal;
+
+  // Virtual safe fee auto-calculation (company-borne, editable)
+  const virtualFeeRule = useMemo(() => {
+    if (!safeIsVirtual) return null;
+    return isOutflow ? safe?.feeRules?.outgoing || null : safe?.feeRules?.incoming || null;
+  }, [safeIsVirtual, isOutflow, safe?.feeRules]);
+
+  const suggestedVirtualFee = useMemo(
+    () => (safeIsVirtual ? computeVirtualSafeFee(virtualFeeRule, numAmount) : 0),
+    [safeIsVirtual, virtualFeeRule, numAmount]
+  );
+
+  useEffect(() => {
+    if (!safeIsVirtual || feeManuallyEdited) return;
+    setFeeInput(suggestedVirtualFee > 0 ? String(suggestedVirtualFee) : '');
+  }, [safeIsVirtual, feeManuallyEdited, suggestedVirtualFee]);
+
+  const virtualFeeAmount = safeIsVirtual ? round2(Math.max(0, Number(feeInput) || 0)) : 0;
+
+  const virtualLimitWarnings = useMemo(() => {
+    if (!safeIsVirtual || !isOutflow || numAmount <= 0) return [];
+    return evaluateLimitWarnings({
+      amount: numAmount,
+      limits: safe?.transactionLimits,
+      usage: limitUsage,
+      isAr,
+    });
+  }, [safeIsVirtual, isOutflow, numAmount, safe?.transactionLimits, limitUsage, isAr]);
 
   // Sufficiency check for safe banknotes (both outflows and change-returns on inflows)
   const currentSafeWallet = safe?.balances?.[currency] || { currentBalance: 0, denominations: {} };
@@ -847,9 +889,9 @@ export default function CashVoucherModal({
   const currentSafeDenoms = currentSafeWallet.denominations || {};
 
   const sufficiency = useMemo(() => {
-    if (currency !== 'EGP') return { isSufficient: true, shortages: [] };
+    if (safeIsVirtual || currency !== 'EGP') return { isSufficient: true, shortages: [] };
     return checkSufficientBanknotes(currentSafeDenoms, denominations, isOutflow);
-  }, [isOutflow, currency, currentSafeDenoms, denominations]);
+  }, [safeIsVirtual, isOutflow, currency, currentSafeDenoms, denominations]);
 
   // Auto-fill optimal bills helper
   const handleAutoFillOptimalBanknotes = () => {
@@ -1030,12 +1072,17 @@ export default function CashVoucherModal({
         amount: numAmount,
         currency,
         exchangeRate: Number(exchangeRate) || 1,
-        denominations: cleanDenominations,
-        draftMode: cleanDraftMode,
+        denominations: safeIsVirtual ? {} : cleanDenominations,
+        draftMode: safeIsVirtual ? '' : cleanDraftMode,
+        isVirtual: safeIsVirtual,
+        feeAmount: virtualFeeAmount,
+        transferRef,
+        counterpartyHandle,
         mainAccount: effectiveMainAccountForPost,
         mainAccountName: effectiveMainAccountForPost === SUSPENSE_GL_CODE ? 'Suspense — Pending GL Classification' : (selectedAccountObj?.nameEn || selectedAccountObj?.nameAr || mainAccount),
         mainAccountNameAr: effectiveMainAccountAr,
         accountingMonth,
+        date: getCairoTodayDateKey(),
         accountsMaster,
         subAccountId,
         subAccountName: resolvedSubAccountName,
@@ -1185,9 +1232,9 @@ export default function CashVoucherModal({
       return;
     }
 
-    // Outgoing EGP cash with unaligned or insufficient banknotes -> trigger 2-step Draft prompt
+    // Outgoing EGP cash with unaligned or insufficient banknotes -> trigger 2-step Draft prompt (physical safes only)
     const hasUnalignedOrInsufficientNotes =
-      isOutflow && currency === 'EGP' && (!isBanknoteBalanced || !sufficiency.isSufficient);
+      !safeIsVirtual && isOutflow && currency === 'EGP' && (!isBanknoteBalanced || !sufficiency.isSufficient);
 
     if (hasUnalignedOrInsufficientNotes) {
       setErrorMsg('');
@@ -1199,7 +1246,7 @@ export default function CashVoucherModal({
       return;
     }
 
-    if (currency === 'EGP' && !isBanknoteBalanced) {
+    if (!safeIsVirtual && currency === 'EGP' && !isBanknoteBalanced) {
       setErrorMsg(
         isAr
           ? `تفقيط الفئات الورقية غير متطابق مع إجمالي السند بفارق ${Math.abs(banknoteDifference).toLocaleString()} ج.م`
@@ -1208,11 +1255,12 @@ export default function CashVoucherModal({
       return;
     }
 
-    if (isOutflow && currentSafeBal < numAmount) {
+    const totalRequiredBal = isOutflow ? round2(numAmount + virtualFeeAmount) : 0;
+    if (isOutflow && currentSafeBal < totalRequiredBal) {
       setErrorMsg(
         isAr
-          ? `رصيد الخزينة الحالي (${currentSafeBal.toLocaleString()} ج.م) لا يكفي لصرف مبلغ (${numAmount.toLocaleString()} ج.م)`
-          : `Current safe balance (${currentSafeBal.toLocaleString()} EGP) is insufficient to disburse (${numAmount.toLocaleString()} EGP)`
+          ? `رصيد الخزينة الحالي (${currentSafeBal.toLocaleString()} ج.م) لا يكفي لصرف مبلغ (${totalRequiredBal.toLocaleString()} ج.م)`
+          : `Current safe balance (${currentSafeBal.toLocaleString()} EGP) is insufficient to disburse (${totalRequiredBal.toLocaleString()} EGP)`
       );
       return;
     }
@@ -1456,8 +1504,77 @@ export default function CashVoucherModal({
             </div>
           )}
 
-          {/* 3. Banknote Breakdown Grid (Enforced for EGP) */}
-          {currency === 'EGP' && (
+          {/* 3. Virtual Safe Fee, RRN, Counterparty Handle & Soft Limit Warnings OR Banknote Breakdown Grid */}
+          {safeIsVirtual ? (
+            <div className="border border-indigo-200 rounded-xl p-4 bg-indigo-50/40 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isAr ? 'عمولة العملية (ج.م - تتحملها الشركة):' : 'Transaction Fee (EGP - company borne):'}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={feeInput}
+                    onChange={(e) => {
+                      setFeeManuallyEdited(true);
+                      setFeeInput(e.target.value);
+                    }}
+                    placeholder="0.00"
+                    className="w-full px-2.5 py-2 bg-amber-50/70 border border-amber-300 rounded-xl font-mono font-bold text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isAr ? 'رقم المرجع / RRN (اختياري):' : 'Transfer Ref / RRN (optional):'}
+                  </label>
+                  <input
+                    type="text"
+                    value={transferRef}
+                    onChange={(e) => setTransferRef(e.target.value)}
+                    placeholder="RRN / Ref #"
+                    className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isAr ? 'هاتف / IPA الطرف الآخر (اختياري):' : 'Counterparty Phone / IPA:'}
+                  </label>
+                  <input
+                    type="text"
+                    value={counterpartyHandle}
+                    onChange={(e) => setCounterpartyHandle(e.target.value)}
+                    placeholder="01X... / name@instapay"
+                    className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl font-mono text-xs"
+                  />
+                </div>
+              </div>
+              {virtualFeeAmount > 0 && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] font-bold flex items-center justify-between">
+                  <span>
+                    {isOutflow
+                      ? (isAr ? 'صافي الخصم من المحفظة (الأصل + سطر عمولة .2):' : 'Total deduction (Principal + .2 fee row):')
+                      : (isAr ? 'صافي الإضافة للمحفظة (المبلغ - سطر عمولة .2):' : 'Net wallet impact (Amount - .2 fee row):')}
+                  </span>
+                  <span className="font-mono">
+                    {(isOutflow ? round2(numAmount + virtualFeeAmount) : round2(numAmount - virtualFeeAmount)).toLocaleString()} {currency}
+                  </span>
+                </div>
+              )}
+              {virtualLimitWarnings.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-[11px] space-y-1 font-bold">
+                  <div className="flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                    <span>{isAr ? 'تنبيه حدود المعاملات (يمكنك المتابعة):' : 'Limit warning (soft — you may proceed):'}</span>
+                  </div>
+                  {virtualLimitWarnings.map((w, idx) => (
+                    <div key={idx} className="ps-5 font-medium">{w}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : currency === 'EGP' && (
             <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/40 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -2277,7 +2394,9 @@ export default function CashVoucherModal({
             {/* Attachments Dropzone */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                {isAr ? 'المرفقات والمستندات المؤيدة (صور / PDF):' : 'Supporting Attachments (Images / PDF):'}
+                {safeIsVirtual
+                  ? (isAr ? 'لقطة شاشة التحويل / إيصال المحفظة (صور / PDF):' : 'Transfer Screenshot / Receipt (Images / PDF):')
+                  : (isAr ? 'المرفقات والمستندات المؤيدة (صور / PDF):' : 'Supporting Attachments (Images / PDF):')}
               </label>
               <div className="flex items-center gap-3">
                 <SplitUploadQrButton
@@ -2336,7 +2455,7 @@ export default function CashVoucherModal({
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-50 border-t border-slate-200 shrink-0">
             <div className="min-w-0">
-              {isOutflow && currency === 'EGP' && (!isBanknoteBalanced || !sufficiency.isSufficient) && numAmount > 0 && (
+              {!safeIsVirtual && isOutflow && currency === 'EGP' && (!isBanknoteBalanced || !sufficiency.isSufficient) && numAmount > 0 && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 border border-purple-200 text-[11px] font-bold text-purple-800">
                   <Clock className="h-3.5 w-3.5 text-purple-600 shrink-0" />
                   <span>

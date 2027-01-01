@@ -32,6 +32,17 @@ import {
 import { db } from '../firebase.js';
 import FilterToggleButton from './FilterToggleButton.jsx';
 import CopyableCode from './CopyableCode.jsx';
+import SafeAvatar from './SafeAvatar.jsx';
+import VirtualSafeConfigFields from './VirtualSafeConfigFields.jsx';
+import {
+  isVirtualSafe,
+  getSafeTypeLabel,
+  getWalletProviderLabel,
+  createEmptyVirtualFeeRules,
+  createEmptyTransactionLimits,
+  serializeVirtualFeeRules,
+  serializeTransactionLimits,
+} from '../utils/virtualSafeHelpers.js';
 
 const SAFE_COLORS = [
   { id: 'blue', nameAr: 'أزرق كلاسيكي', nameEn: 'Royal Blue', bgClass: 'bg-brand-600', borderClass: 'border-blue-500' },
@@ -50,6 +61,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
 
   const [safesList, setSafesList] = useState([]);
   const [usersList, setUsersList] = useState([]);
+  const [corporateBanks, setCorporateBanks] = useState([]);
   const [treasuryConfig, setTreasuryConfig] = useState({ generalAuthorizerUserIds: [] });
   const [searchTerm, setSearchTerm] = useState('');
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
@@ -72,7 +84,16 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
     responsibleUserId: '',
     authorizerUserId: '',
     maxSafetyLimit: 100000,
-    isActive: true
+    isActive: true,
+    safeType: 'physical',
+    isVirtual: false,
+    walletProvider: '',
+    walletProviderCustomName: '',
+    accountIdentifier: '',
+    logoDataUrl: '',
+    defaultTargetBankId: '',
+    feeRules: createEmptyVirtualFeeRules(),
+    transactionLimits: createEmptyTransactionLimits(),
   });
   const [isSubmittingSafe, setIsSubmittingSafe] = useState(false);
 
@@ -88,6 +109,10 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
       setUsersList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
+    const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
+      setCorporateBanks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+
     const unsubTreasury = onSnapshot(doc(db, 'system_config', 'treasury_settings'), (snap) => {
       if (snap.exists()) {
         const data = snap.data();
@@ -99,6 +124,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
     return () => {
       unsubSafes();
       unsubUsers();
+      unsubBanks();
       unsubTreasury();
     };
   }, []);
@@ -155,12 +181,22 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
       responsibleUserId: currentUser.id || '',
       authorizerUserId: currentUser.id || '',
       maxSafetyLimit: 100000,
-      isActive: true
+      isActive: true,
+      safeType: 'physical',
+      isVirtual: false,
+      walletProvider: '',
+      walletProviderCustomName: '',
+      accountIdentifier: '',
+      logoDataUrl: '',
+      defaultTargetBankId: '',
+      feeRules: createEmptyVirtualFeeRules(),
+      transactionLimits: createEmptyTransactionLimits(),
     });
   };
 
   // Open Safe Modal for Edit
   const handleOpenEditSafe = (safe) => {
+    const inferredType = safe.safeType || (safe.isVirtual ? 'e_wallet' : 'physical');
     setSafeModal({
       isOpen: true,
       isEdit: true,
@@ -172,7 +208,16 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
       responsibleUserId: safe.responsibleUserId || '',
       authorizerUserId: safe.authorizerUserId || '',
       maxSafetyLimit: safe.maxSafetyLimit || 100000,
-      isActive: safe.isActive !== false
+      isActive: safe.isActive !== false,
+      safeType: inferredType,
+      isVirtual: inferredType === 'e_wallet' || inferredType === 'instapay',
+      walletProvider: safe.walletProvider || (inferredType === 'e_wallet' ? 'orange_cash' : ''),
+      walletProviderCustomName: safe.walletProviderCustomName || '',
+      accountIdentifier: safe.accountIdentifier || '',
+      logoDataUrl: safe.logoDataUrl || '',
+      defaultTargetBankId: safe.defaultTargetBankId || '',
+      feeRules: createEmptyVirtualFeeRules(safe.feeRules),
+      transactionLimits: createEmptyTransactionLimits(safe.transactionLimits),
     });
   };
 
@@ -189,6 +234,21 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
     try {
       const nowIso = new Date().toISOString();
       const safeRef = doc(db, 'cash_safes', safeModal.id);
+      const isVirt = safeModal.safeType === 'e_wallet' || safeModal.safeType === 'instapay';
+      const virtualFields = {
+        safeType: safeModal.safeType || 'physical',
+        isVirtual: isVirt,
+        walletProvider: safeModal.safeType === 'e_wallet' ? (safeModal.walletProvider || '') : '',
+        walletProviderCustomName:
+          safeModal.safeType === 'e_wallet' && safeModal.walletProvider === 'other'
+            ? (safeModal.walletProviderCustomName || '').trim()
+            : '',
+        accountIdentifier: isVirt ? (safeModal.accountIdentifier || '').trim() : '',
+        logoDataUrl: (safeModal.logoDataUrl || '').trim(),
+        defaultTargetBankId: isVirt ? (safeModal.defaultTargetBankId || '') : '',
+        feeRules: isVirt ? serializeVirtualFeeRules(safeModal.feeRules) : null,
+        transactionLimits: isVirt ? serializeTransactionLimits(safeModal.transactionLimits) : null,
+      };
 
       if (safeModal.isEdit) {
         await updateDoc(safeRef, {
@@ -199,6 +259,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
           authorizerUserId: safeModal.authorizerUserId,
           maxSafetyLimit: Number(safeModal.maxSafetyLimit) || 100000,
           isActive: safeModal.isActive,
+          ...virtualFields,
           updatedAt: nowIso
         });
         showToast(isAr ? 'تم تحديث بيانات الخزينة بنجاح ✓' : 'Vault updated successfully ✓');
@@ -218,6 +279,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
           balances: {
             EGP: { currentBalance: 0, denominations: {} }
           },
+          ...virtualFields,
           createdAt: nowIso,
           updatedAt: nowIso
         });
@@ -454,15 +516,33 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                 className="bg-white rounded-3xl border border-slate-200 shadow-2xs hover:shadow-md transition p-5 flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3">
-                  {/* Card Header: Color Dot, Code & Name */}
+                  {/* Card Header: Avatar/Logo, Code & Name */}
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className={`w-4 h-4 rounded-full ${safeColorObj.bgClass} ring-2 ring-white shadow-xs shrink-0`} />
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <SafeAvatar safe={safe} size="md" />
                       <div className="min-w-0">
-                        <h4 className="font-extrabold text-sm text-slate-900 leading-tight">
+                        <h4 className="font-extrabold text-sm text-slate-900 leading-tight truncate">
                           {isAr ? (safe.nameAr || safe.nameEn) : (safe.nameEn || safe.nameAr)}
                         </h4>
-                        <CopyableCode code={safe.code || safe.id} className="mt-0.5" />
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <CopyableCode code={safe.code || safe.id} />
+                          {isVirtualSafe(safe) && (
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${
+                                safe.safeType === 'instapay'
+                                  ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200'
+                              }`}
+                            >
+                              {getWalletProviderLabel(safe, isAr) || getSafeTypeLabel(safe, isAr)}
+                            </span>
+                          )}
+                        </div>
+                        {isVirtualSafe(safe) && safe.accountIdentifier && (
+                          <div className="text-[10px] font-mono text-slate-500 mt-0.5 truncate" dir="ltr">
+                            {safe.accountIdentifier}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -539,7 +619,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
       {/* CREATE / EDIT SAFE MODAL */}
       {safeModal.isOpen && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden my-auto max-h-[92vh] flex flex-col text-start">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col text-start">
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-slate-900 text-white shadow-xs">
@@ -661,6 +741,17 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                   value={safeModal.maxSafetyLimit}
                   onChange={(e) => setSafeModal((prev) => ({ ...prev, maxSafetyLimit: e.target.value }))}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              {/* Logo Upload & Virtual Safe Configuration */}
+              <div className="pt-2 border-t border-slate-100">
+                <VirtualSafeConfigFields
+                  value={safeModal}
+                  onChange={(next) => setSafeModal((prev) => ({ ...prev, ...next }))}
+                  corporateBanks={corporateBanks}
+                  isAr={isAr}
+                  onError={(msg) => setErrorMsg(msg)}
                 />
               </div>
 

@@ -14,6 +14,17 @@ import {
 } from 'lucide-react';
 import { doc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase.js';
+import SafeAvatar from './SafeAvatar.jsx';
+import VirtualSafeConfigFields from './VirtualSafeConfigFields.jsx';
+import {
+  isVirtualSafe,
+  getWalletProviderLabel,
+  getSafeTypeLabel,
+  createEmptyVirtualFeeRules,
+  createEmptyTransactionLimits,
+  serializeVirtualFeeRules,
+  serializeTransactionLimits,
+} from '../utils/virtualSafeHelpers.js';
 
 const SAFE_COLORS = [
   { id: 'blue', nameAr: 'أزرق كلاسيكي', nameEn: 'Royal Blue', bgClass: 'bg-brand-600', ringClass: 'ring-blue-500' },
@@ -28,6 +39,7 @@ const SAFE_COLORS = [
 export default function DynamicSafeSettingsModal({
   allSafes = [],
   usersList = [],
+  corporateBanks = [],
   currentUser,
   isOpen,
   onClose,
@@ -37,7 +49,9 @@ export default function DynamicSafeSettingsModal({
   const isAr = i18n.language === 'ar';
 
   const [activeTab, setActiveTab] = useState('list'); // 'list' | 'create'
-  const [selectedSafe, setSelectedSafe] = useState(null);
+  const [editingSafeId, setEditingSafeId] = useState(null);
+  const [editDraft, setEditDraft] = useState(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // New Safe Form State
   const [newSafeNameAr, setNewSafeNameAr] = useState('');
@@ -46,6 +60,17 @@ export default function DynamicSafeSettingsModal({
   const [newResponsibleUserId, setNewResponsibleUserId] = useState('');
   const [newAuthorizerUserId, setNewAuthorizerUserId] = useState('');
   const [newMaxLimit, setNewMaxLimit] = useState(100000);
+  const [newVirtualConfig, setNewVirtualConfig] = useState({
+    safeType: 'physical',
+    isVirtual: false,
+    walletProvider: '',
+    walletProviderCustomName: '',
+    accountIdentifier: '',
+    logoDataUrl: '',
+    defaultTargetBankId: '',
+    feeRules: createEmptyVirtualFeeRules(),
+    transactionLimits: createEmptyTransactionLimits(),
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -66,6 +91,7 @@ export default function DynamicSafeSettingsModal({
       const nextSeq = allSafes.length + 1;
       const safeId = `SAFE-${String(nextSeq).padStart(2, '0')}`;
 
+      const isVirt = newVirtualConfig.safeType === 'e_wallet' || newVirtualConfig.safeType === 'instapay';
       const newSafe = {
         id: safeId,
         code: safeId,
@@ -76,8 +102,21 @@ export default function DynamicSafeSettingsModal({
         authorizerUserId: newAuthorizerUserId || currentUser.id,
         maxSafetyLimit: Number(newMaxLimit) || 100000,
         currentBalance: 0,
+        balances: { EGP: { currentBalance: 0, denominations: {} } },
         isBank: false,
         isActive: true,
+        safeType: newVirtualConfig.safeType || 'physical',
+        isVirtual: isVirt,
+        walletProvider: newVirtualConfig.safeType === 'e_wallet' ? (newVirtualConfig.walletProvider || '') : '',
+        walletProviderCustomName:
+          newVirtualConfig.safeType === 'e_wallet' && newVirtualConfig.walletProvider === 'other'
+            ? (newVirtualConfig.walletProviderCustomName || '').trim()
+            : '',
+        accountIdentifier: isVirt ? (newVirtualConfig.accountIdentifier || '').trim() : '',
+        logoDataUrl: (newVirtualConfig.logoDataUrl || '').trim(),
+        defaultTargetBankId: isVirt ? (newVirtualConfig.defaultTargetBankId || '') : '',
+        feeRules: isVirt ? serializeVirtualFeeRules(newVirtualConfig.feeRules) : null,
+        transactionLimits: isVirt ? serializeTransactionLimits(newVirtualConfig.transactionLimits) : null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
@@ -90,6 +129,17 @@ export default function DynamicSafeSettingsModal({
       setNewSafeNameEn('');
       setNewSafeColor('blue');
       setNewMaxLimit(100000);
+      setNewVirtualConfig({
+        safeType: 'physical',
+        isVirtual: false,
+        walletProvider: '',
+        walletProviderCustomName: '',
+        accountIdentifier: '',
+        logoDataUrl: '',
+        defaultTargetBankId: '',
+        feeRules: createEmptyVirtualFeeRules(),
+        transactionLimits: createEmptyTransactionLimits(),
+      });
     } catch (err) {
       console.error('Error creating safe:', err);
       setErrorMsg(err.message || 'Failed to create new safe');
@@ -134,6 +184,65 @@ export default function DynamicSafeSettingsModal({
     }
   };
 
+  const handleOpenInlineEdit = (safe) => {
+    if (editingSafeId === safe.id) {
+      setEditingSafeId(null);
+      setEditDraft(null);
+      return;
+    }
+    const inferredType = safe.safeType || (safe.isVirtual ? 'e_wallet' : 'physical');
+    setEditingSafeId(safe.id);
+    setEditDraft({
+      nameAr: safe.nameAr || '',
+      nameEn: safe.nameEn || '',
+      safeType: inferredType,
+      isVirtual: inferredType === 'e_wallet' || inferredType === 'instapay',
+      walletProvider: safe.walletProvider || (inferredType === 'e_wallet' ? 'orange_cash' : ''),
+      walletProviderCustomName: safe.walletProviderCustomName || '',
+      accountIdentifier: safe.accountIdentifier || '',
+      logoDataUrl: safe.logoDataUrl || '',
+      defaultTargetBankId: safe.defaultTargetBankId || '',
+      feeRules: createEmptyVirtualFeeRules(safe.feeRules),
+      transactionLimits: createEmptyTransactionLimits(safe.transactionLimits),
+    });
+    setErrorMsg('');
+  };
+
+  const handleSaveInlineEdit = async (safeId) => {
+    if (!editDraft || !editDraft.nameAr.trim()) {
+      setErrorMsg(isAr ? 'يرجى إدخال اسم الخزينة بالعربية' : 'Please enter safe name in Arabic');
+      return;
+    }
+    setIsSavingEdit(true);
+    setErrorMsg('');
+    try {
+      const isVirt = editDraft.safeType === 'e_wallet' || editDraft.safeType === 'instapay';
+      await updateDoc(doc(db, 'cash_safes', safeId), {
+        nameAr: editDraft.nameAr.trim(),
+        nameEn: editDraft.nameEn.trim() || editDraft.nameAr.trim(),
+        safeType: editDraft.safeType || 'physical',
+        isVirtual: isVirt,
+        walletProvider: editDraft.safeType === 'e_wallet' ? (editDraft.walletProvider || '') : '',
+        walletProviderCustomName:
+          editDraft.safeType === 'e_wallet' && editDraft.walletProvider === 'other'
+            ? (editDraft.walletProviderCustomName || '').trim()
+            : '',
+        accountIdentifier: isVirt ? (editDraft.accountIdentifier || '').trim() : '',
+        logoDataUrl: (editDraft.logoDataUrl || '').trim(),
+        defaultTargetBankId: isVirt ? (editDraft.defaultTargetBankId || '') : '',
+        feeRules: isVirt ? serializeVirtualFeeRules(editDraft.feeRules) : null,
+        transactionLimits: isVirt ? serializeTransactionLimits(editDraft.transactionLimits) : null,
+        updatedAt: new Date().toISOString()
+      });
+      setEditingSafeId(null);
+      setEditDraft(null);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to update safe');
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
   return (
     <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden transition-all my-auto max-h-[92vh] flex flex-col text-start">
@@ -165,7 +274,7 @@ export default function DynamicSafeSettingsModal({
         <div className="flex border-b border-slate-200 bg-slate-50/50 px-6 gap-2 text-xs font-bold overflow-x-auto shrink-0">
           <button
             type="button"
-            onClick={() => { setActiveTab('list'); setSelectedSafe(null); }}
+            onClick={() => { setActiveTab('list'); setEditingSafeId(null); setEditDraft(null); }}
             className={`py-3 px-4 border-b-2 transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
               activeTab === 'list'
                 ? 'border-emerald-600 text-emerald-700 bg-white font-black'
@@ -177,7 +286,7 @@ export default function DynamicSafeSettingsModal({
           </button>
           <button
             type="button"
-            onClick={() => { setActiveTab('create'); setSelectedSafe(null); }}
+            onClick={() => { setActiveTab('create'); setEditingSafeId(null); setEditDraft(null); }}
             className={`py-3 px-4 border-b-2 transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
               activeTab === 'create'
                 ? 'border-emerald-600 text-emerald-700 bg-white font-black'
@@ -211,36 +320,61 @@ export default function DynamicSafeSettingsModal({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-3">
-                          <span className={`w-3.5 h-3.5 rounded-full ${safeColorObj.bgClass} ring-2 ring-white shadow-xs`} />
+                          <SafeAvatar safe={safe} size="md" />
                           <div>
-                            <div className="font-extrabold text-sm text-slate-900">
-                              {isAr ? safe.nameAr : (safe.nameEn || safe.nameAr)}
-                              <span className="ms-2 font-mono text-xs text-slate-400 font-normal">({safe.id})</span>
+                            <div className="font-extrabold text-sm text-slate-900 flex flex-wrap items-center gap-1.5">
+                              <span>{isAr ? safe.nameAr : (safe.nameEn || safe.nameAr)}</span>
+                              <span className="font-mono text-xs text-slate-400 font-normal">({safe.id})</span>
+                              {isVirtualSafe(safe) && (
+                                <span
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${
+                                    safe.safeType === 'instapay'
+                                      ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                      : 'bg-amber-50 text-amber-700 border-amber-200'
+                                  }`}
+                                >
+                                  {getWalletProviderLabel(safe, isAr) || getSafeTypeLabel(safe, isAr)}
+                                </span>
+                              )}
                             </div>
                             <div className="text-xs text-slate-500 font-mono mt-0.5">
                               {isAr ? 'الرصيد الدفتري:' : 'Book Balance:'}{' '}
                               <strong className="text-slate-800 font-bold">
-                                {Number(safe.balance || safe.currentBalance || 0).toLocaleString()} EGP
+                                {Number(safe.balances?.EGP?.currentBalance ?? safe.balance ?? safe.currentBalance ?? 0).toLocaleString()} EGP
                               </strong>
                             </div>
                           </div>
                         </div>
 
-                        {/* Color Selector */}
-                        <div className="flex items-center gap-1">
-                          {SAFE_COLORS.map((col) => (
-                            <button
-                              key={col.id}
-                              type="button"
-                              onClick={() => handleUpdateColor(safe.id, col.id)}
-                              className={`w-5 h-5 rounded-full ${col.bgClass} transition-transform ${
-                                (safe.color || 'blue') === col.id
-                                  ? 'scale-125 ring-2 ring-slate-900 ring-offset-1'
-                                  : 'opacity-70 hover:opacity-100 hover:scale-110'
-                              }`}
-                              title={isAr ? col.nameAr : col.nameEn}
-                            />
-                          ))}
+                        {/* Color Selector + Edit Toggle */}
+                        <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1">
+                            {SAFE_COLORS.map((col) => (
+                              <button
+                                key={col.id}
+                                type="button"
+                                onClick={() => handleUpdateColor(safe.id, col.id)}
+                                className={`w-5 h-5 rounded-full ${col.bgClass} transition-transform ${
+                                  (safe.color || 'blue') === col.id
+                                    ? 'scale-125 ring-2 ring-slate-900 ring-offset-1'
+                                    : 'opacity-70 hover:opacity-100 hover:scale-110'
+                                }`}
+                                title={isAr ? col.nameAr : col.nameEn}
+                              />
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenInlineEdit(safe)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                              editingSafeId === safe.id
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            <Edit2 className="h-3 w-3" />
+                            <span>{isAr ? 'تعديل' : 'Edit'}</span>
+                          </button>
                         </div>
                       </div>
 
@@ -297,6 +431,63 @@ export default function DynamicSafeSettingsModal({
                           </select>
                         </div>
                       </div>
+
+                      {/* Expandable Edit Drawer: Name, Logo, Safe Type, Virtual Config, Fees & Limits */}
+                      {editingSafeId === safe.id && editDraft && (
+                        <div className="pt-3 mt-2 border-t border-slate-200 space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">
+                                {isAr ? 'اسم الخزينة (عربي) *:' : 'Safe Name (Arabic) *:'}
+                              </label>
+                              <input
+                                type="text"
+                                value={editDraft.nameAr}
+                                onChange={(e) => setEditDraft((prev) => ({ ...prev, nameAr: e.target.value }))}
+                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">
+                                {isAr ? 'اسم الخزينة (إنجليزي):' : 'Safe Name (English):'}
+                              </label>
+                              <input
+                                type="text"
+                                value={editDraft.nameEn}
+                                onChange={(e) => setEditDraft((prev) => ({ ...prev, nameEn: e.target.value }))}
+                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold"
+                              />
+                            </div>
+                          </div>
+
+                          <VirtualSafeConfigFields
+                            value={editDraft}
+                            onChange={(next) => setEditDraft((prev) => ({ ...prev, ...next }))}
+                            corporateBanks={corporateBanks}
+                            isAr={isAr}
+                            onError={(msg) => setErrorMsg(msg)}
+                          />
+
+                          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                            <button
+                              type="button"
+                              onClick={() => { setEditingSafeId(null); setEditDraft(null); }}
+                              className="px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                            >
+                              {isAr ? 'إلغاء' : 'Cancel'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSavingEdit}
+                              onClick={() => handleSaveInlineEdit(safe.id)}
+                              className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              <span>{isSavingEdit ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ التعديلات' : 'Save Changes')}</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -407,6 +598,16 @@ export default function DynamicSafeSettingsModal({
                   onChange={(e) => setNewMaxLimit(e.target.value)}
                   placeholder="250000"
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-slate-100">
+                <VirtualSafeConfigFields
+                  value={newVirtualConfig}
+                  onChange={(next) => setNewVirtualConfig((prev) => ({ ...prev, ...next }))}
+                  corporateBanks={corporateBanks}
+                  isAr={isAr}
+                  onError={(msg) => setErrorMsg(msg)}
                 />
               </div>
 

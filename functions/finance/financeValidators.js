@@ -15,6 +15,7 @@ export const CASH_TRANSACTION_TYPES = [
   { id: "change_exchange", labelAr: "فكة وتظبيط فئات", labelEn: "Change Exchange", direction: "zero_sum", defaultAccount: "1020101" },
   { id: "balance_adjustment", labelAr: "تظبيط رصيد (عجز/زيادة)", labelEn: "Balance Adjustment", direction: "variable", defaultAccount: "4010204" },
   { id: "safe_transfer", labelAr: "تحويل بين الخزن", labelEn: "Inter-Safe Transfer", direction: "out", defaultAccount: "1020101" },
+  { id: "bank_transfer", labelAr: "تحويل إلى حساب بنكي", labelEn: "Transfer to Bank", direction: "out", defaultAccount: "1020101" },
 ];
 
 export const CORPORATE_BANK_ACCOUNTS = [

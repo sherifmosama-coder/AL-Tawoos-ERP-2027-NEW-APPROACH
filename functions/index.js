@@ -24,6 +24,7 @@ import {
   financeInitiateInterSafeTransfer,
   financeConfirmInterSafeTransfer,
   financeRejectInterSafeTransfer,
+  financeTransferSafeToBank,
   financeExecuteChangeExchange,
   financeExecuteSafeCountAudit,
 } from "./finance/cashSafesEngine.js";
@@ -296,6 +297,7 @@ export {
   financeInitiateInterSafeTransfer,
   financeConfirmInterSafeTransfer,
   financeRejectInterSafeTransfer,
+  financeTransferSafeToBank,
   financeExecuteChangeExchange,
   financeExecuteSafeCountAudit,
   financeApplyCustodySettlementOrDeduction,
