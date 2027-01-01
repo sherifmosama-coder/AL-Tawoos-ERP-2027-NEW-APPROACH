@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { db, functions } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
 import { getNextSequentialId } from '../utils/sequentialId';
+import { canAccessAction, isTabReadOnly } from '../config/appArchitecture';
 import {
   collection,
   onSnapshot,
@@ -63,7 +64,7 @@ export const INITIAL_SEEDED_PROCESSES = [
       { stepNum: 6, name: 'مراقب تاريخ', desc: 'مراقبة طباعة التاريخ و جودة الطباعة', mandatory: false },
       { stepNum: 7, name: 'مراقب استيكر', desc: 'مراقبة لصق الاستيكر', mandatory: false },
       { stepNum: 8, name: 'تفريغ السير', desc: 'تفريغ السير', mandatory: false },
-      { stepNum: 9, name: 'مراجع جودة', desc: 'مراجعة عامة علي الجودة', mandatory: true },
+      { stepNum: 9, name: 'مراجع جودة', desc: 'مراجعة عامة علي الجودة', mandatory: true, isQualityInspector: true },
       { stepNum: 10, name: 'رص بالتات', desc: 'رص المنتج علي البالتة', mandatory: true },
       { stepNum: 11, name: 'تجهيز تراي', desc: 'تجهيز تراي', mandatory: false },
       { stepNum: 12, name: 'اشراف', desc: 'اشراف عام', mandatory: false }
@@ -102,7 +103,7 @@ export const INITIAL_SEEDED_PROCESSES = [
       { stepNum: 3, name: 'تركيب يد', desc: 'تركيب الحامل', mandatory: true },
       { stepNum: 4, name: 'تعبئة', desc: 'تعبئة العبوات', mandatory: true },
       { stepNum: 5, name: 'ظبط منسوب', desc: 'ظبط منسوب المنتج في العبوات و اختبار الغطاء', mandatory: false },
-      { stepNum: 6, name: 'مراجع جودة', desc: 'مراجعة جودة', mandatory: true },
+      { stepNum: 6, name: 'مراجع جودة', desc: 'مراجعة جودة', mandatory: true, isQualityInspector: true },
       { stepNum: 7, name: 'تقفيل غطاء', desc: 'تقفيل غطاء', mandatory: true },
       { stepNum: 8, name: 'رص بالتة', desc: 'رص البالتات', mandatory: true },
       { stepNum: 9, name: 'اشراف', desc: 'اشراف عام', mandatory: false }
@@ -121,7 +122,7 @@ export const INITIAL_SEEDED_PROCESSES = [
       { stepNum: 3, name: 'تركيب يد', desc: 'تركيب الحامل', mandatory: true },
       { stepNum: 4, name: 'تعبئة', desc: 'تعبئة العبوات', mandatory: true },
       { stepNum: 5, name: 'ظبط منسوب', desc: 'ظبط منسوب المنتج في العبوات و اختبار الغطاء', mandatory: false },
-      { stepNum: 6, name: 'مراجع جودة', desc: 'مراجعة جودة', mandatory: true },
+      { stepNum: 6, name: 'مراجع جودة', desc: 'مراجعة جودة', mandatory: true, isQualityInspector: true },
       { stepNum: 7, name: 'تقفيل غطاء', desc: 'تقفيل غطاء', mandatory: true },
       { stepNum: 8, name: 'تغليف', desc: 'تغليف بالشرنك', mandatory: true },
       { stepNum: 9, name: 'رص بالتة', desc: 'رص البالتات', mandatory: true },
@@ -139,7 +140,7 @@ export const INITIAL_SEEDED_PROCESSES = [
       { stepNum: 1, name: 'استيكر', desc: 'لصق استيكر', mandatory: true },
       { stepNum: 2, name: 'تاريخ', desc: 'تأريخ العبوات', mandatory: true },
       { stepNum: 3, name: 'تعبئة', desc: 'تعبئة العبوات', mandatory: true },
-      { stepNum: 4, name: 'مراجع جودة', desc: 'مراجعة جودة', mandatory: true },
+      { stepNum: 4, name: 'مراجع جودة', desc: 'مراجعة جودة', mandatory: true, isQualityInspector: true },
       { stepNum: 5, name: 'ظبط منسوب', desc: 'ظبط منسوب المنتج في العبوات و اختبار الغطاء', mandatory: false },
       { stepNum: 6, name: 'تقفيل غطاء', desc: 'تقفيل غطاء', mandatory: true },
       { stepNum: 7, name: 'رص بالتة', desc: 'رص البالتات', mandatory: true },
@@ -163,7 +164,7 @@ export const INITIAL_SEEDED_PROCESSES = [
       { stepNum: 7, name: 'مراقب استيكر', desc: 'مراقبة لصق الاستيكر', mandatory: false },
       { stepNum: 8, name: 'لصق استيكر عرض', desc: 'لصق استيكر عرض', mandatory: false },
       { stepNum: 9, name: 'تفريغ السير', desc: 'تفريغ السير', mandatory: false },
-      { stepNum: 10, name: 'مراجع جودة', desc: 'مراجعة عامة علي الجودة', mandatory: true },
+      { stepNum: 10, name: 'مراجع جودة', desc: 'مراجعة عامة علي الجودة', mandatory: true, isQualityInspector: true },
       { stepNum: 11, name: 'رص بالتات', desc: 'رص المنتج علي البالتة', mandatory: true },
       { stepNum: 12, name: 'اشراف', desc: 'اشراف عام', mandatory: false }
     ],
@@ -180,7 +181,7 @@ export const INITIAL_SEEDED_PROCESSES = [
       { stepNum: 2, name: 'تاريخ', desc: 'تأريخ العبوات', mandatory: true },
       { stepNum: 3, name: 'مراجعة تاريخ', desc: 'مراجعة طباعة التاريخ و جودة الطباعة', mandatory: true },
       { stepNum: 4, name: 'تعبئة', desc: 'تعبئة العبوات', mandatory: true },
-      { stepNum: 5, name: 'مراجع جودة', desc: 'مراجعة جودة', mandatory: true },
+      { stepNum: 5, name: 'مراجع جودة', desc: 'مراجعة جودة', mandatory: true, isQualityInspector: true },
       { stepNum: 6, name: 'تقفيل غطاء', desc: 'برشمة', mandatory: true },
       { stepNum: 7, name: 'مراجعة برشمة', desc: 'مراجعة احكام غلق العبوات', mandatory: true },
       { stepNum: 8, name: 'تنشيف', desc: 'تنشيف العبوات', mandatory: true },
@@ -261,6 +262,10 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
+  const isReadOnlyProcesses = isTabReadOnly(permissions, 'production_processes', currentUser);
+  const canCreateProcess = !isReadOnlyProcesses && (isGeneralAdmin || canAccessAction(permissions, 'production_processes', 'canCreate', currentUser));
+  const canEditProcess = !isReadOnlyProcesses && (isGeneralAdmin || canAccessAction(permissions, 'production_processes', 'canEdit', currentUser));
+  const canDeleteProcess = !isReadOnlyProcesses && (isGeneralAdmin || canAccessAction(permissions, 'production_processes', 'canDelete', currentUser));
 
   // State
   const [processes, setProcesses] = useState([]);
@@ -394,6 +399,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Open Create Process Modal with pre-configured step
   const handleOpenCreateProcess = () => {
+    if (!canCreateProcess) return;
     const nextCode = getNextProcessCode();
     const defaultCat = selectedCategory !== 'all' ? selectedCategory : 'vinegar';
     setEditingProcess({
@@ -404,7 +410,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       category: defaultCat,
       description: '',
       steps: [
-        { stepNum: 1, name: '', desc: '', mandatory: true }
+        { stepNum: 1, name: '', desc: '', mandatory: true, isQualityInspector: false }
       ],
       compatibleProductIds: []
     });
@@ -412,6 +418,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Duplicate an existing process
   const handleDuplicateProcess = (source) => {
+    if (!canCreateProcess) return;
     if (!source) return;
     const nextCode = getNextProcessCode();
     const duplicated = {
@@ -429,7 +436,8 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
         stepNum: idx + 1,
         name: s.name || '',
         desc: s.desc || '',
-        mandatory: s.mandatory !== false
+        mandatory: s.mandatory !== false,
+        isQualityInspector: Boolean(s.isQualityInspector)
       })),
       compatibleProductIds: [...(source.compatibleProductIds || [])]
     };
@@ -469,6 +477,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Handle Save Process from Editor
   const handleSaveProcess = async (formData) => {
+    if (isReadOnlyProcesses) return;
     try {
       const code = (formData.processCode || '').trim();
       if (!code) {
@@ -499,7 +508,8 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
           stepNum: idx + 1,
           name: s.name.trim(),
           desc: (s.desc || '').trim(),
-          mandatory: s.mandatory !== false
+          mandatory: s.mandatory !== false,
+          isQualityInspector: Boolean(s.isQualityInspector)
         }));
 
       const isNew = !formData.id;
@@ -541,6 +551,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Handle Delete Process
   const handleDeleteProcess = async (p) => {
+    if (isReadOnlyProcesses || !canDeleteProcess) return;
     const confirmMsg = isAr
       ? `هل أنت متأكد من حذف مسار التشغيل (${p.processCode} - ${p.nameAr})؟`
       : `Are you sure you want to delete process (${p.processCode} - ${p.nameEn || p.nameAr})?`;
@@ -556,6 +567,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Handle Save Product Compatibility Mapping
   const handleSaveCompatibility = async (processId, selectedProductIds) => {
+    if (!canEditProcess) return;
     try {
       await setDoc(
         doc(db, 'production_processes', processId),
@@ -575,6 +587,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
   // Handle Add Manual Worker
   const handleAddManualWorker = async (e) => {
     e.preventDefault();
+    if (isReadOnlyProcesses) return;
     if (!newWorkerName.trim()) return;
     try {
       const workerId = getNextSequentialId(manualWorkers, { prefix: 'EMP-', field: ['employeeCode', 'id'], minNumber: 0 });
@@ -611,6 +624,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
   // Handle Delete Manual Worker
   const handleDeleteWorker = async (wId) => {
+    if (isReadOnlyProcesses || !canDeleteProcess) return;
     try {
       const deleteEmpFn = httpsCallable(functions, 'hrDeleteEmployee');
       await deleteEmpFn({
@@ -658,15 +672,17 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleOpenCreateProcess}
-            title={isAr ? 'إضافة مسار تشغيل جديد' : 'Add a new production process'}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
-          >
-            <Plus className="h-4 w-4 shrink-0" />
-            <span>{isAr ? 'مسار جديد' : 'New Process'}</span>
-          </button>
+          {canCreateProcess && (
+            <button
+              type="button"
+              onClick={handleOpenCreateProcess}
+              title={isAr ? 'إضافة مسار تشغيل جديد' : 'Add a new production process'}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'مسار جديد' : 'New Process'}</span>
+            </button>
+          )}
         </div>
 
         {isFiltersOpen && (
@@ -751,28 +767,28 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                       isAr={isAr}
                       size="xs"
                       items={[
-                        {
+                        ...(canEditProcess ? [{
                           key: 'edit',
                           label: isAr ? 'تعديل الخطوات' : 'Edit Steps',
                           icon: Edit3,
                           tone: 'primary',
                           onClick: () => setEditingProcess(process),
-                        },
-                        {
+                        }] : []),
+                        ...(canCreateProcess ? [{
                           key: 'duplicate',
                           label: isAr ? 'نسخ' : 'Clone',
                           icon: Copy,
                           tone: 'info',
                           onClick: () => handleDuplicateProcess(process),
-                        },
-                        {
+                        }] : []),
+                        ...(canDeleteProcess ? [{
                           key: 'delete',
                           label: isAr ? 'حذف' : 'Delete',
                           icon: Trash2,
                           tone: 'danger',
                           dividerBefore: true,
                           onClick: () => handleDeleteProcess(process),
-                        },
+                        }] : []),
                       ]}
                     />
                   </div>
@@ -819,15 +835,20 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                         <span
                           key={idx}
                           className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-lg border font-medium ${
-                            step.mandatory
+                            step.isQualityInspector
+                              ? 'bg-teal-50 text-teal-900 border-teal-300 font-bold'
+                              : step.mandatory
                               ? 'bg-slate-50 text-slate-800 border-slate-300 font-bold'
                               : 'bg-slate-50/50 text-slate-500 border-slate-200'
                           }`}
-                          title={`${step.name}: ${step.desc} (${step.mandatory ? (isAr ? 'إلزامي' : 'Mandatory') : (isAr ? 'اختياري' : 'Optional')})`}
+                          title={`${step.name}: ${step.desc} (${step.mandatory ? (isAr ? 'إلزامي' : 'Mandatory') : (isAr ? 'اختياري' : 'Optional')})${step.isQualityInspector ? (isAr ? ' — مسئول جودة (عمولة الجودة)' : ' — QC Inspector (Quality Commission)') : ''}`}
                         >
                           <span className="text-[10px] font-mono text-slate-400">#{step.stepNum || idx + 1}</span>
                           <span>{step.name}</span>
                           {step.mandatory && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
+                          {step.isQualityInspector && (
+                            <span className="text-[9px] font-black text-teal-700 ms-0.5">QC</span>
+                          )}
                         </span>
                       ))}
                     </div>
@@ -1067,7 +1088,8 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                             stepNum: nextNum,
                             name: '',
                             desc: '',
-                            mandatory: true
+                            mandatory: true,
+                            isQualityInspector: false
                           }
                         ]
                       });
@@ -1180,6 +1202,31 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                         >
                           {step.mandatory ? (isAr ? 'إلزامي' : 'Mandatory') : (isAr ? 'اختياري' : 'Optional')}
                         </button>
+
+                        {/* Quality Inspector Commission Toggle */}
+                        <label
+                          title={isAr ? 'تحديد هذه الخطوة كمسئول جودة لاحتساب عمولة الجودة (حصة 70%)' : 'Mark this step as Quality Inspector for Quality Commission (70% pool)'}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold rounded-xl border transition cursor-pointer shrink-0 select-none ${
+                            step.isQualityInspector
+                              ? 'bg-teal-50 text-teal-800 border-teal-400 shadow-2xs'
+                              : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(step.isQualityInspector)}
+                            onChange={() => {
+                              const newSteps = [...editingProcess.steps];
+                              newSteps[sIdx] = {
+                                ...newSteps[sIdx],
+                                isQualityInspector: !newSteps[sIdx].isQualityInspector,
+                              };
+                              setEditingProcess({ ...editingProcess, steps: newSteps });
+                            }}
+                            className="accent-teal-700 w-3.5 h-3.5 cursor-pointer"
+                          />
+                          <span>{isAr ? 'مسئول جودة' : 'QC Inspector'}</span>
+                        </label>
 
                         {/* Delete Step */}
                         <button

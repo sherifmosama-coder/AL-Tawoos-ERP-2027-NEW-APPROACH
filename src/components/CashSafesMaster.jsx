@@ -50,6 +50,7 @@ import {
   updateDoc
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
+import { canAccessAction, isTabReadOnly } from '../config/appArchitecture';
 import {
   EGP_DENOMINATIONS,
   CASH_TRANSACTION_TYPES,
@@ -220,6 +221,11 @@ export default function CashSafesMaster({
   const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
+  const isReadOnlySafes = isTabReadOnly(effectivePermissions, 'cash_safes', currentUser);
+  const canCreateCashVoucher = !isReadOnlySafes && (isGeneralAdmin || canAccessAction(effectivePermissions, 'cash_safes', 'canCreateVoucher', currentUser));
+  const canExchangeCash = !isReadOnlySafes && (isGeneralAdmin || canAccessAction(effectivePermissions, 'cash_safes', 'canExchangeChange', currentUser));
+  const canAuditSafe = !isReadOnlySafes && (isGeneralAdmin || canAccessAction(effectivePermissions, 'cash_safes', 'canAuditCount', currentUser));
 
   const [safesList, setSafesList] = useState([]);
   const [selectedSafeId, setSelectedSafeId] = useState(() => {
@@ -626,12 +632,12 @@ export default function CashSafesMaster({
   }, [transactionsList, activeSafe]);
 
   const canConfirmTransfer = useMemo(() => {
-    if (!currentUser) return false;
+    if (!currentUser || isReadOnlySafes) return false;
     if (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') return true;
     if (activeSafe?.responsibleUserId && activeSafe.responsibleUserId === currentUser.id) return true;
     if (activeSafe?.authorizerUserId && activeSafe.authorizerUserId === currentUser.id) return true;
     return false;
-  }, [currentUser, activeSafe]);
+  }, [currentUser, activeSafe, isReadOnlySafes]);
 
   // Distinct Theme for Selected Safe
   const safeTheme = SAFE_THEMES[activeSafe?.color] || SAFE_THEMES.blue;
@@ -912,62 +918,72 @@ export default function CashSafesMaster({
               </div>
 
               {/* Action Triggers: Primary Brand Blue & Soft Semantic Operations */}
-              <div className="flex flex-col gap-2 shrink-0">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setVoucherModal({ isOpen: true, initialType: 'disbursement' })}
-                    className="flex items-center justify-center py-2.5 px-4 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl font-black text-xs sm:text-sm transition cursor-pointer gap-2 border border-rose-200 shadow-2xs"
-                    title={isAr ? 'إنشاء سند صرف نقدية جديد' : 'Create new cash disbursement voucher'}
-                  >
-                    <ArrowUpRight className="h-4 w-4 shrink-0" />
-                    <span>{isAr ? 'سند صرف' : 'Disbursement'}</span>
-                  </button>
+              {(canCreateCashVoucher || canExchangeCash || canAuditSafe) && (
+                <div className="flex flex-col gap-2 shrink-0">
+                  {canCreateCashVoucher && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setVoucherModal({ isOpen: true, initialType: 'disbursement' })}
+                        className="flex items-center justify-center py-2.5 px-4 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl font-black text-xs sm:text-sm transition cursor-pointer gap-2 border border-rose-200 shadow-2xs"
+                        title={isAr ? 'إنشاء سند صرف نقدية جديد' : 'Create new cash disbursement voucher'}
+                      >
+                        <ArrowUpRight className="h-4 w-4 shrink-0" />
+                        <span>{isAr ? 'سند صرف' : 'Disbursement'}</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setVoucherModal({ isOpen: true, initialType: 'collection' })}
-                    className="flex items-center justify-center py-2.5 px-4 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-black text-xs sm:text-sm transition cursor-pointer gap-2 border border-brand-600 shadow-xs"
-                    title={isAr ? 'إنشاء سند تحصيل نقدية جديد' : 'Create new cash receipt voucher'}
-                  >
-                    <ArrowDownLeft className="h-4 w-4 shrink-0" />
-                    <span>{isAr ? 'سند تحصيل' : 'Cash Receipt'}</span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => setVoucherModal({ isOpen: true, initialType: 'collection' })}
+                        className="flex items-center justify-center py-2.5 px-4 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-black text-xs sm:text-sm transition cursor-pointer gap-2 border border-brand-600 shadow-xs"
+                        title={isAr ? 'إنشاء سند تحصيل نقدية جديد' : 'Create new cash receipt voucher'}
+                      >
+                        <ArrowDownLeft className="h-4 w-4 shrink-0" />
+                        <span>{isAr ? 'سند تحصيل' : 'Cash Receipt'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Secondary Internal Operations */}
+                  <div className="flex items-center gap-1.5 pt-1.5 border-t border-slate-100">
+                    {canCreateCashVoucher && (
+                      <button
+                        type="button"
+                        onClick={() => setIsTransferModalOpen(true)}
+                        className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
+                        title={isAr ? 'تحويل نقدية بين الخزائن' : 'Inter-Safe Cash Transfer'}
+                      >
+                        <ArrowLeftRight className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                        <span className="truncate">{isAr ? 'تحويل خزائن' : 'Safe Transfer'}</span>
+                      </button>
+                    )}
+
+                    {canExchangeCash && (
+                      <button
+                        type="button"
+                        onClick={() => setIsChangeModalOpen(true)}
+                        className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
+                        title={isAr ? 'عملية فكة وتظبيط فئات' : 'Change Exchange'}
+                      >
+                        <Coins className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                        <span className="truncate">{isAr ? 'فكة فئات' : 'Change Notes'}</span>
+                      </button>
+                    )}
+
+                    {canAuditSafe && (
+                      <button
+                        type="button"
+                        onClick={() => setIsAuditModalOpen(true)}
+                        className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
+                        title={isAr ? 'جرد فعلي وتظبيط رصيد الخزينة' : 'Audit & Reconcile'}
+                      >
+                        <Scale className="h-3.5 w-3.5 text-slate-600 shrink-0" />
+                        <span className="truncate">{isAr ? 'جرد وتظبيط' : 'Reconcile'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-
-                {/* Secondary Internal Operations */}
-                <div className="flex items-center gap-1.5 pt-1.5 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setIsTransferModalOpen(true)}
-                    className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
-                    title={isAr ? 'تحويل نقدية بين الخزائن' : 'Inter-Safe Cash Transfer'}
-                  >
-                    <ArrowLeftRight className="h-3.5 w-3.5 text-brand-600 shrink-0" />
-                    <span className="truncate">{isAr ? 'تحويل خزائن' : 'Safe Transfer'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsChangeModalOpen(true)}
-                    className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
-                    title={isAr ? 'عملية فكة وتظبيط فئات' : 'Change Exchange'}
-                  >
-                    <Coins className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                    <span className="truncate">{isAr ? 'فكة فئات' : 'Change Notes'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsAuditModalOpen(true)}
-                    className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
-                    title={isAr ? 'جرد فعلي وتظبيط رصيد الخزينة' : 'Audit & Reconcile'}
-                  >
-                    <Scale className="h-3.5 w-3.5 text-slate-600 shrink-0" />
-                    <span className="truncate">{isAr ? 'جرد وتظبيط' : 'Reconcile'}</span>
-                  </button>
-                </div>
-              </div>
+              )}
             </div>
           </div>
 

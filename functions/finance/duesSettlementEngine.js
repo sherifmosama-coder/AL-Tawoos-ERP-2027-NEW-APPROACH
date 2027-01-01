@@ -17,7 +17,7 @@ import { round2, assertValidDuesReleaseServer, assertBalancedJournalEntryServer 
 import { buildServerReversalJournalEntry } from "./journalEngine.js";
 import { resolveBankRuleDefaultsServer } from "./bankTransactionHelpers.js";
 import { extractInvoiceGlTotals, computeInvoicePaymentRollup } from "../sales/salesAccountingHelpers.js";
-import { sendFcmPushToUsers } from "../system/pushNotificationEngine.js";
+import { sendFcmPushToUsers, resolveSsotEventAudience } from "../system/pushNotificationEngine.js";
 
 export async function ensureSupplierAdvancesCoaExists(db) {
   const accRef = db.collection("chart_of_accounts").doc("1020407");
@@ -157,6 +157,14 @@ export const financeReleaseDuesBatchPayment = onCall(
     const nowIso = new Date().toISOString();
     const dateCompact = paymentDate.replace(/-/g, "");
     const counterId = `dues_batch_${dateCompact}`;
+
+    const ssotDuesAudience = !isPreparedVoucher && paymentMethod === "cash"
+      ? await resolveSsotEventAudience(db, "dues_cash_payment_finalize", {
+          fallbackRoles: ["general_admin", "finance_manager", "accountant"],
+          fallbackIncludeGeneralAdmins: true,
+          excludeUserId: actor.effectiveUserId,
+        })
+      : { enabled: true, targetUserIds: [], targetDepartmentIds: [], targetRoles: ["general_admin", "finance_manager", "accountant"], includeGeneralAdmins: true };
 
     const result = await db.runTransaction(async (tx) => {
       // ─── READ PHASE (ALL tx.get BEFORE WRITES) ───
@@ -418,42 +426,51 @@ export const financeReleaseDuesBatchPayment = onCall(
         const queueId = `dues_cash_payment_finalize_${linkedCashTxId}`;
         const queueTitleAr = `اعتماد وصرف دفعة مورد نقداً: ${supplierName} (${netReleaseAmount.toLocaleString()} ج.م)`;
         const queueMsgAr = `تم جدولة دفعة ${batchId} من ${safeData.nameAr || sourceSafeId} — يرجى عد الفئات النقدية والاعتماد.`;
-        tx.set(db.collection("user_actions_queue").doc(queueId), {
-          id: queueId,
-          actionType: "dues_cash_payment_finalize",
-          docId: linkedCashTxId,
-          docNumber: linkedCashTxId,
-          title: queueTitleAr,
-          titleEn: `Finalize Supplier Cash Payout: ${supplierName} (${netReleaseAmount.toLocaleString()} EGP)`,
-          message: queueMsgAr,
-          messageEn: `Scheduled from Dues Batch ${batchId} on ${safeData.nameAr || sourceSafeId}. Count banknotes and approve.`,
-          targetTab: "cash_safes",
-          targetModule: "finance",
-          highlightId: linkedCashTxId,
-          createdBy: actor.effectiveUserId,
-          createdByName: actor.effectiveUserName,
-          targetRoles: ["general_admin", "finance_manager", "accountant"],
-          includeGeneralAdmins: true,
-          status: "pending",
-          createdAt: FieldValue.serverTimestamp(),
-          metadata: {
-            safeId: sourceSafeId,
-            batchId,
-            supplierId,
-            supplierName,
-            amount: netReleaseAmount,
-          },
-        });
-        pushPayload = {
-          title: queueTitleAr,
-          body: queueMsgAr,
-          targetModule: "finance",
-          targetTab: "cash_safes",
-          highlightId: linkedCashTxId,
-          actionType: "dues_cash_payment_finalize",
-          priority: "high",
-          tag: queueId,
-        };
+        if (ssotDuesAudience.enabled) {
+          const isNotifOnly = ssotDuesAudience.kindOverride === "notification";
+          const targetColl = isNotifOnly ? "system_notifications" : "user_actions_queue";
+          const targetDocId = isNotifOnly ? `notif_dues_cash_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` : queueId;
+          tx.set(db.collection(targetColl).doc(targetDocId), {
+            id: targetDocId,
+            ...(isNotifOnly
+              ? { type: "dues_cash_payment_finalize", readBy: [] }
+              : { actionType: "dues_cash_payment_finalize", docId: linkedCashTxId, status: "pending" }),
+            docNumber: linkedCashTxId,
+            title: queueTitleAr,
+            titleEn: `Finalize Supplier Cash Payout: ${supplierName} (${netReleaseAmount.toLocaleString()} EGP)`,
+            message: queueMsgAr,
+            messageEn: `Scheduled from Dues Batch ${batchId} on ${safeData.nameAr || sourceSafeId}. Count banknotes and approve.`,
+            targetTab: "cash_safes",
+            targetModule: "finance",
+            highlightId: linkedCashTxId,
+            createdBy: actor.effectiveUserId,
+            createdByName: actor.effectiveUserName,
+            targetUserId: ssotDuesAudience.targetUserIds[0] || "",
+            targetUserIds: ssotDuesAudience.targetUserIds,
+            targetDepartmentIds: ssotDuesAudience.targetDepartmentIds,
+            targetRoles: ssotDuesAudience.targetRoles,
+            includeGeneralAdmins: ssotDuesAudience.includeGeneralAdmins,
+            createdAt: FieldValue.serverTimestamp(),
+            metadata: {
+              safeId: sourceSafeId,
+              batchId,
+              supplierId,
+              supplierName,
+              amount: netReleaseAmount,
+              eventKey: "dues_cash_payment_finalize",
+            },
+          });
+          pushPayload = {
+            title: queueTitleAr,
+            body: queueMsgAr,
+            targetModule: "finance",
+            targetTab: "cash_safes",
+            highlightId: linkedCashTxId,
+            actionType: "dues_cash_payment_finalize",
+            priority: isNotifOnly ? "normal" : "high",
+            tag: queueId,
+          };
+        }
       } else if (!isPreparedVoucher && netReleaseAmount > 0 && bankSnap?.exists && bankSeqPlan) {
         const bankData = { id: bankSnap.id, ...bankSnap.data() };
         const bankConfig = bankCfgSnap?.exists ? bankCfgSnap.data() : {};
@@ -661,27 +678,14 @@ export const financeReleaseDuesBatchPayment = onCall(
     });
 
     const { pushPayload, ...publicResult } = result;
-    if (pushPayload) {
+    if (pushPayload && ssotDuesAudience.enabled && ssotDuesAudience.targetUserIds.length > 0) {
       try {
-        const targetRoles = new Set(["general_admin", "finance_manager", "accountant"]);
-        const usersSnap = await db.collection("users").get();
-        const targetUserIds = [];
-        usersSnap.forEach((docSnap) => {
-          const u = docSnap.data() || {};
-          if (u.status === "inactive" || u.isActive === false || u.disabled === true) return;
-          if (docSnap.id === actor.effectiveUserId) return;
-          const isAdmin = Boolean(u.isGeneralAdmin || u.role === "general_admin" || u.role === "admin");
-          const hasRole = targetRoles.has(String(u.role || "").trim());
-          if (isAdmin || hasRole) {
-            targetUserIds.push(docSnap.id);
-          }
+        await sendFcmPushToUsers(db, {
+          targetUserIds: ssotDuesAudience.targetUserIds,
+          includeGeneralAdmins: false,
+          excludeUserId: actor.effectiveUserId,
+          ...pushPayload,
         });
-        if (targetUserIds.length > 0) {
-          await sendFcmPushToUsers(db, {
-            targetUserIds,
-            ...pushPayload,
-          });
-        }
       } catch (pushErr) {
         console.warn("FCM push failed for dues payment finalize:", pushErr?.message || pushErr);
       }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { isRecentTabEntryActive } from '../utils/hrDeepLinkHelpers';
 import { useTranslation } from 'react-i18next';
 import {
   ShoppingCart,
@@ -55,7 +56,7 @@ import {
   Globe,
   ExternalLink,
   GitBranch,
-  Search,
+  Percent,
 } from 'lucide-react';
 import { applyModuleFavicon, resetDefaultFavicon } from '../utils/dynamicFavicon';
 import { HeaderPresencePill } from './UIUXComponents';
@@ -100,7 +101,6 @@ export default function TopNavbar({
   headerAlerts = null,
   canSeeOpeningBalances = false,
   assignedOpeningDomainIds = [],
-  onOpenCommandPalette = null,
   recentTabs = [],
 }) {
   const { i18n } = useTranslation();
@@ -120,6 +120,8 @@ export default function TopNavbar({
   const [deviceLinkFeedback, setDeviceLinkFeedback] = useState(null);
   const headerRef = useRef(null);
   const recentMenuRef = useRef(null);
+  const moduleChipsRef = useRef(null);
+  const tabsStripRef = useRef(null);
 
   // Collaborative Comments & Task Drawer Context
   let commentCtx = null;
@@ -165,6 +167,20 @@ export default function TopNavbar({
       window.removeEventListener('app_open_alerts_popover', handleOpenAlertsEvent);
     };
   }, []);
+
+  useEffect(() => {
+    if (!expandedModuleId) return undefined;
+    // Use capture-phase `click` (not `mousedown`) so collapsing the in-flow strip
+    // doesn't shift page layout between mousedown and mouseup and swallow clicks.
+    const handleOutsideStripClick = (e) => {
+      if (!(e?.target instanceof Node)) return;
+      if (moduleChipsRef.current?.contains(e.target)) return;
+      if (tabsStripRef.current?.contains(e.target)) return;
+      setExpandedModuleId(null);
+    };
+    document.addEventListener('click', handleOutsideStripClick, true);
+    return () => document.removeEventListener('click', handleOutsideStripClick, true);
+  }, [expandedModuleId]);
 
   useEffect(() => {
     if (activeModule === 'landing' || activeTab === 'landing') {
@@ -324,6 +340,7 @@ export default function TopNavbar({
             { id: 'plan', labelAr: '١- إدارة وتوزيع خطة الإنتاج (Plan)', labelEn: '1. Production Plan Manager' },
             { id: 'today_prod', labelAr: '٢- تشغيل اليوم والبالتات (Today\'s Prod)', labelEn: '2. Today\'s Pallet Production' },
             { id: 'live_tracking', labelAr: '٣- المتابعة الحية للورديات (Live Tracking)', labelEn: '3. Live Shift Timeline' },
+            { id: 'quality_log', labelAr: '٤- سجل جودة الإنتاج (Quality Log)', labelEn: '4. Daily Quality Log' },
           ]
         },
         { id: 'liquid_tanks', moduleKey: 'liquid_tanks', labelAr: 'تشغيل وتانكات الخامات (M)', labelEn: 'Bulk Liquid Tanks (M)', icon: Cog },
@@ -488,6 +505,7 @@ export default function TopNavbar({
         { id: 'hr_insurance', moduleKey: 'hr_insurance', labelAr: 'التأمينات', labelEn: 'Insurance', icon: ShieldCheck },
         { id: 'hr_attendance', moduleKey: 'hr_attendance', labelAr: 'الحضور والإجازات', labelEn: 'Attendance & Leaves', icon: Clock },
         { id: 'hr_payroll', moduleKey: 'hr_payroll', labelAr: 'الرواتب', labelEn: 'Salaries & Payroll', icon: BadgeDollarSign },
+        { id: 'hr_commissions', moduleKey: 'hr_commissions', labelAr: 'العمولات', labelEn: 'Commissions', icon: Percent },
         { id: 'hr_config', moduleKey: 'hr_config', labelAr: 'السياسات', labelEn: 'HR Policies & Config', icon: Settings },
       ]
     },
@@ -541,10 +559,8 @@ export default function TopNavbar({
 
   const isModulePermitted = (mod) => {
     if (mod.id === 'opening_balances') return canSeeOpeningBalances;
-    if (isGeneralAdmin) return true;
-    if (currentUser?.allowedModules && currentUser.allowedModules.length > 0) {
-      if (!currentUser.allowedModules.includes(mod.id)) return false;
-    }
+    // Module visibility is derived strictly from having at least 1 permitted tab
+    // (filtered below via `mod.tabs.length > 0`). General Admin always sees all.
     return true;
   };
 
@@ -666,24 +682,6 @@ export default function TopNavbar({
             />
           </button>
         </div>
-
-        {/* Center: Global Command Palette (⌘K) Search Trigger */}
-        {onOpenCommandPalette && (
-          <button
-            type="button"
-            onClick={onOpenCommandPalette}
-            className="hidden md:flex items-center gap-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 hover:border-brand-400 rounded-xl px-3 py-1.5 w-56 lg:w-72 text-xs text-slate-500 transition cursor-pointer shrink-0"
-            title={isAr ? 'البحث السريع (⌘K / Ctrl+K)' : 'Quick jump (⌘K / Ctrl+K)'}
-          >
-            <Search className="h-3.5 w-3.5 text-brand-600 shrink-0" />
-            <span className="flex-1 text-start truncate font-semibold">
-              {isAr ? 'بحث سريع في الشاشات...' : 'Quick jump to screens...'}
-            </span>
-            <kbd className="font-mono text-[10px] font-bold bg-white border border-slate-200 rounded px-1.5 py-0.5 text-slate-500 shrink-0">
-              ⌘K
-            </kbd>
-          </button>
-        )}
 
         {/* Right Side: Universal Database Refresh, Actions Required, Notifications, & Online Teammates Header Presence Pill */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -1214,7 +1212,7 @@ export default function TopNavbar({
         className="border-t border-slate-100 bg-slate-50/80"
       >
         <div className="px-2.5 sm:px-3 md:px-5 py-1.5 flex items-center justify-between gap-2">
-          <ul className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto md:flex-wrap snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <ul ref={moduleChipsRef} className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto md:flex-wrap snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {ERP_NAV_STRUCTURE.map((mod) => {
             const ModIcon = mod.icon || FileText;
             const isUpcoming = mod.status === 'upcoming';
@@ -1405,10 +1403,12 @@ export default function TopNavbar({
                 ) : (
                   <div className="max-h-72 overflow-y-auto py-1 px-1.5 space-y-0.5">
                     {recentTabs.map((item) => {
-                      const isActive = item.id === activeTab;
+                      const currentHash = typeof window !== 'undefined' ? window.location.hash || '' : '';
+                      const isActive = isRecentTabEntryActive(item, activeTab, currentHash);
                       const label = isAr
                         ? item.labelAr || item.labelEn || item.id
                         : item.labelEn || item.labelAr || item.id;
+                      const subLabel = isAr ? item.subLabelAr : item.subLabelEn;
                       const modObj = ERP_NAV_STRUCTURE.find((m) => m.id === item.module);
                       const modLabel = modObj
                         ? isAr
@@ -1421,11 +1421,11 @@ export default function TopNavbar({
 
                       return (
                         <button
-                          key={`${item.module}-${item.id}`}
+                          key={item.key || `${item.module}-${item.id}`}
                           type="button"
                           role="menuitem"
                           onClick={() => {
-                            onSelectModule?.(item.module, item.id);
+                            onSelectModule?.(item.module, item.id, item.hash || '');
                             setRecentMenuOpen(false);
                           }}
                           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-start transition cursor-pointer ${
@@ -1443,7 +1443,7 @@ export default function TopNavbar({
                               {label}
                             </div>
                             <div className="text-[10px] font-medium text-slate-400 truncate">
-                              {modLabel}
+                              {subLabel ? `${modLabel} · ${subLabel}` : modLabel}
                             </div>
                           </div>
                           {isActive && (
@@ -1466,6 +1466,7 @@ export default function TopNavbar({
         const { r: er, g: eg, b: eb } = hexToRgb(expColor);
         return (
         <div
+          ref={tabsStripRef}
           id="erp-module-tabs-strip"
           role="region"
           aria-label={isAr ? `تبويبات ${expandedModule.labelAr}` : `${expandedModule.labelEn} tabs`}

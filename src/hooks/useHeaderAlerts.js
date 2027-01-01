@@ -258,14 +258,21 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
     const title = item.title || (isAction ? 'إجراء مطلوب' : 'إشعار جديد');
     const body = item.message || '';
 
-    // Detect mobile device
+    // Detect mobile device & whether an active Service Worker is already receiving FCM push
     const isMobileDevice = typeof window !== 'undefined' && (
       window.innerWidth < 768 ||
       /Android|iPhone|iPad|iPod|Mobile/i.test(navigator?.userAgent || '')
     );
+    const hasActiveSwPush =
+      typeof navigator !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      Boolean(navigator.serviceWorker.controller) &&
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted';
 
-    // 3. OS-level notification on mobile devices OR when desktop window is hidden/minimized
-    if ((typeof document !== 'undefined' && document.hidden) || isMobileDevice) {
+    // 3. OS-level local notification fallback only when window is hidden on desktop,
+    //    or on mobile when Service Worker FCM push is not already active (prevents double alerts).
+    if ((typeof document !== 'undefined' && document.hidden && !hasActiveSwPush) || (isMobileDevice && !hasActiveSwPush)) {
       showDesktopNotification({
         title,
         body,

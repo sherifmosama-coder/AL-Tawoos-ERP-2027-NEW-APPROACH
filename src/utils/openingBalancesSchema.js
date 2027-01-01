@@ -6,6 +6,7 @@
  */
 
 export const OPENING_SUSPENSE_ACCOUNT_CODE = '20105';
+export const OPENING_LEAVE_LIABILITY_ACCOUNT_CODE = '2020306';
 export const OPENING_CONFIG_DOC_PATH = ['system_config', 'opening_balances_config'];
 export const OPENING_SESSIONS_COLLECTION = 'opening_balance_sessions';
 export const OPENING_RECORDS_COLLECTION = 'opening_balance_records';
@@ -169,17 +170,17 @@ export const OPENING_BALANCE_TABS = [
     routeTabId: 'ob_staff_leaves',
     phase: 4,
     group: 'partners',
-    labelAr: 'رصيد الإجازات السنوية المرحّل (للتعويض)',
-    labelEn: 'Staff Annual Leave Carryover (Encash-Only)',
+    labelAr: 'رصيد الإجازات السنوية المرحّل (التزام مستحق)',
+    labelEn: 'Staff Annual Leave Carryover (Liability)',
     shortLabelAr: 'الإجازات المرحّلة',
     shortLabelEn: 'Leave Carryover',
-    glAccounts: [],
+    glAccounts: ['2020306'],
     supportsMobileQr: false,
     supportsMultiplier: false,
-    descriptionAr: 'رصيد الإجازات السنوية المرحّل من العام السابق لكل موظف (للتعويض المالي فقط عبر مسير الرواتب — لا يؤثر على حساب 20105 ولا يُخصم كإجازة).',
-    descriptionEn: 'Prior-year carried-over Annual leave days per employee (encash-only via Payroll at Base/30 — zero GL/20105 impact, cannot be taken as leave).',
-    checklistAr: ['إجازات سنوية فقط (ليست عارضة أو مرضية)', 'قابل للصرف والتعويض المالي فقط', 'صفر أثر محاسبي قبل صرفه في الرواتب'],
-    checklistEn: ['Annual leave only (not casual or sick)', 'Strictly encash-only (not takeable)', 'Zero GL impact until paid in Payroll'],
+    descriptionAr: 'رصيد الإجازات السنوية المرحّل من العام السابق لكل موظف (للتعويض المالي فقط). يُثبت كالتزام افتتاحي في حساب 2020306 مقابل 20105 بقيمة (الأساسي ÷ 30 × الأيام)، وعند الصرف لاحقاً يُقفل الالتزام وتُحمّل فقط زيادة الراتب على مصروف الرواتب.',
+    descriptionEn: 'Prior-year unused Annual leave days per employee (encash-only). Booked as an opening liability in 2020306 vs 20105 at cutover (Base/30 × days). On later encashment after a raise, Payroll clears 2020306 and expenses only the raise variance.',
+    checklistAr: ['إجازات سنوية فقط (ليست عارضة أو مرضية)', 'تُرحّل كالتزام افتتاحي → 2020306 مقابل 20105', 'عند الصرف بعد زيادة راتب يُحمّل الفرق فقط على المصروف'],
+    checklistEn: ['Annual leave only (not casual or sick)', 'Booked as opening liability → 2020306 vs 20105', 'Future encashment clears 2020306; only raise delta expensed'],
   },
   {
     id: 'balance_sheet',
@@ -384,4 +385,36 @@ export async function ensureOpeningSuspenseAccount(db) {
     createdAt: serverTimestamp(),
   });
   return { created: true, id: OPENING_SUSPENSE_ACCOUNT_CODE };
+}
+
+/**
+ * Idempotently ensures COA account `2020306` (Accrued Leave Carryover) exists in Firestore `chart_of_accounts`.
+ */
+export async function ensureOpeningLeaveLiabilityAccount(db) {
+  const { doc, getDoc, setDoc, serverTimestamp } = await import('firebase/firestore');
+  const ref = doc(db, 'chart_of_accounts', OPENING_LEAVE_LIABILITY_ACCOUNT_CODE);
+  const snap = await getDoc(ref);
+  if (snap.exists()) return { created: false, id: OPENING_LEAVE_LIABILITY_ACCOUNT_CODE };
+
+  await setDoc(ref, {
+    code: OPENING_LEAVE_LIABILITY_ACCOUNT_CODE,
+    nameAr: 'مخصص رصيد الإجازات المرحّل',
+    nameEn: 'Accrued Leave Carryover',
+    level: 4,
+    type: 'sub',
+    parentCode: '20203',
+    statement: 'balance_sheet',
+    reportCategory: 'current_liabilities',
+    statementEffect: 'add',
+    nature: 'credit',
+    cashFlowCategory: 'operating',
+    subType: 'accrual',
+    requiresCostCenter: false,
+    displayOrder: 58.5,
+    descriptionAr: 'التزام مستحق لمقابل الإجازات السنوية المرحّلة من سنوات سابقة (يُقفل عند الصرف في الرواتب مع تحميل أي فرق زيادة راتب فقط على المصروف)',
+    descriptionEn: 'Accrued liability for prior-year encashable Annual leave carryover (cleared on Payroll encashment; only salary raise variance is expensed)',
+    isSystemAccount: true,
+    createdAt: serverTimestamp(),
+  });
+  return { created: true, id: OPENING_LEAVE_LIABILITY_ACCOUNT_CODE };
 }

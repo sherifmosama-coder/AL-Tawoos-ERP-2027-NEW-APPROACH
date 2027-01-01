@@ -13,6 +13,7 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
+import { canAccessAction, isTabReadOnly } from '../config/appArchitecture';
 import {
   ClipboardCheck,
   Plus,
@@ -116,6 +117,9 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   const isAr = i18n.language === 'ar';
 
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
+  const isReadOnlyCount = isTabReadOnly(permissions, 'stock_count', currentUser);
+  const canCreateCount = !isReadOnlyCount && (isGeneralAdmin || canAccessAction(permissions, 'stock_count', 'canCreate', currentUser));
+  const canAdjustCount = !isReadOnlyCount && (isGeneralAdmin || canAccessAction(permissions, 'stock_count', 'canApprove', currentUser));
   const currentUserId = currentUser?.id || currentUser?.uid || '';
   const currentUserName = isAr ? (currentUser?.nameAr || 'المسؤول') : (currentUser?.name || 'Authorized User');
   const canViewPrices = permissions ? permissions.sensitive?.canViewPrices !== false : true;
@@ -328,6 +332,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
   const handleSaveDirectAdjustment = async (e) => {
     e.preventDefault();
+    if (!canAdjustCount) return;
     const {
       warehouseId,
       itemId,
@@ -1077,6 +1082,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   // ==========================================
   const handleSaveLineFoundCount = async (e) => {
     e.preventDefault();
+    if (!canCreateCount) return;
     if (!showEditLineModal) return;
 
     const { session, lineIndex, line: editedLine } = showEditLineModal;
@@ -1166,6 +1172,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   };
 
   const handleSubmitFindings = async (session) => {
+    if (isReadOnlyCount) return;
     const uncountedCount = (session.lines || []).filter((l) => l.actualSmallQty === null || l.actualSmallQty === undefined).length;
     if (uncountedCount > 0) {
       if (!(await showConfirm({ message: isAr
@@ -1362,28 +1369,34 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   return (
     <div className="space-y-5 select-none">
       {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {/* Direct Stock & Lot Adjustment Button */}
-        <button
-          type="button"
-          onClick={handleOpenDirectAdjustment}
-          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-          title={isAr ? 'إجراء تسوية فورية على مستوى التنوع ورقم اللوط بمستودع محدد' : 'Apply Direct Stock Adjustment on Variant & Lot'}
-        >
-          <Sliders className="h-4 w-4" />
-          <span>{isAr ? 'تسوية مباشرة' : 'Direct Adjustment'}</span>
-        </button>
+      {(canAdjustCount || canCreateCount) && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* Direct Stock & Lot Adjustment Button */}
+          {canAdjustCount && (
+            <button
+              type="button"
+              onClick={handleOpenDirectAdjustment}
+              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+              title={isAr ? 'إجراء تسوية فورية على مستوى التنوع ورقم اللوط بمستودع محدد' : 'Apply Direct Stock Adjustment on Variant & Lot'}
+            >
+              <Sliders className="h-4 w-4" />
+              <span>{isAr ? 'تسوية مباشرة' : 'Direct Adjustment'}</span>
+            </button>
+          )}
 
-        <button
-          type="button"
-          onClick={handleOpenCreateSession}
-          title={isAr ? 'بدء دورة جرد جديدة وتحديد النطاق' : 'Start a new stock count session and define scope'}
-          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{isAr ? 'دورة جرد جديدة' : 'New Stock Count'}</span>
-        </button>
-      </div>
+          {canCreateCount && (
+            <button
+              type="button"
+              onClick={handleOpenCreateSession}
+              title={isAr ? 'بدء دورة جرد جديدة وتحديد النطاق' : 'Start a new stock count session and define scope'}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'دورة جرد جديدة' : 'New Stock Count'}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Main Sessions Table */}
       {!activeSession && (

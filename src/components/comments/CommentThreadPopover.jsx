@@ -211,6 +211,39 @@ export default function CommentThreadPopover() {
     });
   }, [usersList, target?.module, target?.tab, target?.isSensitive, target?.fieldKey, cloudPermissions, cloudDeptPermissions, departmentsList]);
 
+  // Track visualViewport on mobile so the soft keyboard never covers the audience button or footer
+  const [viewportMetrics, setViewportMetrics] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1200,
+    height: typeof window !== 'undefined' ? (window.visualViewport?.height || window.innerHeight) : 800,
+    offsetTop: typeof window !== 'undefined' ? (window.visualViewport?.offsetTop || 0) : 0,
+  }));
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+    const syncViewport = () => {
+      const vv = window.visualViewport;
+      setViewportMetrics({
+        width: window.innerWidth,
+        height: vv ? vv.height : window.innerHeight,
+        offsetTop: vv ? vv.offsetTop : 0,
+      });
+    };
+    syncViewport();
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', syncViewport);
+      vv.addEventListener('scroll', syncViewport);
+    }
+    window.addEventListener('resize', syncViewport);
+    return () => {
+      if (vv) {
+        vv.removeEventListener('resize', syncViewport);
+        vv.removeEventListener('scroll', syncViewport);
+      }
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, [isOpen]);
+
   // Reset inputs when popover opens with new target
   useEffect(() => {
     if (isOpen) {
@@ -395,36 +428,50 @@ export default function CommentThreadPopover() {
 
   // Calculate dynamic floating position anchored to target with viewport boundary awareness
   const anchorRect = target.anchorRect;
-  const winW = typeof window !== 'undefined' ? window.innerWidth : 1200;
-  const winH = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const winW = viewportMetrics.width || (typeof window !== 'undefined' ? window.innerWidth : 1200);
+  const winH = viewportMetrics.height || (typeof window !== 'undefined' ? window.innerHeight : 800);
+  const vpOffsetTop = viewportMetrics.offsetTop || 0;
+  const isMobileSheet = winW < 640;
   const popoverWidth = Math.min(380, winW - 24);
   const popoverHeight = isAudienceOpen ? 520 : 390;
 
   let top = 100;
   let left = 20;
 
-  if (anchorRect) {
-    const spaceBelow = winH - anchorRect.bottom - 16;
-    const spaceAbove = anchorRect.top - 16;
+  if (!isMobileSheet) {
+    if (anchorRect) {
+      const spaceBelow = winH - anchorRect.bottom - 16;
+      const spaceAbove = anchorRect.top - 16;
 
-    if (spaceBelow >= popoverHeight) {
-      top = anchorRect.bottom + 8;
-    } else if (spaceAbove >= popoverHeight) {
-      top = anchorRect.top - popoverHeight - 8;
-    } else {
-      top = Math.max(12, winH - popoverHeight - 16);
+      if (spaceBelow >= popoverHeight) {
+        top = anchorRect.bottom + 8;
+      } else if (spaceAbove >= popoverHeight) {
+        top = anchorRect.top - popoverHeight - 8;
+      } else {
+        top = Math.max(12, winH - popoverHeight - 16);
+      }
+
+      if (isAr) {
+        left = anchorRect.right - popoverWidth;
+      } else {
+        left = anchorRect.left;
+      }
     }
 
-    if (isAr) {
-      left = anchorRect.right - popoverWidth;
-    } else {
-      left = anchorRect.left;
-    }
+    // Strict boundary clamping so popover is never clipped on any edge
+    top = Math.max(12, Math.min(top, winH - (isAudienceOpen ? 460 : 340) - 16));
+    left = Math.max(12, Math.min(left, winW - popoverWidth - 12));
   }
 
-  // Strict boundary clamping so popover is never clipped on any edge
-  top = Math.max(12, Math.min(top, winH - (isAudienceOpen ? 460 : 340) - 16));
-  left = Math.max(12, Math.min(left, winW - popoverWidth - 12));
+  const popoverStyle = isMobileSheet
+    ? {
+        top: `${vpOffsetTop + 8}px`,
+        left: '8px',
+        right: '8px',
+        width: 'auto',
+        maxHeight: `${Math.max(220, winH - 16)}px`,
+      }
+    : { top: `${top}px`, left: `${left}px` };
 
   // Handle textarea text changes & mention trigger
   const handleTextChange = (e) => {
@@ -948,8 +995,12 @@ export default function CommentThreadPopover() {
     <>
       <div
         ref={popoverRef}
-        style={{ top: `${top}px`, left: `${left}px` }}
-        className={`fixed z-9999 w-[380px] max-w-[95vw] max-h-[calc(100vh-24px)] overflow-y-auto bg-white border border-slate-200 rounded-3xl shadow-2xl flex flex-col animate-in fade-in zoom-in-95 duration-150 select-none text-xs ${
+        style={popoverStyle}
+        className={`fixed z-9999 ${
+          isMobileSheet
+            ? 'overflow-hidden'
+            : 'w-[380px] max-w-[95vw] max-h-[calc(100vh-24px)] overflow-y-auto'
+        } bg-white border border-slate-200 rounded-3xl shadow-2xl flex flex-col animate-in fade-in zoom-in-95 duration-150 select-none text-xs ${
           isAr ? 'text-right' : 'text-left'
         } ${viewerAttachment ? 'opacity-0 pointer-events-none' : ''}`}
         onClick={(e) => e.stopPropagation()}
@@ -1002,10 +1053,12 @@ export default function CommentThreadPopover() {
           </div>
         </div>
 
-        {/* 2. Messages Stream */}
+        {/* 2. Messages Stream (hidden on compact mobile while picking audience so list fits above keyboard) */}
         <div
           ref={messagesContainerRef}
-          className="flex-1 p-4 max-h-[250px] overflow-y-auto space-y-3.5 bg-white scroll-smooth"
+          className={`flex-1 min-h-0 p-3 sm:p-4 overflow-y-auto space-y-3.5 bg-white scroll-smooth ${
+            isMobileSheet ? (isAudienceOpen ? 'hidden' : '') : 'max-h-[250px]'
+          }`}
         >
           {thread ? (
             <>
@@ -1248,7 +1301,9 @@ export default function CommentThreadPopover() {
         {isAudienceOpen && (
           <div
             ref={audiencePanelRef}
-            className="mx-3 mb-1 bg-white border border-emerald-200 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 z-50 flex flex-col"
+            className={`mx-3 mb-1 bg-white border border-emerald-200 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 z-50 flex flex-col ${
+              isMobileSheet ? 'flex-1 min-h-0 mt-1' : ''
+            }`}
           >
             {/* Panel Header */}
             <div className="px-3 py-2 bg-emerald-50/80 border-b border-emerald-100 flex items-center justify-between">
@@ -1298,7 +1353,7 @@ export default function CommentThreadPopover() {
             </div>
 
             {/* Permitted Users List with Dual Toggle Buttons */}
-            <div className="max-h-44 overflow-y-auto p-2 space-y-1.5 bg-white">
+            <div className={`${isMobileSheet ? 'flex-1 min-h-0' : 'max-h-44'} overflow-y-auto p-2 space-y-1.5 bg-white`}>
               {filteredAudienceUsers.length > 0 ? (
                 filteredAudienceUsers.map((user) => {
                   const isNotify = customAudience.notifyUserIds.includes(user.id);
@@ -1391,8 +1446,8 @@ export default function CommentThreadPopover() {
           </div>
         )}
 
-        {/* 6. Composer & Action Required Box */}
-        <form onSubmit={handleSubmit} className="p-3 bg-slate-50 border-t border-slate-100 space-y-2 rounded-b-3xl">
+        {/* 6. Composer & Action Required Box (pinned directly above keyboard on mobile) */}
+        <form onSubmit={handleSubmit} className="shrink-0 p-2.5 sm:p-3 bg-slate-50 border-t border-slate-100 space-y-2 rounded-b-3xl">
           <textarea
             ref={textareaRef}
             dir="auto"
@@ -1404,8 +1459,8 @@ export default function CommentThreadPopover() {
                 ? (isAr ? 'اكتب ردك... (استخدم @ للإشارة، أو الصق لقطة الشاشة)' : 'Write a reply... (use @ to mention, or paste screenshot)')
                 : (isAr ? 'اكتب تعليقك... (استخدم @ للإشارة، أو الصق لقطة الشاشة)' : 'Write a comment... (use @ to mention, or paste screenshot)')
             }
-            rows={2}
-            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-2xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none"
+            rows={isMobileSheet ? 1 : 2}
+            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-2xl text-base sm:text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none"
           />
 
           {/* Pending Draft Attachments List */}

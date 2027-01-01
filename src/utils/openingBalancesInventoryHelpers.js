@@ -24,8 +24,10 @@ export function isOpeningDataRecord(rec) {
 
 /**
  * Flattens all active non-utility items across all variations (`items[].variations[]`).
+ * Includes human-readable `specsLabel`, `packingLabel`, and `supplierName` so variations
+ * are clearly labeled by specs, packing, and supplier instead of cryptic codes.
  */
-export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01') {
+export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01', suppliersMap = {}) {
   const out = [];
   const sorted = (items || [])
     .filter((it) => it && !it.isDeleted && !it.isStocklessUtility)
@@ -47,6 +49,9 @@ export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01') {
               openingWarehouse: defaultWarehouse,
               openingQtySmall: 0,
               openingUnitCost: Number(it.openingUnitCost || it.unitCost || 0),
+              specs: Array.isArray(it.specs) ? it.specs : [],
+              supplierId: it.supplierId || '',
+              supplierName: it.supplierName || '',
             },
           ];
 
@@ -54,6 +59,39 @@ export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01') {
       const suffix = String(v?.suffix || 'A').trim().toUpperCase();
       const variantCode = String(v?.variantCode || `${itemCode}-${suffix}`).trim();
       const variantKey = `${itemCode}::${suffix}`;
+      const smallUnit = v?.smallUnit || it.smallUnit || 'وحدة';
+      const largeUnitName = v?.largeUnitName || it.largeUnitName || '';
+      const packagingRatio = Math.max(1, Number(v?.packagingRatio || it.packagingRatio) || 1);
+
+      const rawSpecs = Array.isArray(v?.specs) ? v.specs : [];
+      const specs = rawSpecs
+        .filter((s) => s && String(s.label || '').trim() && String(s.value || '').trim())
+        .sort((a, b) => (b.isIdentifier ? 1 : 0) - (a.isIdentifier ? 1 : 0))
+        .map((s) => ({
+          label: String(s.label).trim(),
+          value: String(s.value).trim(),
+          isIdentifier: Boolean(s.isIdentifier),
+        }));
+      const specsLabel = specs.map((s) => `${s.label}: ${s.value}`).join(' • ');
+
+      const packingLabel =
+        largeUnitName && packagingRatio > 1
+          ? `${packagingRatio} ${smallUnit} / ${largeUnitName}`
+          : largeUnitName || smallUnit;
+
+      const supplierId = String(v?.supplierId || '').trim();
+      const isInHouse =
+        supplierId === 'IN_HOUSE' ||
+        v?.supplierName === 'إنتاج داخلي' ||
+        v?.supplierName === 'In-House Production';
+      const supObj = supplierId && suppliersMap ? suppliersMap[supplierId] : null;
+      const supplierNameAr = isInHouse
+        ? 'إنتاج داخلي'
+        : String(supObj?.name || supObj?.nameAr || v?.supplierName || '').trim();
+      const supplierNameEn = isInHouse
+        ? 'In-House'
+        : String(supObj?.nameEn || supObj?.name || v?.supplierName || '').trim();
+
       out.push({
         variantKey,
         itemCode,
@@ -61,10 +99,18 @@ export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01') {
         variantCode,
         nameAr: it.nameAr || itemCode,
         nameEn: it.nameEn || it.nameAr || itemCode,
+        shortName: String(it.shortName || '').trim(),
         flags: String(it.flags || '').toUpperCase(),
-        smallUnit: v?.smallUnit || it.smallUnit || 'وحدة',
-        largeUnitName: v?.largeUnitName || it.largeUnitName || '',
-        packagingRatio: Math.max(1, Number(v?.packagingRatio || it.packagingRatio) || 1),
+        smallUnit,
+        largeUnitName,
+        packagingRatio,
+        specs,
+        specsLabel,
+        packingLabel,
+        supplierId,
+        isInHouse,
+        supplierNameAr,
+        supplierNameEn,
         defaultWarehouse: v?.openingWarehouse || defaultWarehouse,
         defaultUnitCost: Number(v?.openingUnitCost || it.openingUnitCost || it.unitCost || 0) || 0,
       });
@@ -111,6 +157,7 @@ export function flattenFinishedGoodsOptions(products = [], defaultWarehouse = ''
         hasMultiOptions,
         nameAr: prod.nameAr || productCode,
         nameEn: prod.nameEn || prod.nameAr || productCode,
+        shortName: String(prod.shortName || '').trim(),
         optionNameAr: opt?.nameAr || opt?.artworkNameAr || '',
         optionNameEn: opt?.nameEn || opt?.artworkNameEn || '',
         largeUnitName: opt?.largeUnitName || prod.largeUnitName || 'كرتونة',
@@ -306,4 +353,85 @@ export function buildInventoryOpeningJeLines({
     totalCredit: totalDebit,
     suspenseDelta: totalDebit,
   };
+}
+
+/**
+ * Returns true when an opening balance row has quantity > 0 but missing/zero cost.
+ */
+export function isMissingOpeningCost(qty, cost) {
+  return Number(qty) > 0 && !(Number(cost) > 0);
+}
+
+/**
+ * Converts a short name / English name / code into a clean uppercase ASCII LOT slug.
+ * e.g. "PET 1L 24g" -> "PET-1L-24G"
+ */
+export function sanitizeLotSlug(raw, fallback = 'ITEM') {
+  const ascii = String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 16)
+    .replace(/-+$/g, '');
+  if (ascii) return ascii;
+  const fb = String(fallback || 'ITEM')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 16)
+    .replace(/-+$/g, '');
+  return fb || 'ITEM';
+}
+
+/**
+ * Generates a unique human-readable opening LOT code in the format:
+ *   OB-LOT-<SHORT_NAME>-<SEQ>   (e.g. OB-LOT-MAKKA-L24-01, OB-LOT-FG1-A-02)
+ * Mutates nothing; callers should add the returned code to `existingCodesSet`
+ * when generating multiple codes in a loop.
+ */
+export function generateUniqueOpeningLotCode(row = {}, existingCodesSet = new Set(), { prefix = 'OB-LOT' } = {}) {
+  const fallback = row.variantCode || row.optionCode || row.itemCode || row.productCode || 'ITEM';
+  const rawBase = row.shortName || row.nameEn || fallback;
+  const slug = sanitizeLotSlug(rawBase, fallback);
+
+  const taken = new Set();
+  for (const c of existingCodesSet || []) {
+    const norm = String(c || '').trim().toUpperCase();
+    if (norm) taken.add(norm);
+  }
+
+  let seq = 1;
+  while (seq < 10000) {
+    const candidate = `${prefix}-${slug}-${String(seq).padStart(2, '0')}`;
+    if (!taken.has(candidate.toUpperCase())) return candidate;
+    seq += 1;
+  }
+  return `${prefix}-${slug}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
+}
+
+/**
+ * Finds all normalized uppercase LOT codes appearing more than once (ignoring blanks).
+ */
+export function findDuplicateLotCodes(lotCodes = []) {
+  const counts = new Map();
+  for (const raw of lotCodes || []) {
+    const norm = String(raw || '').trim().toUpperCase();
+    if (!norm) continue;
+    counts.set(norm, (counts.get(norm) || 0) + 1);
+  }
+  const dups = new Set();
+  for (const [code, cnt] of counts.entries()) {
+    if (cnt > 1) dups.add(code);
+  }
+  return dups;
+}
+
+/**
+ * Looks up a warehouse's configured hex color from master data (`warehouses[].color`).
+ */
+export function getWarehouseColor(warehouses = [], whValue = '') {
+  const key = String(whValue || '').trim();
+  const match = (warehouses || []).find((w) => w && (w.code === key || w.id === key));
+  const c = String(match?.color || match?.colorCode || '').trim();
+  return /^#[0-9a-fA-F]{3,8}$/.test(c) ? c : '#64748b';
 }

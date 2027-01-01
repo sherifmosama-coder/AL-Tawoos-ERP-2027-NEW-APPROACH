@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Palette, ShieldAlert } from 'lucide-react';
+import { Palette, ShieldAlert, Eye } from 'lucide-react';
 import {
   getTabConfig,
   getStoredModuleAppearance,
@@ -29,7 +29,8 @@ export default function TabPageHeaderBanner({
   onOpenTabCustomizer = null,
   onOpenTabPermissions = null,
   customTitle = null,
-  customSubtitle = null
+  customSubtitle = null,
+  isReadOnly = false
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -126,6 +127,16 @@ export default function TabPageHeaderBanner({
           <span className="font-mono text-[9.5px] font-semibold px-1.5 py-0.5 rounded border bg-white/90 border-slate-200/80 text-slate-500">
             #{activeTab}
           </span>
+
+          {isReadOnly && (
+            <span
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-sky-300 bg-sky-50 text-sky-800 text-[10px] font-extrabold whitespace-nowrap"
+              title={isAr ? 'وضع العرض فقط — التعديل والإجراءات معطلة وفقاً للصلاحيات' : 'View-only mode — editing and actions are disabled by permissions'}
+            >
+              <Eye className="h-3 w-3 shrink-0" />
+              <span>{isAr ? 'عرض فقط' : 'View Only'}</span>
+            </span>
+          )}
         </div>
       </div>
 

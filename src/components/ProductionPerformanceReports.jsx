@@ -31,6 +31,11 @@ import FilterToggleButton from './FilterToggleButton';
 import CopyableCode from './CopyableCode';
 import { isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
 import HairlineEmptyState from './HairlineEmptyState';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import {
+  parseProductionReportsHash,
+  setOrDeleteParam,
+} from '../utils/productionDeepLinkHelpers';
 
 // Helper time converters
 const timeToMins = (timeStr) => {
@@ -65,15 +70,48 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
   const [finishedProducts, setFinishedProducts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Filter States
+  // Filter States (Bidirectionally synced with URL hash)
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
-  const [isRangeFiltersOpen, setIsRangeFiltersOpen] = useState(false);
-  const [isTableFiltersOpen, setIsTableFiltersOpen] = useState(false);
-  const [dateRangePreset, setDateRangePreset] = useState('today'); // 'today' | 'week' | 'month' | 'all' | 'custom'
-  const [customStartDate, setCustomStartDate] = useState(todayStr);
-  const [customEndDate, setCustomEndDate] = useState(todayStr);
-  const [selectedProductFilter, setSelectedProductFilter] = useState('all');
+  const initialDeep = useMemo(() => parseProductionReportsHash(), []);
+  const [isRangeFiltersOpen, setIsRangeFiltersOpen] = useState(initialDeep.filters);
+  const [isTableFiltersOpen, setIsTableFiltersOpen] = useState(initialDeep.tableFilters);
+  const [dateRangePreset, setDateRangePreset] = useState(initialDeep.preset); // 'today' | 'week' | 'month' | 'all' | 'custom'
+  const [customStartDate, setCustomStartDate] = useState(initialDeep.from || todayStr);
+  const [customEndDate, setCustomEndDate] = useState(initialDeep.to || todayStr);
+  const [selectedProductFilter, setSelectedProductFilter] = useState(initialDeep.product);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Sync URL <-> state bidirectionally (replaceState)
+  useEffect(() => {
+    const onHash = () => {
+      if (getScopedHashParams(['production_reports']).toString() === '' && !window.location.hash.startsWith('#production_reports')) return;
+      const p = parseProductionReportsHash();
+      setDateRangePreset(p.preset);
+      setCustomStartDate(p.from || todayStr);
+      setCustomEndDate(p.to || todayStr);
+      setSelectedProductFilter(p.product);
+      setIsRangeFiltersOpen(p.filters);
+      setIsTableFiltersOpen(p.tableFilters);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [todayStr]);
+
+  useEffect(() => {
+    syncTabHashParams(['production_reports'], 'production', (params) => {
+      setOrDeleteParam(params, 'preset', dateRangePreset, 'today');
+      if (dateRangePreset === 'custom') {
+        setOrDeleteParam(params, 'from', customStartDate);
+        setOrDeleteParam(params, 'to', customEndDate);
+      } else {
+        params.delete('from');
+        params.delete('to');
+      }
+      setOrDeleteParam(params, 'product', selectedProductFilter, 'all');
+      setOrDeleteParam(params, 'filters', isRangeFiltersOpen);
+      setOrDeleteParam(params, 'tableFilters', isTableFiltersOpen);
+    });
+  }, [dateRangePreset, customStartDate, customEndDate, selectedProductFilter, isRangeFiltersOpen, isTableFiltersOpen]);
 
   // 1. Subscribe to Collections
   useEffect(() => {

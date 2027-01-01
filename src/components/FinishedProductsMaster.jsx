@@ -8,12 +8,15 @@ import { httpsCallable } from 'firebase/functions';
 import {
   collection,
   onSnapshot,
+  query,
+  where,
   doc,
   setDoc,
   deleteDoc,
   writeBatch,
   serverTimestamp
 } from 'firebase/firestore';
+import CountBreakdownAuditBadge from './shared/CountBreakdownAuditBadge';
 import { isFractionalUnit, resolveItemAllowFractions } from '../utils/stockResolver';
 import { buildFgStockMatrix } from '../utils/fgStockEngine';
 import {
@@ -49,7 +52,8 @@ import {
   Warehouse,
   Clock,
   FolderCog,
-  ArrowUpDown
+  ArrowUpDown,
+  ExternalLink
 } from 'lucide-react';
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
@@ -138,6 +142,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
   const [salesOrdersList, setSalesOrdersList] = useState([]);
   const [truckDispatchesList, setTruckDispatchesList] = useState([]);
   const [fgStocktakesList, setFgStocktakesList] = useState([]);
+  const [openingFgRecords, setOpeningFgRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -284,6 +289,18 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       setFgStocktakesList(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     });
 
+    const unsubOpeningFg = onSnapshot(
+      query(collection(db, 'opening_balance_records'), where('tabId', '==', 'finished_goods')),
+      (snap) => {
+        setOpeningFgRecords(
+          snap.docs
+            .map((d) => ({ ...d.data(), id: d.id }))
+            .filter((r) => !r.isDeleted && r.recordKind !== 'tab_attachment' && r.recordKind !== 'session_entry')
+        );
+      },
+      () => setOpeningFgRecords([])
+    );
+
     const unsubClients = onSnapshot(collection(db, 'clients'), (snap) => {
       const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
       list.sort((a, b) => (a.tradeNameAr || a.name || '').localeCompare(b.tradeNameAr || b.name || '', 'ar'));
@@ -299,6 +316,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       unsubSales();
       unsubDispatches();
       unsubFgStocktakes();
+      unsubOpeningFg();
       unsubClients();
     };
   }, []);
@@ -705,6 +723,10 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
     setIsSaving(true);
     try {
+      // Opening stock fields are read-only here and managed exclusively in #ob_finished_goods.
+      const existingProductDoc = editingProductCode ? products.find((p) => p.code === editingProductCode) : null;
+      const existingOpts = Array.isArray(existingProductDoc?.packagingOptions) ? existingProductDoc.packagingOptions : [];
+
       const payload = {
         id: targetCode,
         code: targetCode,
@@ -730,10 +752,14 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
         // Explicitly sanitize each map object to prevent invalid nested array entities in Firestore
         packagingOptions: formData.packagingOptions.map((opt, idx) => {
           const optSuffix = (opt.suffix || String.fromCharCode(65 + idx)).trim().toUpperCase();
+          const optCode = opt.optionCode || `${targetCode}-${optSuffix}`;
+          const existingOpt = editingProductCode
+            ? existingOpts.find((eo) => String(eo?.suffix || '').toUpperCase() === optSuffix || eo?.optionCode === optCode)
+            : null;
           return {
             id: opt.id || `OPT-${String(idx + 1).padStart(2, '0')}`,
             suffix: optSuffix,
-            optionCode: opt.optionCode || `${targetCode}-${optSuffix}`,
+            optionCode: optCode,
             nameAr: sanitizePackingOptionNameForSave(opt.nameAr),
             nameEn: sanitizePackingOptionNameForSave(opt.nameEn),
             barcodeUnit: (opt.barcodeUnit || '').trim(),
@@ -743,13 +769,14 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
             packagingRatio: Number(opt.packagingRatio) || Number(formData.packagingRatio) || 1,
             imageFile: opt.imageFile || '',
             isActive: opt.isActive !== false,
-            openingWarehouse: opt.openingWarehouse || '',
-            openingQtySmall: Number(opt.openingQtySmall || 0),
-            openingQtyLarge: Number(opt.openingQtyLarge || 0),
-            openingCostPerLarge: Number(opt.openingCostPerLarge || 0),
-            openingBatchNo: opt.openingBatchNo || '',
-            openingProdDate: opt.openingProdDate || '',
-            openingExpDate: opt.openingExpDate || '',
+            openingWarehouse: existingOpt?.openingWarehouse ?? '',
+            openingQtySmall: existingOpt ? (Number(existingOpt.openingQtySmall) || 0) : 0,
+            openingQtyLarge: existingOpt ? (Number(existingOpt.openingQtyLarge) || 0) : 0,
+            openingCostPerLarge: existingOpt ? (Number(existingOpt.openingCostPerLarge) || 0) : 0,
+            openingBatchNo: existingOpt?.openingBatchNo ?? '',
+            openingProdDate: existingOpt?.openingProdDate ?? '',
+            openingExpDate: existingOpt?.openingExpDate ?? '',
+            openingCountBreakdown: existingOpt?.openingCountBreakdown ?? null,
           };
         }),
         updatedAt: serverTimestamp(),
@@ -765,17 +792,6 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       }
 
       await setDoc(doc(db, 'finished_products', targetCode), payload, { merge: true });
-      const hasOpeningStock = (payload.packagingOptions || []).some(
-        (o) => Number(o?.openingQtyLarge || 0) > 0 || Number(o?.openingQtySmall || 0) > 0
-      );
-      if (hasOpeningStock) {
-        try {
-          const reconcileFn = httpsCallable(functions, 'salesReconcilePendingDispatchStock');
-          await reconcileFn({});
-        } catch (recErr) {
-          console.warn('Pending dispatch stock reconcile skipped/deferred:', recErr?.message);
-        }
-      }
       setShowModal(false);
     } catch (err) {
       console.error('Error saving finished product:', err);
@@ -2319,179 +2335,148 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                           </div>
                         </div>
 
-                        {/* OPENING STOCK (OB) CAPTURE CARD PER OPTION */}
-                        <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-2 text-xs">
-                          <div className="flex items-center justify-between border-b border-emerald-200/60 pb-1">
-                            <span
-                              className="font-extrabold text-emerald-950 flex items-center gap-1.5"
-                              title={isAr ? 'تسجيل رصيد افتتاحي أولي (اختياري)' : 'Initial opening stock (optional)'}
-                            >
-                              <Boxes className="h-3.5 w-3.5 text-emerald-700" />
-                              <span>{isAr ? 'رصيد افتتاحي' : 'Opening Stock'}</span>
-                            </span>
-                            <span
-                              className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.2 rounded border border-emerald-200 font-mono"
-                              title={isAr ? 'يُرحّل تلقائياً كرصيد افتتاحي (OB FG Auto-Ingest)' : 'OB FG Auto-Ingest'}
-                            >
-                              {isAr ? 'ترحيل تلقائي' : 'Auto-Ingest'}
-                            </span>
-                          </div>
+                        {/* Read-Only Opening Stock Summary Card — managed exclusively via #ob_finished_goods */}
+                        {(() => {
+                          const pCode = editingProductCode || formData.code || '';
+                          const optSuffix = String(opt.suffix || String.fromCharCode(65 + optIdx)).toUpperCase();
+                          const optCode = opt.optionCode || (pCode ? `${pCode}-${optSuffix}` : '');
+                          const obRecs = pCode
+                            ? openingFgRecords.filter(
+                                (r) =>
+                                  (String(r.productId || r.productCode || '') === pCode &&
+                                    String(r.suffix || 'A').toUpperCase() === optSuffix) ||
+                                  (optCode && r.optionCode === optCode)
+                              )
+                            : [];
+                          const resolveWhLabel = (whVal) => {
+                            const w = warehousesList.find((x) => x.id === whVal || x.code === whVal);
+                            return w ? `${w.code ? `${w.code} - ` : ''}${isAr ? w.nameAr : w.nameEn || w.nameAr}` : (whVal || '—');
+                          };
+                          const largeQty = Number(opt.openingQtyLarge || 0);
+                          const smallQty = Number(opt.openingQtySmall || 0);
+                          const costPerLarge = Number(opt.openingCostPerLarge || 0);
+                          const activeObRec = obRecs.find((r) => Number(r.qtyLarge || 0) > 0) || obRecs[0] || null;
+                          const displayBreakdown = activeObRec?.countBreakdown || opt.openingCountBreakdown || null;
 
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <div>
-                              <label
-                                className="block text-[10px] font-bold text-slate-700 mb-0.5"
-                                title={isAr ? 'مستودع الاستلام للرصيد الافتتاحي' : 'Target warehouse for opening stock'}
-                              >
-                                {isAr ? 'المستودع' : 'Warehouse'}
-                              </label>
-                              <select
-                                value={opt.openingWarehouse || ''}
-                                onChange={(e) => handlePackagingOptionChange(optIdx, 'openingWarehouse', e.target.value)}
-                                className="w-full p-1.5 border border-slate-300 rounded-lg bg-white font-bold text-slate-900 text-xs"
-                              >
-                                {warehousesList.map((wh) => (
-                                  <option key={wh.id || wh.code} value={wh.id || wh.code}>
-                                    {wh.code ? `${wh.code} - ` : ''}{isAr ? wh.nameAr : wh.nameEn || wh.nameAr}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
+                          return (
+                            <div className="p-3 bg-slate-50/90 border border-slate-200 rounded-xl space-y-2 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
+                                <span className="font-extrabold text-slate-800 flex items-center gap-1.5">
+                                  <Lock className="h-3.5 w-3.5 text-slate-500" />
+                                  <span>{isAr ? 'الرصيد الافتتاحي (للقراءة فقط)' : 'Opening Stock (Read-Only)'}</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowModal(false);
+                                    window.location.hash = '#ob_finished_goods';
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-brand-50 hover:bg-brand-100 border border-brand-200 text-[10px] font-bold text-brand-700 transition cursor-pointer"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                  <span>{isAr ? 'إدارة الأرصدة الافتتاحية' : 'Manage in Opening Balances'}</span>
+                                </button>
+                              </div>
 
-                            <div>
-                              <label
-                                className="block text-[10px] font-bold text-slate-700 mb-0.5"
-                                title={isAr ? `الكمية بالوحدة الصغرى (${formData.smallUnit})` : `Quantity in small unit (${formData.smallUnit})`}
-                              >
-                                {isAr ? `كمية (${formData.smallUnit})` : `Qty (${formData.smallUnit})`}
-                              </label>
-                              <input
-                                type="number"
-                                min="0"
-                                step={formData.allowFractions ? "0.001" : "1"}
-                                placeholder="0"
-                                value={opt.openingQtySmall || ''}
-                                onChange={(e) => {
-                                  const rawVal = e.target.value === '' ? '' : Math.max(0, Number(e.target.value));
-                                  const val = (rawVal !== '' && !formData.allowFractions) ? Math.round(rawVal) : rawVal;
-                                  const ratio = Number(opt.packagingRatio || formData.packagingRatio || 1);
-                                  const updated = [...formData.packagingOptions];
-                                  updated[optIdx].openingQtySmall = val;
-                                  updated[optIdx].openingQtyLarge = val === '' ? '' : Number((val / ratio).toFixed(2));
-                                  setFormData({ ...formData, packagingOptions: updated });
-                                }}
-                                className="w-full p-1.5 border border-slate-300 rounded-lg bg-white font-mono font-bold text-slate-900 text-xs"
-                              />
-                            </div>
-
-                            <div>
-                              <label
-                                className="block text-[10px] font-bold text-slate-700 mb-0.5"
-                                title={isAr ? `الكمية بالوحدة الكبرى (${formData.largeUnitName})` : `Quantity in large unit (${formData.largeUnitName})`}
-                              >
-                                {isAr ? `كمية (${formData.largeUnitName})` : `Qty (${formData.largeUnitName})`}
-                              </label>
-                              <input
-                                type="number"
-                                min="0"
-                                step="any"
-                                placeholder="0"
-                                value={opt.openingQtyLarge || ''}
-                                onChange={(e) => {
-                                  const val = e.target.value === '' ? '' : Math.max(0, Number(e.target.value));
-                                  const ratio = Number(opt.packagingRatio || formData.packagingRatio || 1);
-                                  const updated = [...formData.packagingOptions];
-                                  updated[optIdx].openingQtyLarge = val;
-                                  updated[optIdx].openingQtySmall = val === '' 
-                                    ? '' 
-                                    : (formData.allowFractions ? Math.round(val * ratio * 1000) / 1000 : Math.round(val * ratio));
-                                  setFormData({ ...formData, packagingOptions: updated });
-                                }}
-                                className="w-full p-1.5 border border-slate-300 rounded-lg bg-white font-mono font-bold text-slate-900 text-xs"
-                              />
-                            </div>
-                          </div>
-
-                          {/* Batch, Opening Cost & Auto-Populated Expiry Date */}
-                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1 border-t border-emerald-100">
-                            <div>
-                              <label
-                                className="block text-[10px] font-bold text-slate-500 mb-0.5"
-                                title={isAr ? `تكلفة ${formData.largeUnitName} الافتتاحية (ج.م)` : `Opening cost per ${formData.largeUnitName || 'Case'} (EGP)`}
-                              >
-                                {isAr ? 'التكلفة (ج.م)' : 'Cost (EGP)'}
-                              </label>
-                              <input
-                                type="number"
-                                min="0"
-                                step="any"
-                                placeholder="0.00"
-                                value={opt.openingCostPerLarge || ''}
-                                onChange={(e) => {
-                                  const raw = e.target.value === '' ? '' : Math.max(0, Number(e.target.value));
-                                  handlePackagingOptionChange(optIdx, 'openingCostPerLarge', raw);
-                                }}
-                                className="w-full p-1 border border-emerald-300 rounded bg-white text-xs font-mono font-bold text-emerald-950"
-                              />
-                              {Number(opt.openingQtyLarge || 0) > 0 && Number(opt.openingCostPerLarge || 0) > 0 && (
-                                <div className="text-[10px] font-mono font-bold text-emerald-800 mt-0.5">
-                                  {isAr ? 'الإجمالي:' : 'Total:'} {(Number(opt.openingQtyLarge) * Number(opt.openingCostPerLarge)).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
+                              {obRecs.length > 0 && obRecs.some((r) => Number(r.qtyLarge || 0) > 0) ? (
+                                <div className="space-y-1.5">
+                                  {obRecs
+                                    .filter((r) => Number(r.qtyLarge || 0) > 0)
+                                    .map((r) => (
+                                      <div
+                                        key={r.id}
+                                        className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200"
+                                      >
+                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                          <span className="font-bold text-slate-800">{resolveWhLabel(r.warehouse || opt.openingWarehouse)}</span>
+                                          <span className="font-mono font-black text-emerald-700">
+                                            {Number(r.qtyLarge || 0).toLocaleString()} {formData.largeUnitName}
+                                          </span>
+                                          {Number(r.costPerLarge || 0) > 0 && (
+                                            <span className="font-mono text-slate-600">
+                                              @ {Number(r.costPerLarge).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
+                                            </span>
+                                          )}
+                                          {r.batchNo && (
+                                            <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 font-mono text-[10px] font-bold text-indigo-800">
+                                              {r.batchNo}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <CountBreakdownAuditBadge
+                                          isAr={isAr}
+                                          countBreakdown={r.countBreakdown || opt.openingCountBreakdown || null}
+                                          itemCode={optCode}
+                                          itemTitle={isAr ? formData.nameAr : (formData.nameEn || formData.nameAr)}
+                                          unitLabel={formData.largeUnitName}
+                                          sourceLabelAr="تفاصيل عد الرصيد الافتتاحي (منتج تام)"
+                                          sourceLabelEn="Finished Goods Opening Balance Breakdown"
+                                          sourceHash="#ob_finished_goods"
+                                          meta={{
+                                            warehouse: resolveWhLabel(r.warehouse || opt.openingWarehouse),
+                                            batchNo: r.batchNo || opt.openingBatchNo || '',
+                                            qty: Number(r.qtyLarge || 0),
+                                            unit: formData.largeUnitName,
+                                            countedBy: r.updatedByName || r.createdByName || '',
+                                            date: r.updatedAt ? String(r.updatedAt).slice(0, 10) : (opt.openingProdDate || ''),
+                                            docRef: r.id,
+                                            notes: r.notes || '',
+                                          }}
+                                        />
+                                      </div>
+                                    ))}
                                 </div>
+                              ) : largeQty > 0 || smallQty > 0 ? (
+                                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200">
+                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                    <span className="font-bold text-slate-800">{resolveWhLabel(opt.openingWarehouse)}</span>
+                                    <span className="font-mono font-black text-emerald-700">
+                                      {largeQty.toLocaleString()} {formData.largeUnitName}
+                                      {smallQty > 0 ? ` (${smallQty.toLocaleString()} ${formData.smallUnit})` : ''}
+                                    </span>
+                                    {costPerLarge > 0 && (
+                                      <span className="font-mono text-slate-600">
+                                        @ {costPerLarge.toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
+                                      </span>
+                                    )}
+                                    {opt.openingBatchNo && (
+                                      <span className="font-mono text-[10px] text-slate-500">{opt.openingBatchNo}</span>
+                                    )}
+                                    {opt.openingExpDate && (
+                                      <span className="font-mono text-[10px] text-slate-500">
+                                        {isAr ? 'صلاحية:' : 'Exp:'} {opt.openingExpDate}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <CountBreakdownAuditBadge
+                                    isAr={isAr}
+                                    countBreakdown={displayBreakdown}
+                                    itemCode={optCode}
+                                    itemTitle={isAr ? formData.nameAr : (formData.nameEn || formData.nameAr)}
+                                    unitLabel={formData.largeUnitName}
+                                    sourceLabelAr="تفاصيل عد الرصيد الافتتاحي (منتج تام)"
+                                    sourceLabelEn="Finished Goods Opening Balance Breakdown"
+                                    sourceHash="#ob_finished_goods"
+                                    meta={{
+                                      warehouse: resolveWhLabel(opt.openingWarehouse),
+                                      batchNo: opt.openingBatchNo || '',
+                                      qty: largeQty,
+                                      unit: formData.largeUnitName,
+                                      date: opt.openingProdDate || '',
+                                      docRef: `OB-${optCode}`,
+                                    }}
+                                  />
+                                </div>
+                              ) : (
+                                <p className="text-[11px] text-slate-500">
+                                  {isAr
+                                    ? 'لا يوجد رصيد افتتاحي مسجل لهذه العبوة. لإضافة أو تعديل الأرصدة الافتتاحية مع القيد المحاسبي (JE-OB-FG)، استخدم وحدة الأرصدة الافتتاحية.'
+                                    : 'No opening stock recorded for this packaging option. Use the Opening Balances module to record or adjust opening stock with GL posting (JE-OB-FG).'}
+                                </p>
                               )}
                             </div>
-
-                            <div>
-                              <label
-                                className="block text-[10px] font-bold text-slate-500 mb-0.5"
-                                title={isAr ? 'رقم التشغيلة أو اللوط (اختياري)' : 'Batch or lot number (optional)'}
-                              >
-                                {isAr ? 'رقم اللوط' : 'Batch #'}
-                              </label>
-                              <input
-                                type="text"
-                                placeholder="LOT-INIT-01"
-                                value={opt.openingBatchNo || ''}
-                                onChange={(e) => handlePackagingOptionChange(optIdx, 'openingBatchNo', e.target.value)}
-                                className="w-full p-1 border border-slate-200 rounded bg-white text-xs font-mono"
-                              />
-                            </div>
-
-                            <div>
-                              <label
-                                className="block text-[10px] font-bold text-slate-500 mb-0.5"
-                                title={isAr ? 'تاريخ الإنتاج' : 'Production date'}
-                              >
-                                {isAr ? 'الإنتاج' : 'Prod Date'}
-                              </label>
-                              <input
-                                type="date"
-                                value={opt.openingProdDate || ''}
-                                onChange={(e) => handlePackagingOptionChange(optIdx, 'openingProdDate', e.target.value)}
-                                className="w-full p-1 border border-slate-200 rounded bg-white text-xs font-mono font-bold"
-                              />
-                            </div>
-
-                            <div>
-                              <label
-                                className="block text-[10px] font-bold text-slate-500 mb-0.5 flex items-center justify-between"
-                                title={isAr ? 'تاريخ الصلاحية (يُحسب تلقائياً من مدة الصلاحية)' : 'Expiry date (auto-calculated)'}
-                              >
-                                <span>{isAr ? 'الصلاحية' : 'Expiry'}</span>
-                                {opt.openingExpDate && (
-                                  <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1 rounded">
-                                    +{formData.shelfLifeMonths}m
-                                  </span>
-                                )}
-                              </label>
-                              <input
-                                type="date"
-                                value={opt.openingExpDate || ''}
-                                onChange={(e) => handlePackagingOptionChange(optIdx, 'openingExpDate', e.target.value)}
-                                className="w-full p-1 border border-emerald-300 rounded bg-emerald-50 text-xs font-mono font-bold text-emerald-950"
-                              />
-                            </div>
-                          </div>
-                        </div>
+                          );
+                        })()}
 
                         {/* Variant Image Upload */}
                         <div className="flex items-center justify-between p-2 bg-slate-50 rounded-xl border border-slate-200 mt-2">

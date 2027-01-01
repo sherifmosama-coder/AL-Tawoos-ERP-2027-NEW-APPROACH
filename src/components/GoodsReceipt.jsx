@@ -635,6 +635,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
               unitPrice: l.unitPrice,
               currency: l.currency || 'EGP',
               vatPercent: l.vatPercent !== undefined ? l.vatPercent : 14,
+              nonDeductibleVatToCost: Boolean(l.nonDeductibleVatToCost),
               whtPercent: l.whtPercent !== undefined ? l.whtPercent : 1,
               isTaxOfficial: Boolean(r.isTaxOfficial),
               taxInvoiceNumber: r.taxInvoiceNumber || '',
@@ -775,6 +776,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         unitPrice: poLine.unitPrice !== '' && poLine.unitPrice !== undefined ? poLine.unitPrice : '',
         currency: poLine.currency || targetPo.financials?.currency || 'EGP',
         vatPercent: Number(poLine.vatPercent) || 14,
+        nonDeductibleVatToCost: Boolean(poLine.nonDeductibleVatToCost ?? parentItem?.nonDeductibleVatToCost),
         whtPercent: Number(poLine.whtPercent) || 1,
         hasBatchTracking: false,
         supplierBatchNo: '',
@@ -906,6 +908,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
           receivedSmallUnits: (parseFloat(updated[index].receivedLargeUnits) || 0) * ratioNum,
           allowFractions: resolveItemAllowFractions(selectedItem),
           vatPercent: selectedItem.vatRate === '0%' ? 0 : 14,
+          nonDeductibleVatToCost: selectedItem.vatRate !== '0%' ? Boolean(selectedItem.nonDeductibleVatToCost) : false,
           whtPercent: whtRate,
         };
       } else if (docType === 'return') {
@@ -956,6 +959,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
           receivedSmallUnits: 0,
           allowFractions: resolveItemAllowFractions(selectedItem),
           vatPercent: selectedItem.vatRate === '0%' ? 0 : 14,
+          nonDeductibleVatToCost: selectedItem.vatRate !== '0%' ? Boolean(selectedItem.nonDeductibleVatToCost) : false,
           whtPercent: whtRate,
         };
       }
@@ -1193,6 +1197,8 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const computedTotals = useMemo(() => {
     let subtotal = 0;
     let totalVat = 0;
+    let recoverableVat = 0;
+    let nonDeductibleVat = 0;
     let totalWht = 0;
     let hasPricing = false;
     const detectedCurrency = grnLines.find((l) => l.unitPrice && l.currency)?.currency || grnLines[0]?.currency || 'EGP';
@@ -1214,6 +1220,11 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
         subtotal += lineSubtotal;
         totalVat += lineVat;
+        if (isTaxOfficial && line.nonDeductibleVatToCost && (line.vatPercent || 0) > 0) {
+          nonDeductibleVat += lineVat;
+        } else {
+          recoverableVat += lineVat;
+        }
         totalWht += lineWht;
       }
     });
@@ -1221,7 +1232,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     const netPayable = subtotal + totalVat - totalWht;
     const effRate = detectedCurrency === 'EGP' ? 1 : Math.max(0.0001, parseFloat(exchangeRate) || 1);
     const effLanded = docType !== 'return' ? Math.max(0, parseFloat(landedCostTotal) || 0) : 0;
-    const subtotalEgp = Math.round((subtotal * effRate + effLanded) * 100) / 100;
+    const subtotalEgp = Math.round(((subtotal + nonDeductibleVat) * effRate + effLanded) * 100) / 100;
     const netPayableEgp = Math.round((netPayable * effRate) * 100) / 100;
     return {
       hasPricing,
@@ -1230,6 +1241,8 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
       landedCostTotal: effLanded,
       subtotal,
       totalVat,
+      recoverableVat,
+      nonDeductibleVat,
       totalWht,
       netPayable,
       subtotalEgp,
@@ -1918,6 +1931,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
           unitPrice: l.unitPrice !== '' ? Number(l.unitPrice) : '',
           currency: l.currency || 'EGP',
           vatPercent: Number(l.vatPercent) || 0,
+          nonDeductibleVatToCost: Boolean(l.nonDeductibleVatToCost),
           whtPercent: Number(l.whtPercent) || 0,
           hasBatchTracking: Boolean(l.hasBatchTracking),
           supplierBatchNo: l.supplierBatchNo || '',
@@ -1981,7 +1995,9 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
           currentUserName,
           isTaxOfficial: Boolean(isTaxOfficial),
           etaPortalRegistered: isTaxOfficial ? Boolean(etaPortalRegistered) : false,
-          attachments: (stagedAttachments && stagedAttachments.length > 0) ? stagedAttachments : (editingGrn?.attachments || [])
+          attachments: (stagedAttachments && stagedAttachments.length > 0) ? stagedAttachments : (editingGrn?.attachments || []),
+          grnLines,
+          itemsMaster,
         });
       }
 
@@ -3560,6 +3576,28 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                               <option value="EUR">EUR</option>
                             </select>
                           </div>
+                          {isTaxOfficial && Number(line.vatPercent) > 0 && (
+                            <label
+                              className={`mt-1.5 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer select-none transition ${
+                                line.nonDeductibleVatToCost
+                                  ? 'bg-amber-50 border-amber-300 text-amber-900'
+                                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={isReadOnly}
+                                checked={Boolean(line.nonDeductibleVatToCost)}
+                                onChange={(e) => handleLineChange(index, 'nonDeductibleVatToCost', e.target.checked)}
+                                className="accent-amber-600 h-3 w-3 rounded"
+                              />
+                              <span>
+                                {isAr
+                                  ? `إضافة ض.ق.م (${line.vatPercent}%) للتكلفة (غير قابلة للخصم)`
+                                  : `Capitalize ${line.vatPercent}% VAT into cost`}
+                              </span>
+                            </label>
+                          )}
                         </div>
                       </div>
 
@@ -3825,6 +3863,13 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                       <span className="font-mono font-extrabold text-slate-800 text-sm">
                         {computedTotals.totalVat.toLocaleString(undefined, { minimumFractionDigits: 2 })} {computedTotals.currency}
                       </span>
+                      {isTaxOfficial && computedTotals.nonDeductibleVat > 0 && (
+                        <span className="block text-[10px] font-bold text-amber-800 leading-tight mt-0.5">
+                          {isAr
+                            ? `منها ${computedTotals.nonDeductibleVat.toLocaleString(undefined, { minimumFractionDigits: 2 })} تُضاف للتكلفة (1020201) • ${computedTotals.recoverableVat.toLocaleString(undefined, { minimumFractionDigits: 2 })} قابلة للخصم (1020404)`
+                            : `${computedTotals.nonDeductibleVat.toLocaleString(undefined, { minimumFractionDigits: 2 })}→Cost (1020201) • ${computedTotals.recoverableVat.toLocaleString(undefined, { minimumFractionDigits: 2 })}→1020404`}
+                        </span>
+                      )}
                     </div>
 
                     <div>

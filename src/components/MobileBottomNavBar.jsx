@@ -1,12 +1,11 @@
 import React from 'react';
-import { Home, LayoutGrid, QrCode, Search, Bell } from 'lucide-react';
+import { Home, LayoutGrid, QrCode, Bell } from 'lucide-react';
 
 export default function MobileBottomNavBar({
   activeTab,
   onGoHome,
   onOpenTabs,
   onOpenQrScanner,
-  onOpenSearch,
   alertsCount = 0,
   onOpenAlerts,
   isAr = false,
@@ -19,7 +18,7 @@ export default function MobileBottomNavBar({
       aria-label={isAr ? 'التنقل السريع للهاتف' : 'Mobile quick navigation'}
       className="md:hidden no-print fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.12)]"
     >
-      <div className="grid grid-cols-5 items-center max-w-md mx-auto">
+      <div className="grid grid-cols-4 items-center max-w-md mx-auto">
         <button
           type="button"
           onClick={onGoHome}
@@ -50,15 +49,6 @@ export default function MobileBottomNavBar({
             <QrCode className="w-5 h-5 shrink-0" />
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={onOpenSearch}
-          className="flex flex-col items-center justify-center gap-0.5 py-1 rounded-xl text-[10px] text-slate-500 font-bold hover:text-slate-800 transition cursor-pointer"
-        >
-          <Search className="w-4.5 h-4.5 shrink-0" />
-          <span>{isAr ? 'بحث' : 'Search'}</span>
-        </button>
 
         <button
           type="button"

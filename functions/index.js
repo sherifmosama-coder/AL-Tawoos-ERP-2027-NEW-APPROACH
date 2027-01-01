@@ -103,6 +103,13 @@ import {
   inventoryManageFaultyFgReturn,
 } from "./inventory/inventoryOpsEngine.js";
 import {
+  inventoryDispatchTollingMaterial,
+  inventoryReceiveTollingOutput,
+  inventoryReturnTollingMaterial,
+  inventoryUpdateTollingDispatchAttachments,
+  inventoryReverseTollingDocument,
+} from "./inventory/tollingEngine.js";
+import {
   inventorySaveLiquidTankBatch,
   inventoryApproveLiquidTankQa,
   inventoryMutateLiquidTankPump,
@@ -117,6 +124,8 @@ import {
   hrUpsertEmployeeAndUser,
   hrUpdateOrgHierarchy,
   hrDeleteEmployee,
+  hrBatchUpdateEmployeeBankInfo,
+  hrBulkImportEmployees,
 } from "./hr/hrEmployeeEngine.js";
 import {
   hrSaveConfig,
@@ -160,6 +169,21 @@ import {
   hrBackfillPayrollChips,
   hrReversePayrollRun,
 } from "./hr/hrPayrollEngine.js";
+import {
+  hrBankPrepStatus,
+  hrBankPrepSetPin,
+  hrBankPrepUnlock,
+  hrBankPrepLoadSession,
+  hrBankPrepSaveConfig,
+  hrBankPrepSaveSession,
+  hrBankPrepDeleteSession,
+} from "./hr/hrBankPrepEngine.js";
+import {
+  hrSaveCommissionConfig,
+  hrSeedRentalPlaceholderAssets,
+  hrPushCommissionsToPayroll,
+  hrSaveQualityDailyLog,
+} from "./hr/hrCommissionsEngine.js";
 import {
   purchasingUpsertOrder,
 } from "./inventory/purchasingEngine.js";
@@ -326,6 +350,11 @@ export {
   inventoryReverseStockTransfer,
   inventoryManageStockCountSession,
   inventoryManageFaultyFgReturn,
+  inventoryDispatchTollingMaterial,
+  inventoryReceiveTollingOutput,
+  inventoryReturnTollingMaterial,
+  inventoryUpdateTollingDispatchAttachments,
+  inventoryReverseTollingDocument,
   inventorySaveLiquidTankBatch,
   inventoryApproveLiquidTankQa,
   inventoryMutateLiquidTankPump,
@@ -336,6 +365,8 @@ export {
   hrUpsertEmployeeAndUser,
   hrUpdateOrgHierarchy,
   hrDeleteEmployee,
+  hrBatchUpdateEmployeeBankInfo,
+  hrBulkImportEmployees,
   hrSaveConfig,
   hrUpsertSocialInsuranceRecord,
   hrBatchUpdateEmployeePolicies,
@@ -372,6 +403,17 @@ export {
   hrLinkVoucherToPayrollChips,
   hrBackfillPayrollChips,
   hrReversePayrollRun,
+  hrBankPrepStatus,
+  hrBankPrepSetPin,
+  hrBankPrepUnlock,
+  hrBankPrepLoadSession,
+  hrBankPrepSaveConfig,
+  hrBankPrepSaveSession,
+  hrBankPrepDeleteSession,
+  hrSaveCommissionConfig,
+  hrSeedRentalPlaceholderAssets,
+  hrPushCommissionsToPayroll,
+  hrSaveQualityDailyLog,
   purchasingUpsertOrder,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,

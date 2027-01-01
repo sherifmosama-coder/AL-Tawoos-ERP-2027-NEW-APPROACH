@@ -55,12 +55,13 @@ test('Full 10-tab Trial Balance equation reconciles Suspense 20105 to exact 0.00
     clients: { status: 'posted_locked', totalDebitEgp: 150000, totalCreditEgp: 15000, postedJeId: 'JE-OB-CLIENTS' },
     suppliers: { status: 'posted_locked', totalDebitEgp: 20000, totalCreditEgp: 110000, postedJeId: 'JE-OB-SUPPLIERS' },
     staff_custodies: { status: 'posted_locked', totalDebitEgp: 10000, totalCreditEgp: 0, postedJeId: 'JE-OB-STAFF' },
-    balance_sheet: { status: 'posted_locked', totalDebitEgp: 500000, totalCreditEgp: 1050000, postedJeId: 'JE-OB-BS-EQUITY' },
+    staff_leaves: { status: 'posted_locked', totalDebitEgp: 0, totalCreditEgp: 25000, postedJeId: 'JE-OB-STAFF-LEAVES' },
+    balance_sheet: { status: 'posted_locked', totalDebitEgp: 525000, totalCreditEgp: 1050000, postedJeId: 'JE-OB-BS-EQUITY' },
   };
 
   const recon = computeTenTabReconciliation(sessionsMap);
-  assert.equal(recon.totalDebit, 1300000);
-  assert.equal(recon.totalCredit, 1300000);
+  assert.equal(recon.totalDebit, 1325000);
+  assert.equal(recon.totalCredit, 1325000);
   assert.equal(recon.suspense20105Balance, 0);
   assert.equal(recon.isZeroBalanced, true);
   assert.equal(recon.allTenTabsPosted, true);
@@ -70,12 +71,12 @@ test('Full 10-tab Trial Balance equation reconciles Suspense 20105 to exact 0.00
   const html = buildOpeningSignOffPrintHtml({
     config: { cutoverDate: '2025-12-31', isGloballyLocked: true },
     reconciliation: recon,
-    bsRows: [{ accountCode: '1010101', nameEn: 'Land', debit: 500000, credit: 0 }],
+    bsRows: [{ accountCode: '1010101', nameEn: 'Land', debit: 525000, credit: 0 }],
     serialCounters: { tax_invoice: 42, taxSerialPrefix: 'INV-' },
     isAr: false,
   });
   assert.ok(html.includes(OPENING_SUSPENSE_CODE));
-  assert.ok(html.includes('1,300,000.00'));
+  assert.ok(html.includes('1,325,000.00'));
   assert.ok(html.includes('/logo-en.png'));
   assert.ok(html.includes('42'));
 });

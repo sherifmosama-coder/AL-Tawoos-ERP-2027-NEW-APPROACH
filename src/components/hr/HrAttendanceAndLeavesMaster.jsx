@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import HrNumberInput from './HrNumberInput';
 import { useTranslation } from 'react-i18next';
 import { collection, doc, onSnapshot, query, where, getDocs } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -81,23 +82,23 @@ import { normalizeSalaryStructure } from '../../utils/hrPayrollHelpers';
 import { getTodayIsoDate } from '../../utils/hrHelpers';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { getCompanyLogoSrc } from '../../utils/brandLogos';
+import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
 
 function parseHrAttendanceHash() {
-  if (typeof window === 'undefined') return { subTab: 'attendance', leaveView: '', expandEmp: '' };
-  const hash = window.location.hash || '';
-  const qIdx = hash.indexOf('?');
-  if (qIdx >= 0) {
-    const sp = new URLSearchParams(hash.slice(qIdx + 1));
-    const st = sp.get('subTab') || sp.get('subtab') || '';
-    const lv = sp.get('view') || '';
-    const emp = sp.get('emp') || '';
-    return {
-      subTab: ['attendance', 'calendar', 'leaves', 'kpis', 'adjustments'].includes(st) ? st : 'attendance',
-      leaveView: ['pending', 'awaiting_signature', 'all', 'balances', 'encashments'].includes(lv) ? lv : '',
-      expandEmp: emp,
-    };
-  }
-  return { subTab: 'attendance', leaveView: '', expandEmp: '' };
+  const sp = getScopedHashParams(['hr_attendance']);
+  const st = sp.get('subTab') || sp.get('subtab') || '';
+  const lv = sp.get('view') || '';
+  const emp = sp.get('emp') || sp.get('empId') || '';
+  const month = sp.get('month') || '';
+  const yearStr = sp.get('year') || '';
+  const yr = Number(yearStr);
+  return {
+    subTab: ['attendance', 'calendar', 'leaves', 'kpis', 'adjustments'].includes(st) ? st : 'attendance',
+    leaveView: ['pending', 'awaiting_signature', 'all', 'balances', 'encashments'].includes(lv) ? lv : '',
+    expandEmp: emp,
+    month: /^\d{4}-\d{2}$/.test(month) ? month : '',
+    year: /^\d{4}$/.test(yearStr) && yr >= 2000 && yr <= 2100 ? yr : 0,
+  };
 }
 
 function getInitialSubTab() {
@@ -137,8 +138,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
   const todayIso = getTodayIsoDate();
 
   const [subTab, setSubTab] = useState(getInitialSubTab);
-  const [monthKey, setMonthKey] = useState(() => todayIso.slice(0, 7));
-  const [year, setYear] = useState(() => Number(todayIso.slice(0, 4)));
+  const [monthKey, setMonthKey] = useState(() => parseHrAttendanceHash().month || todayIso.slice(0, 7));
+  const [year, setYear] = useState(() => parseHrAttendanceHash().year || Number(todayIso.slice(0, 4)));
   const [leaveView, setLeaveView] = useState(() => parseHrAttendanceHash().leaveView || 'pending');
   const [expandedBalanceEmpIds, setExpandedBalanceEmpIds] = useState(() => {
     const initEmp = parseHrAttendanceHash().expandEmp;
@@ -241,6 +242,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
       const parsed = parseHrAttendanceHash();
       setSubTab(parsed.subTab);
       if (parsed.leaveView) setLeaveView(parsed.leaveView);
+      if (parsed.month) setMonthKey(parsed.month);
+      if (parsed.year) setYear(parsed.year);
       if (parsed.expandEmp) {
         setExpandedBalanceEmpIds((prev) => {
           const next = new Set(prev);
@@ -252,6 +255,25 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  useEffect(() => {
+    syncTabHashParams(['hr_attendance'], 'hr', (params) => {
+      params.set('subTab', subTab);
+      if (subTab === 'leaves') {
+        params.set('view', leaveView);
+        params.set('year', String(year));
+        params.delete('month');
+      } else {
+        params.delete('view');
+        params.delete('year');
+        if (subTab === 'attendance' || subTab === 'calendar' || subTab === 'adjustments') {
+          params.set('month', monthKey);
+        } else {
+          params.delete('month');
+        }
+      }
+    });
+  }, [subTab, leaveView, monthKey, year]);
 
   useEffect(() => {
     const uCfg = onSnapshot(
@@ -1615,8 +1637,8 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
           )}
           {subTab === 'leaves' && (
             <>
-              <input
-                type="number"
+              <HrNumberInput
+                allowZero
                 value={year}
                 onChange={(e) => setYear(Number(e.target.value) || new Date().getFullYear())}
                 className="w-24 px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-mono bg-white"
@@ -3564,8 +3586,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             {attModal.type === 'late' && (
               <label className="block space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'دقائق التأخير' : 'Late Arrival (minutes)'}</span>
-                <input
-                  type="number"
+                <HrNumberInput
                   min="1"
                   placeholder={isAr ? 'أدخل عدد الدقائق...' : 'Enter minutes...'}
                   value={attModal.lateMinutes}
@@ -3577,8 +3598,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             {attModal.type === 'overtime' && (
               <label className="block space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'دقائق العمل الإضافي' : 'Overtime (minutes)'}</span>
-                <input
-                  type="number"
+                <HrNumberInput
                   min="1"
                   placeholder={isAr ? 'أدخل عدد الدقائق...' : 'Enter minutes...'}
                   value={attModal.overtimeMinutes}
@@ -3674,7 +3694,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                 {(batchModal.bulkType === 'late' || batchModal.bulkType === 'overtime') && (
                   <label className="space-y-1 font-bold text-slate-700">
                     <span>{batchModal.bulkType === 'late' ? (isAr ? 'دقائق التأخير' : 'Late (min)') : (isAr ? 'دقائق الإضافي' : 'OT (min)')}</span>
-                    <input type="number" min="1" placeholder={isAr ? 'دقائق...' : 'min...'} value={batchModal.bulkMinutes} onChange={(e) => setBatchModal((p) => ({ ...p, bulkMinutes: e.target.value }))} className="block w-28 px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                    <HrNumberInput min="1" placeholder={isAr ? 'دقائق...' : 'min...'} value={batchModal.bulkMinutes} onChange={(e) => setBatchModal((p) => ({ ...p, bulkMinutes: e.target.value }))} className="block w-28 px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
                   </label>
                 )}
                 <input type="text" placeholder={isAr ? 'ملاحظة جماعية' : 'Bulk note'} value={batchModal.bulkNotes} onChange={(e) => setBatchModal((p) => ({ ...p, bulkNotes: e.target.value }))} className="flex-1 min-w-[140px] px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white" />
@@ -3793,8 +3813,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                         </td>
                         <td className="py-1.5 px-2">
                           {!r.onApprovedLeave && (r.type === 'late' || r.type === 'overtime') ? (
-                            <input
-                              type="number"
+                            <HrNumberInput
                               min="1"
                               placeholder="min"
                               value={r.type === 'late' ? r.lateMinutes : r.overtimeMinutes}
@@ -4061,16 +4080,16 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             <div className="space-y-2 border border-slate-200 rounded-xl p-3 bg-slate-50/50">
               <div className="flex items-center justify-between">
                 <span className="font-black text-slate-800">{isAr ? 'بنود التقييم' : 'KPI Items'}</span>
-                <button type="button" onClick={() => setKpiModal((p) => ({ ...p, items: [...(p.items || []), { id: `item_${Date.now().toString(36)}`, titleAr: '', titleEn: '', target: 100, actual: 0, weight: 20, unit: '%', direction: 'higher_better' }] }))} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold cursor-pointer">
+                <button type="button" onClick={() => setKpiModal((p) => ({ ...p, items: [...(p.items || []), { id: `item_${Date.now().toString(36)}`, titleAr: '', titleEn: '', target: '', actual: '', weight: '', unit: '%', direction: 'higher_better' }] }))} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold cursor-pointer">
                   <Plus className="w-3 h-3" /> {isAr ? 'إضافة بند' : 'Add Item'}
                 </button>
               </div>
               {(kpiModal.items || []).map((it, idx) => (
                 <div key={it.id || idx} className="grid grid-cols-12 gap-1.5 items-center">
                   <input type="text" placeholder={isAr ? 'المؤشر' : 'Metric'} value={isAr ? it.titleAr : it.titleEn} onChange={(e) => { const v = e.target.value; setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, titleAr: v, titleEn: v } : x)) })); }} className="col-span-4 px-2 py-1.5 border border-slate-300 rounded-lg bg-white" />
-                  <input type="number" placeholder="Target" value={it.target} onChange={(e) => setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, target: Number(e.target.value) } : x)) }))} className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
-                  <input type="number" placeholder="Actual" value={it.actual} onChange={(e) => setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, actual: Number(e.target.value) } : x)) }))} className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
-                  <input type="number" placeholder="Wt" value={it.weight} onChange={(e) => setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, weight: Number(e.target.value) } : x)) }))} className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                  <HrNumberInput placeholder="Target" value={it.target} onChange={(e) => setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, target: e.target.value } : x)) }))} className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                  <HrNumberInput placeholder="Actual" value={it.actual} onChange={(e) => setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, actual: e.target.value } : x)) }))} className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                  <HrNumberInput placeholder="Wt" value={it.weight} onChange={(e) => setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, weight: e.target.value } : x)) }))} className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
                   <select value={it.direction} onChange={(e) => setKpiModal((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, direction: e.target.value } : x)) }))} className="col-span-1 px-1 py-1.5 border border-slate-300 rounded-lg bg-white text-[10px]">
                     <option value="higher_better">↑</option>
                     <option value="lower_better">↓</option>
@@ -4204,8 +4223,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                     : (isAr ? 'المبلغ (ج.م)' : 'Amount (EGP)')}
                 </span>
                 <div className="relative">
-                  <input
-                    type="number"
+                  <HrNumberInput
                     min={adjModal.valueMode === 'days' ? '0.25' : '1'}
                     step={adjModal.valueMode === 'days' ? '0.25' : '1'}
                     placeholder={adjModal.valueMode === 'days' ? '0.5, 1, 1.5...' : '250'}
@@ -4406,8 +4424,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
                   : (isAr ? 'المبلغ (ج.م)' : 'Amount (EGP)')}
               </span>
               <div className="relative">
-                <input
-                  type="number"
+                <HrNumberInput
                   min={adjEditModal.valueMode === 'days' ? '0.25' : '1'}
                   step={adjEditModal.valueMode === 'days' ? '0.25' : '1'}
                   value={adjEditModal.value}
@@ -4750,8 +4767,7 @@ export default function HrAttendanceAndLeavesMaster({ currentUser, permissions }
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'عدد الأيام' : 'Days to Encash'}</label>
-                <input
-                  type="number"
+                <HrNumberInput
                   min="0.5"
                   max={encashModal.maxDays}
                   step="0.5"

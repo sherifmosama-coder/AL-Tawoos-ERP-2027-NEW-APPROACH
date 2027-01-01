@@ -32,11 +32,14 @@ import {
   Eye,
   EyeOff,
   User,
+  FileSpreadsheet,
 } from 'lucide-react';
 import EmployeeProfileModal from './hr/EmployeeProfileModal';
+import EmployeeBulkImportPage from './hr/EmployeeBulkImportPage.jsx';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase.js';
 import { canAccessAction } from '../config/appArchitecture.js';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   OPERATIONAL_TAGS,
   DEPARTMENT_COLOR_MAP,
@@ -106,7 +109,62 @@ export default function EmployeesDirectoryMaster({
     setAccessFilter(initialAccessFilter || 'all');
   }, [initialAccessFilter]);
 
+  // Deep-link support for employee profile modal (`#employees?module=hr&empId=<id>`)
+  useEffect(() => {
+    const syncFromHash = () => {
+      const sp = getScopedHashParams(['employees', 'users', 'production_workers']);
+      const empId = sp.get('empId') || '';
+      if (!empId) return;
+      const found = employees.find((e) => e.id === empId);
+      if (found) setViewProfileEmp(found);
+    };
+    if (employees.length > 0) syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, [employees]);
+
+  const setProfileEmpWithHash = (emp) => {
+    setViewProfileEmp(emp);
+    syncTabHashParams(['employees', 'users', 'production_workers'], 'hr', (params) => {
+      if (emp?.id) params.set('empId', emp.id);
+      else params.delete('empId');
+    });
+  };
+
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(() => {
+    const sp = getScopedHashParams(['employees', 'users', 'production_workers']);
+    return sp.get('subTab') === 'bulk_import' || sp.get('subtab') === 'bulk_import';
+  });
+  const [bulkImportInitialFile, setBulkImportInitialFile] = useState(null);
+  const bulkAttachInputRef = React.useRef(null);
+
+  useEffect(() => {
+    const onHash = () => {
+      const sp = getScopedHashParams(['employees', 'users', 'production_workers']);
+      const want = sp.get('subTab') === 'bulk_import' || sp.get('subtab') === 'bulk_import';
+      setIsBulkImportOpen(want);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  const openBulkImport = (file = null) => {
+    setBulkImportInitialFile(file);
+    setIsBulkImportOpen(true);
+    syncTabHashParams(['employees', 'users', 'production_workers'], 'hr', (params) => {
+      params.set('subTab', 'bulk_import');
+    });
+  };
+
+  const closeBulkImport = () => {
+    setBulkImportInitialFile(null);
+    setIsBulkImportOpen(false);
+    syncTabHashParams(['employees', 'users', 'production_workers'], 'hr', (params) => {
+      params.delete('subTab');
+      params.delete('subtab');
+    });
+  };
   const [editingEmpId, setEditingEmpId] = useState(null);
   const [showHrSection, setShowHrSection] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -641,6 +699,19 @@ export default function EmployeesDirectoryMaster({
     }
   };
 
+  if (isGeneralAdmin && isBulkImportOpen) {
+    return (
+      <EmployeeBulkImportPage
+        employees={employees}
+        departments={departments}
+        currentUser={currentUser}
+        isAr={isAr}
+        initialFile={bulkImportInitialFile}
+        onBack={closeBulkImport}
+      />
+    );
+  }
+
   if (isCreatingWizard) {
     return (
       <CreateEmployeeWizard
@@ -746,6 +817,40 @@ export default function EmployeesDirectoryMaster({
             size="sm"
           />
 
+          {isGeneralAdmin && (
+            <>
+              <input
+                ref={bulkAttachInputRef}
+                type="file"
+                accept=".xlsx"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) openBulkImport(f);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => openBulkImport(null)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
+                title={isAr ? 'استيراد الموظفين عبر Excel (قالب / تصدير / تحقق)' : 'Bulk import employees via Excel (template / export / validate)'}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>{isAr ? 'استيراد Excel' : 'Bulk Excel Import'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => bulkAttachInputRef.current?.click()}
+                className="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-black inline-flex items-center gap-1 transition cursor-pointer"
+                title={isAr ? 'إرفاق ملف Excel والانتقال مباشرة لصفحة التحقق' : 'Attach Excel file and jump straight to validation page'}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isAr ? 'رفع ملف' : 'Attach .xlsx'}</span>
+              </button>
+            </>
+          )}
+
           <button
             type="button"
             onClick={() => setOnboardingPrintEmp({})}
@@ -776,6 +881,25 @@ export default function EmployeesDirectoryMaster({
                   ? `فحص المستندات${docExpirySummary.totalFlagged > 0 ? ` (${docExpirySummary.totalFlagged})` : ''}`
                   : `Check Docs${docExpirySummary.totalFlagged > 0 ? ` (${docExpirySummary.totalFlagged})` : ''}`}
               </span>
+            </button>
+          )}
+
+          {canCreate && !employees.some((e) => e.id === 'RENTAL-DRIVER-DEFAULT' || e.isRentalPlaceholder) && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const fn = httpsCallable(functions, 'hrSeedRentalPlaceholderAssets');
+                  await fn({ currentUser });
+                  toast?.success?.(isAr ? 'تم إضافة سائق وسيارة الإيجار.' : 'Rental driver & vehicle seeded.');
+                } catch (err) {
+                  toast?.error?.(err?.message || (isAr ? 'تعذر الإضافة.' : 'Failed to seed.'));
+                }
+              }}
+              title={isAr ? 'إضافة سائق وسيارة إيجار مستبعدين من الرواتب والعمولات' : 'Seed Rental Driver & Vehicle placeholders (excluded from payroll & commissions)'}
+              className="px-3 py-1.5 rounded-xl border border-dashed border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <span>{isAr ? '+ سائق إيجار' : '+ Rental Driver'}</span>
             </button>
           )}
 
@@ -924,11 +1048,22 @@ export default function EmployeesDirectoryMaster({
                   <tr
                     key={emp.id}
                     onClick={() => setSelectedProfileEmpId(emp.id)}
-                    className={`hover:bg-brand-50/40 cursor-pointer transition ${isInactive ? 'opacity-60' : ''}`}
+                    className={`cursor-pointer transition ${
+                      emp.isRentalPlaceholder
+                        ? 'bg-amber-50/70 hover:bg-amber-100/70'
+                        : 'hover:bg-brand-50/40'
+                    } ${isInactive ? 'opacity-60' : ''}`}
                   >
                     <td className="py-3 px-4">
-                      <div className="font-black text-slate-900 text-[13px]">
-                        {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-black text-slate-900 text-[13px]">
+                          {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
+                        </span>
+                        {emp.isRentalPlaceholder && (
+                          <span className="px-1.5 py-0.5 rounded-full border border-dashed border-amber-500 bg-amber-100 text-amber-900 text-[9px] font-black">
+                            {isAr ? 'سائق إيجار · مستبعد' : 'Rental · Excluded'}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap" dir="ltr">
                         {(() => {
@@ -1059,7 +1194,7 @@ export default function EmployeesDirectoryMaster({
                               label: isAr ? 'عرض الملف (قراءة فقط)' : 'View Profile',
                               icon: User,
                               tone: 'primary',
-                              onClick: () => setViewProfileEmp(emp),
+                              onClick: () => setProfileEmpWithHash(emp),
                             },
                             {
                               key: 'edit',
@@ -1205,7 +1340,7 @@ export default function EmployeesDirectoryMaster({
       {viewProfileEmp && (
         <EmployeeProfileModal
           isOpen={Boolean(viewProfileEmp)}
-          onClose={() => setViewProfileEmp(null)}
+          onClose={() => setProfileEmpWithHash(null)}
           employee={viewProfileEmp}
           currentUser={currentUser}
           permissions={permissions}

@@ -19,7 +19,104 @@ import {
   serverTimestamp,
   arrayUnion
 } from 'firebase/firestore';
-import { resolveTargetUsers, WORKFLOW_EVENTS_BY_KEY } from './routingEngine';
+import { resolveTargetUsers, WORKFLOW_EVENTS_BY_KEY, canonicalizeEventKey, getEffectiveEventKind } from './routingEngine';
+
+// Lightweight 15-second cache for SSOT routing overrides so direct callers
+// (createActionRequired / createNotification) obey General Admin SSOT rules
+// with zero extra Firestore round-trips per burst.
+let _ssotCache = { fetchedAt: 0, cfg: null, perms: null, users: null, employees: null, departments: null };
+const SSOT_CACHE_TTL_MS = 15_000;
+
+export function invalidateNotificationsSsotCache() {
+  _ssotCache.fetchedAt = 0;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('app_notifications_ssot_updated', () => {
+    invalidateNotificationsSsotCache();
+  });
+}
+
+async function resolveClientSsotOverride(rawEventKey, { excludeActorId = '', fallbackTargetUserIds = [], fallbackTargetDepartmentIds = [], fallbackTargetRoles = [], fallbackIncludeGeneralAdmins = true } = {}) {
+  const canonicalKey = canonicalizeEventKey(rawEventKey);
+  if (!canonicalKey) {
+    return { applied: false, enabled: true };
+  }
+  try {
+    const now = Date.now();
+    if (!_ssotCache.cfg || now - _ssotCache.fetchedAt > SSOT_CACHE_TTL_MS) {
+      const [notifCfgSnap, permsSnap, usersSnap, empsSnap, deptsSnap] = await Promise.all([
+        getDoc(doc(db, 'system_config', 'notifications_config')),
+        getDoc(doc(db, 'system_config', 'permissions')),
+        getDocs(collection(db, 'users')),
+        getDocs(collection(db, 'employees')),
+        getDocs(collection(db, 'departments')),
+      ]);
+      _ssotCache = {
+        fetchedAt: now,
+        cfg: notifCfgSnap.exists() ? (notifCfgSnap.data() || {}) : {},
+        perms: permsSnap.exists() ? (permsSnap.data() || {}) : {},
+        users: usersSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+        employees: empsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+        departments: deptsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      };
+    }
+
+    const overrides = _ssotCache.cfg?.eventRoutingOverrides || {};
+    const rule = overrides[canonicalKey] || overrides[String(rawEventKey || '').trim()] || null;
+    if (!rule) {
+      return { applied: false, enabled: true };
+    }
+
+    if (rule.enabled === false) {
+      return { applied: true, enabled: false, targetUserIds: [], targetDepartmentIds: [], targetRoles: [], includeGeneralAdmins: false };
+    }
+
+    const resolved = resolveTargetUsers({
+      eventKey: canonicalKey,
+      explicitUserIds: fallbackTargetUserIds,
+      excludeActorId: excludeActorId && excludeActorId !== 'system' ? excludeActorId : null,
+      users: _ssotCache.users || [],
+      employees: _ssotCache.employees || [],
+      departments: _ssotCache.departments || [],
+      departmentOverrides: _ssotCache.perms?.departmentOverrides || {},
+      userOverrides: _ssotCache.perms?.userOverrides || {},
+      eventRoutingOverrides: overrides,
+      customEvents: Array.isArray(_ssotCache.cfg?.customEvents) ? _ssotCache.cfg.customEvents : [],
+    });
+
+    const isCustomMode = rule.mode === 'custom';
+    const hasExcludedUsers = Array.isArray(rule.excludedUserIds) && rule.excludedUserIds.length > 0;
+    const strictUserList = isCustomMode || hasExcludedUsers;
+    const kindOverride =
+      rule.kindOverride === 'action_required' || rule.kindOverride === 'notification'
+        ? rule.kindOverride
+        : null;
+    return {
+      applied: true,
+      enabled: resolved.enabled,
+      kindOverride,
+      targetUserIds: resolved.targetUserIds,
+      targetDepartmentIds: hasExcludedUsers
+        ? []
+        : resolved.targetDepartmentIds.length > 0
+        ? resolved.targetDepartmentIds
+        : isCustomMode
+        ? []
+        : fallbackTargetDepartmentIds,
+      targetRoles: strictUserList ? [] : fallbackTargetRoles,
+      includeGeneralAdmins: hasExcludedUsers
+        ? false
+        : resolved.includeGeneralAdmins !== undefined
+        ? resolved.includeGeneralAdmins
+        : fallbackIncludeGeneralAdmins,
+      routingMode: resolved.mode,
+    };
+  } catch (err) {
+    console.debug('[SSOT] Fallback to caller audience for', canonicalKey, err?.message || err);
+    return { applied: false, enabled: true };
+  }
+}
 import { buildCanonicalHash } from './urlRouting';
 
 // =========================================================================
@@ -267,9 +364,9 @@ export function resolveModuleAndTab(targetModule, targetTab) {
   const purchasesTabs = ['orders', 'receipts', 'transfers', 'stock', 'stock_count', 'spare_parts'];
   const productionTabs = ['work_orders', 'liquid_tanks', 'liquid_storage', 'faulty_fg', 'fg_inward', 'fg_balances', 'production_reports'];
   const masterTabs = ['items', 'suppliers', 'clients', 'client_segments', 'categories', 'finished_products', 'finished_product_categories', 'bom', 'intermediate_bom', 'production_processes', 'warehouses', 'safes', 'bank_accounts', 'vehicles', 'departments', 'production_workers', 'users', 'system_config'];
-  const financeTabs = ['cash_safes', 'cash_safes_hub', 'custodies_advances', 'dues_tracking', 'accounts', 'party_statements', 'financial_statements', 'gl_routing'];
+  const financeTabs = ['cash_safes', 'cash_safes_hub', 'banks', 'custodies_advances', 'dues_tracking', 'accounts', 'party_statements', 'financial_statements', 'gl_routing'];
   const salesTabs = ['sales_orders', 'loading_plan', 'truck_dispatch', 'sales_invoicing', 'delivery_plan', 'dispatch_plan', 'price_lists', 'client_contracts', 'contracts'];
-  const hrTabs = ['hr_org', 'hr_insurance', 'hr_attendance', 'hr_payroll', 'hr_config'];
+  const hrTabs = ['hr_org', 'hr_insurance', 'hr_attendance', 'hr_payroll', 'hr_commissions', 'hr_config'];
 
   if (tab === 'employees') {
     mod = targetModule === 'hr' ? 'hr' : 'master_data';
@@ -575,9 +672,59 @@ export async function createActionRequired({
 
   const queueId = `${actionType}_${docId}`;
   const actionDocRef = doc(db, 'user_actions_queue', queueId);
-  const resolvedIncomingUserIds = Array.isArray(targetUserIds) && targetUserIds.length > 0
+  let resolvedIncomingUserIds = Array.isArray(targetUserIds) && targetUserIds.length > 0
     ? Array.from(new Set(targetUserIds.filter(Boolean)))
     : (targetUserId ? [targetUserId] : []);
+  let effTargetDepartmentIds = Array.isArray(targetDepartmentIds) ? targetDepartmentIds : [];
+  let effTargetRoles = Array.isArray(targetRoles) ? targetRoles : [];
+  let effIncludeGeneralAdmins = includeGeneralAdmins !== false;
+
+  // Enforce General Admin SSOT overrides (unless caller already resolved via dispatchWorkflowEvent)
+  if (!metadata?.routingMode && actionType !== 'comment_task') {
+    const ssot = await resolveClientSsotOverride(metadata?.eventKey || actionType, {
+      excludeActorId: createdBy || '',
+      fallbackTargetUserIds: resolvedIncomingUserIds,
+      fallbackTargetDepartmentIds: effTargetDepartmentIds,
+      fallbackTargetRoles: effTargetRoles,
+      fallbackIncludeGeneralAdmins: effIncludeGeneralAdmins,
+    });
+    if (ssot.applied) {
+      if (!ssot.enabled) {
+        console.debug(`[ActionQueue] Suppressed by SSOT config: ${actionType}`);
+        return null;
+      }
+      resolvedIncomingUserIds = ssot.targetUserIds;
+      effTargetDepartmentIds = ssot.targetDepartmentIds;
+      effTargetRoles = ssot.targetRoles;
+      effIncludeGeneralAdmins = ssot.includeGeneralAdmins;
+      // Admin switched this Action event to Notification-only in SSOT
+      if (ssot.kindOverride === 'notification') {
+        return createNotification({
+          type: metadata?.eventKey || actionType,
+          notificationType: metadata?.eventKey || actionType,
+          title: title || 'إشعار جديد',
+          titleEn: titleEn || title || 'New Notification',
+          message: message || '',
+          messageEn: messageEn || message || '',
+          targetUserId: resolvedIncomingUserIds[0] || null,
+          targetUserIds: resolvedIncomingUserIds,
+          targetDepartmentIds: effTargetDepartmentIds,
+          targetRoles: effTargetRoles,
+          includeGeneralAdmins: effIncludeGeneralAdmins,
+          targetTab,
+          targetModule,
+          subTab,
+          highlightId: highlightId || docId,
+          docId,
+          docNumber: docNumber || docId,
+          commentThreadId,
+          createdBy,
+          createdByName,
+          metadata: { ...metadata, routingMode: ssot.routingMode || 'ssot_kind_override', convertedFrom: 'action_required' },
+        });
+      }
+    }
+  }
   const shouldReopen = Boolean(reopen || actionType === 'comment_task');
   const pushUrl = targetTab
     ? `/#${targetTab}?${new URLSearchParams({
@@ -669,11 +816,11 @@ export async function createActionRequired({
       ...(commentThreadId ? { commentThreadId } : {}),
       createdBy: createdBy || 'system',
       createdByName: createdByName || 'System',
-      targetUserId: targetUserId || null,
+      targetUserId: targetUserId || (resolvedIncomingUserIds[0] || null),
       targetUserIds: resolvedIncomingUserIds,
-      targetDepartmentIds: Array.isArray(targetDepartmentIds) ? targetDepartmentIds : [],
-      targetRoles: Array.isArray(targetRoles) ? targetRoles : [],
-      includeGeneralAdmins: includeGeneralAdmins !== false,
+      targetDepartmentIds: effTargetDepartmentIds,
+      targetRoles: effTargetRoles,
+      includeGeneralAdmins: effIncludeGeneralAdmins,
       status: 'pending',
       createdAt: createdAt || serverTimestamp(),
       completedBy: null,
@@ -689,9 +836,9 @@ export async function createActionRequired({
     // Dispatch native FCM Web Push via authenticated Cloud Function
     sendFcmPushViaServer({
       targetUserIds: resolvedIncomingUserIds,
-      targetRoles,
-      targetDepartmentIds,
-      includeGeneralAdmins: actionType === 'comment_task' ? false : (includeGeneralAdmins !== false),
+      targetRoles: effTargetRoles,
+      targetDepartmentIds: effTargetDepartmentIds,
+      includeGeneralAdmins: actionType === 'comment_task' ? false : effIncludeGeneralAdmins,
       excludeUserId: createdBy || '',
       title: title || 'إجراء واعتماد مطلوب',
       body: message || `مطلوب اعتماد مستند: ${docNumber || docId}`,
@@ -703,6 +850,7 @@ export async function createActionRequired({
       commentThreadId: String(commentThreadId || (actionType === 'comment_task' ? docId : '')),
       actionType,
       priority: 'high',
+      tag: queueId,
     }).catch(() => {});
 
     return queueId;
@@ -810,9 +958,56 @@ export async function createNotification({
   const effectiveHighlight = highlightId || docId || '';
   const effectiveThreadId = commentThreadId || metadata?.threadId || '';
 
-  const resolvedUserIds = Array.isArray(targetUserIds) && targetUserIds.length > 0
+  let resolvedUserIds = Array.isArray(targetUserIds) && targetUserIds.length > 0
     ? Array.from(new Set(targetUserIds.filter(Boolean)))
     : (targetUserId ? [targetUserId] : []);
+  let effNotifDeptIds = Array.isArray(targetDepartmentIds) ? targetDepartmentIds : [];
+  let effNotifRoles = Array.isArray(targetRoles) ? targetRoles : [];
+  let effNotifIncludeGM = includeGeneralAdmins !== false;
+
+  if (!metadata?.routingMode && effectiveType && effectiveType !== 'info' && effectiveType !== 'success' && effectiveType !== 'warning' && effectiveType !== 'action_completed') {
+    const ssot = await resolveClientSsotOverride(metadata?.eventKey || effectiveType, {
+      excludeActorId: createdBy || '',
+      fallbackTargetUserIds: resolvedUserIds,
+      fallbackTargetDepartmentIds: effNotifDeptIds,
+      fallbackTargetRoles: effNotifRoles,
+      fallbackIncludeGeneralAdmins: effNotifIncludeGM,
+    });
+    if (ssot.applied) {
+      if (!ssot.enabled) {
+        console.debug(`[Notifications] Suppressed by SSOT config: ${effectiveType}`);
+        return null;
+      }
+      resolvedUserIds = ssot.targetUserIds;
+      effNotifDeptIds = ssot.targetDepartmentIds;
+      effNotifRoles = ssot.targetRoles;
+      effNotifIncludeGM = ssot.includeGeneralAdmins;
+      // Admin switched this Notification event to Action Required in SSOT
+      if (ssot.kindOverride === 'action_required' && (docId || effectiveHighlight)) {
+        return createActionRequired({
+          actionType: canonicalizeEventKey(metadata?.eventKey || effectiveType),
+          docId: String(docId || effectiveHighlight),
+          docNumber: docNumber || String(docId || effectiveHighlight),
+          title: title || 'إجراء مطلوب',
+          titleEn: titleEn || title || 'Action Required',
+          message: message || '',
+          messageEn: messageEn || message || '',
+          targetTab,
+          targetModule,
+          subTab,
+          highlightId: effectiveHighlight,
+          commentThreadId: effectiveThreadId,
+          createdBy,
+          createdByName,
+          targetUserIds: resolvedUserIds,
+          targetDepartmentIds: effNotifDeptIds,
+          targetRoles: effNotifRoles,
+          includeGeneralAdmins: effNotifIncludeGM,
+          metadata: { ...metadata, routingMode: ssot.routingMode || 'ssot_kind_override', convertedFrom: 'notification' },
+        });
+      }
+    }
+  }
 
   const payload = {
     id: notifId,
@@ -823,9 +1018,9 @@ export async function createNotification({
     messageEn: messageEn || '',
     targetUserId: targetUserId || (resolvedUserIds[0] || null),
     targetUserIds: resolvedUserIds,
-    targetDepartmentIds: Array.isArray(targetDepartmentIds) ? targetDepartmentIds : [],
-    targetRoles: Array.isArray(targetRoles) ? targetRoles : [],
-    includeGeneralAdmins: includeGeneralAdmins !== false,
+    targetDepartmentIds: effNotifDeptIds,
+    targetRoles: effNotifRoles,
+    includeGeneralAdmins: effNotifIncludeGM,
     targetTab: targetTab || '',
     targetModule: targetModule || '',
     ...(subTab ? { subTab } : {}),
@@ -859,9 +1054,9 @@ export async function createNotification({
     // Dispatch native FCM Web Push via authenticated Cloud Function
     sendFcmPushViaServer({
       targetUserIds: resolvedUserIds,
-      targetRoles,
-      targetDepartmentIds,
-      includeGeneralAdmins: includeGeneralAdmins !== false,
+      targetRoles: effNotifRoles,
+      targetDepartmentIds: effNotifDeptIds,
+      includeGeneralAdmins: effNotifIncludeGM,
       excludeUserId: createdBy || '',
       title: title || 'إشعار جديد | New Notification',
       body: message || '',
@@ -1276,7 +1471,8 @@ export async function dispatchWorkflowEvent({
     if (!catalogEv) {
       catalogEv = customEvents.find((ev) => ev && ev.key === eventKey) || null;
     }
-    const kind = catalogEv?.kind || 'notification';
+    const canonicalKey = canonicalizeEventKey(eventKey);
+    const kind = getEffectiveEventKind(catalogEv, eventRoutingOverrides[canonicalKey] || eventRoutingOverrides[eventKey]);
     const permsData = permsSnap.exists() ? permsSnap.data() : {};
     const users = usersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const employees = empsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -1304,6 +1500,11 @@ export async function dispatchWorkflowEvent({
     const createdBy = actor?.id || 'system';
     const createdByName = actor?.nameAr || actor?.name || 'System';
 
+    const hasExcludedUsers = Array.isArray(eventRoutingOverrides[canonicalizeEventKey(eventKey)]?.excludedUserIds) &&
+      eventRoutingOverrides[canonicalizeEventKey(eventKey)].excludedUserIds.length > 0;
+    const effDeptIds = hasExcludedUsers ? [] : resolved.targetDepartmentIds;
+    const effIncludeGM = hasExcludedUsers ? false : resolved.includeGeneralAdmins;
+
     if (kind === 'action_required' && docId) {
       await createActionRequired({
         actionType: eventKey,
@@ -1319,8 +1520,8 @@ export async function dispatchWorkflowEvent({
         createdBy,
         createdByName,
         targetUserIds: resolved.targetUserIds,
-        targetDepartmentIds: resolved.targetDepartmentIds,
-        includeGeneralAdmins: resolved.includeGeneralAdmins,
+        targetDepartmentIds: effDeptIds,
+        includeGeneralAdmins: effIncludeGM,
         metadata: { ...metadata, eventKey, routingMode: resolved.mode },
       });
     } else {
@@ -1336,8 +1537,8 @@ export async function dispatchWorkflowEvent({
         createdBy,
         createdByName,
         targetUserIds: resolved.targetUserIds,
-        targetDepartmentIds: resolved.targetDepartmentIds,
-        includeGeneralAdmins: resolved.includeGeneralAdmins,
+        targetDepartmentIds: effDeptIds,
+        includeGeneralAdmins: effIncludeGM,
         metadata: { ...metadata, eventKey, routingMode: resolved.mode },
       });
     }

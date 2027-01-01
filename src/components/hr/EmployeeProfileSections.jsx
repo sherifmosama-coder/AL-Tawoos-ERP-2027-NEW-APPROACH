@@ -16,6 +16,7 @@ import {
   User,
 } from 'lucide-react';
 import FolderTabs from '../FolderTabs';
+import HrNumberInput from './HrNumberInput';
 import SplitUploadQrButton from '../SplitUploadQrButton';
 import { fileToDataUrl, openBase64Document } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
@@ -797,8 +798,7 @@ export default function EmployeeProfileSections({
                           {isAr ? 'التنبيه قبل' : 'Alert Days'}
                         </label>
                         <div className="flex items-center gap-2">
-                          <input
-                            type="number"
+                          <HrNumberInput
                             min="1"
                             dir="ltr"
                             disabled={!canManageDocs || d.requiresRenewal === false}

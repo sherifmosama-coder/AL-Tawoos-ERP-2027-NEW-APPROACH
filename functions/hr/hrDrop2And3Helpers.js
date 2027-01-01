@@ -1045,15 +1045,66 @@ export function normalizeOpeningLeaveCarryover(employee = null) {
   const encashedDays = Math.max(0, round2(Number(raw.encashedDays ?? 0) || 0));
   const pendingEncashDays = Math.max(0, round2(Number(raw.pendingEncashDays ?? 0) || 0));
   const remainingDays = round2(Math.max(0, days - encashedDays - pendingEncashDays));
+  const openingBaseSalary = Math.max(0, round2(Number(raw.openingBaseSalary ?? 0) || 0));
+  const openingDailyRate = Math.max(
+    0,
+    round2(Number(raw.openingDailyRate ?? (openingBaseSalary > 0 ? openingBaseSalary / 30 : 0)) || 0)
+  );
+  const openingLiabilityEgp = Math.max(0, round2(Number(raw.openingLiabilityEgp ?? 0) || 0));
+  const clearedLiabilityEgp = Math.max(0, round2(Number(raw.clearedLiabilityEgp ?? 0) || 0));
+  const remainingLiabilityEgp = round2(Math.max(0, openingLiabilityEgp - clearedLiabilityEgp));
   return {
     year: Number(raw.year || 0) || (new Date().getFullYear() - 1),
     days,
     encashedDays,
     pendingEncashDays,
     remainingDays,
+    openingBaseSalary,
+    openingDailyRate,
+    openingLiabilityEgp,
+    clearedLiabilityEgp,
+    remainingLiabilityEgp,
+    jeId: String(raw.jeId || ''),
     note: String(raw.note || ''),
     postedAt: String(raw.postedAt || ''),
     postedByName: String(raw.postedByName || ''),
+  };
+}
+
+/**
+ * Computes proportional opening liability draw-down (`2020306`) and salary raise variance
+ * when encashing `days` of prior-year opening leave carryover.
+ */
+export function computeOpeningCarryoverClearance(carryover = {}, daysToEncash = 0, encashAmountEgp = 0) {
+  const days = Math.max(0, round2(Number(carryover?.days ?? 0) || 0));
+  const encashedDays = Math.max(0, round2(Number(carryover?.encashedDays ?? 0) || 0));
+  const openingLiabilityEgp = Math.max(0, round2(Number(carryover?.openingLiabilityEgp ?? 0) || 0));
+  const clearedLiabilityEgp = Math.max(0, round2(Number(carryover?.clearedLiabilityEgp ?? 0) || 0));
+  const openingDailyRate = Math.max(
+    0,
+    round2(Number(carryover?.openingDailyRate ?? (days > 0 ? openingLiabilityEgp / days : 0)) || 0)
+  );
+  const reqDays = Math.max(0, round2(Number(daysToEncash ?? 0) || 0));
+  const amount = Math.max(0, round2(Number(encashAmountEgp ?? 0) || 0));
+
+  const remainingLiability = Math.max(0, round2(openingLiabilityEgp - clearedLiabilityEgp));
+  if (remainingLiability <= 0 || reqDays <= 0) {
+    return {
+      liabilityClearEgp: 0,
+      raiseVarianceEgp: amount,
+      nextClearedLiabilityEgp: clearedLiabilityEgp,
+    };
+  }
+
+  const isFinalSlice = encashedDays + reqDays >= days - 0.001;
+  const liabilityClearEgp = isFinalSlice
+    ? remainingLiability
+    : round2(Math.min(remainingLiability, round2(openingDailyRate * reqDays)));
+
+  return {
+    liabilityClearEgp,
+    raiseVarianceEgp: round2(amount - liabilityClearEgp),
+    nextClearedLiabilityEgp: round2(clearedLiabilityEgp + liabilityClearEgp),
   };
 }
 
@@ -1384,29 +1435,139 @@ export function computeSalaryAdjustmentValue(adj = {}, dailyRate = 0) {
   return round2(val);
 }
 
+export const COMMISSION_TYPE_META = {
+  delivery: {
+    key: 'delivery',
+    labelAr: 'عمولة توصيل',
+    labelEn: 'Delivery Commission',
+    shortAr: 'توصيل',
+    shortEn: 'Delivery',
+  },
+  sales: {
+    key: 'sales',
+    labelAr: 'عمولة مبيعات',
+    labelEn: 'Sales Commission',
+    shortAr: 'مبيعات',
+    shortEn: 'Sales',
+  },
+  loading: {
+    key: 'loading',
+    labelAr: 'عمولة تحميل وتعتيق',
+    labelEn: 'Loading Commission',
+    shortAr: 'تحميل',
+    shortEn: 'Loading',
+  },
+  quality: {
+    key: 'quality',
+    labelAr: 'عمولة جودة إنتاج',
+    labelEn: 'Quality Commission',
+    shortAr: 'جودة',
+    shortEn: 'Quality',
+  },
+  other: {
+    key: 'other',
+    labelAr: 'عمولة',
+    labelEn: 'Commission',
+    shortAr: 'عمولة',
+    shortEn: 'Comm.',
+  },
+};
+
 /**
- * Sums active (non-rejected) salary awards & deductions for an employee in `monthKey`.
+ * Classifies a salary adjustment record into regular Award, Deduction,
+ * or a specific Commission type based on `sourceType` / deterministic ID prefix.
+ */
+export function resolveAdjustmentTypeMeta(adj = {}) {
+  const kind = String(adj?.kind || '').toLowerCase();
+  if (kind !== 'award') {
+    return {
+      isCommission: false,
+      commissionType: null,
+      labelAr: 'خصم',
+      labelEn: 'Deduction',
+      shortAr: 'خصم',
+      shortEn: 'Ded.',
+    };
+  }
+  const src = String(adj?.sourceType || '').trim().toLowerCase();
+  const id = String(adj?.id || '').trim().toUpperCase();
+  let cType = null;
+  if (src === 'hr_commissions_delivery' || id.startsWith('ADJ-COMM-DEL-')) {
+    cType = 'delivery';
+  } else if (src === 'hr_commissions_sales' || id.startsWith('ADJ-COMM-SLS-')) {
+    cType = 'sales';
+  } else if (src === 'hr_commissions_loading' || id.startsWith('ADJ-COMM-LDG-')) {
+    cType = 'loading';
+  } else if (src === 'hr_commissions_quality' || id.startsWith('ADJ-COMM-QLT-')) {
+    cType = 'quality';
+  } else if (src === 'hr_commissions' || id.startsWith('ADJ-COMM-')) {
+    cType = 'other';
+  }
+
+  if (cType && COMMISSION_TYPE_META[cType]) {
+    const meta = COMMISSION_TYPE_META[cType];
+    return {
+      isCommission: true,
+      commissionType: cType,
+      labelAr: meta.labelAr,
+      labelEn: meta.labelEn,
+      shortAr: meta.shortAr,
+      shortEn: meta.shortEn,
+    };
+  }
+
+  return {
+    isCommission: false,
+    commissionType: null,
+    labelAr: 'مكافأة',
+    labelEn: 'Award',
+    shortAr: 'مكافأة',
+    shortEn: 'Award',
+  };
+}
+
+/**
+ * Sums active (non-rejected) salary awards, commissions (broken down by type), & deductions for an employee in `monthKey`.
  */
 export function summarizeEmployeeMonthlyAdjustments(adjustments = [], employeeId = '', monthKey = '', dailyRate = 0) {
   const targetEmp = String(employeeId || '').trim();
   const targetMonth = String(monthKey || '').trim().slice(0, 7);
   let awardsTotal = 0;
+  let regularAwardsTotal = 0;
+  let commissionsTotal = 0;
+  const commissionsByType = { delivery: 0, sales: 0, loading: 0, quality: 0, other: 0 };
   let deductionsTotal = 0;
   const activeItems = [];
 
   for (const adj of Array.isArray(adjustments) ? adjustments : []) {
     if (!adj || String(adj.employeeId) !== targetEmp) continue;
     if (String(adj.monthKey || '').slice(0, 7) !== targetMonth) continue;
-    if (String(adj.status || 'active').toLowerCase() !== 'active') continue;
+    const st = String(adj.status || 'active').toLowerCase();
+    if (st !== 'active' && st !== 'approved') continue;
     const amt = computeSalaryAdjustmentValue(adj, dailyRate);
     if (amt <= 0) continue;
-    if (adj.kind === 'award') awardsTotal += amt;
-    else deductionsTotal += amt;
-    activeItems.push({ ...adj, computedAmount: amt });
+    const typeMeta = resolveAdjustmentTypeMeta(adj);
+    if (adj.kind === 'award') {
+      awardsTotal += amt;
+      if (typeMeta.isCommission && typeMeta.commissionType) {
+        commissionsTotal += amt;
+        commissionsByType[typeMeta.commissionType] = round2(
+          (commissionsByType[typeMeta.commissionType] || 0) + amt
+        );
+      } else {
+        regularAwardsTotal += amt;
+      }
+    } else {
+      deductionsTotal += amt;
+    }
+    activeItems.push({ ...adj, computedAmount: amt, typeMeta });
   }
 
   return {
     awardsTotal: round2(awardsTotal),
+    regularAwardsTotal: round2(regularAwardsTotal),
+    commissionsTotal: round2(commissionsTotal),
+    commissionsByType,
     deductionsTotal: round2(deductionsTotal),
     activeItems,
   };

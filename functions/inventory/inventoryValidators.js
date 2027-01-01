@@ -158,6 +158,7 @@ export function applyGrnCurrencyAndLandedCost({
   lines = [],
   exchangeRate = 1,
   landedCostTotal = 0,
+  isTaxOfficial = false,
 } = {}) {
   const headerRate = Math.max(0.0001, Number(exchangeRate) || 1);
   const cleanLanded = Math.max(0, round2(Number(landedCostTotal) || 0));
@@ -170,6 +171,11 @@ export function applyGrnCurrencyAndLandedCost({
     const origPrice = Number(l?.originalUnitPrice ?? l?.unitPrice) || 0;
     const baseUnitPriceEgp = round4(origPrice * effectiveRate);
     const baseLineTotalEgp = round4(qtySmall * baseUnitPriceEgp);
+    const vatPct = Math.max(0, Number(l?.vatPercent) || 0);
+    const nonDeductibleVatEgp =
+      isTaxOfficial && Boolean(l?.nonDeductibleVatToCost) && vatPct > 0
+        ? round2(baseLineTotalEgp * (vatPct / 100))
+        : 0;
     return {
       line: l,
       qtySmall,
@@ -178,6 +184,7 @@ export function applyGrnCurrencyAndLandedCost({
       origPrice,
       baseUnitPriceEgp,
       baseLineTotalEgp,
+      nonDeductibleVatEgp,
     };
   });
 
@@ -207,7 +214,7 @@ export function applyGrnCurrencyAndLandedCost({
       }
     }
 
-    const totalLineEgp = round2(r.baseLineTotalEgp + allocatedLanded);
+    const totalLineEgp = round2(r.baseLineTotalEgp + allocatedLanded + r.nonDeductibleVatEgp);
     const unitPriceEgp =
       r.qtySmall > 0 ? round4(totalLineEgp / r.qtySmall) : r.baseUnitPriceEgp;
 
@@ -217,6 +224,7 @@ export function applyGrnCurrencyAndLandedCost({
       originalUnitPrice: r.origPrice,
       exchangeRate: r.effectiveRate,
       landedCostAllocatedEgp: allocatedLanded,
+      nonDeductibleVatEgp: r.nonDeductibleVatEgp,
       unitPriceEgp,
       totalLineEgp,
     };

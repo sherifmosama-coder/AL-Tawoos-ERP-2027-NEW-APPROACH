@@ -32,8 +32,19 @@ import ResponsiveModal from '../ResponsiveModal';
 import MultiLoginEmailsEditor from './MultiLoginEmailsEditor';
 import CopyableCode from '../CopyableCode';
 import { getRecordDepartmentIds, DEPARTMENT_COLOR_MAP } from '../../utils/personnelDirectory';
-import { getEmployeeManagerIds } from '../../utils/hrHelpers';
+import { getEmployeeManagerIds, getVisibleOrgChartEmployeeIds } from '../../utils/hrHelpers';
 import { isGoogleEmailAddress } from '../../schemas/personnelSchema';
+import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
+
+function parseHrOrgHash() {
+  const sp = getScopedHashParams(['hr_org']);
+  const st = sp.get('subTab') || sp.get('subtab') || '';
+  const view = sp.get('view') || '';
+  return {
+    subTab: ['org_chart', 'app_users'].includes(st) ? st : 'org_chart',
+    isChartOpen: view === 'chart',
+  };
+}
 
 export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
@@ -45,7 +56,7 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
   const canManageHierarchy =
     isGeneralAdmin || permissions?.actions?.['hr_org.canManageHierarchy'] === true;
 
-  const [subTab, setSubTab] = useState('org_chart'); // 'org_chart' | 'app_users'
+  const [subTab, setSubTab] = useState(() => parseHrOrgHash().subTab); // 'org_chart' | 'app_users'
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [users, setUsers] = useState([]);
@@ -53,7 +64,28 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
   const [deptFilter, setDeptFilter] = useState('all');
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isMatrixOpen, setIsMatrixOpen] = useState(false);
-  const [isChartOpen, setIsChartOpen] = useState(false);
+  const [isChartOpen, setIsChartOpen] = useState(() => parseHrOrgHash().isChartOpen);
+
+  useEffect(() => {
+    const onHash = () => {
+      const parsed = parseHrOrgHash();
+      setSubTab(parsed.subTab);
+      setIsChartOpen(parsed.isChartOpen);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    syncTabHashParams(['hr_org'], 'hr', (params) => {
+      params.set('subTab', subTab);
+      if (subTab === 'org_chart' && isChartOpen) {
+        params.set('view', 'chart');
+      } else {
+        params.delete('view');
+      }
+    });
+  }, [subTab, isChartOpen]);
   const [copiedManagers, setCopiedManagers] = useState(null); // { sourceEmpId, sourceName, managerIds: string[] }
   const [emailsModal, setEmailsModal] = useState(null); // { emp, emails: string[] }
   const [pwdModal, setPwdModal] = useState(null); // { emp, email, password, showPwd, mode }
@@ -86,14 +118,32 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
     [employees]
   );
 
+  const myEmployee = useMemo(
+    () =>
+      employees.find(
+        (e) => e.id === currentUser?.id || String(e.linkedUserId || '') === String(currentUser?.id || '')
+      ) || null,
+    [employees, currentUser]
+  );
+
+  const visibleOrgIdSet = useMemo(() => {
+    if (isGeneralAdmin) return null; // null = unrestricted (all visible)
+    return new Set(getVisibleOrgChartEmployeeIds(myEmployee?.id, employees, false));
+  }, [isGeneralAdmin, myEmployee, employees]);
+
+  const visibleActiveEmployees = useMemo(() => {
+    if (!visibleOrgIdSet) return activeEmployees;
+    return activeEmployees.filter((e) => visibleOrgIdSet.has(e.id));
+  }, [activeEmployees, visibleOrgIdSet]);
+
   const empById = useMemo(
-    () => Object.fromEntries(activeEmployees.map((e) => [e.id, e])),
-    [activeEmployees]
+    () => Object.fromEntries(visibleActiveEmployees.map((e) => [e.id, e])),
+    [visibleActiveEmployees]
   );
 
   const filteredEmployees = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return activeEmployees.filter((emp) => {
+    return visibleActiveEmployees.filter((emp) => {
       const empDeptIds = getRecordDepartmentIds(emp, departments);
       const matchesDept = deptFilter === 'all' || empDeptIds.includes(deptFilter);
       const matchesQ =
@@ -104,23 +154,24 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
         (emp.employeeCode || '').toLowerCase().includes(q);
       return matchesDept && matchesQ;
     });
-  }, [activeEmployees, departments, deptFilter, searchTerm]);
+  }, [visibleActiveEmployees, departments, deptFilter, searchTerm]);
 
   const directReportsCountMap = useMemo(() => {
     const counts = {};
-    activeEmployees.forEach((emp) => {
+    visibleActiveEmployees.forEach((emp) => {
       const mIds = getEmployeeManagerIds(emp);
       mIds.forEach((mid) => {
         counts[mid] = (counts[mid] || 0) + 1;
       });
     });
     return counts;
-  }, [activeEmployees]);
+  }, [visibleActiveEmployees]);
 
   const systemUsersList = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return employees.filter((emp) => {
       if (!emp.isSystemUser && !emp.linkedUserId) return false;
+      if (visibleOrgIdSet && !visibleOrgIdSet.has(emp.id)) return false;
       const empDeptIds = getRecordDepartmentIds(emp, departments);
       const matchesDept = deptFilter === 'all' || empDeptIds.includes(deptFilter);
       const matchesQ =
@@ -131,7 +182,7 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
         (emp.employeeCode || '').toLowerCase().includes(q);
       return matchesDept && matchesQ;
     });
-  }, [employees, departments, deptFilter, searchTerm]);
+  }, [employees, visibleOrgIdSet, departments, deptFilter, searchTerm]);
 
   const canManageAppUsers =
     isGeneralAdmin || permissions?.actions?.['hr_org.canManageAppUsers'] === true;
@@ -455,7 +506,7 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                       .filter(Boolean);
                     const assignedIds = getEmployeeManagerIds(emp);
                     const reportsCount = directReportsCountMap[emp.id] || 0;
-                    const availableOptions = activeEmployees
+                    const availableOptions = visibleActiveEmployees
                       .filter((m) => m.id !== emp.id && !assignedIds.includes(m.id))
                       .map((m) => ({
                         value: m.id,
@@ -792,7 +843,7 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
       <SmartOrgChartModal
         isOpen={isChartOpen}
         onClose={() => setIsChartOpen(false)}
-        employees={activeEmployees}
+        employees={visibleActiveEmployees}
         departments={departments}
         deptById={deptById}
         isAr={isAr}

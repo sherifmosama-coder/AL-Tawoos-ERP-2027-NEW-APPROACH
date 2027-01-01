@@ -18,6 +18,8 @@ import {
   buildPayrollAccrualJournalEntry,
 } from '../src/utils/hrPayrollHelpers.js';
 
+import { getVisibleOrgChartEmployeeIds } from '../src/utils/hrHelpers.js';
+
 test('validateSocialInsuranceLawPeriods enforces 1st→last-day boundaries and rejects overlaps or gaps', () => {
   const valid = validateSocialInsuranceLawPeriods([
     { id: 'p1', effectiveFrom: '2025-01-01', effectiveTo: '2025-12-31' },
@@ -151,4 +153,37 @@ test('Salary adjustments (fixed & days-based) exclude rejected entries and feed 
   });
   assert.equal(je.isBalanced, true);
   assert.equal(je.totalDebit, je.totalCredit);
+});
+
+test('getVisibleOrgChartEmployeeIds shows self + superiors + subordinates for non-admins and all for general admin', () => {
+  const employees = [
+    { id: 'CEO', managerIds: [] },
+    { id: 'MGR_A', managerIds: ['CEO'] },
+    { id: 'MGR_B', managerIds: ['CEO'] },
+    { id: 'EMP_1', managerIds: ['MGR_A'] },
+    { id: 'EMP_2', managerIds: ['EMP_1'] },
+    { id: 'PEER_SUB', managerIds: ['MGR_B'] },
+  ];
+
+  // General admin sees everyone
+  assert.deepEqual(
+    new Set(getVisibleOrgChartEmployeeIds('MGR_A', employees, true)),
+    new Set(['CEO', 'MGR_A', 'MGR_B', 'EMP_1', 'EMP_2', 'PEER_SUB'])
+  );
+
+  // MGR_A sees CEO (superior), self (MGR_A), EMP_1 & EMP_2 (subordinates), NOT MGR_B or PEER_SUB
+  assert.deepEqual(
+    new Set(getVisibleOrgChartEmployeeIds('MGR_A', employees, false)),
+    new Set(['CEO', 'MGR_A', 'EMP_1', 'EMP_2'])
+  );
+
+  // Leaf employee sees self + ancestors only
+  assert.deepEqual(
+    new Set(getVisibleOrgChartEmployeeIds('EMP_2', employees, false)),
+    new Set(['CEO', 'MGR_A', 'EMP_1', 'EMP_2'])
+  );
+
+  // Non-admin without linked employee sees nobody
+  assert.deepEqual(getVisibleOrgChartEmployeeIds('', employees, false), []);
+  assert.deepEqual(getVisibleOrgChartEmployeeIds('MISSING', employees, false), []);
 });

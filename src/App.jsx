@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   TrendingUp,
   BadgeDollarSign,
+  Percent,
   Users,
   Clock,
   Wrench,
@@ -51,13 +52,13 @@ import {
   Wallet,
   GitBranch,
   Rows2,
-  Rows3
+  Rows3,
+  Repeat
 } from 'lucide-react';
 import AuthLoginGate from './components/AuthLoginGate';
 import LandingPage from './components/LandingPage';
 import TopNavbar from './components/TopNavbar';
 import QrScannerModal from './components/QrScannerModal';
-import GlobalCommandPalette from './components/GlobalCommandPalette';
 import MobileBottomNavBar from './components/MobileBottomNavBar';
 import { initMobileTableCardsObserver } from './utils/mobileTableEnhancer';
 import OpeningBalancesHub from './components/openingBalances/OpeningBalancesHub';
@@ -78,6 +79,7 @@ import {
   hexToRgb
 } from './utils/tabAppearanceConfig';
 import ItemMaster from './components/ItemMaster';
+import SupplierTollingMaster from './components/SupplierTollingMaster';
 import SupplierMaster from './components/SupplierMaster';
 import ClientMaster from './components/ClientMaster';
 import ClientContractsMaster from './components/ClientContractsMaster';
@@ -104,6 +106,7 @@ import HrConfigMaster from './components/hr/HrConfigMaster';
 import HrInsuranceMaster from './components/hr/HrInsuranceMaster';
 import HrAttendanceAndLeavesMaster from './components/hr/HrAttendanceAndLeavesMaster';
 import HrPayrollMaster from './components/hr/HrPayrollMaster';
+import HrCommissionsMaster from './components/hr/HrCommissionsMaster';
 import SystemConfigMaster from './components/SystemConfigMaster';
 import LiquidTanksMaster from './components/LiquidTanksMaster';
 import FloorLiquidStorage from './components/FloorLiquidStorage';
@@ -138,10 +141,14 @@ import { useUserPresence } from './hooks/useUserPresence';
 import InAppAlertToast from './components/InAppAlertToast';
 import { highlightTargetRow, resolveModuleAndTab } from './utils/notificationEngine';
 import { parseHashLocation, buildCanonicalHash } from './utils/urlRouting';
+import {
+  buildRecentTabEntry,
+  resolveRecentTabDeepLabels,
+} from './utils/hrDeepLinkHelpers';
 import { syncFcmUserDevice } from './utils/fcmPushEngine';
 import PeacockLoader, { ErpWorkspaceContentSkeleton } from './components/PeacockLoader';
 import AuthActionPage from './components/AuthActionPage';
-import { DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions } from './config/appArchitecture';
+import { DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions, isTabReadOnly } from './config/appArchitecture';
 import { getRecordDepartmentIds } from './utils/personnelDirectory';
 import { collection, doc, onSnapshot, getDocs, setDoc, serverTimestamp } from 'firebase/firestore';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -162,7 +169,6 @@ const INITIAL_SEED_USERS = [
     role: 'general_admin',
     department: 'الإدارة العليا',
     isGeneralAdmin: true,
-    allowedModules: ['master_data', 'purchases', 'production', 'finance', 'sales', 'hr'],
     status: 'active',
   },
   {
@@ -173,7 +179,6 @@ const INITIAL_SEED_USERS = [
     role: 'standard',
     department: 'المشتريات',
     isGeneralAdmin: false,
-    allowedModules: ['purchases'],
     status: 'active',
   },
   {
@@ -184,7 +189,6 @@ const INITIAL_SEED_USERS = [
     role: 'standard',
     department: 'الإنتاج والتشغيل',
     isGeneralAdmin: false,
-    allowedModules: ['purchases', 'production'],
     status: 'active',
   },
   {
@@ -195,7 +199,6 @@ const INITIAL_SEED_USERS = [
     role: 'standard',
     department: 'المشتريات',
     isGeneralAdmin: false,
-    allowedModules: ['purchases'],
     status: 'active',
   },
   {
@@ -206,7 +209,6 @@ const INITIAL_SEED_USERS = [
     role: 'standard',
     department: 'المخازن والتشغيل',
     isGeneralAdmin: false,
-    allowedModules: ['purchases', 'production'],
     status: 'active',
   },
 ];
@@ -443,6 +445,7 @@ export default function App() {
   const [cloudDeptPermissions, setCloudDeptPermissions] = useState({});
   const [departmentsList, setDepartmentsList] = useState([]);
   const [openingBalancesConfig, setOpeningBalancesConfig] = useState(null);
+  const [openingSessionsStatusMap, setOpeningSessionsStatusMap] = useState({});
   const [isBooting, setIsBooting] = useState(true);
 
   // Tab Customization (Icons, Labels Ar/En, Watercolor Glows) State & Sync
@@ -968,6 +971,39 @@ export default function App() {
     [openingBalancesConfig, currentUser]
   );
 
+  // Subscribe to opening_balance_sessions status map only while inside Opening Balances module
+  useEffect(() => {
+    if (activeModule !== 'opening_balances') return undefined;
+    const isAdminUser = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
+    if (isAdminUser) {
+      return onSnapshot(
+        collection(db, 'opening_balance_sessions'),
+        (snap) => {
+          const map = {};
+          snap.docs.forEach((d) => {
+            map[d.id] = d.data()?.status || 'draft';
+          });
+          setOpeningSessionsStatusMap(map);
+        },
+        () => {}
+      );
+    }
+    if (!assignedOpeningDomainIds.length) return undefined;
+    const unsubs = assignedOpeningDomainIds.map((domId) =>
+      onSnapshot(
+        doc(db, 'opening_balance_sessions', domId),
+        (snap) => {
+          setOpeningSessionsStatusMap((prev) => ({
+            ...prev,
+            [domId]: snap.exists() ? snap.data()?.status || 'draft' : 'draft',
+          }));
+        },
+        () => {}
+      )
+    );
+    return () => unsubs.forEach((u) => u && u());
+  }, [activeModule, currentUser?.isGeneralAdmin, currentUser?.role, assignedOpeningDomainIds.join(',')]);
+
   // Auto-redirect if active tab is restricted for the current user
   useEffect(() => {
     if (activeTab === 'landing') return;
@@ -1049,6 +1085,7 @@ export default function App() {
       { id: 'stock', labelAr: 'أرصدة المخازن', labelEn: 'Stock Balances', icon: Boxes, moduleKey: 'stock' },
       { id: 'stock_count', labelAr: 'الجرد', labelEn: 'Stock Count', icon: ClipboardCheck, moduleKey: 'stock_count' },
       { id: 'spare_parts', labelAr: 'صرف قطع الغيار', labelEn: 'Spare Parts Issue', icon: Wrench, moduleKey: 'spare_parts_issue' },
+      { id: 'tolling', labelAr: 'التصنيع لدى الغير', labelEn: 'Strategic & Tolling', icon: Repeat, moduleKey: 'tolling' },
     ],
     production: [
       { id: 'work_orders', labelAr: 'أوامر التشغيل', labelEn: 'Work Orders', icon: Factory, moduleKey: 'work_orders' },
@@ -1082,6 +1119,7 @@ export default function App() {
       { id: 'hr_insurance', labelAr: 'التأمينات', labelEn: 'Insurance', icon: ShieldCheck, moduleKey: 'hr_insurance' },
       { id: 'hr_attendance', labelAr: 'الحضور والإجازات', labelEn: 'Attendance & Leaves', icon: Clock, moduleKey: 'hr_attendance' },
       { id: 'hr_payroll', labelAr: 'الرواتب', labelEn: 'Payroll', icon: BadgeDollarSign, moduleKey: 'hr_payroll' },
+      { id: 'hr_commissions', labelAr: 'العمولات', labelEn: 'Commissions', icon: Percent, moduleKey: 'hr_commissions' },
       { id: 'hr_config', labelAr: 'الإعدادات', labelEn: 'HR Config', icon: Settings, moduleKey: 'hr_config' },
     ],
     opening_balances: [
@@ -1095,7 +1133,7 @@ export default function App() {
       { id: 'ob_suppliers', labelAr: 'الموردون', labelEn: 'Suppliers', icon: Building2, moduleKey: 'ob_suppliers' },
       { id: 'ob_staff_custodies', labelAr: 'العهد والسلف', labelEn: 'Custodies', icon: Wallet, moduleKey: 'ob_staff_custodies' },
       { id: 'ob_staff_leaves', labelAr: 'الإجازات المرحّلة', labelEn: 'Leave Carryover', icon: Clock, moduleKey: 'ob_staff_leaves' },
-      { id: 'ob_balance_sheet', labelAr: 'الميزانية والإقفال', labelEn: 'BS & Closing', icon: Scale, moduleKey: 'ob_balance_sheet' },
+      { id: 'ob_balance_sheet', labelAr: 'الإقفال النهائي', labelEn: 'Final Closing', icon: Scale, moduleKey: 'ob_balance_sheet' },
     ],
   };
 
@@ -1116,7 +1154,11 @@ export default function App() {
       }
       return { ...item, color: '#059669', order: 99 };
     })
-    .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99));
+    .sort((a, b) => {
+      if (a.id === 'ob_balance_sheet') return 1;
+      if (b.id === 'ob_balance_sheet') return -1;
+      return (Number(a.order) || 99) - (Number(b.order) || 99);
+    });
 
   const navItems = currentModuleNavItems
     .filter((item) => {
@@ -1131,10 +1173,17 @@ export default function App() {
       label: isAr ? item.labelAr : item.labelEn,
     }));
 
-  const handleSelectModule = (moduleId, targetTab) => {
+  const handleSelectModule = (moduleId, targetTab, deepHash = '') => {
     const resolved = targetTab ? resolveModuleAndTab(moduleId, targetTab) : { module: moduleId, tab: '' };
     const resolvedModule = resolved.module || moduleId;
     const resolvedTargetTab = resolved.tab || targetTab || '';
+
+    if (deepHash && typeof window !== 'undefined') {
+      const nextRaw = String(deepHash).startsWith('#') ? String(deepHash) : `#${deepHash}`;
+      if (window.location.hash !== nextRaw) {
+        window.location.hash = nextRaw.slice(1);
+      }
+    }
 
     setActiveModule(resolvedModule);
     if (resolvedModule === 'landing') {
@@ -1164,7 +1213,11 @@ export default function App() {
         if (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') return true;
         return effectivePermissions.modules[item.moduleKey] !== false;
       })
-      .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99));
+      .sort((a, b) => {
+      if (a.id === 'ob_balance_sheet') return 1;
+      if (b.id === 'ob_balance_sheet') return -1;
+      return (Number(a.order) || 99) - (Number(b.order) || 99);
+    });
 
     const userDefault = currentUser?.defaultModuleTabs?.[resolvedModule];
     const isTargetPermitted = resolvedTargetTab && permittedNav.some((t) => t.id === resolvedTargetTab);
@@ -1182,6 +1235,19 @@ export default function App() {
         ? (assignedOpeningRouteTabIds[0] || 'ob_safes')
         : 'dashboard';
     const isFallbackPermitted = permittedNav.some((t) => t.id === defaultFallback);
+
+    // If the user has zero permitted tabs in this module, redirect cleanly to the landing hub
+    if (permittedNav.length === 0 && !(currentUser.isGeneralAdmin || currentUser.role === 'general_admin')) {
+      setActiveModule('landing');
+      setActiveTab('landing');
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem('tawoos_last_active_tab', 'landing');
+          sessionStorage.setItem('tawoos_last_active_module', 'landing');
+        }
+      } catch (_) {}
+      return;
+    }
 
     // Pick strictly from visible tabs
     const resolvedTab =
@@ -1247,7 +1313,6 @@ export default function App() {
     targetKey: ''
   });
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
-  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const mainContentRef = useRef(null);
   const [uiDensity, setUiDensity] = useState(() => {
     try {
@@ -1279,39 +1344,46 @@ export default function App() {
     try {
       const raw = localStorage.getItem('tawoos_recent_tabs_v1');
       const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed.slice(0, 5) : [];
+      return Array.isArray(parsed) ? parsed.slice(0, 8) : [];
     } catch {
       return [];
     }
   });
 
-  // Global ⌘K / Ctrl+K shortcut for Command Palette
-  useEffect(() => {
-    const handleGlobalCmdKey = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === 'k') {
-        e.preventDefault();
-        setIsCommandPaletteOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleGlobalCmdKey);
-    return () => window.removeEventListener('keydown', handleGlobalCmdKey);
-  }, []);
-
-  // Track last 5 visited tabs (excluding landing & admin_panel)
+  // Track last 8 visited tabs/deep links (excluding landing & admin_panel)
   useEffect(() => {
     if (!activeTab || activeTab === 'landing' || activeTab === 'admin_panel') return;
-    setRecentTabIds((prev) => {
-      const next = [
-        { id: activeTab, module: activeModule },
-        ...prev.filter((item) => item?.id !== activeTab)
-      ].slice(0, 5);
-      try {
-        localStorage.setItem('tawoos_recent_tabs_v1', JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
-      return next;
-    });
+    const recordCurrent = () => {
+      if (typeof window === 'undefined') return;
+      const entry = buildRecentTabEntry({
+        tabId: activeTab,
+        moduleId: activeModule,
+        hash: window.location.hash || '',
+      });
+      if (!entry) return;
+      setRecentTabIds((prev) => {
+        const entryKey = entry.key || entry.id;
+        const next = [
+          entry,
+          ...prev.filter((item) => (item?.key || item?.id) !== entryKey),
+        ].slice(0, 8);
+        try {
+          localStorage.setItem('tawoos_recent_tabs_v1', JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    };
+
+    recordCurrent();
+    const onHashUpdate = () => recordCurrent();
+    window.addEventListener('app_hash_params_updated', onHashUpdate);
+    window.addEventListener('hashchange', onHashUpdate);
+    return () => {
+      window.removeEventListener('app_hash_params_updated', onHashUpdate);
+      window.removeEventListener('hashchange', onHashUpdate);
+    };
   }, [activeTab, activeModule]);
 
   const moduleAppearanceMap = useMemo(() => getStoredModuleAppearance(), [tabAppearanceMap]);
@@ -1348,13 +1420,22 @@ export default function App() {
 
   const enrichedRecentTabs = useMemo(() => {
     const byId = new Map(permittedCommandItems.map((it) => [it.id, it]));
+    const isAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
     return recentTabIds
       .map((entry) => {
         const meta = byId.get(entry?.id);
         if (!meta) return null;
+        if (entry?.id === 'hr_payroll' && entry?.subTab === 'bank_prep' && !isAdmin) return null;
+        const deepLabels = resolveRecentTabDeepLabels(entry);
         return {
+          key: entry?.key || meta.id,
           id: meta.id,
           module: meta.module,
+          subTab: entry?.subTab || '',
+          view: entry?.view || '',
+          hash: entry?.hash || '',
+          subLabelAr: deepLabels.subLabelAr,
+          subLabelEn: deepLabels.subLabelEn,
           labelAr: meta.labelAr,
           labelEn: meta.labelEn,
           moduleLabelAr: meta.moduleLabelAr,
@@ -1363,7 +1444,7 @@ export default function App() {
         };
       })
       .filter(Boolean);
-  }, [permittedCommandItems, recentTabIds]);
+  }, [permittedCommandItems, recentTabIds, currentUser]);
 
   const workspaceBgColor = useMemo(() => {
     const resolvedHex =
@@ -1455,7 +1536,6 @@ export default function App() {
         headerAlerts={headerAlerts}
         canSeeOpeningBalances={canSeeOpeningBalances}
         assignedOpeningDomainIds={assignedOpeningDomainIds}
-        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         recentTabs={enrichedRecentTabs}
       />
 
@@ -1559,60 +1639,92 @@ export default function App() {
                 const tabColor = item.color || '#014EA8';
                 const { r, g, b } = hexToRgb(tabColor);
                 const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
+                const isObClosing = item.id === 'ob_balance_sheet';
+                const obDomainId = isOpeningRouteTab(item.id) ? item.id.replace(/^ob_/, '') : '';
+                const isObPosted = Boolean(obDomainId && openingSessionsStatusMap[obDomainId] === 'posted_locked');
 
                 return (
-                  <div
-                    key={item.id}
-                    className="relative group flex items-center w-full"
-                    onMouseEnter={(e) => {
-                      if (!isSidebarExpanded && window.innerWidth >= 768) {
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        setCollapsedTooltip({
-                          label: item.label,
-                          color: tabColor,
-                          top: rect.top + rect.height / 2,
-                          rectLeft: rect.left,
-                          rectRight: rect.right,
-                        });
-                      }
-                    }}
-                    onMouseLeave={() => {
-                      if (!isSidebarExpanded) setCollapsedTooltip(null);
-                    }}
-                  >
-                    <button
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setShowCollapsedUserMenu(false);
-                        setCollapsedTooltip(null);
-                        if (window.innerWidth < 768) {
-                          setIsSidebarVisible(false);
+                  <React.Fragment key={item.id}>
+                    {isObClosing && (
+                      <div className="my-2 px-2">
+                        <div className="border-t border-slate-200/90" />
+                      </div>
+                    )}
+                    <div
+                      className="relative group flex items-center w-full"
+                      onMouseEnter={(e) => {
+                        if (!isSidebarExpanded && window.innerWidth >= 768) {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setCollapsedTooltip({
+                            label: item.label,
+                            color: isObClosing ? '#059669' : tabColor,
+                            top: rect.top + rect.height / 2,
+                            rectLeft: rect.left,
+                            rectRight: rect.right,
+                          });
                         }
                       }}
-                      style={isActive ? {
-                        background: `linear-gradient(135deg, rgba(${r}, ${g}, ${b}, 0.15) 0%, rgba(${r}, ${g}, ${b}, 0.05) 100%)`,
-                        borderInlineStart: `3.5px solid ${tabColor}`,
-                        color: tabColor,
-                        boxShadow: `0 2px 8px -2px rgba(${r}, ${g}, ${b}, 0.25)`
-                      } : undefined}
-                      className={`w-full flex items-center rounded-xl text-[13px] font-medium transition-all duration-150 cursor-pointer ${
-                        isSidebarExpanded
-                          ? 'gap-2.5 px-3 py-2 justify-start'
-                          : 'justify-start md:justify-center px-3 py-2.5 md:p-3 gap-2.5 md:gap-0'
-                      } ${
-                        isActive
-                          ? 'font-bold'
-                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                      }`}
+                      onMouseLeave={() => {
+                        if (!isSidebarExpanded) setCollapsedTooltip(null);
+                      }}
                     >
-                      <Icon
-                        className={`h-5 w-5 shrink-0 transition-colors ${!isActive ? 'text-slate-400 group-hover:text-slate-600' : ''}`}
-                        style={isActive ? { color: tabColor } : undefined}
-                      />
-                      <span className={`min-w-0 flex-1 text-start leading-snug line-clamp-2 whitespace-normal break-words ${!isSidebarExpanded ? 'md:hidden' : ''}`}>
-                        {item.label}
-                      </span>
-                    </button>
+                      <button
+                        onClick={() => {
+                          setActiveTab(item.id);
+                          setShowCollapsedUserMenu(false);
+                          setCollapsedTooltip(null);
+                          if (window.innerWidth < 768) {
+                            setIsSidebarVisible(false);
+                          }
+                        }}
+                        style={
+                          isActive && !isObClosing
+                            ? {
+                                background: `linear-gradient(135deg, rgba(${r}, ${g}, ${b}, 0.15) 0%, rgba(${r}, ${g}, ${b}, 0.05) 100%)`,
+                                borderInlineStart: `3.5px solid ${tabColor}`,
+                                color: tabColor,
+                                boxShadow: `0 2px 8px -2px rgba(${r}, ${g}, ${b}, 0.25)`,
+                              }
+                            : undefined
+                        }
+                        className={`w-full flex items-center rounded-xl text-[13px] font-medium transition-all duration-150 cursor-pointer ${
+                          isSidebarExpanded
+                            ? 'gap-2.5 px-3 py-2 justify-start'
+                            : 'justify-start md:justify-center px-3 py-2.5 md:p-3 gap-2.5 md:gap-0'
+                        } ${
+                          isObClosing
+                            ? isActive
+                              ? 'bg-emerald-950 text-emerald-200 border border-emerald-500/60 ring-2 ring-emerald-500/30 font-black shadow-sm'
+                              : 'bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-slate-700 font-bold'
+                            : isActive
+                            ? 'font-bold'
+                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                        }`}
+                      >
+                        <Icon
+                          className={`h-5 w-5 shrink-0 transition-colors ${
+                            isObClosing
+                              ? 'text-emerald-400'
+                              : !isActive
+                              ? 'text-slate-400 group-hover:text-slate-600'
+                              : ''
+                          }`}
+                          style={!isObClosing && isActive ? { color: tabColor } : undefined}
+                        />
+                        <span className={`min-w-0 flex-1 text-start leading-snug line-clamp-2 whitespace-normal break-words ${!isSidebarExpanded ? 'md:hidden' : ''}`}>
+                          {item.label}
+                        </span>
+                        {isObPosted && (
+                          <span
+                            title={isAr ? 'مُرحّل ومقفل' : 'Posted & Locked'}
+                            className={`inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500 text-white text-[9px] font-black shrink-0 ${
+                              !isSidebarExpanded ? 'md:absolute md:top-1 md:end-1 md:w-2.5 md:h-2.5' : ''
+                            }`}
+                          >
+                            <span className={!isSidebarExpanded ? 'md:hidden' : ''}>✓</span>
+                          </span>
+                        )}
+                      </button>
 
                     {/* General Admin Quick Tab Actions: Customize Tab Appearance + Permission Shield */}
                     {isSidebarExpanded && isGeneralAdmin && (
@@ -1643,7 +1755,8 @@ export default function App() {
                         </button>
                       </div>
                     )}
-                  </div>
+                    </div>
+                  </React.Fragment>
                 );
               })}
             </nav>
@@ -2153,6 +2266,11 @@ export default function App() {
                     <TabPageHeaderBanner
                     activeTab={activeTab}
                     currentUser={currentUser}
+                    isReadOnly={isTabReadOnly(
+                      effectivePermissions,
+                      currentModuleNavItems.find((n) => n.id === activeTab)?.moduleKey || activeTab,
+                      currentUser
+                    )}
                     onOpenTabCustomizer={(tabId) => {
                       setAdminPanelSubTab('tab_appearance');
                       setAdminPanelTabFocus(tabId);
@@ -2165,6 +2283,7 @@ export default function App() {
                         ...(MODULE_NAV_DEFINITIONS.production || []),
                         ...(MODULE_NAV_DEFINITIONS.finance || []),
                         ...(MODULE_NAV_DEFINITIONS.sales || []),
+                        ...(MODULE_NAV_DEFINITIONS.hr || []),
                         ...(MODULE_NAV_DEFINITIONS.opening_balances || []),
                       ];
                       const item = allNavItems.find((n) => n.id === tabId);
@@ -2335,6 +2454,12 @@ export default function App() {
                 permissions={effectivePermissions}
               />
             )}
+            {activeTab === 'hr_commissions' && (
+              <HrCommissionsMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
+              />
+            )}
             {activeTab === 'system_config' && (
               <SystemConfigMaster 
                 currentUser={currentUser} 
@@ -2385,6 +2510,12 @@ export default function App() {
             )}
             {activeTab === 'spare_parts' && (
               <SparePartsConsumption 
+                currentUser={currentUser} 
+                permissions={effectivePermissions} 
+              />
+            )}
+            {activeTab === 'tolling' && (
+              <SupplierTollingMaster 
                 currentUser={currentUser} 
                 permissions={effectivePermissions} 
               />
@@ -2569,6 +2700,9 @@ export default function App() {
                 currentUser={currentUser}
                 initialSubTab={adminPanelSubTab || 'users'}
                 initialTabFocus={adminPanelTabFocus}
+                departmentsList={departmentsList}
+                departmentOverrides={cloudDeptPermissions}
+                userOverrides={cloudPermissions}
                 onClose={() => {
                   if (activeModule === 'finance') {
                     handleSelectModule('finance', adminPanelTabFocus || 'cash_safes');
@@ -2626,27 +2760,17 @@ export default function App() {
       <CommentContextMenu />
       <CommentThreadPopover />
       <GlobalCommentsDrawer />
-      <GlobalCommandPalette
-        isOpen={isCommandPaletteOpen}
-        onClose={() => setIsCommandPaletteOpen(false)}
-        items={permittedCommandItems}
-        onSelectTab={(mod, tab) => handleSelectModule(mod, tab)}
-        onToggleLanguage={toggleLanguage}
-        onOpenQrScanner={() => setIsQrScannerOpen(true)}
-        isAr={isAr}
-      />
       <MobileBottomNavBar
         activeTab={activeTab}
         onGoHome={() => handleSelectModule('landing', 'landing')}
         onOpenTabs={() => {
           if (activeTab === 'landing' || activeTab === 'admin_panel') {
-            setIsCommandPaletteOpen(true);
+            handleSelectModule('landing', 'landing');
           } else {
             setIsSidebarVisible((prev) => !prev);
           }
         }}
         onOpenQrScanner={() => setIsQrScannerOpen(true)}
-        onOpenSearch={() => setIsCommandPaletteOpen(true)}
         alertsCount={(headerAlerts?.actionsBadgeCount || 0) + (headerAlerts?.notificationsBadgeCount || 0)}
         onOpenAlerts={() => {
           window.scrollTo({ top: 0, behavior: 'smooth' });

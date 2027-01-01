@@ -1013,6 +1013,9 @@ export function computePalletDeltaMap({ prevColumns = [], nextColumns = [] } = {
         alloc?.lotType ||
         (pid.startsWith('OB-') ? 'opening' : pid.startsWith('ST::') ? 'stocktake' : 'pallet');
       const stParts = pid.startsWith('ST::') ? pid.split('::') : [];
+      const concreteOptCode =
+        String(stParts[2] || alloc?.optionCode || (pid.startsWith('OB-') ? pid.replace(/^OB-/, '') : '')).trim();
+      const colOptCode = String(col?.optionCode || '').trim();
       map[pid] = {
         palletId: pid,
         lotType,
@@ -1020,7 +1023,10 @@ export function computePalletDeltaMap({ prevColumns = [], nextColumns = [] } = {
         productId: String(col?.productId || ''),
         productCode: String(col?.productCode || ''),
         optionSuffix: String(col?.optionSuffix || 'A'),
-        optionCode: String(col?.optionCode || alloc?.optionCode || stParts[2] || ''),
+        optionCode:
+          concreteOptCode && !/-ANY$/i.test(concreteOptCode)
+            ? concreteOptCode
+            : colOptCode || concreteOptCode,
         prevQtyLarge: 0,
         nextQtyLarge: 0,
         deltaQtyLarge: 0,

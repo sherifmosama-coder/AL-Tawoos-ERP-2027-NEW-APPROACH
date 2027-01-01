@@ -52,7 +52,8 @@ import {
   GripVertical,
   RotateCcw,
   QrCode,
-  Wallet
+  Wallet,
+  Percent
 } from 'lucide-react';
 import { OPENING_BALANCE_TABS, toOpeningRouteTabId } from '../utils/openingBalancesSchema';
 import {
@@ -235,6 +236,7 @@ export default function LandingPage({
         { id: 'hr_insurance', moduleKey: 'hr_insurance', labelAr: 'التأمينات', labelEn: 'Insurance', icon: ShieldCheck },
         { id: 'hr_attendance', moduleKey: 'hr_attendance', labelAr: 'الحضور والإجازات', labelEn: 'Attendance & Leaves', icon: Clock },
         { id: 'hr_payroll', moduleKey: 'hr_payroll', labelAr: 'الرواتب والأجور', labelEn: 'Salaries & Payroll', icon: BadgeDollarSign },
+        { id: 'hr_commissions', moduleKey: 'hr_commissions', labelAr: 'العمولات', labelEn: 'Commissions', icon: Percent },
         { id: 'hr_config', moduleKey: 'hr_config', labelAr: 'السياسات والإعدادات', labelEn: 'HR Policies & Config', icon: Settings },
       ]
     },
@@ -344,7 +346,16 @@ export default function LandingPage({
       .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99));
   };
 
-  const orderedModuleCards = sortModulesByOrder(MODULE_CARDS, (m) => m.id, moduleOrder);
+  const orderedModuleCards = sortModulesByOrder(
+    MODULE_CARDS.filter((card) => {
+      if (isGeneralAdmin) return true;
+      if (card.id === 'opening_balances') return canSeeOpeningBalances && getPermittedTabs(card).length > 0;
+      if (card.status === 'upcoming') return true;
+      return getPermittedTabs(card).length > 0;
+    }),
+    (m) => m.id,
+    moduleOrder
+  );
 
   return (
     <div className="space-y-6">
@@ -580,15 +591,12 @@ export default function LandingPage({
           const { r: modR, g: modG, b: modB } = hexToRgb(modColorHex);
           const styling = getColorClasses(card.color);
           const isTempModule = card.id === 'opening_balances';
+          const permittedTabs = getPermittedTabs(card);
           const isPermittedForUser =
             isGeneralAdmin ||
-            (card.id === 'opening_balances' && canSeeOpeningBalances) ||
-            (currentUser.allowedModules && currentUser.allowedModules.length > 0
-              ? currentUser.allowedModules.includes(card.id)
-              : true);
+            (card.id === 'opening_balances' && canSeeOpeningBalances && permittedTabs.length > 0) ||
+            permittedTabs.length > 0;
           const isAccessible = card.status === 'active' && isPermittedForUser;
-
-          const permittedTabs = getPermittedTabs(card);
           const userSavedDefault = currentUser.defaultModuleTabs?.[card.id];
           const isUserDefaultPermitted = userSavedDefault && permittedTabs.some((t) => t.id === userSavedDefault);
           const isCardDefaultPermitted = permittedTabs.some((t) => t.id === card.defaultTab);

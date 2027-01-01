@@ -495,3 +495,28 @@ export function isEmployeeUnderUmbrella(actorEmpId, targetEmpId, employees = [],
   if (!actor || !target || actor === target) return false;
   return getSubordinateEmployeeIds(actor, employees).includes(target);
 }
+
+/**
+ * Returns the employee IDs visible to `actorEmpId` inside `#hr_org`:
+ * - General Admin: ALL employee IDs.
+ * - Non-admin with linked employee: self + all superiors (ancestors) + all subordinates (descendants).
+ * - Non-admin with no linked employee: empty array.
+ */
+export function getVisibleOrgChartEmployeeIds(actorEmpId, employees = [], isGeneralAdmin = false) {
+  const list = Array.isArray(employees) ? employees : [];
+  if (isGeneralAdmin) {
+    return list.map((e) => String(e?.id || '')).filter(Boolean);
+  }
+  const actor = String(actorEmpId || '').trim();
+  if (!actor) return [];
+  const exists = list.some((e) => String(e?.id || '') === actor);
+  if (!exists) return [];
+  const ids = new Set([actor]);
+  for (const anc of getAncestorManagerIds(actor, list)) {
+    if (anc?.employeeId) ids.add(String(anc.employeeId));
+  }
+  for (const subId of getSubordinateEmployeeIds(actor, list)) {
+    if (subId) ids.add(String(subId));
+  }
+  return Array.from(ids);
+}

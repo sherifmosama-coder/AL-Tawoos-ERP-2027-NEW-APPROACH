@@ -1,4 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import {
+  parseLiquidTanksHash,
+  setOrDeleteParam,
+} from '../utils/productionDeepLinkHelpers';
 import RowActionMenu from './RowActionMenu';
 import { RowCommentButton } from './comments';
 import CopyableCode from './CopyableCode';
@@ -266,13 +271,143 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
   const [showRStockModal, setShowRStockModal] = useState(false);
   const [imagePreviewModal, setImagePreviewModal] = useState(null);
 
-  // Filter State (Date Range Defaults to Today)
+  // Filter State (Date Range Defaults to Today; bidirectionally synced with URL hash)
   const getTodayIso = () => new Date().toISOString().split('T')[0];
-  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  const [fromDate, setFromDate] = useState(getTodayIso());
-  const [toDate, setToDate] = useState(getTodayIso());
+  const initialDeepRef = useRef(parseLiquidTanksHash());
+  const pendingModalRestoreRef = useRef(
+    initialDeepRef.current.modal
+      ? { modal: initialDeepRef.current.modal, tankId: initialDeepRef.current.tankId }
+      : null
+  );
+  const [hashRestoreTick, setHashRestoreTick] = useState(0);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(initialDeepRef.current.filters);
+  const [fromDate, setFromDate] = useState(initialDeepRef.current.from || getTodayIso());
+  const [toDate, setToDate] = useState(initialDeepRef.current.to || getTodayIso());
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState(initialDeepRef.current.status);
+
+  // Bidirectional URL hash sync (filters + every modal)
+  useEffect(() => {
+    const onHash = () => {
+      if (!window.location.hash.startsWith('#liquid_tanks')) return;
+      const p = parseLiquidTanksHash();
+      const todayIso = getTodayIso();
+      setStatusFilter(p.status);
+      setFromDate(p.from || todayIso);
+      setToDate(p.to || todayIso);
+      setIsFiltersOpen(p.filters);
+      if (!p.modal) {
+        pendingModalRestoreRef.current = null;
+        setShowRegisterModal(false);
+        setEditingTank(null);
+        setShowConfigModal(false);
+        setShowQAModal(null);
+        setShowAuditModal(null);
+        setShowHandoverModal(false);
+        setShowRStockModal(false);
+      } else {
+        pendingModalRestoreRef.current = { modal: p.modal, tankId: p.tankId };
+        setHashRestoreTick((n) => n + 1);
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    const pending = pendingModalRestoreRef.current;
+    if (!pending) return;
+    if (pending.modal === 'register') {
+      setShowRegisterModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'config') {
+      setConfigSerialInput(String(systemSerialConfig?.startingSerialNumber || 1));
+      setConfigMItemsList(Array.isArray(systemSerialConfig?.mItemsOrder) ? systemSerialConfig.mItemsOrder : []);
+      setConfigRecipeOrders(systemSerialConfig?.recipeOrders || {});
+      setShowConfigModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'handover') {
+      setShowHandoverModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'r_stock') {
+      setShowRStockModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (loading) return;
+    const match = pending.tankId
+      ? tanks.find((t) => t.id === pending.tankId || t.tankSerial === pending.tankId || t.lotNumber === pending.tankId)
+      : null;
+    if (match) {
+      if (pending.modal === 'qa') {
+        setShowQAModal(match);
+      } else if (pending.modal === 'audit') {
+        setShowAuditModal(match);
+      } else if (pending.modal === 'edit') {
+        setEditingTank(match);
+        setShowRegisterModal(true);
+      }
+    }
+    pendingModalRestoreRef.current = null;
+  }, [loading, tanks, systemSerialConfig, hashRestoreTick]);
+
+  useEffect(() => {
+    if (pendingModalRestoreRef.current) return;
+    const todayIso = getTodayIso();
+    syncTabHashParams(['liquid_tanks'], 'production', (params) => {
+      setOrDeleteParam(params, 'status', statusFilter, 'all');
+      const isDefaultToday = fromDate === todayIso && toDate === todayIso;
+      if (isDefaultToday) {
+        params.delete('from');
+        params.delete('to');
+      } else {
+        setOrDeleteParam(params, 'from', fromDate);
+        setOrDeleteParam(params, 'to', toDate);
+      }
+      setOrDeleteParam(params, 'filters', isFiltersOpen);
+
+      let modal = '';
+      let tankId = '';
+      if (showQAModal) {
+        modal = 'qa';
+        tankId = showQAModal.id || showQAModal.tankSerial || '';
+      } else if (showAuditModal) {
+        modal = 'audit';
+        tankId = showAuditModal.id || showAuditModal.tankSerial || '';
+      } else if (showRegisterModal && editingTank) {
+        modal = 'edit';
+        tankId = editingTank.id || editingTank.tankSerial || '';
+      } else if (showRegisterModal) {
+        modal = 'register';
+      } else if (showConfigModal) {
+        modal = 'config';
+      } else if (showHandoverModal) {
+        modal = 'handover';
+      } else if (showRStockModal) {
+        modal = 'r_stock';
+      }
+      setOrDeleteParam(params, 'modal', modal);
+      setOrDeleteParam(params, 'tankId', tankId);
+    });
+  }, [
+    statusFilter,
+    fromDate,
+    toDate,
+    isFiltersOpen,
+    showRegisterModal,
+    editingTank,
+    showConfigModal,
+    showQAModal,
+    showAuditModal,
+    showHandoverModal,
+    showRStockModal,
+  ]);
 
   // Quick Date Preset Handler
   const handleSetDatePreset = (preset) => {
@@ -2595,13 +2730,14 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                     ) : (
                       <label
                         className="w-full py-2 flex items-center justify-center gap-2 text-slate-400 hover:text-white cursor-pointer transition"
-                        title={isAr ? 'التقاط أو رفع صورة التانك' : 'Capture or upload tank photo'}
+                        title={isAr ? 'التقاط صورة التانك بالكاميرا' : 'Capture tank photo with camera'}
                       >
                         <Camera className="h-4 w-4 text-blue-400" />
-                        <span className="text-xs font-bold">{isAr ? 'إرفاق صورة' : 'Upload Photo'}</span>
+                        <span className="text-xs font-bold">{isAr ? 'التقاط صورة بالكاميرا' : 'Capture Photo'}</span>
                         <input
                           type="file"
                           accept="image/*"
+                          capture="environment"
                           onChange={async (e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
@@ -2697,13 +2833,14 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                   ) : (
                     <label
                       className="w-full py-3 flex items-center justify-center gap-2 text-slate-400 hover:text-white cursor-pointer transition"
-                      title={isAr ? 'التقاط صورة ملصق السيريال التالي' : 'Capture next serial sticker photo'}
+                      title={isAr ? 'التقاط صورة ملصق السيريال التالي بالكاميرا' : 'Capture next serial sticker photo with camera'}
                     >
                       <Camera className="h-5 w-5 text-amber-400" />
-                      <span className="text-xs font-bold">{isAr ? 'إرفاق صورة' : 'Capture Sticker'}</span>
+                      <span className="text-xs font-bold">{isAr ? 'التقاط صورة بالكاميرا' : 'Capture Sticker'}</span>
                       <input
                         type="file"
                         accept="image/*"
+                        capture="environment"
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
@@ -3281,13 +3418,14 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                   ) : (
                     <label
                       className="w-full py-3 flex items-center justify-center gap-2 text-slate-400 hover:text-white cursor-pointer transition"
-                      title={isAr ? 'التقاط صورة شريط أو تقرير الفحص المعملي' : 'Capture lab test strip or report photo'}
+                      title={isAr ? 'التقاط صورة شريط أو تقرير الفحص المعملي بالكاميرا' : 'Capture lab test strip or report photo with camera'}
                     >
                       <Camera className="h-5 w-5 text-indigo-400" />
-                      <span className="text-xs font-bold">{isAr ? 'إرفاق صورة' : 'Capture Photo'}</span>
+                      <span className="text-xs font-bold">{isAr ? 'التقاط صورة بالكاميرا' : 'Capture Photo'}</span>
                       <input
                         type="file"
                         accept="image/*"
+                        capture="environment"
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;

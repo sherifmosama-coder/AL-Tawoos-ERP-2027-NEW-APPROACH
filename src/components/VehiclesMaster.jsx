@@ -33,7 +33,8 @@ import {
   deleteDoc,
   onSnapshot
 } from 'firebase/firestore';
-import { db } from '../firebase.js';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../firebase.js';
 import FilterToggleButton from './FilterToggleButton.jsx';
 import {
   buildUnifiedPersonnelPool,
@@ -57,7 +58,7 @@ const FUEL_TYPES = [
 ];
 
 export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
-  const { showConfirm } = useNotification();
+  const { toast, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
@@ -398,6 +399,26 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
             {filteredVehicles.length} {isAr ? 'مركبة' : 'vehicles'}
           </span>
 
+          {isGeneralAdmin && !vehiclesList.some((v) => v.id === 'RENTAL-VEHICLE-DEFAULT' || v.isRentalPlaceholder) && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const fn = httpsCallable(functions, 'hrSeedRentalPlaceholderAssets');
+                  await fn({ currentUser });
+                  toast?.success?.(isAr ? 'تم إضافة سيارة وسائق الإيجار.' : 'Rental vehicle & driver seeded.');
+                } catch (err) {
+                  toast?.error?.(err?.message || (isAr ? 'تعذر الإضافة.' : 'Failed to seed.'));
+                }
+              }}
+              title={isAr ? 'إضافة سيارة وسائق إيجار (مستبعدة من العمولات)' : 'Seed Rental Vehicle & Driver placeholders (excluded from commissions)'}
+              className="flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 border border-dashed border-amber-400 text-amber-900 font-bold text-xs rounded-xl transition cursor-pointer"
+            >
+              <Truck className="h-3.5 w-3.5" />
+              <span>{isAr ? '+ سيارة إيجار' : '+ Rental Vehicle'}</span>
+            </button>
+          )}
+
           {isGeneralAdmin && (
             <button
               type="button"
@@ -458,14 +479,25 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
             return (
               <div
                 key={veh.id}
-                className="bg-white rounded-3xl border border-slate-200 shadow-2xs hover:shadow-md transition p-5 flex flex-col justify-between space-y-4"
+                className={`rounded-3xl shadow-2xs hover:shadow-md transition p-5 flex flex-col justify-between space-y-4 ${
+                  veh.isRentalPlaceholder
+                    ? 'bg-amber-50/70 border-2 border-dashed border-amber-400'
+                    : 'bg-white border border-slate-200'
+                }`}
               >
                 <div className="space-y-3">
                   {/* Vehicle Hierarchy & Status Header */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-extrabold text-sm text-slate-900 leading-tight truncate">
-                        {veh.vehicleModel}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-extrabold text-sm text-slate-900 leading-tight truncate">
+                          {veh.vehicleModel || veh.nameAr || veh.name}
+                        </span>
+                        {veh.isRentalPlaceholder && (
+                          <span className="px-1.5 py-0.5 rounded-full border border-dashed border-amber-500 bg-amber-100 text-amber-900 text-[9px] font-black">
+                            {isAr ? 'إيجار · مستبعد' : 'Rental · Excluded'}
+                          </span>
+                        )}
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-2">
                         <CopyableCode
@@ -603,7 +635,27 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                 </div>
 
                 {/* Card Actions */}
-                {isGeneralAdmin && (
+                {isGeneralAdmin && !vehiclesList.some((v) => v.id === 'RENTAL-VEHICLE-DEFAULT' || v.isRentalPlaceholder) && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const fn = httpsCallable(functions, 'hrSeedRentalPlaceholderAssets');
+                  await fn({ currentUser });
+                  toast?.success?.(isAr ? 'تم إضافة سيارة وسائق الإيجار.' : 'Rental vehicle & driver seeded.');
+                } catch (err) {
+                  toast?.error?.(err?.message || (isAr ? 'تعذر الإضافة.' : 'Failed to seed.'));
+                }
+              }}
+              title={isAr ? 'إضافة سيارة وسائق إيجار (مستبعدة من العمولات)' : 'Seed Rental Vehicle & Driver placeholders (excluded from commissions)'}
+              className="flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 border border-dashed border-amber-400 text-amber-900 font-bold text-xs rounded-xl transition cursor-pointer"
+            >
+              <Truck className="h-3.5 w-3.5" />
+              <span>{isAr ? '+ سيارة إيجار' : '+ Rental Vehicle'}</span>
+            </button>
+          )}
+
+          {isGeneralAdmin && (
                   <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
                     <RowActionMenu
                       isAr={isAr}

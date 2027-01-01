@@ -1022,10 +1022,21 @@ export const DEFAULT_TABS_CONFIG = {
     categoryAr: 'الموارد البشرية',
     categoryEn: 'Human Resources'
   },
+  hr_commissions: {
+    id: 'hr_commissions',
+    moduleKey: 'hr',
+    order: 6,
+    labelAr: 'العمولات',
+    labelEn: 'Commissions',
+    iconName: 'Percent',
+    color: '#0d9488',
+    categoryAr: 'الموارد البشرية',
+    categoryEn: 'Human Resources'
+  },
   hr_config: {
     id: 'hr_config',
     moduleKey: 'hr',
-    order: 6,
+    order: 7,
     labelAr: 'سياسات وإعدادات الموارد البشرية',
     labelEn: 'HR Policies & Config',
     iconName: 'Settings',
@@ -1135,6 +1146,17 @@ export const DEFAULT_TABS_CONFIG = {
     color: '#ea580c',
     categoryAr: 'الصيانة والتشغيل',
     categoryEn: 'Maintenance & Spares'
+  },
+  tolling: {
+    id: 'tolling',
+    moduleKey: 'purchases',
+    order: 7,
+    labelAr: 'التصنيع لدى الغير والمخزون الاستراتيجي (S)',
+    labelEn: 'Strategic Stock & Tolling',
+    iconName: 'Repeat',
+    color: '#4f46e5',
+    categoryAr: 'المشتريات والمخازن',
+    categoryEn: 'Purchases & Inventory'
   },
 
   // ==========================================
@@ -1479,14 +1501,25 @@ export const DEFAULT_TABS_CONFIG = {
     categoryAr: 'الأرصدة الافتتاحية',
     categoryEn: 'Opening Balances'
   },
+  ob_staff_leaves: {
+    id: 'ob_staff_leaves',
+    moduleKey: 'opening_balances',
+    order: 10,
+    labelAr: 'رصيد الإجازات السنوية المرحّل',
+    labelEn: 'Leave Carryover',
+    iconName: 'Clock',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
   ob_balance_sheet: {
     id: 'ob_balance_sheet',
     moduleKey: 'opening_balances',
-    order: 10,
-    labelAr: 'الأصول الثابتة وحقوق الملكية والتسلسلات',
-    labelEn: 'Balance Sheet, Equity & Serials',
+    order: 11,
+    labelAr: 'الإقفال النهائي',
+    labelEn: 'Final Closing',
     iconName: 'Scale',
-    color: '#014EA8',
+    color: '#059669',
     categoryAr: 'الأرصدة الافتتاحية',
     categoryEn: 'Opening Balances'
   },

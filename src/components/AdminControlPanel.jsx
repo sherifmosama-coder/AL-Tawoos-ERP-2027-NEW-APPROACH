@@ -21,9 +21,15 @@ import {
   serverTimestamp,
   onSnapshot,
 } from 'firebase/firestore';
-import { APP_ARCHITECTURE } from '../config/appArchitecture';
+import {
+  APP_ARCHITECTURE,
+  DEFAULT_ROLE_PERMISSIONS,
+  resolveEffectivePermissions,
+  getPermittedModuleIds,
+} from '../config/appArchitecture';
 import TabAppearanceManager from './TabAppearanceManager';
 import NotificationControlCenter from './NotificationControlCenter';
+import NotificationAudienceSsot from './NotificationAudienceSsot';
 import SystemRestoreHub from './SystemRestoreHub';
 import AuditLogsHub from './AuditLogsHub';
 import DatabaseInspectorHub from './admin/DatabaseInspectorHub';
@@ -81,7 +87,15 @@ import { getTabConfig, getIconComponent, hexToRgb, getStoredModuleOrder, sortMod
 import { useNotification } from '../context/NotificationContext';
 
 
-export default function AdminControlPanel({ currentUser = {}, initialSubTab = null, initialTabFocus = null, onClose = null }) {
+export default function AdminControlPanel({
+  currentUser = {},
+  initialSubTab = null,
+  initialTabFocus = null,
+  onClose = null,
+  departmentsList = [],
+  departmentOverrides = {},
+  userOverrides = {},
+}) {
   const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -107,7 +121,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
     if (typeof window !== 'undefined') {
       const s = getScopedHashParams(['admin_panel']).get('subTab');
       if (s === 'system_restore') return 'backup_restore';
-      if (s && ['users', 'permissions', 'notifications', 'tab_appearance', 'import', 'backup_restore', 'audit_logs', 'factory_reset', 'db_inspector'].includes(s)) {
+      if (s && ['users', 'permissions', 'notifications', 'notification_ssot', 'tab_appearance', 'import', 'backup_restore', 'audit_logs', 'factory_reset', 'db_inspector'].includes(s)) {
         return s;
       }
     }
@@ -186,7 +200,6 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
     nameAr: '',
     department: 'المشتريات',
     role: 'standard', // 'general_admin' | 'standard'
-    allowedModules: ['purchases'],
     status: 'active',
     initialPassword: '',
     passwordTargetEmail: '',
@@ -394,7 +407,6 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       nameAr: '',
       department: 'المشتريات',
       role: 'standard',
-      allowedModules: ['purchases'],
       status: 'active',
       initialPassword: '',
       passwordTargetEmail: '',
@@ -412,7 +424,6 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       email: email1,
       secondaryEmail: email2,
       role: user.role === 'general_admin' || user.isGeneralAdmin ? 'general_admin' : 'standard',
-      allowedModules: user.allowedModules || ['purchases'],
       initialPassword: '',
       passwordTargetEmail: getDefaultPasswordProvisionEmail({ email: email1, secondaryEmail: email2 }),
     });
@@ -471,7 +482,12 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
 
     setIsSavingUser(true);
     try {
-      const { initialPassword: _dropPwd, passwordTargetEmail: _dropTarget, ...restForm } = userForm;
+      const {
+        initialPassword: _dropPwd,
+        passwordTargetEmail: _dropTarget,
+        allowedModules: _dropAllowedModules,
+        ...restForm
+      } = userForm;
       await setDoc(
         doc(db, 'users', userDocId),
         {
@@ -482,9 +498,6 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
           loginEmails: normalizedEmails.loginEmails,
           role: isGeneralAdminUser ? 'general_admin' : 'standard',
           isGeneralAdmin: isGeneralAdminUser,
-          allowedModules: isGeneralAdminUser
-            ? ['master_data', 'purchases', 'production', 'sales', 'finance', 'hr']
-            : (userForm.allowedModules || ['purchases']),
           updatedAt: serverTimestamp(),
         },
         { merge: true }
@@ -2095,6 +2108,19 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
             <span>{isAr ? 'الإشعارات وتوكنات الأجهزة' : 'Notifications & Devices'}</span>
           </button>
 
+          {Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') && (
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('notification_ssot')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                activeSubTab === 'notification_ssot' ? 'bg-teal-600 text-white shadow-xs' : 'text-teal-200 hover:text-white'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-teal-300" />
+              <span>{isAr ? 'توجيه الإشعارات (SSOT)' : 'Audience SSOT'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setActiveSubTab('tab_appearance')}
@@ -2295,19 +2321,39 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                             {isAr ? 'كافة الوحدات (All Access)' : 'All Modules'}
                           </span>
                         ) : (
-                          sortModulesByOrder(u.allowedModules || ['purchases'], (m) => m, moduleOrder).map((modKey) => (
-                            <span
-                              key={modKey}
-                              className="px-1.5 py-0.2 bg-slate-100 text-slate-700 border border-slate-200 rounded text-[10px] font-semibold"
-                            >
-                              {modKey === 'master_data' ? (isAr ? 'البيانات الأساسية' : 'Master Data') :
-                               modKey === 'purchases' ? (isAr ? 'المشتريات' : 'Purchases') :
-                               modKey === 'production' ? (isAr ? 'الإنتاج' : 'Production') :
-                               modKey === 'sales' ? (isAr ? 'المبيعات' : 'Sales') :
-                               modKey === 'finance' ? (isAr ? 'المالية' : 'Finance') :
-                               (isAr ? 'HR' : 'HR')}
-                            </span>
-                          ))
+                          (() => {
+                            const eff = resolveEffectivePermissions({
+                              user: u,
+                              departmentOverrides,
+                              userOverrides,
+                              defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
+                            });
+                            const derivedModules = sortModulesByOrder(
+                              getPermittedModuleIds({ user: u, effectivePermissions: eff }),
+                              (m) => m,
+                              moduleOrder
+                            );
+                            if (derivedModules.length === 0) {
+                              return (
+                                <span className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded font-bold text-[10px]">
+                                  {isAr ? 'لا توجد وحدات متاحة' : 'No accessible modules'}
+                                </span>
+                              );
+                            }
+                            return derivedModules.map((modKey) => (
+                              <span
+                                key={modKey}
+                                className="px-1.5 py-0.2 bg-slate-100 text-slate-700 border border-slate-200 rounded text-[10px] font-semibold"
+                              >
+                                {modKey === 'master_data' ? (isAr ? 'البيانات الأساسية' : 'Master Data') :
+                                 modKey === 'purchases' ? (isAr ? 'المشتريات' : 'Purchases') :
+                                 modKey === 'production' ? (isAr ? 'الإنتاج' : 'Production') :
+                                 modKey === 'sales' ? (isAr ? 'المبيعات' : 'Sales') :
+                                 modKey === 'finance' ? (isAr ? 'المالية' : 'Finance') :
+                                 (isAr ? 'HR' : 'HR')}
+                              </span>
+                            ));
+                          })()
                         )}
                       </div>
                     </td>
@@ -2716,50 +2762,70 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                 </div>
               </div>
 
-              {/* Module Visibility Gating (Standard User Only) */}
+              {/* Derived Module Visibility Summary (Read-Only — Driven by Tab Permissions Matrix) */}
               {userForm.role !== 'general_admin' && (
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                  <span className="font-bold text-slate-800 block text-xs">
-                    {isAr ? 'الوحدات المتاحة لهذا المستخدم (Module Access):' : 'Permitted Modules Checklist:'}
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    {sortModulesByOrder(
-                      [
-                        { key: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
-                        { key: 'purchases', labelAr: 'المشتريات والمخازن', labelEn: 'Purchases & Stock' },
-                        { key: 'production', labelAr: 'الإنتاج والتشغيل', labelEn: 'Production' },
-                        { key: 'sales', labelAr: 'المبيعات والتوزيع', labelEn: 'Sales' },
-                        { key: 'finance', labelAr: 'المالية والحسابات', labelEn: 'Finance' },
-                        { key: 'hr', labelAr: 'الموارد البشرية', labelEn: 'HR' },
-                      ],
-                      (m) => m.key,
-                      moduleOrder
-                    ).map((mod) => {
-                      const isChecked = (userForm.allowedModules || []).includes(mod.key);
-                      return (
-                        <label
-                          key={mod.key}
-                          className={`flex items-center gap-2 p-2 rounded-lg border transition cursor-pointer select-none ${
-                            isChecked ? 'bg-emerald-50 border-emerald-300 font-bold text-emerald-900' : 'bg-white border-slate-200 text-slate-600'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => {
-                              const current = userForm.allowedModules || [];
-                              const next = isChecked
-                                ? current.filter((k) => k !== mod.key)
-                                : [...current, mod.key];
-                              setUserForm({ ...userForm, allowedModules: next });
-                            }}
-                            className="accent-emerald-600 rounded"
-                          />
-                          <span className="text-[11px]">{isAr ? mod.labelAr : mod.labelEn}</span>
-                        </label>
-                      );
-                    })}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800 text-xs">
+                      {isAr ? 'الوحدات المتاحة (تُشتق تلقائياً من صلاحيات التبويبات)' : 'Accessible Modules (Derived from Tab Permissions)'}
+                    </span>
+                    {editingUser && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserModalOpen(false);
+                          setActiveSubTab('permissions');
+                          setIsScopedPermModalOpen(true);
+                        }}
+                        className="text-[10px] font-black text-indigo-700 hover:text-indigo-900 underline cursor-pointer shrink-0"
+                      >
+                        {isAr ? 'إدارة الصلاحيات' : 'Edit Matrix'}
+                      </button>
+                    )}
                   </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(() => {
+                      const eff = resolveEffectivePermissions({
+                        user: editingUser || userForm,
+                        departmentOverrides,
+                        userOverrides,
+                        defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
+                      });
+                      const derived = sortModulesByOrder(
+                        getPermittedModuleIds({ user: editingUser || userForm, effectivePermissions: eff }),
+                        (m) => m,
+                        moduleOrder
+                      );
+                      if (derived.length === 0) {
+                        return (
+                          <span className="text-[11px] font-semibold text-rose-700">
+                            {isAr ? 'لا توجد وحدات متاحة — امنح صلاحية تبويب واحد على الأقل من مصفوفة الصلاحيات.' : 'No modules available — grant at least one tab in the permissions matrix.'}
+                          </span>
+                        );
+                      }
+                      const labels = {
+                        master_data: isAr ? 'البيانات الأساسية' : 'Master Data',
+                        purchases: isAr ? 'المشتريات' : 'Purchases',
+                        production: isAr ? 'الإنتاج' : 'Production',
+                        sales: isAr ? 'المبيعات' : 'Sales',
+                        finance: isAr ? 'المالية' : 'Finance',
+                        hr: isAr ? 'الموارد البشرية' : 'HR',
+                      };
+                      return derived.map((modKey) => (
+                        <span
+                          key={modKey}
+                          className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10px] font-bold"
+                        >
+                          {labels[modKey] || modKey}
+                        </span>
+                      ));
+                    })()}
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    {isAr
+                      ? 'أي وحدة يملك المستخدم فيها تبويباً واحداً متاحاً على الأقل (أو عرض فقط) ستظهر له تلقائياً في الشريط العلوي والصفحة الرئيسية.'
+                      : 'Any module with at least one accessible (or View Only) tab appears automatically in the top navbar and landing page.'}
+                  </p>
                 </div>
               )}
 
@@ -2913,7 +2979,17 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       {/* SUB-TAB: LIVE NOTIFICATIONS & DEVICE TOKENS HUB                           */}
       {/* ========================================================================= */}
       {activeSubTab === 'notifications' && (
-        <NotificationControlCenter currentUser={currentUser} />
+        <NotificationControlCenter
+          currentUser={currentUser}
+          onOpenSsot={() => setActiveSubTab('notification_ssot')}
+        />
+      )}
+
+      {/* ========================================================================= */}
+      {/* SUB-TAB: STANDALONE NOTIFICATION & ACTION AUDIENCE SSOT (GENERAL ADMIN)   */}
+      {/* ========================================================================= */}
+      {activeSubTab === 'notification_ssot' && (
+        <NotificationAudienceSsot currentUser={currentUser} />
       )}
 
       {/* ========================================================================= */}

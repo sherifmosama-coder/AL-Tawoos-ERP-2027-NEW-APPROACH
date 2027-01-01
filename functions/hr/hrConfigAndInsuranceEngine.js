@@ -22,6 +22,7 @@ import {
   normalizeLeaveEntitlementPeriods,
   validateLeavePeriodOverlap,
   normalizeOpeningLeaveCarryover,
+  computeOpeningCarryoverClearance,
   computeLeaveEncashmentAmount,
   computeEmployeeLeaveBalances,
 } from "./hrDrop2And3Helpers.js";
@@ -998,6 +999,7 @@ export const hrRequestLeaveEncashment = onCall(
       let sourceLabelAr = "";
       let sourceLabelEn = "";
       let empPatch = null;
+      let openingClearanceMeta = null;
 
       if (sourceType === "opening_carryover") {
         const co = normalizeOpeningLeaveCarryover(empData);
@@ -1009,11 +1011,27 @@ export const hrRequestLeaveEncashment = onCall(
         }
         sourceLabelAr = `رصيد افتتاحي مرحّل (${co.year})`;
         sourceLabelEn = `Opening Carryover (${co.year})`;
+        const clearance = computeOpeningCarryoverClearance(co, days, amountEgp);
+        if (autoApprove) {
+          openingClearanceMeta = {
+            openingLiabilityClearEgp: clearance.liabilityClearEgp,
+            raiseVarianceEgp: clearance.raiseVarianceEgp,
+            openingBaseSalaryUsed: co.openingBaseSalary,
+            openingDailyRateUsed: co.openingDailyRate,
+            carryoverYear: co.year,
+            payrollJeCleared: false,
+          };
+        }
         const nextCarryover = {
           year: co.year,
           days: co.days,
           encashedDays: autoApprove ? round2(co.encashedDays + days) : co.encashedDays,
           pendingEncashDays: autoApprove ? co.pendingEncashDays : round2(co.pendingEncashDays + days),
+          openingBaseSalary: co.openingBaseSalary,
+          openingDailyRate: co.openingDailyRate,
+          openingLiabilityEgp: co.openingLiabilityEgp,
+          clearedLiabilityEgp: autoApprove ? clearance.nextClearedLiabilityEgp : co.clearedLiabilityEgp,
+          jeId: co.jeId || null,
           note: co.note,
           postedAt: co.postedAt,
           postedByName: co.postedByName,
@@ -1084,7 +1102,8 @@ export const hrRequestLeaveEncashment = onCall(
           encashedDays: days,
           baseSalaryUsed: baseSalary,
           reason: note || `تعويض رصيد إجازات سنوية (${days} يوم — ${sourceLabelAr})`,
-          status: "approved",
+          status: "active",
+          approvalStatus: "approved",
           recordedByUserId: actor.effectiveUserId,
           recordedByName: actor.effectiveUserName,
           createdAt: nowIso,
@@ -1111,6 +1130,7 @@ export const hrRequestLeaveEncashment = onCall(
         status: autoApprove ? "approved" : "pending",
         paymentStatus: "unpaid",
         adjustmentId,
+        ...(openingClearanceMeta || {}),
         signedReceipt: null,
         requestedByUserId: actor.effectiveUserId,
         requestedByName: actor.effectiveUserName,
@@ -1199,8 +1219,24 @@ export const hrDecideLeaveEncashment = onCall(
       const days = round2(Number(enc.days || 0));
 
       let empPatch = null;
+      let openingClearanceMeta = null;
       if (enc.sourceType === "opening_carryover") {
         const co = normalizeOpeningLeaveCarryover(empData);
+        const encAmountEgp = round2(Number(enc.amountEgp || 0));
+        const clearance =
+          decision === "approved"
+            ? computeOpeningCarryoverClearance(co, days, encAmountEgp)
+            : { liabilityClearEgp: 0, raiseVarianceEgp: 0, nextClearedLiabilityEgp: co.clearedLiabilityEgp };
+        if (decision === "approved") {
+          openingClearanceMeta = {
+            openingLiabilityClearEgp: clearance.liabilityClearEgp,
+            raiseVarianceEgp: clearance.raiseVarianceEgp,
+            openingBaseSalaryUsed: co.openingBaseSalary,
+            openingDailyRateUsed: co.openingDailyRate,
+            carryoverYear: co.year,
+            payrollJeCleared: false,
+          };
+        }
         empPatch = {
           hrProfile: {
             openingLeaveCarryover: {
@@ -1208,6 +1244,11 @@ export const hrDecideLeaveEncashment = onCall(
               days: co.days,
               encashedDays: decision === "approved" ? round2(co.encashedDays + days) : co.encashedDays,
               pendingEncashDays: round2(Math.max(0, co.pendingEncashDays - days)),
+              openingBaseSalary: co.openingBaseSalary,
+              openingDailyRate: co.openingDailyRate,
+              openingLiabilityEgp: co.openingLiabilityEgp,
+              clearedLiabilityEgp: decision === "approved" ? clearance.nextClearedLiabilityEgp : co.clearedLiabilityEgp,
+              jeId: co.jeId || null,
               note: co.note,
               postedAt: co.postedAt,
               postedByName: co.postedByName,
@@ -1254,7 +1295,8 @@ export const hrDecideLeaveEncashment = onCall(
           encashedDays: days,
           baseSalaryUsed: round2(Number(enc.baseSalaryUsed || 0)),
           reason: enc.note || `تعويض رصيد إجازات سنوية (${days} يوم — ${enc.sourceLabelAr})`,
-          status: "approved",
+          status: "active",
+          approvalStatus: "approved",
           recordedByUserId: enc.requestedByUserId || actor.effectiveUserId,
           recordedByName: enc.requestedByName || actor.effectiveUserName,
           approvedByUserId: actor.effectiveUserId,
@@ -1272,6 +1314,7 @@ export const hrDecideLeaveEncashment = onCall(
           decidedByUserId: actor.effectiveUserId,
           decidedByName: actor.effectiveUserName,
           decidedAt: nowIso,
+          ...(openingClearanceMeta || {}),
           ...(adjustmentId ? { adjustmentId } : {}),
           updatedAt: nowIso,
         },
@@ -1440,6 +1483,7 @@ export const hrReverseLeaveEncashment = onCall(
         const days = round2(Number(enc.days || 0));
         if (enc.sourceType === "opening_carryover") {
           const co = normalizeOpeningLeaveCarryover(empData);
+          const clearedToRevert = Math.max(0, round2(Number(enc.openingLiabilityClearEgp || 0)));
           tx.set(
             empRef,
             {
@@ -1449,6 +1493,11 @@ export const hrReverseLeaveEncashment = onCall(
                   days: co.days,
                   encashedDays: round2(Math.max(0, co.encashedDays - days)),
                   pendingEncashDays: co.pendingEncashDays,
+                  openingBaseSalary: co.openingBaseSalary,
+                  openingDailyRate: co.openingDailyRate,
+                  openingLiabilityEgp: co.openingLiabilityEgp,
+                  clearedLiabilityEgp: round2(Math.max(0, co.clearedLiabilityEgp - clearedToRevert)),
+                  jeId: co.jeId || null,
                   note: co.note,
                   postedAt: co.postedAt,
                   postedByName: co.postedByName,

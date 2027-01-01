@@ -5,6 +5,7 @@ import { db, functions } from '../../firebase';
 import { Save, Search, Send, Info, CalendarClock, Lock, Unlock } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
+import HrNumberInput from '../hr/HrNumberInput';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_SESSIONS_COLLECTION,
@@ -28,7 +29,8 @@ function fmtMoney(n) {
  * Opening Balances — Staff Annual Leave Carryover (`ob_staff_leaves`).
  * - Strictly Annual leave only (NOT casual or sick).
  * - Strictly Encash-Only (cannot be taken as leave days).
- * - Zero GL / Suspense 20105 impact until encashed & disbursed via Payroll.
+ * - Posted as an opening liability: DR 20105 Suspense / CR 2020306 Accrued Leave Carryover at cutover Base/30 × days.
+ * - Future Payroll encashments clear 2020306 proportionally and expense ONLY salary raise variance.
  */
 export default function OpeningStaffLeavesTab({
   session,
@@ -267,8 +269,8 @@ export default function OpeningStaffLeavesTab({
     const confirmed = await showConfirm({
       title: isAr ? 'اعتماد وترحيل رصيد الإجازات المرحّل' : 'Post Staff Annual Leave Carryover',
       message: isAr
-        ? `سيتم ترحيل إجمالي ${totals.totalDays} يوم لعدد ${totals.empWithDays} موظف (إجازات سنوية فقط، للتعويض المالي فقط، بدون أثر على حساب 20105). هل تريد المتابعة؟`
-        : `Post ${totals.totalDays} total Annual carryover day(s) for ${totals.empWithDays} employee(s)? (Encash-only, zero GL/20105 impact.)`,
+        ? `سيتم إثبات التزام افتتاحي لإجمالي ${totals.totalDays} يوم لعدد ${totals.empWithDays} موظف بقيمة ${fmtMoney(totals.estValue)} ج.م (مدين 20105 / دائن 2020306). عند الصرف لاحقاً بعد أي زيادة سنوية سيُقفل هذا المخصص وتُحمّل الزيادة فقط على مصروف الرواتب. هل تريد المتابعة؟`
+        : `Post opening liability for ${totals.totalDays} Annual carryover day(s) (${totals.empWithDays} employees) = ${fmtMoney(totals.estValue)} EGP (DR 20105 / CR 2020306)? Future encashments clear 2020306 and expense only raise variance.`,
       confirmLabel: isAr ? 'اعتماد وترحيل' : 'Post Carryover',
       cancelLabel: isAr ? 'إلغاء' : 'Cancel',
       variant: 'warning',
@@ -287,8 +289,8 @@ export default function OpeningStaffLeavesTab({
       setDirty(false);
       showToast(
         isAr
-          ? `تم ترحيل الإجازات المرحّلة بنجاح (${res?.data?.totalDays ?? totals.totalDays} يوم — صفر أثر محاسبي)`
-          : `Posted ${res?.data?.totalDays ?? totals.totalDays} day(s) — zero GL impact`
+          ? `تم ترحيل مخصص الإجازات (${res?.data?.totalDays ?? totals.totalDays} يوم — ${fmtMoney(res?.data?.totalLiabilityEgp ?? totals.estValue)} ج.م في 2020306)`
+          : `Posted ${res?.data?.totalDays ?? totals.totalDays} day(s) — ${fmtMoney(res?.data?.totalLiabilityEgp ?? totals.estValue)} EGP liability to 2020306`
       );
     } catch (err) {
       showAlert({
@@ -316,13 +318,13 @@ export default function OpeningStaffLeavesTab({
         <div className="space-y-0.5">
           <div className="font-black">
             {isAr
-              ? 'إجازات سنوية مرحّلة — للتعويض المالي فقط (صفر أثر على حساب 20105)'
-              : 'Annual Leave Carryover — Encash-Only (Zero GL / 20105 Impact)'}
+              ? 'إجازات سنوية مرحّلة — التزام مستحق (دائن 2020306 مقابل مدين 20105)'
+              : 'Annual Leave Carryover — Accrued Liability (CR 2020306 / DR 20105)'}
           </div>
           <div className="text-[11px] text-sky-800">
             {isAr
-              ? 'هذا الرصيد خاص بالإجازات السنوية فقط (لا يشمل العارضة أو المرضية)، ولا يمكن استخدامه لطلب إجازة — يظهر للقراءة فقط في شاشة الإجازات ويمكن صرفه كمكافأة في الرواتب (الراتب الأساسي ÷ 30 × الأيام) بعد موافقة الإدارة العامة.'
-              : 'Valid strictly for Annual leave (not casual or sick). Cannot be used to take leave days — appears read-only under HR → Leaves and can only be encashed via Payroll at (Base Salary ÷ 30 × Days) with General Admin approval.'}
+              ? 'يُقيّم الرصيد في تاريخ القطع بالراتب الأساسي الحالي ÷ 30 × الأيام ويُرحّل كالتزام افتتاحي في حساب 2020306 (مخصص رصيد الإجازات المرحّل). عند الصرف لاحقاً في الرواتب بعد زيادة راتب، يُقفل هذا المخصص تلقائياً وتُحمّل فقط زيادة الراتب على مصروف الرواتب.'
+              : 'Valued at cutover Base Salary ÷ 30 × Days and booked as an opening liability in 2020306 (Accrued Leave Carryover). When encashed later via Payroll after a raise, Payroll clears 2020306 proportionally and expenses only the raise variance.'}
           </div>
         </div>
       </div>
@@ -356,30 +358,17 @@ export default function OpeningStaffLeavesTab({
             />
           </div>
           {!isLocked ? (
-            <>
+            dirty ? (
               <button
                 type="button"
                 disabled={saving}
                 onClick={handleSaveDraft}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-bold cursor-pointer disabled:opacity-45 ${
-                  dirty
-                    ? 'border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900'
-                    : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-800'
-                }`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-black cursor-pointer disabled:opacity-45 shadow-sm"
               >
                 {saving ? <PeacockLoader size="xxs" inline /> : <Save className="w-3.5 h-3.5" />}
                 <span>{saving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ المسودة' : 'Save Draft')}</span>
               </button>
-              <button
-                type="button"
-                disabled={posting}
-                onClick={handlePost}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer disabled:opacity-45"
-              >
-                {posting ? <PeacockLoader size="xxs" inline /> : <Send className="w-3.5 h-3.5" />}
-                <span>{isAr ? 'اعتماد وترحيل' : 'Post Carryover'}</span>
-              </button>
-            </>
+            ) : null
           ) : (
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
@@ -432,11 +421,11 @@ export default function OpeningStaffLeavesTab({
                   </td>
                   <td className="py-2 px-3 font-mono font-bold text-slate-700">{fmtMoney(baseSalary)}</td>
                   <td className="py-2 px-3">
-                    <input
-                      type="number"
+                    <HrNumberInput
                       min="2000"
                       max="2100"
                       disabled={isLocked}
+                      allowZero
                       value={row.year}
                       onChange={(e) => setField(emp.id, 'year', Number(e.target.value) || defaultPriorYear)}
                       className="w-20 px-2 py-1 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100"
@@ -444,8 +433,7 @@ export default function OpeningStaffLeavesTab({
                   </td>
                   <td className="py-2 px-3">
                     <div className="flex items-center gap-1.5">
-                      <input
-                        type="number"
+                      <HrNumberInput
                         min={row.committedDays || 0}
                         step="0.5"
                         disabled={isLocked}

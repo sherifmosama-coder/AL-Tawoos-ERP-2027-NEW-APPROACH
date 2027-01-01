@@ -58,6 +58,7 @@ import {
   createNotification
 } from '../utils/notificationEngine';
 import HairlineEmptyState from './HairlineEmptyState';
+import { canAccessAction, isTabReadOnly } from '../config/appArchitecture';
 
 export default function POCreation({ currentUser = {}, permissions = null }) {
   const { companyProfile } = useCompanyProfile();
@@ -70,6 +71,10 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
   const isPurchasingAdmin = currentUser?.isPurchasingAdmin || isGeneralAdmin;
+  const isReadOnlyPo = isTabReadOnly(permissions, 'purchase_orders', currentUser);
+  const canCreatePo = isGeneralAdmin || canAccessAction(permissions, 'purchase_orders', 'canCreate', currentUser);
+  const canEditPoAction = isGeneralAdmin || canAccessAction(permissions, 'purchase_orders', 'canEdit', currentUser);
+  const canCancelPoAction = isGeneralAdmin || canAccessAction(permissions, 'purchase_orders', 'canCancel', currentUser);
   const currentUserName = isAr ? (currentUser?.nameAr || 'المسؤول') : (currentUser?.name || 'Admin User');
 
   // Live Cloud Collections
@@ -596,6 +601,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
   // Permission Checks
   const canEditPo = (po) => {
+    if (isReadOnlyPo || !canEditPoAction) return false;
     if (po.status === 'delivered' || po.status === 'cancelled') return false;
     if (po.status === 'draft' || po.status === 'pending' || po.status === 'pending_adjustments') return true;
     if (po.status === 'approved' || po.status === 'partially_delivered') {
@@ -615,6 +621,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
   };
 
   const canCancelPo = (po) => {
+    if (isReadOnlyPo || !canCancelPoAction) return false;
     if (po.status === 'delivered' || po.status === 'cancelled') return false;
     const hasActiveGrns = getActiveGrnsForPo(po.id).length > 0;
     const hasReceivedQuantities = (po.lines || []).some((l) => Number(l.receivedSmallUnits || 0) > 0);
@@ -624,6 +631,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
   // Save / Approve / Adjust PO Handler
   const handleSavePo = async (targetStatus = 'draft', customLineOverrides = null) => {
+    if (isReadOnlyPo) return;
     if (modalMode !== 'review_readonly') {
       if (!selectedSupplierId) {
         showAlert({ message: isAr ? 'يرجى اختيار المورد' : 'Please select a supplier', variant: 'warning' });
@@ -1241,15 +1249,17 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                   isAr={isAr}
                 />
 
-                <button
-                  type="button"
-                  onClick={handleOpenCreate}
-                  title={isAr ? 'إنشاء أمر شراء جديد (PO)' : 'Create Purchase Order'}
-                  className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>{isAr ? 'أمر شراء جديد' : 'New PO'}</span>
-                </button>
+                {canCreatePo && !isReadOnlyPo && (
+                  <button
+                    type="button"
+                    onClick={handleOpenCreate}
+                    title={isAr ? 'إنشاء أمر شراء جديد (PO)' : 'Create Purchase Order'}
+                    className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>{isAr ? 'أمر شراء جديد' : 'New PO'}</span>
+                  </button>
+                )}
               </div>
             </div>
 

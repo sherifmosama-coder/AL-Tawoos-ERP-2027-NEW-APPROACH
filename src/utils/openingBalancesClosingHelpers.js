@@ -30,6 +30,7 @@ export const TAB_OWNED_GL_CODES = new Set([
   '1020407', // Supplier Advances
   '1020401', // Employee Custodies
   '1020402', // Staff Loans
+  '2020306', // Accrued Leave Carryover (staff_leaves)
   '20105',   // Opening Balance Suspense (auto-balanced only)
 ]);
 

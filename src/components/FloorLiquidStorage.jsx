@@ -62,6 +62,11 @@ import {
   matchWarehouse
 } from '../utils/warehouseClassifier';
 import HairlineEmptyState from './HairlineEmptyState';
+import { syncTabHashParams } from '../utils/urlRouting';
+import {
+  parseLiquidStorageHash,
+  setOrDeleteParam,
+} from '../utils/productionDeepLinkHelpers';
 
 export default function FloorLiquidStorage({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
@@ -105,9 +110,16 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Selected Material Tab (Ordered strictly by system_config/tanks_config)
-  const [selectedMaterialCode, setSelectedMaterialCode] = useState('');
-  const [userSelectedManually, setUserSelectedManually] = useState(false);
+  // Selected Material Tab (Ordered strictly by system_config/tanks_config; bidirectionally synced with URL)
+  const initialDeepRef = useRef(parseLiquidStorageHash());
+  const pendingModalRestoreRef = useRef(
+    initialDeepRef.current.modal
+      ? { modal: initialDeepRef.current.modal, tankId: initialDeepRef.current.tankId }
+      : null
+  );
+  const [hashRestoreTick, setHashRestoreTick] = useState(0);
+  const [selectedMaterialCode, setSelectedMaterialCode] = useState(initialDeepRef.current.subTab);
+  const [userSelectedManually, setUserSelectedManually] = useState(Boolean(initialDeepRef.current.subTab));
 
   // Modals State
   const [showConfigModal, setShowConfigModal] = useState(false);
@@ -115,7 +127,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
   const [showOverrideModal, setShowOverrideModal] = useState(false);
   const [selectedTankForDetails, setSelectedTankForDetails] = useState(null);
   const [copiedLot, setCopiedLot] = useState(null);
-  const [outflowFilter, setOutflowFilter] = useState('all'); // 'all' | 'active' | 'history'
+  const [outflowFilter, setOutflowFilter] = useState(initialDeepRef.current.view); // 'all' | 'active' | 'history'
 
   // --- GENERAL ADMIN INTERLINKED TANK REVERSAL MODAL (Phase 2) ---
   const [adminDependencyModal, setAdminDependencyModal] = useState({
@@ -313,6 +325,93 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
   const totalActiveVolume = useMemo(() => {
     return activeTanksList.reduce((sum, t) => sum + (Number(t.remainingVolume) || 0), 0);
   }, [activeTanksList]);
+
+  // Bidirectional URL hash sync (material subTab + outflow view + every modal)
+  useEffect(() => {
+    const onHash = () => {
+      if (!window.location.hash.startsWith('#liquid_storage')) return;
+      const p = parseLiquidStorageHash();
+      if (p.subTab) {
+        setSelectedMaterialCode(p.subTab);
+        setUserSelectedManually(true);
+      }
+      setOutflowFilter(p.view);
+      if (!p.modal) {
+        pendingModalRestoreRef.current = null;
+        setShowConfigModal(false);
+        setShowCleanoutModal(false);
+        setShowOverrideModal(false);
+        setSelectedTankForDetails(null);
+      } else {
+        pendingModalRestoreRef.current = { modal: p.modal, tankId: p.tankId };
+        setHashRestoreTick((n) => n + 1);
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    const pending = pendingModalRestoreRef.current;
+    if (!pending || loading || !currentVessel) return;
+    if (pending.modal === 'config') {
+      setConfigFormData({
+        vesselType: currentVessel.vesselType || 'interconnected',
+        vesselCount: Number(currentVessel.vesselCount) || 2,
+        capacityPerVessel: Number(currentVessel.capacityPerVessel) || 3000,
+        totalCapacity: Number(currentVessel.totalCapacity) || 6000,
+        singleBatchVolume: Number(currentVessel.singleBatchVolume) || 1000,
+        activeRecipeCode: currentVessel.activeRecipeCode || '',
+        lowLevelThreshold: Number(currentVessel.lowLevelThreshold) || 500,
+        heelTolerancePct: Number(currentVessel.heelTolerancePct) || 5,
+      });
+      setShowConfigModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'cleanout') {
+      setShowCleanoutModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'override') {
+      setShowOverrideModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'details' && pending.tankId) {
+      const pool = [
+        ...(Array.isArray(currentVessel.activeTanks) ? currentVessel.activeTanks : []),
+        ...(Array.isArray(currentVessel.historyTanks) ? currentVessel.historyTanks : []),
+      ];
+      const match = pool.find((t) => t.id === pending.tankId || t.tankId === pending.tankId || t.tankSerial === pending.tankId || t.lotNumber === pending.tankId);
+      if (match) setSelectedTankForDetails(match);
+    }
+    pendingModalRestoreRef.current = null;
+  }, [loading, currentVessel, hashRestoreTick]);
+
+  useEffect(() => {
+    if (pendingModalRestoreRef.current) return;
+    syncTabHashParams(['liquid_storage'], 'production', (params) => {
+      setOrDeleteParam(params, 'subTab', selectedMaterialCode);
+      setOrDeleteParam(params, 'view', outflowFilter, 'all');
+
+      let modal = '';
+      let tankId = '';
+      if (selectedTankForDetails) {
+        modal = 'details';
+        tankId = selectedTankForDetails.id || selectedTankForDetails.tankId || selectedTankForDetails.tankSerial || selectedTankForDetails.lotNumber || '';
+      } else if (showConfigModal) {
+        modal = 'config';
+      } else if (showCleanoutModal) {
+        modal = 'cleanout';
+      } else if (showOverrideModal) {
+        modal = 'override';
+      }
+      setOrDeleteParam(params, 'modal', modal);
+      setOrDeleteParam(params, 'tankId', tankId);
+    });
+  }, [selectedMaterialCode, outflowFilter, selectedTankForDetails, showConfigModal, showCleanoutModal, showOverrideModal]);
 
   // Real-Time Pumping Synchronization with #liquid_tanks
   const activePumpingTank = useMemo(() => {

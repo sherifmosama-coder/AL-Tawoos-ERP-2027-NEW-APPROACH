@@ -348,9 +348,12 @@ export function computeEmployeePayrollLine({
     }
   }
 
-  // Active (non-rejected) Salary Deductions & Awards for this employee/month
+  // Active (non-rejected) Salary Deductions, Regular Awards & Commissions for this employee/month
   const adjSummary = summarizeEmployeeMonthlyAdjustments(salaryAdjustments, empId, cleanMonth, dailyRate);
   const awardsPay = adjSummary.awardsTotal;
+  const regularAwardsPay = adjSummary.regularAwardsTotal;
+  const commissionsTotal = adjSummary.commissionsTotal;
+  const commissionsByType = adjSummary.commissionsByType;
   const disciplinaryDeductions = adjSummary.deductionsTotal;
 
   // Manual overrides (draft adjustments — bonusAdjustment/otherDeductions kept for backward compatibility only)
@@ -457,6 +460,9 @@ export function computeEmployeePayrollLine({
     allApprovedLeaveDays,
     approvedLeaveDaysByType,
     awardsPay,
+    regularAwardsPay,
+    commissionsTotal,
+    commissionsByType,
     bonusAdjustment,
     overtimeHours: att.effectiveOvertimeHours,
     overtimeMinutes: att.effectiveOvertimeMinutes ?? round2(att.effectiveOvertimeHours * 60),
@@ -543,7 +549,9 @@ export function summarizePayrollLines(lines = []) {
 
 /**
  * Builds balanced double-entry Accrual Journal Entry (`JE-PAY-${monthKey}`) for a payroll run.
- * - Dr: Factory/Sales/Admin Wages Expense (`netEarnings + companySiShare` per employee bucket)
+ * - Dr: Factory/Sales/Admin Wages Expense (`netEarnings + companySiShare` minus any cleared opening leave carryover liability)
+ * - Dr: Accrued Leave Carryover (`2020306`) = opening liability draw-down for encashed carryover days
+ *       (so ONLY the salary raise difference remains in Wages Expense!)
  * - Cr: Accrued Wages (`2020301`) = `totalNetPay`
  * - Cr: Social Insurance Authority (`2020204`) = `totalSiPayable`
  * - Cr: Staff Loans (`1020402`) = per-employee `loanDeduction` with worker subledger
@@ -555,6 +563,7 @@ export function buildPayrollAccrualJournalEntry({
   hrConfig = {},
   actorName = 'System',
   entryDate = '',
+  openingLeaveClearItems = [],
 } = {}) {
   const cfg = normalizeHrConfig(hrConfig);
   const gl = cfg.glLinks;
@@ -562,6 +571,15 @@ export function buildPayrollAccrualJournalEntry({
   const monthKey = String(run?.monthKey || '').trim().slice(0, 7);
   const entryId = `JE-PAY-${monthKey}`;
   const resolvedDate = toIsoDate(entryDate) || getMonthBounds(monthKey).monthEnd;
+
+  // Map approved opening-carryover leave encashments being cleared in this payroll JE
+  const leaveClearList = (Array.isArray(openingLeaveClearItems) ? openingLeaveClearItems : [])
+    .filter((item) => item && round2(Number(item.liabilityClearEgp || 0)) > 0);
+  const leaveClearTotal = round2(leaveClearList.reduce((s, it) => s + round2(Number(it.liabilityClearEgp || 0)), 0));
+  const leaveRaiseVarianceTotal = round2(
+    leaveClearList.reduce((s, it) => s + round2(Number(it.raiseVarianceEgp ?? (Number(it.encashAmountEgp || 0) - Number(it.liabilityClearEgp || 0)))), 0)
+  );
+  const bucketByEmp = new Map();
 
   // Group debits by expenseBucket
   const bucketTotals = { factory: 0, sales: 0, admin: 0 };
@@ -571,7 +589,6 @@ export function buildPayrollAccrualJournalEntry({
 
   for (const l of lines) {
     if (!l) continue;
-    const netEarnings = round2(Number(l.netEarnings || 0));
     const companySi = round2(Number(l.companySiShare || 0));
     const employeeSi = round2(Number(l.employeeSiShare || 0));
     const loanDed = round2(Number(l.loanDeduction || 0));
@@ -583,6 +600,7 @@ export function buildPayrollAccrualJournalEntry({
     const bucket = ['factory', 'sales', 'admin'].includes(l.expenseBucket)
       ? l.expenseBucket
       : 'admin';
+    if (l.employeeId) bucketByEmp.set(String(l.employeeId), bucket);
 
     bucketTotals[bucket] = round2(bucketTotals[bucket] + employeeExpense);
     totalNetPay = round2(totalNetPay + netPay);
@@ -604,23 +622,73 @@ export function buildPayrollAccrualJournalEntry({
     }
   }
 
+  // Subtract cleared opening leave carryover liability from each employee's expense bucket
+  // so ONLY the salary raise delta stays in Wages Expense.
+  const leaveLiabilityDebits = [];
+  for (const item of leaveClearList) {
+    const clearAmt = round2(Number(item.liabilityClearEgp || 0));
+    const encAmt = round2(Number(item.encashAmountEgp || 0));
+    const raiseDelta = round2(
+      item.raiseVarianceEgp !== undefined ? Number(item.raiseVarianceEgp) : (encAmt - clearAmt)
+    );
+    const empId = String(item.employeeId || '');
+    const bucket = bucketByEmp.get(empId) || (['factory', 'sales', 'admin'].includes(item.expenseBucket) ? item.expenseBucket : 'admin');
+    bucketTotals[bucket] = round2(bucketTotals[bucket] - clearAmt);
+
+    const empLabel = String(item.employeeNameAr || item.employeeNameEn || empId);
+    const daysLabel = round2(Number(item.days || 0));
+    const yrLabel = item.year ? ` ${item.year}` : '';
+    const raiseTextAr =
+      raiseDelta > 0.005
+        ? `فرق زيادة الراتب المحمّل على المصروف: ${raiseDelta.toFixed(2)} ج.م`
+        : raiseDelta < -0.005
+        ? `وفر/انخفاض عن الرصيد الافتتاحي (رد للمصروف): ${Math.abs(raiseDelta).toFixed(2)} ج.م`
+        : 'بدون فرق عن قيمة التقييم الافتتاحي';
+    const raiseTextEn =
+      raiseDelta > 0.005
+        ? `raise variance expensed: ${raiseDelta.toFixed(2)} EGP`
+        : raiseDelta < -0.005
+        ? `decrease vs opening credited to expense: ${Math.abs(raiseDelta).toFixed(2)} EGP`
+        : 'zero variance vs opening valuation';
+
+    leaveLiabilityDebits.push({
+      accountCode: gl.accruedLeaveCarryoverAccountCode || '2020306',
+      accountNameAr: 'مخصص رصيد الإجازات المرحّل',
+      accountNameEn: 'Accrued Leave Carryover',
+      nature: 'debit',
+      debit: clearAmt,
+      credit: 0,
+      subledgerType: 'worker',
+      subledgerId: empId,
+      subledgerName: empLabel,
+      notes: `إقفال مخصص رصيد إجازات سنوية مرحّلة${yrLabel} (${daysLabel} يوم) للموظف ${empLabel} — المنصرف: ${encAmt.toFixed(2)} ج.م، المقفل من 2020306: ${clearAmt.toFixed(2)} ج.م، ${raiseTextAr} | Clearing opening leave carryover (${daysLabel}d) — paid: ${encAmt.toFixed(2)}, cleared 2020306: ${clearAmt.toFixed(2)}, ${raiseTextEn}`,
+    });
+  }
+
   const jeLines = [];
   for (const meta of HR_EXPENSE_BUCKETS) {
     const amt = round2(bucketTotals[meta.value] || 0);
-    if (amt <= 0) continue;
+    if (Math.abs(amt) <= 0.005) continue;
+    const isNegative = amt < 0;
     jeLines.push({
       accountCode: gl[meta.glKey] || meta.defaultCode,
       accountNameAr: meta.labelAr.split(' (')[0],
       accountNameEn: meta.labelEn.split(' (')[0],
-      nature: 'debit',
-      debit: amt,
-      credit: 0,
+      nature: isNegative ? 'credit' : 'debit',
+      debit: isNegative ? 0 : amt,
+      credit: isNegative ? Math.abs(amt) : 0,
       subledgerType: null,
       subledgerId: null,
       subledgerName: null,
-      notes: `إثبات أجور ورواتب وحصة شركة تأمينات — ${monthKey}`,
+      notes: isNegative
+        ? `رد فرق تقييم رصيد إجازات مرحّلة أقل من المسجل افتتاحياً — ${monthKey}`
+        : leaveClearTotal > 0
+        ? `إثبات أجور ورواتب وحصة شركة تأمينات (بعد خصم مخصص الإجازات المرحّلة المقفل من 2020306 وتضمين فرق زيادة الراتب فقط) — ${monthKey}`
+        : `إثبات أجور ورواتب وحصة شركة تأمينات — ${monthKey}`,
     });
   }
+
+  jeLines.push(...leaveLiabilityDebits);
 
   if (totalNetPay > 0) {
     jeLines.push({
@@ -657,6 +725,14 @@ export function buildPayrollAccrualJournalEntry({
   const totalDebit = round2(jeLines.reduce((s, l) => s + Number(l.debit || 0), 0));
   const totalCredit = round2(jeLines.reduce((s, l) => s + Number(l.credit || 0), 0));
   const nowIso = new Date().toISOString();
+  const leaveDescAr =
+    leaveClearTotal > 0
+      ? ` — شاملة إقفال مخصص إجازات مرحّلة ${leaveClearTotal.toFixed(2)} ج.م من 2020306${leaveRaiseVarianceTotal !== 0 ? ` (فرق زيادة الراتب على المصروف: ${leaveRaiseVarianceTotal.toFixed(2)} ج.م)` : ''}`
+      : '';
+  const leaveDescEn =
+    leaveClearTotal > 0
+      ? ` — incl. clearing ${leaveClearTotal.toFixed(2)} EGP opening leave carryover from 2020306${leaveRaiseVarianceTotal !== 0 ? ` (raise variance expensed: ${leaveRaiseVarianceTotal.toFixed(2)} EGP)` : ''}`
+      : '';
 
   return {
     id: entryId,
@@ -668,8 +744,8 @@ export function buildPayrollAccrualJournalEntry({
     entryDate: resolvedDate,
     accountingMonth: monthKey,
     referenceNumber: String(run?.id || `PAY-${monthKey}`),
-    descriptionAr: `إثبات استحقاق رواتب شهر ${monthKey} (${lines.length} موظف)`,
-    descriptionEn: `Monthly payroll accrual for ${monthKey} (${lines.length} employees)`,
+    descriptionAr: `إثبات استحقاق رواتب شهر ${monthKey} (${lines.length} موظف)${leaveDescAr}`,
+    descriptionEn: `Monthly payroll accrual for ${monthKey} (${lines.length} employees)${leaveDescEn}`,
     status: 'posted',
     lines: jeLines,
     totalDebit,

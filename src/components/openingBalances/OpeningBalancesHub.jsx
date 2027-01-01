@@ -33,6 +33,7 @@ import {
   getAssignedOpeningTabs,
   computeOpeningHubRollup,
   ensureOpeningSuspenseAccount,
+  ensureOpeningLeaveLiabilityAccount,
 } from '../../utils/openingBalancesSchema';
 
 const PHASE_2_TABS = new Set(['safes', 'banks', 'cheques']);
@@ -70,12 +71,21 @@ export default function OpeningBalancesHub({
   const [accessModalOpen, setAccessModalOpen] = useState(false);
   const [postingTab, setPostingTab] = useState(false);
   const [lockBusy, setLockBusy] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
-  // Ensure COA account 20105 exists (General Admin only, idempotent)
+  // Reset history drawer when switching tabs
+  useEffect(() => {
+    setHistoryOpen(false);
+  }, [activeDomainId]);
+
+  // Ensure COA accounts 20105 & 2020306 exist (General Admin only, idempotent)
   useEffect(() => {
     if (!isAdmin) return;
     ensureOpeningSuspenseAccount(db).catch((err) => {
       console.warn('Could not verify COA 20105:', err?.message);
+    });
+    ensureOpeningLeaveLiabilityAccount(db).catch((err) => {
+      console.warn('Could not verify COA 2020306:', err?.message);
     });
   }, [isAdmin]);
 
@@ -468,7 +478,15 @@ export default function OpeningBalancesHub({
             session={activeSession}
             currentUser={currentUser}
             isAr={isAr}
-            onApproveAndPost={isTabLive && !isGloballyLocked ? handleApproveAndPost : undefined}
+            isGloballyLocked={isGloballyLocked}
+            isClosingTab={activeTabDef.id === 'balance_sheet'}
+            historyOpen={historyOpen}
+            onToggleHistory={activeTabDef.id === 'balance_sheet' ? undefined : () => setHistoryOpen((v) => !v)}
+            onApproveAndPost={
+              isTabLive && !isGloballyLocked && activeTabDef.id !== 'balance_sheet'
+                ? handleApproveAndPost
+                : undefined
+            }
             onUnlockForEdit={isTabLive && !isGloballyLocked ? handleUnlockForEdit : undefined}
             adminActionDisabled={!isTabLive || postingTab || isGloballyLocked}
             adminActionHintAr={
@@ -483,17 +501,24 @@ export default function OpeningBalancesHub({
             }
           />
 
-          <OpeningTabSessionsPanel
-            tab={activeTabDef}
-            tabSessionMeta={activeSession}
-            currentUser={currentUser}
-            isAr={isAr}
-            isGloballyLocked={isGloballyLocked}
-            onTriggerPostTab={isTabLive && !isGloballyLocked ? handleApproveAndPost : undefined}
-            onTriggerUnlockTab={isTabLive && !isGloballyLocked ? handleUnlockForEdit : undefined}
-            postingTab={postingTab}
-          >
-            {/* Active Tab Inline Form (rendered when creating or resuming a session) */}
+          {/* Optional Collapsed Multi-User / Historical Sessions Drawer */}
+          {historyOpen && activeTabDef.id !== 'balance_sheet' && (
+            <OpeningTabSessionsPanel
+              tab={activeTabDef}
+              tabSessionMeta={activeSession}
+              currentUser={currentUser}
+              isAr={isAr}
+              isGloballyLocked={isGloballyLocked}
+              isDrawerMode
+              onCloseDrawer={() => setHistoryOpen(false)}
+              onTriggerPostTab={isTabLive && !isGloballyLocked ? handleApproveAndPost : undefined}
+              onTriggerUnlockTab={isTabLive && !isGloballyLocked ? handleUnlockForEdit : undefined}
+              postingTab={postingTab}
+            />
+          )}
+
+          {/* Direct-Edit Form — ALWAYS immediately visible */}
+          <div>
             {activeTabDef.id === 'safes' ? (
             <OpeningSafesTab
               tab={activeTabDef}
@@ -600,7 +625,7 @@ export default function OpeningBalancesHub({
               lockBusy={lockBusy}
             />
           )}
-          </OpeningTabSessionsPanel>
+          </div>
         </>
       )}
 

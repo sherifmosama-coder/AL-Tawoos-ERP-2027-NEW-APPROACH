@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import HrNumberInput from './HrNumberInput';
 import { useTranslation } from 'react-i18next';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -14,10 +15,10 @@ import {
   Pencil,
   Search,
   Printer,
-  Download,
   History,
-  ShieldAlert,
   SlidersHorizontal,
+  Lock,
+  Percent,
   TrendingUp,
   Plus,
   Trash2,
@@ -37,6 +38,8 @@ import PayrollChipsPickerModal from './PayrollChipsPickerModal';
 import PayrollEmployeeDetailsModal from './PayrollEmployeeDetailsModal';
 import PayrollSlipPrintModal from './PayrollSlipPrintModal';
 import EmployeeProfileModal from './EmployeeProfileModal';
+import HrBankSheetPrepTab from './HrBankSheetPrepTab';
+import HrBankAccountsBulkTab from './HrBankAccountsBulkTab';
 import FilterToggleButton from '../FilterToggleButton';
 import { db, functions } from '../../firebase';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -55,6 +58,8 @@ import SearchableSelect from '../SearchableSelect';
 import {
   DEFAULT_HR_CONFIG,
   normalizeHrConfig,
+  COMMISSION_TYPE_META,
+  summarizeEmployeeMonthlyAdjustments,
 } from '../../utils/hrDrop2And3Helpers';
 import {
   HR_EXPENSE_BUCKETS,
@@ -68,17 +73,23 @@ import {
 } from '../../utils/hrPayrollHelpers';
 import { getTodayIsoDate } from '../../utils/hrHelpers';
 import { getAccountDisplayName } from '../../utils/bankEngine';
+import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
 
-function getInitialSubTab() {
-  if (typeof window === 'undefined') return 'run';
-  const hash = window.location.hash || '';
-  const qIdx = hash.indexOf('?');
-  if (qIdx >= 0) {
-    const sp = new URLSearchParams(hash.slice(qIdx + 1));
-    const st = sp.get('subTab');
-    if (['structures', 'run', 'bank', 'installments'].includes(st)) return st;
-  }
-  return 'run';
+function parseHrPayrollHash(isGeneralAdmin = false) {
+  const sp = getScopedHashParams(['hr_payroll']);
+  const st = sp.get('subTab') || sp.get('subtab') || '';
+  const month = sp.get('month') || '';
+  let subTab = 'run';
+  if (st === 'bank_prep') subTab = isGeneralAdmin ? 'bank_prep' : 'run';
+  else if (['structures', 'run', 'installments', 'bank_accounts'].includes(st)) subTab = st;
+  return {
+    subTab,
+    month: /^\d{4}-\d{2}$/.test(month) ? month : '',
+  };
+}
+
+function getInitialSubTab(isGeneralAdmin = false) {
+  return parseHrPayrollHash(isGeneralAdmin).subTab;
 }
 
 function fmtMoney(n) {
@@ -106,10 +117,13 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     isGeneralAdmin || canAccessAction(permissions, 'hr_payroll', 'canDisbursePayroll', currentUser);
   const canReversePayroll =
     isGeneralAdmin || canAccessAction(permissions, 'hr_payroll', 'canReversePayroll', currentUser);
-  const canExportBankSheet =
-    isGeneralAdmin || canAccessAction(permissions, 'hr_payroll', 'canExportBankSheet', currentUser);
   const canViewBankDetails =
     isGeneralAdmin || canAccessAction(permissions, 'employees', 'canViewBankDetails', currentUser);
+  const canEditBankDetails =
+    isGeneralAdmin || canAccessAction(permissions, 'employees', 'canEditBankDetails', currentUser);
+  const canConfigureHr =
+    isGeneralAdmin || canAccessAction(permissions, 'hr_config', 'canConfigureHr', currentUser);
+  const canManageCommissions = isGeneralAdmin || canRunPayroll || canManageAdjustments;
   const canManageAttendance =
     isGeneralAdmin || canAccessAction(permissions, 'hr_attendance', 'canManageAttendance', currentUser);
   const canManageAdjustments =
@@ -129,8 +143,8 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const [expandedInstEmpIds, setExpandedInstEmpIds] = useState(() => new Set());
   const [profileEmp, setProfileEmp] = useState(null);
 
-  const [subTab, setSubTab] = useState(getInitialSubTab);
-  const [monthKey, setMonthKey] = useState(() => getTodayIsoDate().slice(0, 7));
+  const [subTab, setSubTab] = useState(() => getInitialSubTab(isGeneralAdmin));
+  const [monthKey, setMonthKey] = useState(() => parseHrPayrollHash(isGeneralAdmin).month || getTodayIsoDate().slice(0, 7));
   const [search, setSearch] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [collarFilter, setCollarFilter] = useState('all');
@@ -180,10 +194,32 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   const [payslipModal, setPayslipModal] = useState(null);
 
   useEffect(() => {
-    const onHash = () => setSubTab(getInitialSubTab());
+    const onHash = () => {
+      const parsed = parseHrPayrollHash(isGeneralAdmin);
+      setSubTab(parsed.subTab);
+      if (parsed.month) setMonthKey(parsed.month);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
-  }, []);
+  }, [isGeneralAdmin]);
+
+  useEffect(() => {
+    syncTabHashParams(['hr_payroll'], 'hr', (params) => {
+      params.set('subTab', subTab);
+      if (subTab === 'structures' || subTab === 'bank_accounts') {
+        params.delete('month');
+      } else {
+        params.set('month', monthKey);
+      }
+      params.delete('view');
+    });
+  }, [subTab, monthKey]);
+
+  useEffect(() => {
+    if (!isGeneralAdmin && subTab === 'bank_prep') {
+      setSubTab('run');
+    }
+  }, [isGeneralAdmin, subTab]);
 
   useEffect(() => {
     const uCfg = onSnapshot(doc(db, 'system_config', 'hr_config'), (s) => {
@@ -249,7 +285,14 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
   }, [departments]);
 
   const activeEmployees = useMemo(
-    () => employees.filter((e) => e.status !== 'inactive' && e.isActive !== false),
+    () =>
+      employees.filter(
+        (e) =>
+          e.status !== 'inactive' &&
+          e.isActive !== false &&
+          !e.isRentalPlaceholder &&
+          !e.excludeFromPayroll
+      ),
     [employees]
   );
 
@@ -841,30 +884,6 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     }
   };
 
-  // ---------- BANK TRANSFER REVIEW (includes split employees with bankPayAmount > 0) ----------
-  const bankTransferRows = useMemo(() => {
-    if (displayedLines.length > 0) {
-      return displayedLines
-        .map((line) => {
-          const emp = activeEmployees.find((e) => e.id === line.employeeId) || {};
-          const bankAmt =
-            line.bankPayAmount !== undefined
-              ? Number(line.bankPayAmount || 0)
-              : line.paymentMethod === 'bank_transfer'
-              ? Number(line.netPay || 0)
-              : 0;
-          if (bankAmt <= 0) return null;
-          return { emp, line, bankAmt };
-        })
-        .filter(Boolean);
-    }
-    return activeEmployees
-      .filter((e) => e?.hrProfile?.paymentMethod === 'bank_transfer')
-      .map((emp) => ({ emp, line: null, bankAmt: 0 }));
-  }, [displayedLines, activeEmployees]);
-
-  const bankTransferEmployees = useMemo(() => bankTransferRows.map((r) => r.emp), [bankTransferRows]);
-
   const runActiveFilterCount =
     (runSearch.trim() ? 1 : 0) +
     (runDeptFilter !== 'all' ? 1 : 0) +
@@ -945,34 +964,6 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
     return arr;
   }, [filteredRunLines, runGroupBy, activeEmployees, departmentsMap, isAr]);
 
-  const exportBankCsv = () => {
-    const header = ['Employee Code', 'Name (AR)', 'Name (EN)', 'Bank Name', 'Branch', 'Account Number', 'IBAN', 'Customer ID', 'Bank Transfer Amount'];
-    const rows = bankTransferRows.map(({ emp: e, line, bankAmt }) => {
-      const b = e?.hrProfile?.bankAccount || {};
-      return [
-        e.employeeCode || e.id,
-        e.nameAr || '',
-        e.nameEn || '',
-        b.bankName || '',
-        b.branch || '',
-        b.accountNumber || '',
-        b.iban || '',
-        b.customerId || '',
-        line ? bankAmt : '',
-      ]
-        .map((c) => `"${String(c).replace(/"/g, '""')}"`)
-        .join(',');
-    });
-    const csv = `\uFEFF${header.join(',')}\n${rows.join('\n')}`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `payroll_bank_transfers_${monthKey}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   if (loading) {
     return (
       <div className="p-10 flex justify-center">
@@ -1050,8 +1041,11 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
           tabs={[
             { id: 'structures', icon: Wallet, label: isAr ? 'هياكل الرواتب' : 'Salary Structures' },
             { id: 'run', icon: Calendar, label: isAr ? 'مسير الرواتب' : 'Payroll Run' },
-            { id: 'bank', icon: Landmark, label: isAr ? 'التحويل البنكي' : 'Bank Transfer' },
             { id: 'installments', icon: CreditCard, label: isAr ? 'السلف والأقساط' : 'Installments' },
+            { id: 'bank_accounts', icon: Landmark, label: isAr ? 'الحسابات البنكية' : 'Bank Accounts' },
+            ...(isGeneralAdmin
+              ? [{ id: 'bank_prep', icon: Lock, label: isAr ? 'تجهيز كشف البنك' : 'Bank Sheet Prep' }]
+              : []),
           ]}
         />
 
@@ -1238,8 +1232,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                               </select>
                             </td>
                             <td className="py-2 px-2.5">
-                              <input
-                                type="number"
+                              <HrNumberInput
                                 min="0"
                                 disabled={!canManageSalaries}
                                 value={d.baseSalary}
@@ -1737,7 +1730,9 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'الأساسي + البدلات' : 'Base + Allow.'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'الأيام المستحقة' : 'Paid Days'}</th>
-                                <th className="py-2 px-2.5 text-start">{isAr ? 'مكافآت - خصومات' : 'Awards - Ded.'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'مكافآت' : 'Awards'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'عمولات' : 'Commissions'}</th>
+                                <th className="py-2 px-2.5 text-start">{isAr ? 'خصومات' : 'Deductions'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'وقت إضافي / تأخير صباحي' : 'OT / Late Arrival'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'التأمينات' : 'Social Ins.'}</th>
                                 <th className="py-2 px-2.5 text-start">{isAr ? 'خصم السلفة' : 'Loan Ded.'}</th>
@@ -1768,9 +1763,25 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                     ? Number(l.paidDaysEgp || 0)
                                     : (paidDays * (baseSal / 30)) + totalAlw;
 
-                                const awardsAmt = Number(l.awardsPay || 0) + Number(l.bonusAdjustment || 0);
+                                const liveAdj =
+                                  l.commissionsByType !== undefined
+                                    ? {
+                                        regularAwardsTotal: Number(l.regularAwardsPay || 0),
+                                        commissionsTotal: Number(l.commissionsTotal || 0),
+                                        commissionsByType: l.commissionsByType || {},
+                                      }
+                                    : summarizeEmployeeMonthlyAdjustments(
+                                        salaryAdjustments,
+                                        l.employeeId,
+                                        monthKey,
+                                        baseSal / 30
+                                      );
+                                const regularAwardsAmt = liveAdj.regularAwardsTotal + Number(l.bonusAdjustment || 0);
+                                const commissionsAmt = Number(liveAdj.commissionsTotal || 0);
+                                const activeCommTypes = ['delivery', 'sales', 'loading', 'quality', 'other'].filter(
+                                  (k) => Number(liveAdj.commissionsByType?.[k] || 0) > 0
+                                );
                                 const dedAmt = Number(l.disciplinaryDeductions || 0) + Number(l.otherDeductions || 0);
-                                const netAwardsDed = awardsAmt - dedAmt;
 
                                 const otAmt = Number(l.overtimePay || 0);
                                 const lateAmt = Number(l.lateDeduction || 0);
@@ -1826,15 +1837,36 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                       <div className="font-mono text-[10px] text-slate-500">{fmtMoney(paidDaysEgp)}</div>
                                     </td>
 
-                                    {/* 3. Awards - Deductions */}
+                                    {/* 3a. Regular Awards */}
                                     <td className="py-2 px-2.5 whitespace-nowrap">
-                                      <div className={`font-mono font-black ${netAwardsDed > 0 ? 'text-emerald-700' : netAwardsDed < 0 ? 'text-rose-700' : 'text-slate-500'}`}>
-                                        {netAwardsDed > 0 ? '+' : ''}{fmtMoney(netAwardsDed)}
+                                      <div className={`font-mono font-bold ${regularAwardsAmt > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
+                                        {regularAwardsAmt > 0 ? fmtMoney(regularAwardsAmt) : '—'}
                                       </div>
-                                      <div className="font-mono text-[10px]">
-                                        <span className="text-emerald-700 font-semibold">{fmtMoney(awardsAmt)}</span>
-                                        <span className="text-slate-400"> - </span>
-                                        <span className="text-rose-600 font-semibold">{fmtMoney(dedAmt)}</span>
+                                    </td>
+
+                                    {/* 3b. Commissions (with per-type sub-lines) */}
+                                    <td className="py-2 px-2.5 whitespace-nowrap">
+                                      <div className={`font-mono font-black ${commissionsAmt > 0 ? 'text-teal-800' : 'text-slate-400'}`}>
+                                        {commissionsAmt > 0 ? fmtMoney(commissionsAmt) : '—'}
+                                      </div>
+                                      {activeCommTypes.length > 0 && (
+                                        <div className="mt-0.5 space-y-0.5 text-[10px] font-mono text-teal-700">
+                                          {activeCommTypes.map((k) => (
+                                            <div key={k}>
+                                              <span className="font-sans font-semibold text-slate-600">
+                                                {isAr ? COMMISSION_TYPE_META[k].shortAr : COMMISSION_TYPE_META[k].shortEn}:{' '}
+                                              </span>
+                                              <span>{fmtMoney(liveAdj.commissionsByType[k])}</span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </td>
+
+                                    {/* 3c. Deductions */}
+                                    <td className="py-2 px-2.5 whitespace-nowrap">
+                                      <div className={`font-mono font-bold ${dedAmt > 0 ? 'text-rose-700' : 'text-slate-400'}`}>
+                                        {dedAmt > 0 ? `-${fmtMoney(dedAmt)}` : '—'}
                                       </div>
                                     </td>
 
@@ -1970,7 +2002,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                                   </tr>
                                   {rowConfirmOpen && (
                                     <tr className={inlineConfirm.kind === 'approve' ? 'bg-emerald-50/70' : 'bg-rose-50/70'}>
-                                      <td colSpan={10} className="px-3 py-2">
+                                      <td colSpan={12} className="px-3 py-2">
                                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                                           <span className={`font-bold ${inlineConfirm.kind === 'approve' ? 'text-emerald-900' : 'text-rose-900'}`}>
                                             {inlineConfirm.kind === 'approve'
@@ -2029,91 +2061,26 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
             </>
           )}
 
-          {/* BANK TRANSFER TAB */}
-          {subTab === 'bank' && (
-            <>
-              {!canViewBankDetails ? (
-                <div className="p-6 text-center rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
-                  <ShieldAlert className="w-6 h-6 mx-auto text-amber-700" />
-                  <div className="text-xs font-black">
-                    {isAr ? 'بيانات الحسابات البنكية محمية' : 'Bank Account Details Protected'}
-                  </div>
-                  <div className="text-[11px]">
-                    {isAr
-                      ? 'يتطلب عرض هذه القائمة صلاحية employees.canViewBankDetails.'
-                      : 'Viewing this sheet requires employees.canViewBankDetails permission.'}
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs text-slate-600">
-                      {isAr
-                        ? `عدد موظفي التحويل البنكي: ${bankTransferEmployees.length}`
-                        : `Bank-transfer employees: ${bankTransferEmployees.length}`}
-                    </div>
-                    {bankTransferEmployees.length > 0 && (
-                      <button
-                        type="button"
-                        disabled={!canExportBankSheet}
-                        onClick={exportBankCsv}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{isAr ? 'تصدير CSV' : 'Export CSV'}</span>
-                      </button>
-                    )}
-                  </div>
+          {/* BULK EMPLOYEE BANK ACCOUNTS TAB (RBAC-GATED) */}
+          {subTab === 'bank_accounts' && (
+            <HrBankAccountsBulkTab
+              employees={employees}
+              canViewBankDetails={canViewBankDetails}
+              canEditBankDetails={canEditBankDetails}
+              currentUser={currentUser}
+            />
+          )}
 
-                  {bankTransferEmployees.length === 0 ? (
-                    <HairlineEmptyState
-                      isAr={isAr}
-                      title={isAr ? 'لا يوجد موظفون بطريقة صرف تحويل بنكي' : 'No employees set to bank transfer'}
-                    />
-                  ) : (
-                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                      <table className="w-full text-xs">
-                        <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                          <tr>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'البنك / الفرع' : 'Bank / Branch'}</th>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'رقم الحساب' : 'Account #'}</th>
-                            <th className="py-2.5 px-3 text-start">IBAN</th>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'رقم العميل' : 'Customer ID'}</th>
-                            <th className="py-2.5 px-3 text-start">{isAr ? 'صافي الشهر' : 'Month Net Pay'}</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {bankTransferRows.map(({ emp: e, line, bankAmt }) => {
-                            const b = e?.hrProfile?.bankAccount || {};
-                            return (
-                              <tr key={e.id} className="hover:bg-slate-50/70">
-                                <td className="py-2.5 px-3">
-                                  <div className="font-bold text-slate-900">{isAr ? e.nameAr || e.nameEn : e.nameEn || e.nameAr}</div>
-                                  <CopyableCode code={e.employeeCode || e.id} />
-                                </td>
-                                <td className="py-2.5 px-3">{b.bankName || '—'} {b.branch ? `(${b.branch})` : ''}</td>
-                                <td className="py-2.5 px-3 font-mono">{b.accountNumber ? <CopyableCode code={b.accountNumber} /> : '—'}</td>
-                                <td className="py-2.5 px-3 font-mono">{b.iban ? <CopyableCode code={b.iban} /> : '—'}</td>
-                                <td className="py-2.5 px-3 font-mono">{b.customerId || '—'}</td>
-                                <td className="py-2.5 px-3 font-mono font-black text-indigo-800">
-                                  {line ? fmtMoney(bankAmt) : '—'}
-                                  {line?.paymentMethod === 'split' && (
-                                    <span className="ms-1.5 px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[9px] font-bold">
-                                      {isAr ? 'جزئي' : 'Split'}
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </>
-              )}
-            </>
+          {/* GENERAL ADMIN ONLY — PASSCODE-PROTECTED BANK SHEET PREP */}
+          {subTab === 'bank_prep' && isGeneralAdmin && (
+            <HrBankSheetPrepTab
+              employees={employees}
+              payrollLines={currentRun?.lines || []}
+              runStatus={currentRun?.status || null}
+              monthKey={monthKey}
+              onMonthChange={setMonthKey}
+              currentUser={currentUser}
+            />
           )}
 
           {/* READ-ONLY LOANS & INSTALLMENTS TAB (GROUPED BY EMPLOYEE) */}
@@ -2400,7 +2367,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'الأساسي (يُحسب منه أجر اليوم ÷ 30)' : 'Base Salary (÷ 30 daily rate)'}</span>
-                <input type="number" min="0" value={salaryModal.baseSalary} onChange={(e) => setSalaryModal((p) => ({ ...p, baseSalary: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono font-bold" />
+                <HrNumberInput min="0" value={salaryModal.baseSalary} onChange={(e) => setSalaryModal((p) => ({ ...p, baseSalary: e.target.value }))} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-mono font-bold" />
               </label>
               <label className="space-y-1 font-bold text-slate-700">
                 <span>{isAr ? 'مركز حساب المصروف' : 'GL Expense Bucket'}</span>
@@ -2454,7 +2421,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                       ...p,
                       allowanceItems: [
                         ...(p.allowanceItems || []),
-                        { id: `alw_${Date.now().toString(36)}`, label: '', amount: 0, frequency: 'monthly' },
+                        { id: `alw_${Date.now().toString(36)}`, label: '', amount: '', frequency: 'monthly' },
                       ],
                     }))
                   }
@@ -2483,8 +2450,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                         }
                         className="col-span-5 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                       />
-                      <input
-                        type="number"
+                      <HrNumberInput
                         min="0"
                         value={it.amount}
                         onChange={(e) =>
@@ -2648,7 +2614,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                       <option value="fixed_add">{isAr ? 'مبلغ ثابت (+EGP)' : 'Fixed +EGP'}</option>
                       <option value="set">{isAr ? 'تعيين قيمة جديدة' : 'Set New Base'}</option>
                     </select>
-                    <input type="number" step="0.5" placeholder={batchAdjModal.baseMode === 'percent' ? '%' : 'EGP'} value={batchAdjModal.baseValue} onChange={(e) => setBatchAdjModal((p) => ({ ...p, baseValue: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                    <HrNumberInput step="0.5" placeholder={batchAdjModal.baseMode === 'percent' ? '%' : 'EGP'} value={batchAdjModal.baseValue} onChange={(e) => setBatchAdjModal((p) => ({ ...p, baseValue: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white" />
                   </div>
                 </div>
                 <div className="space-y-1.5">
@@ -2659,7 +2625,7 @@ export default function HrPayrollMaster({ currentUser, permissions }) {
                       <option value="percent">{isAr ? 'نسبة % زيادة' : '% Increment'}</option>
                       <option value="fixed_add">{isAr ? 'مبلغ ثابت (+EGP)' : 'Fixed +EGP'}</option>
                     </select>
-                    <input type="number" disabled={batchAdjModal.alwMode === 'none'} step="0.5" placeholder={batchAdjModal.alwMode === 'percent' ? '%' : 'EGP'} value={batchAdjModal.alwValue} onChange={(e) => setBatchAdjModal((p) => ({ ...p, alwValue: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100" />
+                    <HrNumberInput disabled={batchAdjModal.alwMode === 'none'} step="0.5" placeholder={batchAdjModal.alwMode === 'percent' ? '%' : 'EGP'} value={batchAdjModal.alwValue} onChange={(e) => setBatchAdjModal((p) => ({ ...p, alwValue: e.target.value }))} className="px-2 py-1.5 border border-slate-300 rounded-lg font-mono bg-white disabled:bg-slate-100" />
                   </div>
                 </div>
               </div>

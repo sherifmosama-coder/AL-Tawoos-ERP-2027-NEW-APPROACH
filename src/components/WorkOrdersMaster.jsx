@@ -1,7 +1,11 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import {
+  parseWorkOrdersHash,
+  setOrDeleteParam,
+} from '../utils/productionDeepLinkHelpers';
 import FolderTabs from './FolderTabs';
 import CopyableCode from './CopyableCode';
 import {
@@ -153,6 +157,7 @@ import {
   exportShiftAnalyticsToExcel,
 } from './workOrders/workOrderUtils';
 import ShiftAnalyticsSubTab from './workOrders/ShiftAnalyticsSubTab';
+import WorkOrdersQualityLogSubTab from './workOrders/WorkOrdersQualityLogSubTab';
 import PalletPassportInspectionModal from './workOrders/PalletPassportInspectionModal';
 import WorkOrderAuditAndFeasibilityModals from './workOrders/WorkOrderAuditAndFeasibilityModals';
 import ReworkReconcileModal from './workOrders/ReworkReconcileModal';
@@ -231,23 +236,29 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const alert = (msg) => showAlert({ message: typeof msg === 'object' ? JSON.stringify(msg) : String(msg), variant: 'warning' });
   const { registerRowActions } = useRecordComments();
 
-  // 3 Unified Sub-Tabs: 'plan' | 'today_prod' | 'live_tracking' (Synchronized with URL hash subTab)
+  // 5 Unified Sub-Tabs: 'plan' | 'today_prod' | 'live_tracking' | 'shift_analytics' | 'quality_log' (Bidirectionally synced with URL hash)
+  const initialDeepRef = useRef(parseWorkOrdersHash());
+  const pendingModalRestoreRef = useRef(
+    initialDeepRef.current.modal
+      ? {
+          modal: initialDeepRef.current.modal,
+          orderId: initialDeepRef.current.orderId,
+          palletId: initialDeepRef.current.palletId,
+          palletIdx: initialDeepRef.current.palletIdx,
+          actionType: initialDeepRef.current.actionType,
+        }
+      : null
+  );
+  const [hashRestoreTick, setHashRestoreTick] = useState(0);
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
       const s = getScopedHashParams(['work_orders']).get('subTab');
-      if (s && ['plan', 'today_prod', 'live_tracking'].includes(s)) {
+      if (s && ['plan', 'today_prod', 'live_tracking', 'shift_analytics', 'quality_log'].includes(s)) {
         return s;
       }
     }
     return 'plan';
   });
-
-  // Sync activeSubTab into URL hash subTab so refresh returns to same view
-  useEffect(() => {
-    syncTabHashParams(['work_orders'], 'production', (params) => {
-      params.set('subTab', activeSubTab);
-    });
-  }, [activeSubTab]);
 
   // Cloud Collections State
   const [workOrders, setWorkOrders] = useState([]);
@@ -648,6 +659,351 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Subtab 2 Break Shortcut Quick Controls
   const [subtab2BreakTime, setSubtab2BreakTime] = useState('');
   const [subtab2BreakNotes, setSubtab2BreakNotes] = useState('');
+
+  // Bidirectional URL hash sync (subtabs + views + dates + filters + EVERY modal)
+  useEffect(() => {
+    const d = initialDeepRef.current;
+    if (d.date) {
+      if (d.subTab === 'shift_analytics') setAnalyticsDate(d.date);
+      else setSelectedPlanDate(d.date);
+    }
+    if (d.line && d.line !== 'all') setAnalyticsLineFilter(d.line);
+    if (d.product && d.product !== 'all') {
+      if (d.subTab === 'shift_analytics') setAnalyticsProductFilter(d.product);
+      else setProductFilter(d.product);
+    }
+    if (d.status && d.status !== 'all') setStatusFilter(d.status);
+    if (d.priority && d.priority !== 'all') setPriorityFilter(d.priority);
+    if (d.from) setFilterDateFrom(d.from);
+    if (d.to) setFilterDateTo(d.to);
+    if (d.filters) setIsPlanFiltersOpen(true);
+    if (d.overview) setIsOverviewBarExpanded(true);
+    if (d.timeline === false) setShowShiftTimelineSection(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => {
+      if (!window.location.hash.startsWith('#work_orders')) return;
+      const p = parseWorkOrdersHash();
+      const todayIso = new Date().toISOString().split('T')[0];
+      setActiveSubTab(p.subTab);
+      if (p.subTab === 'shift_analytics') {
+        setAnalyticsDate(p.date || todayIso);
+        setAnalyticsLineFilter(p.line || 'all');
+        setAnalyticsProductFilter(p.product || 'all');
+      } else if (p.subTab !== 'quality_log') {
+        setSelectedPlanDate(p.date || todayIso);
+        setProductFilter(p.product || 'all');
+        setStatusFilter(p.status || 'all');
+        setPriorityFilter(p.priority || 'all');
+        setFilterDateFrom(p.from || '');
+        setFilterDateTo(p.to || '');
+        setIsPlanFiltersOpen(Boolean(p.filters));
+        setIsOverviewBarExpanded(Boolean(p.overview));
+        setShowShiftTimelineSection(p.timeline !== false);
+      }
+      if (!p.modal) {
+        pendingModalRestoreRef.current = null;
+        setShowPlanModal(false);
+        setEditingPlanOrder(null);
+        setAuditOrderData(null);
+        setFeasibilityModalData(null);
+        setShowFloorTransferModal(false);
+        setShowFixesModal(false);
+        setShowFloorReceiptsModal(false);
+        setShowReworkReconcileModal(false);
+        setShowStagedScrapModal(false);
+        setShowLogFloorScrapModal(false);
+        setShowEndShiftModal(false);
+        setShowQuickWorkerModal(false);
+        setShowPalletModal(false);
+        setInspectPalletModal(null);
+        setPalletThermalModal(null);
+        setShowPalletPageSetup(false);
+        setShowBreakModal(false);
+        setActionModal(null);
+        setAdminPalletActionsMenuModal({ open: false, order: null, pallet: null, pIdx: -1 });
+        setAdminReversalModal({ open: false, pallet: null, order: null, palletIndex: -1, reason: '', isSubmitting: false });
+      } else {
+        pendingModalRestoreRef.current = {
+          modal: p.modal,
+          orderId: p.orderId,
+          palletId: p.palletId,
+          palletIdx: p.palletIdx,
+          actionType: p.actionType,
+        };
+        setHashRestoreTick((n) => n + 1);
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    const pending = pendingModalRestoreRef.current;
+    if (!pending) return;
+    if (pending.modal === 'plan_new') {
+      setShowPlanModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'fixes') {
+      setShowFixesModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'floor_receipts') {
+      setShowFloorReceiptsModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'staged_scrap') {
+      setShowStagedScrapModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'quick_worker') {
+      setShowQuickWorkerModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'break') {
+      setShowBreakModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'pallet_setup') {
+      setShowPalletPageSetup(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'end_shift') {
+      setShowEndShiftModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'floor_transfer') {
+      if (loading) return;
+      if (typeof handleOpenFloorTransferModal === 'function') handleOpenFloorTransferModal();
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (loading) return;
+    const order = pending.orderId
+      ? workOrders.find((o) => o.id === pending.orderId || o.orderNumber === pending.orderId)
+      : null;
+    if (order) {
+      const pallets = Array.isArray(order.pallets) ? order.pallets : [];
+      const resolvedIdx =
+        pending.palletId
+          ? pallets.findIndex((pl) => pl.palletId === pending.palletId || pl.id === pending.palletId)
+          : pending.palletIdx !== null && pending.palletIdx >= 0 && pending.palletIdx < pallets.length
+          ? pending.palletIdx
+          : -1;
+      const pallet = resolvedIdx >= 0 ? pallets[resolvedIdx] : null;
+      if (pending.modal === 'audit') {
+        setAuditOrderData(order);
+      } else if (pending.modal === 'feasibility') {
+        const feasibility =
+          typeof evaluateBomFeasibility === 'function'
+            ? evaluateBomFeasibility(order.bomRecipeId, order.plannedQtyLarge, order.componentSelections)
+            : null;
+        if (feasibility) setFeasibilityModalData({ order, feasibility });
+      } else if (pending.modal === 'plan_edit') {
+        setEditingPlanOrder(order);
+        setShowPlanModal(true);
+      } else if (pending.modal === 'reconcile') {
+        if (typeof handleOpenReconcileRework === 'function') handleOpenReconcileRework(order);
+      } else if (pending.modal === 'log_scrap') {
+        setScrapLogOrder(order);
+        setShowLogFloorScrapModal(true);
+      } else if (pending.modal === 'pallet_new') {
+        setPalletTargetOrder(order);
+        setEditingPalletIndex(null);
+        setShowPalletModal(true);
+      } else if (pending.modal === 'pallet_edit' && pallet && resolvedIdx >= 0) {
+        if (typeof handleOpenEditPallet === 'function') handleOpenEditPallet(order, resolvedIdx);
+      } else if (pending.modal === 'inspect_pallet' && pallet) {
+        setInspectPalletModal({ order, pallet, pIdx: resolvedIdx });
+      } else if (pending.modal === 'pallet_sticker' && pallet) {
+        if (typeof handleOpenPalletSticker === 'function') handleOpenPalletSticker(pallet, order, resolvedIdx);
+      } else if (pending.modal === 'admin_pallet_menu' && pallet) {
+        setAdminPalletActionsMenuModal({ open: true, order, pallet, pIdx: resolvedIdx });
+      } else if (pending.modal === 'admin_reversal' && pallet) {
+        setAdminReversalModal({ open: true, pallet, order, palletIndex: resolvedIdx, reason: '', isSubmitting: false });
+      } else if (pending.modal === 'action') {
+        setActionModal({ order, type: pending.actionType || 'start' });
+      }
+    }
+    pendingModalRestoreRef.current = null;
+  }, [loading, workOrders, hashRestoreTick]);
+
+  useEffect(() => {
+    if (pendingModalRestoreRef.current) return;
+    const todayIso = new Date().toISOString().split('T')[0];
+    syncTabHashParams(['work_orders'], 'production', (params) => {
+      params.set('subTab', activeSubTab);
+      if (activeSubTab === 'shift_analytics') {
+        setOrDeleteParam(params, 'date', analyticsDate, todayIso);
+        setOrDeleteParam(params, 'line', analyticsLineFilter, 'all');
+        setOrDeleteParam(params, 'product', analyticsProductFilter, 'all');
+        params.delete('status');
+        params.delete('priority');
+        params.delete('from');
+        params.delete('to');
+        params.delete('filters');
+        params.delete('overview');
+        params.delete('timeline');
+        params.delete('month');
+        params.delete('dayFilter');
+        params.delete('overrideDate');
+      } else if (activeSubTab === 'quality_log') {
+        params.delete('date');
+        params.delete('line');
+        params.delete('product');
+        params.delete('status');
+        params.delete('priority');
+        params.delete('from');
+        params.delete('to');
+        params.delete('filters');
+        params.delete('overview');
+        params.delete('timeline');
+      } else {
+        setOrDeleteParam(params, 'date', selectedPlanDate, todayIso);
+        setOrDeleteParam(params, 'product', productFilter, 'all');
+        setOrDeleteParam(params, 'status', statusFilter, 'all');
+        setOrDeleteParam(params, 'priority', priorityFilter, 'all');
+        setOrDeleteParam(params, 'from', filterDateFrom);
+        setOrDeleteParam(params, 'to', filterDateTo);
+        setOrDeleteParam(params, 'filters', isPlanFiltersOpen);
+        setOrDeleteParam(params, 'overview', isOverviewBarExpanded);
+        if (!showShiftTimelineSection) params.set('timeline', '0');
+        else params.delete('timeline');
+        params.delete('line');
+        params.delete('month');
+        params.delete('dayFilter');
+        params.delete('overrideDate');
+      }
+
+      let modal = '';
+      let orderId = '';
+      let palletId = '';
+      let palletIdx = '';
+      let actionType = '';
+      if (adminReversalModal?.open) {
+        modal = 'admin_reversal';
+        orderId = adminReversalModal.order?.id || '';
+        palletId = adminReversalModal.pallet?.palletId || adminReversalModal.pallet?.id || '';
+        palletIdx = adminReversalModal.palletIndex >= 0 ? String(adminReversalModal.palletIndex) : '';
+      } else if (adminPalletActionsMenuModal?.open) {
+        modal = 'admin_pallet_menu';
+        orderId = adminPalletActionsMenuModal.order?.id || '';
+        palletId = adminPalletActionsMenuModal.pallet?.palletId || adminPalletActionsMenuModal.pallet?.id || '';
+        palletIdx = adminPalletActionsMenuModal.pIdx >= 0 ? String(adminPalletActionsMenuModal.pIdx) : '';
+      } else if (inspectPalletModal) {
+        modal = 'inspect_pallet';
+        orderId = inspectPalletModal.order?.id || '';
+        palletId = inspectPalletModal.pallet?.palletId || inspectPalletModal.pallet?.id || '';
+        palletIdx = inspectPalletModal.pIdx >= 0 ? String(inspectPalletModal.pIdx) : '';
+      } else if (showPalletPageSetup) {
+        modal = 'pallet_setup';
+      } else if (palletThermalModal?.items?.length > 0) {
+        const first = palletThermalModal.items[0];
+        modal = 'pallet_sticker';
+        orderId = first?.order?.id || '';
+        palletId = first?.pallet?.palletId || first?.pallet?.id || '';
+        palletIdx = typeof first?.pIdx === 'number' && first.pIdx >= 0 ? String(first.pIdx) : '';
+      } else if (showPalletModal && editingPalletIndex !== null && palletTargetOrder) {
+        modal = 'pallet_edit';
+        orderId = palletTargetOrder.id || '';
+        palletIdx = String(editingPalletIndex);
+        const pl = palletTargetOrder.pallets?.[editingPalletIndex];
+        palletId = pl?.palletId || pl?.id || '';
+      } else if (showPalletModal && palletTargetOrder) {
+        modal = 'pallet_new';
+        orderId = palletTargetOrder.id || '';
+      } else if (actionModal?.order) {
+        modal = 'action';
+        orderId = actionModal.order.id || '';
+        actionType = actionModal.type || '';
+      } else if (auditOrderData) {
+        modal = 'audit';
+        orderId = auditOrderData.id || '';
+      } else if (feasibilityModalData?.order) {
+        modal = 'feasibility';
+        orderId = feasibilityModalData.order.id || '';
+      } else if (showReworkReconcileModal && reconcilingOrder) {
+        modal = 'reconcile';
+        orderId = reconcilingOrder.id || '';
+      } else if (showLogFloorScrapModal && scrapLogOrder) {
+        modal = 'log_scrap';
+        orderId = scrapLogOrder.id || '';
+      } else if (showPlanModal && editingPlanOrder) {
+        modal = 'plan_edit';
+        orderId = editingPlanOrder.id || '';
+      } else if (showPlanModal) {
+        modal = 'plan_new';
+      } else if (showFloorTransferModal) {
+        modal = 'floor_transfer';
+      } else if (showFixesModal) {
+        modal = 'fixes';
+      } else if (showFloorReceiptsModal) {
+        modal = 'floor_receipts';
+      } else if (showStagedScrapModal) {
+        modal = 'staged_scrap';
+      } else if (showEndShiftModal) {
+        modal = 'end_shift';
+      } else if (showQuickWorkerModal) {
+        modal = 'quick_worker';
+      } else if (showBreakModal) {
+        modal = 'break';
+      }
+      setOrDeleteParam(params, 'modal', modal);
+      setOrDeleteParam(params, 'orderId', orderId);
+      setOrDeleteParam(params, 'palletId', palletId);
+      setOrDeleteParam(params, 'palletIdx', palletIdx);
+      setOrDeleteParam(params, 'actionType', actionType);
+    });
+  }, [
+    activeSubTab,
+    selectedPlanDate,
+    analyticsDate,
+    analyticsLineFilter,
+    analyticsProductFilter,
+    productFilter,
+    statusFilter,
+    priorityFilter,
+    filterDateFrom,
+    filterDateTo,
+    isPlanFiltersOpen,
+    isOverviewBarExpanded,
+    showShiftTimelineSection,
+    showPlanModal,
+    editingPlanOrder,
+    auditOrderData,
+    feasibilityModalData,
+    showFloorTransferModal,
+    showFixesModal,
+    showFloorReceiptsModal,
+    showReworkReconcileModal,
+    reconcilingOrder,
+    showStagedScrapModal,
+    showLogFloorScrapModal,
+    scrapLogOrder,
+    showEndShiftModal,
+    showQuickWorkerModal,
+    showPalletModal,
+    palletTargetOrder,
+    editingPalletIndex,
+    inspectPalletModal,
+    palletThermalModal,
+    showPalletPageSetup,
+    showBreakModal,
+    actionModal,
+    adminPalletActionsMenuModal,
+    adminReversalModal,
+  ]);
 
   // Subscribe to Cloud Firestore Collections
   useEffect(() => {
@@ -3854,6 +4210,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         stepName: s.name,
         stepDesc: s.desc || '',
         mandatory: !!s.mandatory,
+        isQualityInspector: Boolean(s.isQualityInspector),
         workers: existing?.workers ? [...existing.workers] : [],
       };
     });
@@ -3914,6 +4271,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         stepName: s.name,
         stepDesc: s.desc || '',
         mandatory: !!s.mandatory,
+        isQualityInspector: Boolean(s.isQualityInspector),
         workers: existing?.workers ? [...existing.workers] : [],
       };
     });
@@ -4473,6 +4831,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         stepName: s.name,
         stepDesc: s.desc || '',
         mandatory: false,
+        isQualityInspector: Boolean(s.isQualityInspector),
         workers: crew,
       };
     });
@@ -4572,6 +4931,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         stepName: s.name,
         stepDesc: s.desc || '',
         mandatory: false,
+        isQualityInspector: Boolean(s.isQualityInspector),
         workers: crew,
       };
     });
@@ -9825,12 +10185,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               icon: FileSpreadsheet,
               label: isAr ? 'الجدول والتقارير' : 'Reports',
             },
+            {
+              id: 'quality_log',
+              icon: ShieldCheck,
+              label: isAr ? 'جودة الإنتاج (العمولة)' : 'Quality Log',
+            },
           ]}
         />
 
         <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
 
-      {/* Global Date & Plan Boundaries Bar */}
+      {/* Global Date & Plan Boundaries Bar (hidden on Quality Log which has its own month picker) */}
+      {activeSubTab !== 'quality_log' && (
       <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2">
           <Calendar className="h-4 w-4 text-blue-600 shrink-0" />
@@ -9905,6 +10271,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           )}
         </div>
       </div>
+      )}
 
       {/* ========================================================================= */}
       {/* SUB-TAB 1: PRODUCTION PLAN MANAGER (خطة الإنتاج وفحص الخامات)             */}
@@ -12265,6 +12632,27 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           setAnalyticsProductFilter={setAnalyticsProductFilter}
           todayCalendarDateStr={todayCalendarDateStr}
           workOrders={workOrders}
+        />
+      )}
+      {/* SUB-TAB 5: DAILY QUALITY COUNT & CREW OVERRIDE LOG */}
+      {activeSubTab === 'quality_log' && (
+        <WorkOrdersQualityLogSubTab
+          workOrders={workOrders}
+          stagedPallets={stagedFloorPallets}
+          productionProcesses={productionProcesses}
+          employees={manualWorkers}
+          currentUser={currentUser}
+          canEdit={
+            isGeneralAdmin ||
+            canEdit ||
+            canCreate ||
+            permissions?.actions?.['work_orders.canRegisterPallet'] === true ||
+            permissions?.actions?.['work_orders.canCloseShift'] === true ||
+            permissions?.actions?.['hr_commissions.canConfigureQuality'] === true ||
+            permissions?.actions?.['hr_commissions.canManageCommissions'] === true ||
+            permissions?.actions?.['hr_commissions.canConfigureCommissions'] === true
+          }
+          isAr={isAr}
         />
       )}
         </div>

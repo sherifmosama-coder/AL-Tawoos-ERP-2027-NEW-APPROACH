@@ -9,6 +9,173 @@ const DEAD_TOKEN_CODES = new Set([
   "messaging/invalid-registration-token",
 ]);
 
+const SERVER_EVENT_ALIASES = {
+  po_approval: "po_pending_approval",
+  stock_transfer_verification: "stock_transfer_pending_receive",
+  fg_inward_verification: "fg_inward_pending_receipt",
+  faulty_fg_floor_confirm: "faulty_fg_return_logged",
+  approve_cash_voucher: "cash_voucher_pending_approval",
+  truck_return_wh_confirm: "trip_return_expected_warehouse",
+  truck_return_accountant_review: "trip_return_variance_accounting",
+};
+
+export function canonicalizeServerEventKey(rawKey) {
+  const clean = String(rawKey || "").trim();
+  if (!clean) return "";
+  return SERVER_EVENT_ALIASES[clean] || clean;
+}
+
+/**
+ * Pure helper evaluating a server emitter's fallback audience against a General Admin
+ * SSOT override entry (`system_config/notifications_config.eventRoutingOverrides[key]`).
+ * Returns `{ enabled, targetUserIds, targetDepartmentIds, targetRoles, includeGeneralAdmins, customized }`.
+ */
+export function applySsotOverrideToServerAudience(
+  usersDocs = [],
+  rule = null,
+  {
+    fallbackUserIds = [],
+    fallbackDepartmentIds = [],
+    fallbackRoles = [],
+    fallbackIncludeGeneralAdmins = true,
+    excludeUserId = "",
+  } = {}
+) {
+  if (!rule || typeof rule !== "object") {
+    const resolved = resolveFcmAudienceUserIds(usersDocs, {
+      targetUserIds: fallbackUserIds,
+      targetDepartmentIds: fallbackDepartmentIds,
+      targetRoles: fallbackRoles,
+      includeGeneralAdmins: fallbackIncludeGeneralAdmins,
+      excludeUserId,
+    });
+    return {
+      enabled: true,
+      customized: false,
+      targetUserIds: resolved,
+      targetDepartmentIds: Array.isArray(fallbackDepartmentIds) ? fallbackDepartmentIds : [],
+      targetRoles: Array.isArray(fallbackRoles) ? fallbackRoles : [],
+      includeGeneralAdmins: fallbackIncludeGeneralAdmins,
+    };
+  }
+
+  const kindOverride =
+    rule.kindOverride === "action_required" || rule.kindOverride === "notification"
+      ? rule.kindOverride
+      : null;
+
+  if (rule.enabled === false) {
+    return {
+      enabled: false,
+      customized: true,
+      kindOverride,
+      targetUserIds: [],
+      targetDepartmentIds: [],
+      targetRoles: [],
+      includeGeneralAdmins: false,
+    };
+  }
+
+  const mode = rule.mode || "auto_permission";
+  const ruleUserIds = Array.isArray(rule.userIds) ? rule.userIds.map((v) => String(v || "").trim()).filter(Boolean) : [];
+  const ruleCcUserIds = Array.isArray(rule.ccUserIds) ? rule.ccUserIds.map((v) => String(v || "").trim()).filter(Boolean) : [];
+  const ruleDeptIds = Array.isArray(rule.departmentIds) ? rule.departmentIds.map((v) => String(v || "").trim()).filter(Boolean) : [];
+  const excludedUserIds = Array.isArray(rule.excludedUserIds)
+    ? rule.excludedUserIds.map((v) => String(v || "").trim()).filter(Boolean)
+    : [];
+  const excludedSet = new Set(excludedUserIds);
+  const includeGM =
+    rule.includeGeneralAdmins !== undefined
+      ? Boolean(rule.includeGeneralAdmins)
+      : Boolean(fallbackIncludeGeneralAdmins);
+
+  if (mode === "custom") {
+    const resolved = resolveFcmAudienceUserIds(usersDocs, {
+      targetUserIds: ruleUserIds,
+      targetDepartmentIds: ruleDeptIds,
+      targetRoles: [],
+      includeGeneralAdmins: includeGM,
+      excludeUserId,
+    }).filter((id) => !excludedSet.has(id));
+    return {
+      enabled: true,
+      customized: true,
+      kindOverride,
+      targetUserIds: resolved,
+      targetDepartmentIds: excludedSet.size > 0 ? [] : ruleDeptIds,
+      targetRoles: [],
+      includeGeneralAdmins: excludedSet.size > 0 ? false : includeGM,
+    };
+  }
+
+  // auto_permission (3-Layer Default) + any additive ccUserIds / departmentIds
+  // Resolve the baseline fallback audience first so additive ccUserIds NEVER suppress fallbackRoles!
+  const baselineIds = resolveFcmAudienceUserIds(usersDocs, {
+    targetUserIds: fallbackUserIds,
+    targetDepartmentIds: fallbackDepartmentIds,
+    targetRoles: fallbackRoles,
+    includeGeneralAdmins: includeGM,
+    excludeUserId,
+  });
+  const extrasIds =
+    ruleCcUserIds.length > 0 || ruleDeptIds.length > 0
+      ? resolveFcmAudienceUserIds(usersDocs, {
+          targetUserIds: ruleCcUserIds,
+          targetDepartmentIds: ruleDeptIds,
+          targetRoles: [],
+          includeGeneralAdmins: false,
+          excludeUserId,
+        })
+      : [];
+  const resolved = Array.from(new Set([...baselineIds, ...extrasIds]))
+    .filter((id) => !excludedSet.has(id))
+    .slice(0, 100);
+  const mergedDepts = Array.from(
+    new Set([
+      ...(Array.isArray(fallbackDepartmentIds) ? fallbackDepartmentIds : []),
+      ...ruleDeptIds,
+    ])
+  );
+
+  const customized =
+    ruleCcUserIds.length > 0 ||
+    ruleDeptIds.length > 0 ||
+    excludedSet.size > 0 ||
+    Boolean(kindOverride) ||
+    (rule.includeGeneralAdmins !== undefined && Boolean(rule.includeGeneralAdmins) !== Boolean(fallbackIncludeGeneralAdmins));
+
+  return {
+    enabled: true,
+    customized,
+    kindOverride,
+    targetUserIds: resolved,
+    // When specific users are excluded, lock strictly to the filtered targetUserIds list
+    // so role/dept/GM fallback checks never re-admit an excluded user.
+    targetDepartmentIds: excludedSet.size > 0 ? [] : mergedDepts,
+    targetRoles: excludedSet.size > 0 ? [] : (Array.isArray(fallbackRoles) ? fallbackRoles : []),
+    includeGeneralAdmins: excludedSet.size > 0 ? false : includeGM,
+  };
+}
+
+/**
+ * Loads `system_config/notifications_config` + active users and resolves the SSOT audience
+ * for any server-side eventKey (supporting legacy alias keys).
+ */
+export async function resolveSsotEventAudience(db, eventKey, fallbackOptions = {}) {
+  const canonicalKey = canonicalizeServerEventKey(eventKey);
+  const [cfgSnap, usersSnap] = await Promise.all([
+    db.collection("system_config").doc("notifications_config").get(),
+    db.collection("users").get(),
+  ]);
+  const overrides =
+    cfgSnap.exists && cfgSnap.data()?.eventRoutingOverrides && typeof cfgSnap.data().eventRoutingOverrides === "object"
+      ? cfgSnap.data().eventRoutingOverrides
+      : {};
+  const rule = overrides[canonicalKey] || overrides[String(eventKey || "").trim()] || null;
+  const userDocs = usersSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+  return applySsotOverrideToServerAudience(userDocs, rule, fallbackOptions);
+}
+
 function buildPushUrl({ url, targetModule, targetTab, subTab, highlightId, commentThreadId }) {
   if (url && typeof url === "string" && url.trim()) return url.trim();
   if (!targetTab) return "/";

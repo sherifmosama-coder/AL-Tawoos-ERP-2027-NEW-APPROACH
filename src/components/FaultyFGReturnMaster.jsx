@@ -69,6 +69,11 @@ import {
 } from '../utils/notificationEngine';
 import { useNotification } from '../context/NotificationContext';
 import HairlineEmptyState from './HairlineEmptyState';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import {
+  parseFaultyFgHash,
+  setOrDeleteParam,
+} from '../utils/productionDeepLinkHelpers';
 
 // Client-side image compression helper
 const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.75) => {
@@ -142,13 +147,20 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
   const [warehouses, setWarehouses] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Filters & Search State
-  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  // Filters & Search State (Bidirectionally synced with URL hash)
+  const initialDeepRef = useRef(parseFaultyFgHash());
+  const pendingModalRestoreRef = useRef(
+    initialDeepRef.current.modal
+      ? { modal: initialDeepRef.current.modal, recordId: initialDeepRef.current.recordId }
+      : null
+  );
+  const [hashRestoreTick, setHashRestoreTick] = useState(0);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(initialDeepRef.current.filters);
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending_acceptance' | 'received_on_floor' | 'reworked' | 'scrapped'
-  const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'fg_warehouse' | 'sales_return'
-  const [tagFilter, setTagFilter] = useState('all');
-  const [printFilter, setPrintFilter] = useState('all'); // 'all' | 'unprinted' | 'printed'
+  const [statusFilter, setStatusFilter] = useState(initialDeepRef.current.status); // 'all' | 'pending_acceptance' | 'received_on_floor' | 'reworked' | 'scrapped'
+  const [sourceFilter, setSourceFilter] = useState(initialDeepRef.current.source); // 'all' | 'fg_warehouse' | 'sales_return'
+  const [tagFilter, setTagFilter] = useState(initialDeepRef.current.tag);
+  const [printFilter, setPrintFilter] = useState(initialDeepRef.current.print); // 'all' | 'unprinted' | 'printed'
 
   // Modals State
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -236,6 +248,135 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       unsubWh();
     };
   }, []);
+
+  // Bidirectional URL hash sync (filters + every modal)
+  useEffect(() => {
+    const onHash = () => {
+      if (!window.location.hash.startsWith('#faulty_fg')) return;
+      const p = parseFaultyFgHash();
+      setStatusFilter(p.status);
+      setSourceFilter(p.source);
+      setPrintFilter(p.print);
+      setTagFilter(p.tag);
+      setIsFiltersOpen(p.filters);
+      if (!p.modal) {
+        pendingModalRestoreRef.current = null;
+        setShowCreateModal(false);
+        setEditingVoucher(null);
+        setShowDetailsModal(false);
+        setShowConfirmModal(false);
+        setShowResolveModal(false);
+        setShowPrintModal(false);
+        setShowPageSetup(false);
+        setActiveVoucher(null);
+      } else {
+        pendingModalRestoreRef.current = { modal: p.modal, recordId: p.recordId };
+        setHashRestoreTick((n) => n + 1);
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    const pending = pendingModalRestoreRef.current;
+    if (!pending) return;
+    if (pending.modal === 'create') {
+      setShowCreateModal(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'page_setup') {
+      setShowPrintModal(true);
+      setShowPageSetup(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (isLoading) return;
+    const match = pending.recordId
+      ? returnsList.find((v) => v.id === pending.recordId || v.returnNoteNo === pending.recordId)
+      : null;
+    if (!match) {
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    if (pending.modal === 'details') {
+      setActiveVoucher(match);
+      setShowDetailsModal(true);
+    } else if (pending.modal === 'confirm') {
+      setActiveVoucher(match);
+      setShowConfirmModal(true);
+    } else if (pending.modal === 'resolve') {
+      setActiveVoucher(match);
+      setShowResolveModal(true);
+    } else if (pending.modal === 'edit' && canEditVoucher(match)) {
+      setEditingVoucher(match);
+      setShowCreateModal(true);
+    } else if (pending.modal === 'print') {
+      setActiveVoucher(match);
+      const queue = (Array.isArray(match.items) ? match.items : []).map((item, itemIndex) => ({
+        voucherId: match.id,
+        returnDate: match.returnDate || '',
+        item,
+        itemIndex,
+      }));
+      setPrintQueue(queue);
+      setShowPrintModal(true);
+    }
+    pendingModalRestoreRef.current = null;
+  }, [isLoading, returnsList, hashRestoreTick]);
+
+  useEffect(() => {
+    if (pendingModalRestoreRef.current) return;
+    syncTabHashParams(['faulty_fg'], 'production', (params) => {
+      setOrDeleteParam(params, 'status', statusFilter, 'all');
+      setOrDeleteParam(params, 'source', sourceFilter, 'all');
+      setOrDeleteParam(params, 'print', printFilter, 'all');
+      setOrDeleteParam(params, 'tag', tagFilter, 'all');
+      setOrDeleteParam(params, 'filters', isFiltersOpen);
+
+      let modal = '';
+      let recordId = '';
+      if (showPageSetup && showPrintModal) {
+        modal = 'page_setup';
+        recordId = activeVoucher?.id || '';
+      } else if (showPrintModal) {
+        modal = 'print';
+        recordId = activeVoucher?.id || printQueue[0]?.voucherId || '';
+      } else if (showResolveModal && activeVoucher) {
+        modal = 'resolve';
+        recordId = activeVoucher.id;
+      } else if (showConfirmModal && activeVoucher) {
+        modal = 'confirm';
+        recordId = activeVoucher.id;
+      } else if (showDetailsModal && activeVoucher) {
+        modal = 'details';
+        recordId = activeVoucher.id;
+      } else if (showCreateModal && editingVoucher) {
+        modal = 'edit';
+        recordId = editingVoucher.id;
+      } else if (showCreateModal) {
+        modal = 'create';
+      }
+      setOrDeleteParam(params, 'modal', modal);
+      setOrDeleteParam(params, 'recordId', recordId);
+    });
+  }, [
+    statusFilter,
+    sourceFilter,
+    printFilter,
+    tagFilter,
+    isFiltersOpen,
+    showCreateModal,
+    editingVoucher,
+    showDetailsModal,
+    showConfirmModal,
+    showResolveModal,
+    showPrintModal,
+    showPageSetup,
+    activeVoucher,
+    printQueue,
+  ]);
 
   // Compute Selected Finished Product Details for active line
   const activeProduct = useMemo(() => {

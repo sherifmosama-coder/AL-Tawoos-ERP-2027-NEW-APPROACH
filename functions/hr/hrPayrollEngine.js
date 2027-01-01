@@ -771,7 +771,7 @@ export const hrApprovePayrollRun = onCall(
       }
       const targetEmpIdSet = new Set(lines.map((l) => String(l.employeeId)));
       const loanLines = lines.filter((l) => Number(l?.loanDeduction || 0) > 0);
-      const [ledgerSnaps, advQuerySnaps, empSnaps, deptsSnap] = await Promise.all([
+      const [ledgerSnaps, advQuerySnaps, empSnaps, deptsSnap, monthEncSnap] = await Promise.all([
         Promise.all(
           loanLines.map((l) => tx.get(db.collection("custody_ledger").doc(`CUST-${l.employeeId}`)))
         ),
@@ -789,6 +789,11 @@ export const hrApprovePayrollRun = onCall(
           lines.map((l) => tx.get(db.collection("employees").doc(String(l.employeeId))))
         ),
         tx.get(db.collection("departments")),
+        tx.get(
+          db
+            .collection("hr_leave_encashments")
+            .where("paymentMonthKey", "==", run.monthKey)
+        ),
       ]);
 
       const deptMap = new Map();
@@ -845,11 +850,47 @@ export const hrApprovePayrollRun = onCall(
         : `JE-PAY-${run.monthKey}-B${prevJeIds.length + 1}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
 
       const hrConfig = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
+
+      // Collect approved opening-carryover leave encashments for target employees in this month
+      // so JE clears DR 2020306 (opening liability) and expenses ONLY the raise variance!
+      const encDocsToClear = (monthEncSnap?.docs || []).filter((d) => {
+        const enc = d.data() || {};
+        return (
+          enc.sourceType === "opening_carryover" &&
+          String(enc.status || "").toLowerCase() === "approved" &&
+          !enc.payrollJeCleared &&
+          targetEmpIdSet.has(String(enc.employeeId || "")) &&
+          round2(Number(enc.openingLiabilityClearEgp || 0)) > 0
+        );
+      });
+      const openingLeaveClearItems = encDocsToClear.map((d) => {
+        const enc = d.data() || {};
+        const empId = String(enc.employeeId || "");
+        const matchedLine = reconciledLines.find((l) => String(l.employeeId) === empId);
+        return {
+          encashmentId: d.id,
+          employeeId: empId,
+          employeeNameAr: String(enc.employeeNameAr || matchedLine?.employeeNameAr || empId),
+          employeeNameEn: String(enc.employeeNameEn || matchedLine?.employeeNameEn || empId),
+          expenseBucket: matchedLine?.expenseBucket || "admin",
+          days: round2(Number(enc.days || 0)),
+          year: Number(enc.carryoverYear || 0) || null,
+          encashAmountEgp: round2(Number(enc.amountEgp || 0)),
+          liabilityClearEgp: round2(Number(enc.openingLiabilityClearEgp || 0)),
+          raiseVarianceEgp: round2(
+            enc.raiseVarianceEgp !== undefined
+              ? Number(enc.raiseVarianceEgp)
+              : Number(enc.amountEgp || 0) - Number(enc.openingLiabilityClearEgp || 0)
+          ),
+        };
+      });
+
       const jeEntry = buildPayrollAccrualJournalEntry({
         run: effectiveRun,
         hrConfig,
         actorName: actor.effectiveUserName,
         entryDate: toIsoDate(data.entryDate) || getMonthBounds(run.monthKey).monthEnd,
+        openingLeaveClearItems,
       });
       jeEntry.id = batchJeId;
       jeEntry.entryNumber = batchJeId;
@@ -863,6 +904,18 @@ export const hrApprovePayrollRun = onCall(
 
       // WRITES
       tx.set(db.collection("journal_entries").doc(jeEntry.id), jeEntry);
+      encDocsToClear.forEach((d) => {
+        tx.set(
+          d.ref,
+          {
+            payrollJeCleared: true,
+            payrollJeClearedId: jeEntry.id,
+            payrollJeClearedAt: nowIso,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      });
 
       const appliedAdvanceAllocations = [];
       for (let i = 0; i < loanLines.length; i += 1) {
@@ -1326,10 +1379,15 @@ export const hrDisbursePayrollRun = onCall(
           txNumber: resultRefId,
           bankAccountId,
           type: "transfer_out",
+          tranxType: "transfer_out",
           status: "done",
           amount,
+          debit: 0,
+          credit: amount,
           currency: String(srcData.currency || "EGP"),
           date: paymentDate,
+          postingDate: paymentDate,
+          expectedValueDate: paymentDate,
           valueDate: paymentDate,
           accountingMonth: run.monthKey,
           glAccountCode: accruedCode,
@@ -1472,11 +1530,16 @@ export const hrReversePayrollRun = onCall(
         allLines.every((l) => getPayrollLineStatus(l, runStatus) === "approved") &&
         (Array.isArray(run.journalEntryIds) ? run.journalEntryIds.length <= 1 : true);
 
-      const [jeSnap, chipsSnap] = await Promise.all([
+      const [jeSnap, chipsSnap, monthEncRevSnap] = await Promise.all([
         isFullLegacyReverse && run.journalEntryId
           ? tx.get(db.collection("journal_entries").doc(run.journalEntryId))
           : Promise.resolve(null),
         tx.get(db.collection("hr_payroll_chips").where("runId", "==", runId)),
+        tx.get(
+          db
+            .collection("hr_leave_encashments")
+            .where("paymentMonthKey", "==", run.monthKey)
+        ),
       ]);
 
       const targetChips = chipsSnap.docs.filter((d) => targetEmpIdSet.has(String((d.data() || {}).employeeId || "")));
@@ -1506,6 +1569,15 @@ export const hrReversePayrollRun = onCall(
         ),
       ]);
 
+      const encDocsToUnmark = (monthEncRevSnap?.docs || []).filter((d) => {
+        const enc = d.data() || {};
+        return (
+          enc.sourceType === "opening_carryover" &&
+          enc.payrollJeCleared === true &&
+          targetEmpIdSet.has(String(enc.employeeId || ""))
+        );
+      });
+
       if (isFullLegacyReverse && jeSnap?.exists) {
         const revJe = buildServerReversalJournalEntry(
           jeSnap.data(),
@@ -1518,11 +1590,33 @@ export const hrReversePayrollRun = onCall(
         }
       } else {
         const hrConfig = normalizeHrConfig(cfgSnap.exists ? cfgSnap.data() || {} : {});
+        const revLeaveClearItems = encDocsToUnmark.map((d) => {
+          const enc = d.data() || {};
+          const empId = String(enc.employeeId || "");
+          const matchedLine = targetLines.find((l) => String(l.employeeId) === empId);
+          return {
+            encashmentId: d.id,
+            employeeId: empId,
+            employeeNameAr: String(enc.employeeNameAr || matchedLine?.employeeNameAr || empId),
+            employeeNameEn: String(enc.employeeNameEn || matchedLine?.employeeNameEn || empId),
+            expenseBucket: matchedLine?.expenseBucket || "admin",
+            days: round2(Number(enc.days || 0)),
+            year: Number(enc.carryoverYear || 0) || null,
+            encashAmountEgp: round2(Number(enc.amountEgp || 0)),
+            liabilityClearEgp: round2(Number(enc.openingLiabilityClearEgp || 0)),
+            raiseVarianceEgp: round2(
+              enc.raiseVarianceEgp !== undefined
+                ? Number(enc.raiseVarianceEgp)
+                : Number(enc.amountEgp || 0) - Number(enc.openingLiabilityClearEgp || 0)
+            ),
+          };
+        });
         const subsetJe = buildPayrollAccrualJournalEntry({
           run: { ...run, lines: targetLines, totals: summarizePayrollLines(targetLines) },
           hrConfig,
           actorName: actor.effectiveUserName,
           entryDate: nowIso.slice(0, 10),
+          openingLeaveClearItems: revLeaveClearItems,
         });
         const tag = targetLines.length === 1
           ? String(targetLines[0].employeeCode || targetLines[0].employeeId).replace(/[^A-Za-z0-9]/g, "")
@@ -1537,6 +1631,19 @@ export const hrReversePayrollRun = onCall(
         reversalJeId = revJe.id;
         tx.set(db.collection("journal_entries").doc(revJe.id), revJe);
       }
+
+      encDocsToUnmark.forEach((d) => {
+        tx.set(
+          d.ref,
+          {
+            payrollJeCleared: false,
+            payrollJeClearedId: null,
+            payrollJeClearedAt: null,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      });
 
       applied.forEach((a, idx) => {
         const snap = ledgerSnaps[idx];
@@ -1903,6 +2010,11 @@ export const hrDisbursePayrollChips = onCall(
             txNumber: refId,
             bankAccountId,
             type: "transfer_out",
+            tranxType: "transfer_out",
+            debit: 0,
+            credit: amount,
+            postingDate: paymentDate,
+            expectedValueDate: paymentDate,
             status: "done",
             valueDate: paymentDate,
           });
