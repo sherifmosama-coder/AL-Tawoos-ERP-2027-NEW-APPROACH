@@ -47,7 +47,8 @@ i18n.on('languageChanged', (lng) => {
   document.documentElement.lang = lng;
 });
 
-// Set initial page direction on load
+// Set initial page direction and language on load
 document.dir = i18n.language === 'ar' ? 'rtl' : 'ltr';
+document.documentElement.lang = i18n.language || 'ar';
 
 export default i18n;

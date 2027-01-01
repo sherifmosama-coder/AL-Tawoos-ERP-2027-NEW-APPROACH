@@ -163,9 +163,10 @@ const FULFILLMENT_CONFIG_MAP = {
     icon: Clock,
     color: 'slate',
     badgeClasses: 'bg-slate-100 text-slate-800 border-slate-300 ring-1 ring-slate-300/40',
-    stripClasses: 'bg-gradient-to-b from-slate-100/85 to-slate-50/75 hover:from-slate-100 hover:to-slate-100/85 border-slate-200',
-    cardAccentClasses: 'border-s-[5px] border-s-slate-400',
-    groupBannerClasses: 'ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-slate-100 via-slate-50/95 to-white border-slate-300 border-s-[5px] border-s-slate-500 text-slate-900',
+    stripClasses: 'bg-slate-600 hover:bg-slate-700 border-slate-700 text-white',
+    compactStripClasses: 'bg-slate-600 hover:bg-slate-700 border-slate-700 text-white',
+    cardAccentClasses: 'bg-white border-s-[7px] border-s-slate-500 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-slate-200/55 via-slate-50/40 to-white',
+    groupBannerClasses: 'bg-white ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-slate-200/80 via-slate-50 to-white border-slate-300 border-s-[6px] border-s-slate-600 text-slate-900',
     groupIconClasses: 'bg-slate-600 text-white border-slate-700 shadow-2xs',
     groupCountClasses: 'bg-slate-200/80 text-slate-800 border-slate-300',
     filterActiveClasses: 'bg-slate-700 text-white border-slate-800 shadow-xs ring-2 ring-slate-500/25',
@@ -180,9 +181,10 @@ const FULFILLMENT_CONFIG_MAP = {
     icon: PackageCheck,
     color: 'amber',
     badgeClasses: 'bg-amber-100 text-amber-950 border-amber-400 ring-1 ring-amber-400/35',
-    stripClasses: 'bg-gradient-to-b from-amber-100/80 via-amber-50/65 to-amber-50/35 hover:from-amber-100/95 hover:to-amber-50/75 border-amber-300',
-    cardAccentClasses: 'border-s-[5px] border-s-amber-500 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-amber-50/30 via-white to-white',
-    groupBannerClasses: 'ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-amber-100/90 via-amber-50/75 to-white border-amber-300 border-s-[5px] border-s-amber-500 text-amber-950',
+    stripClasses: 'bg-amber-600 hover:bg-amber-700 border-amber-700 text-white',
+    compactStripClasses: 'bg-amber-600 hover:bg-amber-700 border-amber-700 text-white',
+    cardAccentClasses: 'bg-white border-s-[7px] border-s-amber-500 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-amber-100/65 via-amber-50/35 to-white',
+    groupBannerClasses: 'bg-white ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-amber-200/70 via-amber-50 to-white border-amber-300 border-s-[6px] border-s-amber-600 text-amber-950',
     groupIconClasses: 'bg-amber-500 text-white border-amber-600 shadow-2xs',
     groupCountClasses: 'bg-amber-100 text-amber-900 border-amber-300',
     filterActiveClasses: 'bg-amber-500 text-white border-amber-600 shadow-xs ring-2 ring-amber-400/30',
@@ -197,9 +199,10 @@ const FULFILLMENT_CONFIG_MAP = {
     icon: Truck,
     color: 'sky',
     badgeClasses: 'bg-sky-100 text-sky-950 border-sky-400 ring-1 ring-sky-400/35',
-    stripClasses: 'bg-gradient-to-b from-sky-100/80 via-sky-50/65 to-sky-50/35 hover:from-sky-100/95 hover:to-sky-50/75 border-sky-300',
-    cardAccentClasses: 'border-s-[5px] border-s-sky-500 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-sky-50/30 via-white to-white',
-    groupBannerClasses: 'ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-sky-100/90 via-sky-50/75 to-white border-sky-300 border-s-[5px] border-s-sky-600 text-sky-950',
+    stripClasses: 'bg-sky-600 hover:bg-sky-700 border-sky-700 text-white',
+    compactStripClasses: 'bg-sky-600 hover:bg-sky-700 border-sky-700 text-white',
+    cardAccentClasses: 'bg-white border-s-[7px] border-s-sky-600 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-sky-100/65 via-sky-50/35 to-white',
+    groupBannerClasses: 'bg-white ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-sky-200/70 via-sky-50 to-white border-sky-300 border-s-[6px] border-s-sky-600 text-sky-950',
     groupIconClasses: 'bg-sky-600 text-white border-sky-700 shadow-2xs',
     groupCountClasses: 'bg-sky-100 text-sky-900 border-sky-300',
     filterActiveClasses: 'bg-sky-600 text-white border-sky-700 shadow-xs ring-2 ring-sky-500/30',
@@ -214,9 +217,10 @@ const FULFILLMENT_CONFIG_MAP = {
     icon: CheckCircle2,
     color: 'emerald',
     badgeClasses: 'bg-emerald-100 text-emerald-950 border-emerald-400 ring-1 ring-emerald-400/35',
-    stripClasses: 'bg-gradient-to-b from-emerald-100/80 via-emerald-50/65 to-emerald-50/35 hover:from-emerald-100/95 hover:to-emerald-50/75 border-emerald-300',
-    cardAccentClasses: 'border-s-[5px] border-s-emerald-600 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-emerald-50/25 via-white to-white',
-    groupBannerClasses: 'ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-emerald-100/90 via-emerald-50/75 to-white border-emerald-300 border-s-[5px] border-s-emerald-600 text-emerald-950',
+    stripClasses: 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white',
+    compactStripClasses: 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white',
+    cardAccentClasses: 'bg-white border-s-[7px] border-s-emerald-600 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-emerald-100/60 via-emerald-50/30 to-white',
+    groupBannerClasses: 'bg-white ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-emerald-200/70 via-emerald-50 to-white border-emerald-300 border-s-[6px] border-s-emerald-600 text-emerald-950',
     groupIconClasses: 'bg-emerald-600 text-white border-emerald-700 shadow-2xs',
     groupCountClasses: 'bg-emerald-100 text-emerald-900 border-emerald-300',
     filterActiveClasses: 'bg-emerald-600 text-white border-emerald-700 shadow-xs ring-2 ring-emerald-500/30',
@@ -231,9 +235,10 @@ const FULFILLMENT_CONFIG_MAP = {
     icon: Banknote,
     color: 'indigo',
     badgeClasses: 'bg-indigo-100 text-indigo-950 border-indigo-400 ring-1 ring-indigo-400/35',
-    stripClasses: 'bg-gradient-to-b from-indigo-100/80 via-indigo-50/65 to-indigo-50/35 hover:from-indigo-100/95 hover:to-indigo-50/75 border-indigo-300',
-    cardAccentClasses: 'border-s-[5px] border-s-indigo-600 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-indigo-50/25 via-white to-white',
-    groupBannerClasses: 'ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-indigo-100/90 via-indigo-50/75 to-white border-indigo-300 border-s-[5px] border-s-indigo-600 text-indigo-950',
+    stripClasses: 'bg-indigo-600 hover:bg-indigo-700 border-indigo-700 text-white',
+    compactStripClasses: 'bg-indigo-600 hover:bg-indigo-700 border-indigo-700 text-white',
+    cardAccentClasses: 'bg-white border-s-[7px] border-s-indigo-600 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-indigo-100/60 via-indigo-50/30 to-white',
+    groupBannerClasses: 'bg-white ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-indigo-200/70 via-indigo-50 to-white border-indigo-300 border-s-[6px] border-s-indigo-600 text-indigo-950',
     groupIconClasses: 'bg-indigo-600 text-white border-indigo-700 shadow-2xs',
     groupCountClasses: 'bg-indigo-100 text-indigo-900 border-indigo-300',
     filterActiveClasses: 'bg-indigo-600 text-white border-indigo-700 shadow-xs ring-2 ring-indigo-500/30',
@@ -4800,8 +4805,8 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
             const bannerClasses = statusCfg
               ? statusCfg.groupBannerClasses
               : isTargetDateGroup
-              ? 'ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-amber-100/80 via-amber-50/70 to-white border-amber-300 border-s-[5px] border-s-amber-500 text-amber-950'
-              : 'ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-slate-100/95 via-slate-50 to-white border-slate-300 border-s-[5px] border-s-indigo-500 text-slate-900';
+              ? 'bg-white ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-amber-100/85 via-amber-50/70 to-white border-amber-300 border-s-[6px] border-s-amber-500 text-amber-950'
+              : 'bg-white ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-slate-200/80 via-slate-50 to-white border-slate-300 border-s-[6px] border-s-indigo-500 text-slate-900';
             const iconBoxClasses = statusCfg
               ? statusCfg.groupIconClasses
               : isTargetDateGroup
@@ -4906,7 +4911,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                       key={order.id}
                       id={`loading-plan-card-${order.id}`}
                       data-comment-doc={order.id}
-                      className={`rounded-3xl border transition-all duration-300 shadow-xs overflow-hidden ${currentStatusConfig.cardAccentClasses} ${
+                      className={`rounded-2xl bg-white border transition-all duration-300 shadow-xs overflow-hidden ${currentStatusConfig.cardAccentClasses} ${
                         isOrderLocked
                           ? 'border-slate-200/90 opacity-85'
                           : isEditing
@@ -5739,15 +5744,13 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                               )}
                             </div>
 
-                            {/* COMPACT 2X2 SUMMARY GRID STRIP (20% width) - Inherits fulfillment status icon & color */}
+                            {/* COLORED STATUS SPINE (20% width) - Solid fulfillment status spine with crisp white wells */}
                             <div
                               onClick={() => {
                                 handleInitiateEdit(order);
                               }}
-                              className={`w-full md:w-[20%] p-3 border-t md:border-t-0 md:border-s flex flex-col justify-between transition-all duration-300 shrink-0 select-none text-start ${
-                                isOrderLocked
-                                  ? 'bg-slate-100/70 border-slate-200 cursor-pointer opacity-90'
-                                  : `${currentStatusConfig.stripClasses} cursor-pointer group`
+                              className={`w-full md:w-[21%] p-3 border-t md:border-t-0 md:border-s flex flex-col justify-between transition-all duration-300 shrink-0 select-none text-start ${currentStatusConfig.stripClasses} cursor-pointer group ${
+                                isOrderLocked ? 'opacity-90' : ''
                               }`}
                               title={
                                 isOrderLocked
@@ -5756,44 +5759,34 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                               }
                             >
                               <div className="space-y-2">
-                                <div className="flex items-center justify-between">
-                                  <span className={`text-[10px] font-black uppercase flex items-center gap-1 ${
-                                    isOrderLocked ? 'text-slate-500' : currentStatusConfig.textColor
-                                  }`}>
-                                    <Truck className="w-3.5 h-3.5 rtl:-scale-x-100" />
-                                    <span>{isAr ? 'الشاحنة' : 'Truck'}</span>
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-[10px] font-black uppercase flex items-center gap-1 text-white">
+                                    <CurrentStatusIcon className={`w-3.5 h-3.5 shrink-0 text-white ${currentStatusConfig.color === 'sky' ? 'rtl:-scale-x-100' : ''}`} />
+                                    <span>{isAr ? currentStatusConfig.labelAr : currentStatusConfig.labelEn}</span>
                                   </span>
                                   {isOrderLocked ? (
-                                    <span className="text-[10px] font-bold text-slate-600 flex items-center gap-0.5 bg-slate-200/80 px-1.5 py-0.5 rounded">
+                                    <span className="text-[10px] font-bold text-white flex items-center gap-0.5 bg-white/20 px-1.5 py-0.5 rounded-md border border-white/25">
                                       <Lock className="w-2.5 h-2.5" />
                                       <span>{isAr ? 'مكتمل' : 'Closed'}</span>
                                     </span>
                                   ) : (
-                                    <span className="text-[10px] font-bold text-slate-600 group-hover:text-emerald-700 group-hover:underline flex items-center gap-0.5">
+                                    <span className="text-[10px] font-bold text-white/90 group-hover:text-white group-hover:underline flex items-center gap-0.5 bg-white/15 px-1.5 py-0.5 rounded-md">
                                       <Edit2 className="w-2.5 h-2.5" />
                                       <span>{isAr ? 'تعديل' : 'Edit'}</span>
                                     </span>
                                   )}
                                 </div>
 
-                                {/* Status Mini-Pill on 20% Strip */}
-                                <div className="flex items-center justify-between">
-                                  <span className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md font-black border shadow-2xs ${currentStatusConfig.badgeClasses}`}>
-                                    <CurrentStatusIcon className={`w-2.5 h-2.5 shrink-0 ${currentStatusConfig.iconColor || 'text-slate-500'} ${currentStatusConfig.color === 'sky' ? 'rtl:-scale-x-100' : ''}`} />
-                                    <span>{isAr ? currentStatusConfig.labelAr : currentStatusConfig.labelEn}</span>
-                                  </span>
-                                </div>
-
                                 {/* 2x2 Cell Badge Box */}
                                 <div className="grid grid-cols-2 gap-1.5 text-start">
                                   {/* Cell 1: Trip Number */}
-                                  <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1 truncate">
-                                    <Truck className="w-3 h-3 text-emerald-600 shrink-0 rtl:-scale-x-100" />
-                                    <CopyableCode code={eff.loadingOrderNumber} prefix={isAr ? 'تحميل #' : 'Trip #'} className="text-slate-800 font-semibold" />
+                                  <div className="bg-white/95 p-1.5 rounded-xl border border-white/60 shadow-2xs flex items-center gap-1 truncate">
+                                    <Truck className="w-3 h-3 text-slate-600 shrink-0 rtl:-scale-x-100" />
+                                    <CopyableCode code={eff.loadingOrderNumber} prefix={isAr ? 'تحميل #' : 'Trip #'} className="text-slate-900 font-bold" />
                                   </div>
 
                                   {/* Cell 2: Vehicle Truck Name (Hover Plate + Icon-Only Copy) */}
-                                  <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-2xs text-[10px] font-bold text-slate-800 flex items-center justify-between gap-1 min-w-0">
+                                  <div className="bg-white/95 p-1.5 rounded-xl border border-white/60 shadow-2xs text-[10px] font-bold text-slate-800 flex items-center justify-between gap-1 min-w-0">
                                     <TruckNameBadge
                                       vehicle={selectedVehicle}
                                       name={truckDisplayName}
@@ -5807,25 +5800,25 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   </div>
 
                                   {/* Cell 3: Driver Name */}
-                                  <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-2xs text-[10px] font-semibold text-slate-700 flex items-center gap-1 truncate" title={eff.assignedDriverName}>
+                                  <div className="bg-white/95 p-1.5 rounded-xl border border-white/60 shadow-2xs text-[10px] font-semibold text-slate-700 flex items-center gap-1 truncate" title={eff.assignedDriverName}>
                                     <User className="w-2.5 h-2.5 text-slate-400 shrink-0" />
                                     <span className="truncate">{eff.assignedDriverName || (isAr ? 'بدون سائق' : 'No driver')}</span>
                                   </div>
 
                                   {/* Cell 4: Rep Name */}
-                                  <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-2xs text-[10px] font-medium text-slate-500 truncate" title={eff.assignedDeliveryRepName}>
+                                  <div className="bg-white/95 p-1.5 rounded-xl border border-white/60 shadow-2xs text-[10px] font-medium text-slate-600 truncate" title={eff.assignedDeliveryRepName}>
                                     {eff.assignedDeliveryRepName || '—'}
                                   </div>
                                 </div>
                               </div>
 
-                              <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-[10px] font-mono text-slate-700">
+                              <div className="pt-2 mt-2 border-t border-white/25 flex items-center justify-between text-[10px] font-mono text-white/95">
                                 <span className="flex items-center gap-1">
-                                  <Calendar className="w-3 h-3 text-slate-500 inline shrink-0" />
+                                  <Calendar className="w-3 h-3 text-white/80 inline shrink-0" />
                                   <span>{eff.loadingDate}</span>
                                 </span>
                                 {isStaged && (
-                                  <span className="text-[10px] font-bold px-1 rounded bg-amber-100 text-amber-900 border border-amber-200">
+                                  <span className="text-[10px] font-bold px-1.5 rounded bg-amber-300 text-amber-950">
                                     {isAr ? 'معلق' : 'staged'}
                                   </span>
                                 )}
@@ -6195,15 +6188,13 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                               )}
                             </div>
 
-                            {/* COMPACT STRIP WITH TRUCK ICON (+ تسكين or LOCKED) */}
+                            {/* COMPACT COLORED STATUS SPINE WITH TRUCK ICON (+ تسكين or LOCKED) */}
                             <div
                               onClick={() => {
                                 handleInitiateEdit(order);
                               }}
-                              className={`w-14 sm:w-16 border-t md:border-t-0 md:border-s flex flex-col items-center justify-center p-2 transition select-none shrink-0 cursor-pointer group ${
-                                isOrderLocked
-                                  ? 'bg-slate-100/70 hover:bg-slate-200/70 border-slate-200'
-                                  : 'bg-slate-50 hover:bg-emerald-50/70 border-slate-100'
+                              className={`w-14 sm:w-16 border-t md:border-t-0 md:border-s flex flex-col items-center justify-center p-2 transition select-none shrink-0 cursor-pointer group ${currentStatusConfig.compactStripClasses} ${
+                                isOrderLocked ? 'opacity-90' : ''
                               }`}
                               title={
                                 isOrderLocked
@@ -6213,19 +6204,19 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                             >
                               {isOrderLocked ? (
                                 <>
-                                  <div className="w-9 h-9 rounded-2xl bg-slate-200 group-hover:bg-slate-300 text-slate-500 border border-slate-300 flex items-center justify-center shadow-2xs transition">
-                                    <Lock className="w-4 h-4 text-slate-600" />
+                                  <div className="w-9 h-9 rounded-2xl bg-white/20 group-hover:bg-white/30 text-white border border-white/30 flex items-center justify-center shadow-2xs transition">
+                                    <Lock className="w-4 h-4 text-white" />
                                   </div>
-                                  <span className="text-[10px] font-black text-slate-600 mt-1.5 text-center leading-tight">
+                                  <span className="text-[10px] font-black text-white mt-1.5 text-center leading-tight">
                                     {isAr ? 'مكتمل' : 'Closed'}
                                   </span>
                                 </>
                               ) : (
                                 <>
-                                  <div className="w-9 h-9 rounded-2xl bg-white group-hover:bg-emerald-600 text-slate-400 group-hover:text-white border border-slate-200 group-hover:border-emerald-600 flex items-center justify-center transition shadow-2xs">
+                                  <div className="w-9 h-9 rounded-2xl bg-white/20 group-hover:bg-white text-white group-hover:text-slate-900 border border-white/30 group-hover:border-white flex items-center justify-center transition shadow-2xs">
                                     <Truck className="w-4 h-4 rtl:-scale-x-100" />
                                   </div>
-                                  <span className="text-[10px] font-black text-slate-400 group-hover:text-emerald-700 mt-1.5">
+                                  <span className="text-[10px] font-black text-white/95 group-hover:text-white mt-1.5">
                                     {isAr ? '+ تسكين' : '+ Assign'}
                                   </span>
                                 </>
