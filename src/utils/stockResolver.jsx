@@ -177,6 +177,7 @@ export function buildLiveStockMatrix({
   transformations = [],
   sparePartsIssues = [],
   intermediateRecipes = [],
+  openingLedgerLots = [],
 }) {
   const lotMap = {};    // Key: `${lotNumber}_${warehouseId}`
   const varMap = {};    // Key: `${itemId}_${variantCode}`
@@ -202,17 +203,83 @@ export function buildLiveStockMatrix({
   });
 
   // =========================================================================
-  // 1. INGEST OPENING BALANCES (OB) DIRECTLY FROM ITEM VARIATIONS
+  // 1. INGEST OPENING BALANCES (OB)
+  //    Prefer per-lot `stock_ledger` docs (`originModule === 'opening_balances'`)
+  //    so multi-warehouse opening lots stay separated; fall back to legacy
+  //    `items.variations[].openingQtySmall` for variants without ledger docs.
   // =========================================================================
+  const obVariantKeysFromLedger = new Set();
+  (openingLedgerLots || []).forEach((ld) => {
+    if (!ld || ld.isDeleted || !ld.isOpeningBalance) return;
+    const openQty = Number(ld.qty || 0);
+    if (openQty <= 0) return;
+
+    const pId = String(ld.itemId || '').trim();
+    const item = itemMap.get(pId);
+    if (item?.isStocklessUtility) return;
+
+    const vCode = String(ld.variantCode || `${pId}-A`).trim();
+    obVariantKeysFromLedger.add(`${pId}::${vCode}`);
+
+    const rawWh = ld.warehouse || 'WH-01';
+    const targetWhObj = warehouses.find((w) => matchWarehouse(rawWh, w)) || {
+      id: rawWh,
+      code: rawWh,
+      nameAr: rawWh,
+    };
+    const whId = targetWhObj.id || targetWhObj.code || rawWh;
+    const lotNo = ld.lotNumber || ld.id || `OB-${vCode}`;
+    const lotKey = `${lotNo}_${whId}`;
+    const unitCost = Number(ld.unitPrice || 0);
+
+    const matchedVar = item && Array.isArray(item.variations)
+      ? item.variations.find((vr) => (vr.variantCode || `${pId}-${vr.suffix}`) === vCode)
+      : null;
+
+    if (!lotMap[lotKey]) {
+      lotMap[lotKey] = {
+        lotNumber: lotNo,
+        ledgerId: ld.id || '',
+        itemId: pId,
+        variantCode: vCode,
+        nameAr: ld.materialNameAr || item?.nameAr || pId,
+        nameEn: ld.materialNameEn || item?.nameEn || '',
+        specs: matchedVar?.mergedSpecs || item?.mergedSpecs || '',
+        warehouseId: whId,
+        warehouseObj: targetWhObj,
+        unitPrice: unitCost,
+        currency: ld.currency || 'EGP',
+        receivedDate: ld.receiptDate || '',
+        supplierId: ld.supplierId || 'INITIAL_BALANCE',
+        supplierName: ld.supplierName || 'رصيد افتتاحي أولي',
+        supplierBatchNo: ld.batchNo || 'OB-LOT',
+        productionDate: ld.receiptDate || '',
+        expiryDate: ld.expiryDate || '',
+        smallUnit: ld.unit || matchedVar?.smallUnit || item?.smallUnit || 'قطعة',
+        largeUnitName: matchedVar?.largeUnitName || item?.largeUnitName || 'كرتونة',
+        packagingRatio: Number(matchedVar?.packagingRatio || item?.packagingRatio || 1),
+        allowFractions: resolveItemAllowFractions(item),
+        availableQty: 0,
+        docType: 'opening_balance',
+        countBreakdown: ld.countBreakdown || null,
+        receivedBy: ld.receivedBy || '',
+      };
+    }
+    lotMap[lotKey].availableQty += openQty;
+  });
+
   itemsMaster.forEach((item) => {
     if (item.isStocklessUtility) return;
 
     (item.variations || []).forEach((v) => {
+      const pId = item.code;
+      const vCode = v.variantCode || `${pId}-${v.suffix}`;
+      // Skip legacy single-slot fallback if authoritative OB-RAW-* ledger lots exist
+      if (obVariantKeysFromLedger.has(`${pId}::${vCode}`)) return;
+
       const openQty = Number(v.openingQtySmall || 0);
       if (openQty <= 0 || !v.openingWarehouse) return;
 
-      const pId = item.code;
-      const vCode = v.variantCode || `${pId}-${v.suffix}`;
       const targetWhObj = warehouses.find((w) => matchWarehouse(v.openingWarehouse, w)) || {
         id: v.openingWarehouse,
         code: v.openingWarehouse,
@@ -242,7 +309,7 @@ export function buildLiveStockMatrix({
           productionDate: v.openingProdDate || '',
           expiryDate: v.openingExpDate || '',
           smallUnit: v.smallUnit || item.smallUnit || 'قطعة',
-          largeUnitName: v.largeUnitName || item.largeUnitName || 'كرتونة',
+          largeUnitName: v.largeUnitName || item?.largeUnitName || 'كرتونة',
           packagingRatio: Number(v.packagingRatio || item.packagingRatio || 1),
           allowFractions: resolveItemAllowFractions(item),
           availableQty: 0,

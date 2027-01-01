@@ -18,6 +18,7 @@ export const TAB_ALLOWED_PARAMS = {
   financial_statements: ['subTab', 'subSubTab', 'view', 'highlight'],
   gl_routing: ['subTab', 'sourceType', 'status', 'highlight'],
   stock: ['subTab', 'highlight', 'filterItem'],
+  tolling: ['subTab', 'supplierId', 'dispatchId', 'modal', 'highlight'],
   transfers: ['prefillDestWh', 'prefillItem', 'prefillQty', 'highlight'],
   work_orders: [
     'subTab',

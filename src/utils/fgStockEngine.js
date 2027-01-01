@@ -441,6 +441,7 @@ export function buildFgStockMatrix({
           costPerSmall: obCostPerSmall,
           totalCost: obTotalCost,
           acceptedAt: obDate,
+          countBreakdown: opt.openingCountBreakdown || null,
         };
         optBucket.pallets.push(obLot);
 
@@ -462,6 +463,7 @@ export function buildFgStockMatrix({
           optionSuffix: optBucket.suffix,
           optionCode: optBucket.optionCode,
           batchOrLot: opt.openingBatchNo || 'OB',
+          warehouse: opt.openingWarehouse || '',
           qtyInSmall: qtySmall,
           qtyOutSmall: 0,
           qtyInLarge: qtyLarge,
@@ -469,6 +471,7 @@ export function buildFgStockMatrix({
           actor: resolveActorName(prod.updatedBy || prod.createdBy, 'Catalog Master'),
           noteAr: `رصيد افتتاحي (${optBucket.optionCode})`,
           noteEn: `Opening Balance (${optBucket.optionCode})`,
+          countBreakdown: opt.openingCountBreakdown || null,
         };
         entry.movements.push(obMovement);
         optBucket.movements.push(obMovement);
@@ -1195,6 +1198,8 @@ export function buildFgStockMatrix({
           actor,
           noteAr: `تسوية جرد يومي (${st.id}): ${isSurplus ? '+' : '-'}${absLarge} ${entry.largeUnitName}${line.notes ? ` — ${line.notes}` : ''}`,
           noteEn: `Daily Stocktake Adjustment (${st.id}): ${isSurplus ? '+' : '-'}${absLarge} ${entry.largeUnitName}${line.notes ? ` — ${line.notes}` : ''}`,
+          countBreakdown: line.countBreakdown || null,
+          stocktakeId: st.id,
         };
         entry.movements.push(mov);
         if (opt) opt.movements.push(mov);

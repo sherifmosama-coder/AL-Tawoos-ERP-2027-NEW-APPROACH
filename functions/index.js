@@ -103,6 +103,13 @@ import {
   inventoryManageFaultyFgReturn,
 } from "./inventory/inventoryOpsEngine.js";
 import {
+  inventoryDispatchTollingMaterial,
+  inventoryReceiveTollingOutput,
+  inventoryReturnTollingMaterial,
+  inventoryUpdateTollingDispatchAttachments,
+  inventoryReverseTollingDocument,
+} from "./inventory/tollingEngine.js";
+import {
   inventorySaveLiquidTankBatch,
   inventoryApproveLiquidTankQa,
   inventoryMutateLiquidTankPump,
@@ -343,6 +350,11 @@ export {
   inventoryReverseStockTransfer,
   inventoryManageStockCountSession,
   inventoryManageFaultyFgReturn,
+  inventoryDispatchTollingMaterial,
+  inventoryReceiveTollingOutput,
+  inventoryReturnTollingMaterial,
+  inventoryUpdateTollingDispatchAttachments,
+  inventoryReverseTollingDocument,
   inventorySaveLiquidTankBatch,
   inventoryApproveLiquidTankQa,
   inventoryMutateLiquidTankPump,

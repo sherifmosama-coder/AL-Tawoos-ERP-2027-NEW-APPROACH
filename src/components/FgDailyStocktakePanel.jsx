@@ -43,7 +43,8 @@ import FilterToggleButton from './FilterToggleButton';
 import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
 import PeacockLoader from './PeacockLoader';
 import MultiplierCountInput from './shared/MultiplierCountInput';
-import { formatBreakdownSummary } from '../utils/multiplierCountHelpers';
+import CountBreakdownAuditBadge from './shared/CountBreakdownAuditBadge';
+import { formatBreakdownWithNotes } from '../utils/multiplierCountHelpers';
 import HairlineEmptyState from './HairlineEmptyState';
 
 function escapeHtml(str) {
@@ -872,6 +873,7 @@ export default function FgDailyStocktakePanel({
           }
         }
 
+        const breakdownLine = formatBreakdownWithNotes(row.countBreakdown, { isAr });
         return `
           <tr class="${row.isDiscrepant ? 'row-discrepant' : ''}">
             <td class="num">${idx + 1}</td>
@@ -885,7 +887,7 @@ export default function FgDailyStocktakePanel({
             <td class="closure">
               ${
                 actDisplay
-                  ? `<div class="qty-main">${escapeHtml(actDisplay.text)} ${diffMark}</div>`
+                  ? `<div class="qty-main">${escapeHtml(actDisplay.text)} ${diffMark}</div>${breakdownLine ? `<div style="font-size:9px;color:#0369a1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:2px;">${escapeHtml(breakdownLine)}</div>` : ''}`
                   : `<div class="qty-empty">—</div>`
               }
             </td>
@@ -1655,9 +1657,25 @@ export default function FgDailyStocktakePanel({
                             } disabled:opacity-40 disabled:cursor-not-allowed`}
                           />
                         </div>
-                        {formatBreakdownSummary(isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown, { isAr }) && (
-                          <div className="text-[10px] font-mono font-bold text-brand-700 bg-brand-50 border border-brand-200 rounded-md px-2 py-0.5 inline-block mt-1">
-                            {formatBreakdownSummary(isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown, { isAr })}
+                        {(isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown) && (
+                          <div className="mt-1">
+                            <CountBreakdownAuditBadge
+                              isAr={isAr}
+                              countBreakdown={isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown}
+                              itemCode={row.optionCode || row.skuCode}
+                              itemTitle={isAr ? row.skuNameAr : row.skuNameEn}
+                              unitLabel={row.largeUnitName}
+                              sourceLabelAr="تفاصيل عد الجرد اليومي للمنتج التام"
+                              sourceLabelEn="FG Daily Stocktake Breakdown"
+                              meta={{
+                                date: selectedDate,
+                                docRef: savedDoc?.id || `FGST-${selectedDate}`,
+                                countedBy: savedDoc?.approvedBy || savedDoc?.updatedBy || '',
+                                qty: isApproved ? Number(row.actualCartons || 0) : Number(draftInputs[row.lineKey]?.cartons || 0),
+                                unit: row.largeUnitName,
+                                notes: (isApproved ? row.notes : draftInputs[row.lineKey]?.notes) || '',
+                              }}
+                            />
                           </div>
                         )}
                       </div>
@@ -1951,9 +1969,25 @@ export default function FgDailyStocktakePanel({
                             />
                           </div>
                         </div>
-                        {formatBreakdownSummary(isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown, { isAr }) && (
-                          <div className="text-[10px] font-mono font-bold text-brand-700 bg-brand-50 border border-brand-200 rounded px-1.5 py-0.5 inline-block mt-0.5">
-                            {formatBreakdownSummary(isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown, { isAr })}
+                        {(isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown) && (
+                          <div className="mt-0.5">
+                            <CountBreakdownAuditBadge
+                              isAr={isAr}
+                              countBreakdown={isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown}
+                              itemCode={row.optionCode || row.skuCode}
+                              itemTitle={isAr ? row.skuNameAr : row.skuNameEn}
+                              unitLabel={row.largeUnitName}
+                              sourceLabelAr="تفاصيل عد الجرد اليومي للمنتج التام"
+                              sourceLabelEn="FG Daily Stocktake Breakdown"
+                              meta={{
+                                date: selectedDate,
+                                docRef: savedDoc?.id || `FGST-${selectedDate}`,
+                                countedBy: savedDoc?.approvedBy || savedDoc?.updatedBy || '',
+                                qty: isApproved ? Number(row.actualCartons || 0) : Number(draftInputs[row.lineKey]?.cartons || 0),
+                                unit: row.largeUnitName,
+                                notes: (isApproved ? row.notes : draftInputs[row.lineKey]?.notes) || '',
+                              }}
+                            />
                           </div>
                         )}
                         {actSmart && actSmart.hasRemainder && (

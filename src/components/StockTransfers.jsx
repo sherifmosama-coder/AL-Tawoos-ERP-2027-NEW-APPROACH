@@ -1913,7 +1913,12 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                               value={line.itemId}
                               onChange={(val) => handleItemSelect(idx, val)}
                               options={itemsMaster
-                                .filter((item) => item.skipOrdinaryStockTransfer !== true)
+                                .filter(
+                                  (item) =>
+                                    item.skipOrdinaryStockTransfer !== true &&
+                                    !(Array.isArray(item.flags) && item.flags.includes('S')) &&
+                                    !String(item.code || '').toUpperCase().startsWith('S-')
+                                )
                                 .map((item) => ({
                                   value: item.code || item.id,
                                   label: item.nameAr,

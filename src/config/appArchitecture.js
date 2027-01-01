@@ -578,6 +578,29 @@ export const APP_ARCHITECTURE = {
             technicianName: { labelAr: "المسؤول عن التركيب", labelEn: "Technician", type: "string", sample: "م. محمد فني صيانة" },
             totalIssuedValue: { labelAr: "إجمالي تكلفة قطع الغيار المنصرفة", labelEn: "Total Value", type: "number", isSensitive: true, sample: 1250.00 },
           }
+        },
+        tolling: {
+          id: "tolling",
+          collection: "supplier_tolling_dispatches",
+          labelAr: "التصنيع لدى الغير / المخزون الاستراتيجي",
+          labelEn: "Strategic Stock & Tolling",
+          icon: "Repeat",
+          resetCascades: ["supplier_tolling_dispatches", "supplier_tolling_receipts", "supplier_tolling_returns", "stock_ledger", "journal_entries"],
+          actions: [
+            { key: "canDispatchCustody", labelAr: "تسليم خامات استراتيجية بعهدة مورد", labelEn: "Dispatch Custody to Supplier" },
+            { key: "canReceiveTollingOutput", labelAr: "استلام خامات مصنّعة وتسوية الهالك", labelEn: "Receive Tolling Output & Settle" },
+            { key: "canReturnCustody", labelAr: "استرداد خامات غير مستخدمة من المورد", labelEn: "Return Unused Custody" },
+            { key: "canApproveOrReverse", labelAr: "عكس أو إلغاء مستندات التصنيع لدى الغير", labelEn: "Reverse Tolling Documents" },
+          ],
+          fields: {
+            id: { labelAr: "رقم إذن التسليم", labelEn: "Dispatch ID", type: "string", required: true, sample: "TOL-20270101-01" },
+            dispatchDate: { labelAr: "تاريخ التسليم", labelEn: "Dispatch Date", type: "date", required: true, sample: "2027-01-01" },
+            supplierId: { labelAr: "المورد (المصنّع)", labelEn: "Supplier", type: "string", required: true, sample: "SUP-001" },
+            itemCode: { labelAr: "الخامة الاستراتيجية", labelEn: "Strategic Material", type: "string", required: true, sample: "S-1001" },
+            dispatchedQty: { labelAr: "الكمية المسلّمة", labelEn: "Dispatched Qty", type: "number", sample: 10000 },
+            remainingQty: { labelAr: "المتبقي بعهدة المورد", labelEn: "Remaining Qty", type: "number", sample: 0 },
+            status: { labelAr: "الحالة", labelEn: "Status", type: "enum", options: ["open", "partial", "closed", "reversed"], sample: "open" },
+          }
         }
       }
     },
@@ -1310,6 +1333,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       stock: true,
       stock_count: true,
       spare_parts_issue: true,
+      tolling: true,
       liquid_tanks: true,
       liquid_storage: true,
       work_orders: true,
@@ -1476,6 +1500,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       stock: true,
       stock_count: true,
       spare_parts_issue: true,
+      tolling: true,
       liquid_tanks: true,
       liquid_storage: true,
       work_orders: true,
@@ -1644,6 +1669,7 @@ export const NAV_MODULE_TAB_KEYS = {
     'stock',
     'stock_count',
     'spare_parts_issue',
+    'tolling',
   ],
   production: [
     'work_orders',

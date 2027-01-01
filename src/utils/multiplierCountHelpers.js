@@ -156,3 +156,66 @@ export function formatBreakdownSummary(breakdown, { isAr = false, showTotal = tr
   const expr = parts.join(' + ');
   return showTotal ? `${expr} = ${norm.total.toLocaleString()}` : expr;
 }
+
+/**
+ * Builds a bilingual formula string that preserves each pair's Bay/location note,
+ * e.g. `10×70 (رصة أ) + 3×25 (رصة ب) + 5 فرط = 780` (for printouts and tooltips).
+ */
+export function formatBreakdownWithNotes(breakdown, { isAr = false, showTotal = true } = {}) {
+  if (!breakdown || typeof breakdown !== 'object') return '';
+  const norm = normalizeCountBreakdown(breakdown);
+  const parts = [];
+
+  for (const p of norm.pairs) {
+    const c = Number(p.count);
+    const u = Number(p.unitsPerGroup);
+    if (c > 0 && u > 0) {
+      const note = String(p.note || '').trim();
+      parts.push(note ? `${c}×${u} (${note})` : `${c}×${u}`);
+    }
+  }
+  const looseNum = norm.looseQty === '' ? 0 : Number(norm.looseQty);
+  if (looseNum > 0) {
+    parts.push(`${looseNum}${isAr ? ' فرط' : ' loose'}`);
+  }
+  if (parts.length === 0) return '';
+  const expr = parts.join(' + ');
+  return showTotal ? `${expr} = ${norm.total.toLocaleString()}` : expr;
+}
+
+/**
+ * Returns clean display-ready rows for read-only audit breakdown modals/tables.
+ */
+export function buildBreakdownDisplayRows(breakdown) {
+  if (!breakdown || typeof breakdown !== 'object') {
+    return { pairs: [], looseQty: 0, pairsTotal: 0, total: 0, hasBreakdown: false };
+  }
+  const norm = normalizeCountBreakdown(breakdown);
+  const pairs = norm.pairs
+    .map((p) => {
+      const count = Number(p.count);
+      const unitsPerGroup = Number(p.unitsPerGroup);
+      const note = String(p.note || '').trim();
+      const valid = Number.isFinite(count) && count > 0 && Number.isFinite(unitsPerGroup) && unitsPerGroup > 0;
+      return valid
+        ? {
+            count,
+            unitsPerGroup,
+            subtotal: roundCountQty(count * unitsPerGroup),
+            note,
+          }
+        : null;
+    })
+    .filter(Boolean);
+
+  const looseQty = norm.looseQty === '' ? 0 : Number(norm.looseQty);
+  const pairsTotal = roundCountQty(pairs.reduce((s, r) => s + r.subtotal, 0));
+  const total = roundCountQty(pairsTotal + (looseQty > 0 ? looseQty : 0));
+  return {
+    pairs,
+    looseQty: looseQty > 0 ? looseQty : 0,
+    pairsTotal,
+    total,
+    hasBreakdown: pairs.length > 0 || looseQty > 0,
+  };
+}

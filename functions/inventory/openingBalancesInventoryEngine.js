@@ -168,7 +168,8 @@ export const inventoryPostOpeningStockTab = onCall(
     let totalDebitEgp = 0;
 
     if (tabId === "raw_materials") {
-      const rawGl = String(links?.rawInventoryGlCode || "1020201");
+      const rawGl = String(links?.rawInventoryGlCode || links?.rawMaterialsInventoryAccount?.code || "1020201");
+      const strategicGl = String(links?.strategicInventoryGlCode || links?.strategicInventoryAccount?.code || "1020204");
       const [itemsSnap, existingLedgerSnap] = await Promise.all([
         db.collection("items").get(),
         db.collection("stock_ledger").where("originModule", "==", "opening_balances").get(),
@@ -254,10 +255,13 @@ export const inventoryPostOpeningStockTab = onCall(
         );
 
         if (totalValue >= 0.01) {
+          const isStrat =
+            (Array.isArray(itemEntry.data.flags) && itemEntry.data.flags.includes("S")) ||
+            String(itemId).toUpperCase().startsWith("S-");
           totalDebitEgp = round2(totalDebitEgp + totalValue);
           lines.push({
-            accountCode: rawGl,
-            accountNameAr: "مخزون المواد الخام",
+            accountCode: isStrat ? strategicGl : rawGl,
+            accountNameAr: isStrat ? "مخزون خامات استراتيجية" : "مخزون المواد الخام",
             nature: "debit",
             debit: totalValue,
             credit: 0,

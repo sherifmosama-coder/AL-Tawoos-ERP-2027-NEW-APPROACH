@@ -1147,6 +1147,17 @@ export const DEFAULT_TABS_CONFIG = {
     categoryAr: 'الصيانة والتشغيل',
     categoryEn: 'Maintenance & Spares'
   },
+  tolling: {
+    id: 'tolling',
+    moduleKey: 'purchases',
+    order: 7,
+    labelAr: 'التصنيع لدى الغير والمخزون الاستراتيجي (S)',
+    labelEn: 'Strategic Stock & Tolling',
+    iconName: 'Repeat',
+    color: '#4f46e5',
+    categoryAr: 'المشتريات والمخازن',
+    categoryEn: 'Purchases & Inventory'
+  },
 
   // ==========================================
   // OPERATIONAL: PRODUCTION & SHOP FLOOR MODULE

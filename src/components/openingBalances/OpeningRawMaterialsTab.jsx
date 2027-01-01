@@ -15,6 +15,7 @@ import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import MultiplierCountInput from '../shared/MultiplierCountInput';
+import CountBreakdownAuditBadge from '../shared/CountBreakdownAuditBadge';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
 import { formatBreakdownSummary } from '../../utils/multiplierCountHelpers';
@@ -621,8 +622,26 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
                         />
                       </div>
                       {formula && (
-                        <div className="text-[10px] font-mono text-brand-700 mt-0.5 truncate max-w-[155px]" title={formula}>
-                          {formula}
+                        <div className="mt-0.5 max-w-[165px]">
+                          <CountBreakdownAuditBadge
+                            isAr={isAr}
+                            countBreakdown={r.countBreakdown}
+                            itemCode={r.variantCode}
+                            itemTitle={isAr ? r.nameAr : r.nameEn}
+                            unitLabel={r.smallUnit}
+                            sourceLabelAr="تفاصيل عد الرصيد الافتتاحي (خامات)"
+                            sourceLabelEn="Raw Material Opening Balance Breakdown"
+                            meta={{
+                              warehouse: r.warehouse || '',
+                              batchNo: r.batchNo || '',
+                              qty: Number(r.qtySmall) || 0,
+                              unit: r.smallUnit,
+                              countedBy: r.updatedByName || r.createdByName || '',
+                              date: r.updatedAt ? String(r.updatedAt).slice(0, 10) : '',
+                              docRef: r.id,
+                              notes: r.notes || '',
+                            }}
+                          />
                         </div>
                       )}
                     </td>

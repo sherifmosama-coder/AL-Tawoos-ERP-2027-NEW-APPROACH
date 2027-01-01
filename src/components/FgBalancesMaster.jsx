@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
+import CountBreakdownAuditBadge from './shared/CountBreakdownAuditBadge';
 import {
   Search,
   ChevronDown,
@@ -1476,7 +1477,30 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                                         <td className="py-1.5 px-2.5">
                                                           <CopyableCode code={m.refNumber} className="text-slate-700" />
                                                         </td>
-                                                        <td className="py-1.5 px-2.5 text-slate-700">{isAr ? m.noteAr : m.noteEn}</td>
+                                                        <td className="py-1.5 px-2.5 text-slate-700">
+                                                          <div>{isAr ? m.noteAr : m.noteEn}</div>
+                                                          {m.countBreakdown && (
+                                                            <div className="mt-0.5 print:hidden">
+                                                              <CountBreakdownAuditBadge
+                                                                isAr={isAr}
+                                                                countBreakdown={m.countBreakdown}
+                                                                itemCode={m.optionCode || sku.code}
+                                                                itemTitle={isAr ? sku.nameAr : sku.nameEn}
+                                                                unitLabel={sku.largeUnitName}
+                                                                sourceLabelAr={m.type === 'OPENING_BALANCE' ? 'تفاصيل عد الرصيد الافتتاحي (منتج تام)' : 'تفاصيل عد الجرد اليومي للمنتج التام'}
+                                                                sourceLabelEn={m.type === 'OPENING_BALANCE' ? 'FG Opening Balance Breakdown' : 'FG Daily Stocktake Breakdown'}
+                                                                sourceHash={m.type === 'OPENING_BALANCE' ? '#ob_finished_goods' : `#fg_balances?subTab=stocktake${m.date ? `&stocktakeDate=${m.date}` : ''}`}
+                                                                meta={{
+                                                                  warehouse: m.warehouse || '',
+                                                                  batchNo: m.batchOrLot || '',
+                                                                  date: m.date || '',
+                                                                  countedBy: m.actor || '',
+                                                                  docRef: m.refNumber || m.stocktakeId || '',
+                                                                }}
+                                                              />
+                                                            </div>
+                                                          )}
+                                                        </td>
                                                         <td className="py-1.5 px-2.5 text-center font-mono font-bold text-emerald-700">
                                                           {m.qtyInLarge > 0 ? `+${fmtNum(m.qtyInLarge)}` : '—'}
                                                         </td>
@@ -1926,6 +1950,27 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                           </td>
                           <td className="py-2 px-2.5 text-slate-700 font-semibold">
                             <div>{isAr ? m.noteAr : m.noteEn}</div>
+                            {m.countBreakdown && (
+                              <div className="mt-0.5 print:hidden">
+                                <CountBreakdownAuditBadge
+                                  isAr={isAr}
+                                  countBreakdown={m.countBreakdown}
+                                  itemCode={m.optionCode || kardexTarget?.code || ''}
+                                  itemTitle={isAr ? (kardexTarget?.nameAr || m.optionCode || '') : (kardexTarget?.nameEn || m.optionCode || '')}
+                                  unitLabel={kardexTarget?.largeUnitName || ''}
+                                  sourceLabelAr={m.type === 'OPENING_BALANCE' ? 'تفاصيل عد الرصيد الافتتاحي (منتج تام)' : 'تفاصيل عد الجرد اليومي للمنتج التام'}
+                                  sourceLabelEn={m.type === 'OPENING_BALANCE' ? 'FG Opening Balance Breakdown' : 'FG Daily Stocktake Breakdown'}
+                                  sourceHash={m.type === 'OPENING_BALANCE' ? '#ob_finished_goods' : `#fg_balances?subTab=stocktake${m.date ? `&stocktakeDate=${m.date}` : ''}`}
+                                  meta={{
+                                    warehouse: m.warehouse || '',
+                                    batchNo: m.batchOrLot || '',
+                                    date: m.date || '',
+                                    countedBy: m.actor || '',
+                                    docRef: m.refNumber || m.stocktakeId || '',
+                                  }}
+                                />
+                              </div>
+                            )}
                             {m.batchOrLot && (
                               <div>
                                 <CopyableCode code={m.batchOrLot} iconClassName="print:hidden" />

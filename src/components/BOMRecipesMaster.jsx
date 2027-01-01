@@ -151,6 +151,9 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
         .map((d) => ({ ...d.data(), id: d.id, code: d.id }))
         .filter((item) => {
           const flagsArr = Array.isArray(item.flags) ? item.flags : (item.flags ? [item.flags] : []);
+          if (flagsArr.some((f) => String(f).toUpperCase() === 'S') || String(item.code || '').toUpperCase().startsWith('S-')) {
+            return false;
+          }
           return flagsArr.some((f) => String(f).toUpperCase().includes('F'));
         });
       list.sort((a, b) => (a.code || '').localeCompare(b.code || '', undefined, { numeric: true }));

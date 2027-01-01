@@ -7,12 +7,15 @@ import { httpsCallable } from 'firebase/functions';
 import { 
   collection, 
   onSnapshot, 
+  query,
+  where,
   doc, 
   setDoc, 
   deleteDoc, 
   writeBatch,
   serverTimestamp 
 } from 'firebase/firestore';
+import CountBreakdownAuditBadge from './shared/CountBreakdownAuditBadge';
 import { getNextSequentialNumber, assertDocDoesNotExist } from '../utils/sequentialId';
 import SearchableSelect from './SearchableSelect';
 import PeacockLoader from './PeacockLoader';
@@ -49,7 +52,8 @@ import {
   Sparkles,
   UploadCloud,
   Eye,
-  MessageSquare
+  MessageSquare,
+  ExternalLink
 } from 'lucide-react';
 import { RowCommentButton, useRecordComments } from './comments';
 import FilterToggleButton from './FilterToggleButton';
@@ -129,6 +133,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     { id: 7, base: 700, nameAr: '٧- مستهلكات النقل والتخزين', nameEn: '7- Logistics & Palletizing' },
     { id: 8, base: 800, nameAr: '٨- مستلزمات تشغيل (حبر، فلاتر)', nameEn: '8- Line Consumables' },
     { id: 9, base: 900, nameAr: '٩- قطع غيار واسطمبات', nameEn: '9- Spare Parts & Fixed Assets' },
+    { id: 10, base: 1000, nameAr: '١٠- خامات استراتيجية — تصنيع لدى الغير', nameEn: '10- Strategic / Supplier-Bound Materials' },
   ];
 
   // Real-time Cloud State
@@ -138,6 +143,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   const [warehousesList, setWarehousesList] = useState([]);
   const [goodsReceiptsList, setGoodsReceiptsList] = useState([]);
   const [transfersList, setTransfersList] = useState([]);
+  const [openingLedgerLots, setOpeningLedgerLots] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Category Management Modal State (General Admin Only)
@@ -160,7 +166,8 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
   // Form State - Parent Level (Clean Placeholders, No Hardcoded Text)
   const [selectedCatId, setSelectedCatId] = useState(1);
-  const [flags, setFlags] = useState({ R: false, M: false, F: true, X: false });
+  const [flags, setFlags] = useState({ R: false, M: false, F: true, X: false, S: false });
+  const [linkedUsableMaterials, setLinkedUsableMaterials] = useState([]);
   const [formData, setFormData] = useState({
     nameAr: '',
     nameEn: '',
@@ -230,6 +237,18 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       setTransfersList(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     });
 
+    const unsubObLedger = onSnapshot(
+      query(collection(db, 'stock_ledger'), where('originModule', '==', 'opening_balances')),
+      (snap) => {
+        setOpeningLedgerLots(
+          snap.docs
+            .map((d) => ({ ...d.data(), id: d.id }))
+            .filter((ld) => !ld.isDeleted && ld.isOpeningBalance)
+        );
+      },
+      () => setOpeningLedgerLots([])
+    );
+
     // Subscribe to dynamic categories and auto-seed on initial launch
     const unsubCategories = onSnapshot(collection(db, 'categories'), async (snapshot) => {
       if (snapshot.empty) {
@@ -264,6 +283,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       unsubCategories();
       unsubGrns();
       unsubTransfers();
+      unsubObLedger();
     };
   }, []);
 
@@ -402,6 +422,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   // SKU Prefix Generator
   const getPrefix = () => {
     if (flags.X) return 'X';
+    if (flags.S) return 'S';
     const active = [];
     if (flags.F) active.push('F');
     if (flags.M) active.push('M');
@@ -414,13 +435,50 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     setFlags((prev) => {
       if (flagKey === 'X') {
         const nextX = !prev.X;
-        return { R: false, M: false, F: false, X: nextX };
+        return { R: false, M: false, F: false, X: nextX, S: false };
+      } else if (flagKey === 'S') {
+        const nextS = !prev.S;
+        return { R: false, M: false, F: false, X: false, S: nextS };
       } else {
         const nextVal = !prev[flagKey];
-        return { ...prev, [flagKey]: nextVal, X: false };
+        return { ...prev, [flagKey]: nextVal, X: false, S: false };
       }
     });
   };
+
+  // Searchable dropdown options showing actual Arabic/English material names (never raw codes only)
+  const usableMaterialOptions = useMemo(() => {
+    const out = [];
+    items
+      .filter((it) => {
+        if (!it || it.isDeleted || it.isStocklessUtility) return false;
+        if (Array.isArray(it.flags) && it.flags.includes('S')) return false;
+        if (String(it.code || '').toUpperCase().startsWith('S-')) return false;
+        if (editingItemCode && it.code === editingItemCode) return false;
+        return true;
+      })
+      .forEach((it) => {
+        const baseName = isAr ? (it.nameAr || it.nameEn || it.code) : (it.nameEn || it.nameAr || it.code);
+        const vars = Array.isArray(it.variations) && it.variations.length > 0 ? it.variations : [{ suffix: 'A', variantCode: `${it.code}-A` }];
+        vars.forEach((v) => {
+          const vCode = v.variantCode || `${it.code}-${v.suffix || 'A'}`;
+          const specsText = v.mergedSpecs || (Array.isArray(v.specs) ? v.specs.filter((s) => s?.label && s?.value).map((s) => `${s.label}: ${s.value}`).join(' • ') : '');
+          const supName = v.supplierName || '';
+          const parts = [vCode, specsText, supName].filter(Boolean).join(' • ');
+          out.push({
+            value: vCode,
+            label: baseName,
+            sublabel: parts,
+            itemCode: it.code,
+            variantCode: vCode,
+            nameAr: it.nameAr || baseName,
+            nameEn: it.nameEn || baseName,
+          });
+        });
+      });
+    out.sort((a, b) => a.label.localeCompare(b.label, isAr ? 'ar' : 'en'));
+    return out;
+  }, [items, editingItemCode, isAr]);
 
   // Toggle Parent Item Expansion in Table
   const toggleItemExpand = (code) => {
@@ -588,6 +646,8 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     });
     setMasterSpecs([{ label: '', value: '' }]);
     setVariations([]);
+    setFlags({ R: false, M: false, F: true, X: false, S: false });
+    setLinkedUsableMaterials([]);
     setShowModal(true);
   };
 
@@ -601,7 +661,21 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       M: item.flags?.includes('M') || false,
       F: item.flags?.includes('F') || false,
       X: item.flags?.includes('X') || false,
+      S: item.flags?.includes('S') || false,
     });
+    setLinkedUsableMaterials(
+      Array.isArray(item.linkedUsableMaterials)
+        ? item.linkedUsableMaterials.map((lk) => ({
+            targetItemCode: lk.targetItemCode || '',
+            targetVariantCode: lk.targetVariantCode || '',
+            targetNameAr: lk.targetNameAr || '',
+            targetNameEn: lk.targetNameEn || '',
+            conversionRatio: lk.conversionRatio ?? 1,
+            defaultAllowedScrapPct: lk.defaultAllowedScrapPct ?? '',
+            notes: lk.notes || '',
+          }))
+        : []
+    );
     setFormData({
       nameAr: item.nameAr || '',
       nameEn: item.nameEn || '',
@@ -848,24 +922,10 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       : editingItemCode;
     const finalStatus = enforcedStatus || (variationsListToSave.length > 0 ? 'active' : 'inactive');
 
-    // Validate Mandatory Unit Cost for any variant with Opening Quantity > 0 (Skipped for Stockless Utilities)
-    if (!formData.isStocklessUtility) {
-      for (const v of variationsListToSave) {
-        const openQty = Number(v.openingQtySmall || 0);
-        if (openQty > 0) {
-          if (!v.openingWarehouse) {
-            showAlert({ message: isAr ? `يرجى تحديد مستودع الرصيد الافتتاحي للتنوع (${v.suffix}).` : `Please select target warehouse for variation (${v.suffix}) opening stock.`, variant: 'warning' });
-            return;
-          }
-          if (v.openingUnitCost === '' || v.openingUnitCost === undefined || Number(v.openingUnitCost) < 0) {
-            showAlert({ message: isAr ? `يرجى إدخال تكلفة الوحدة للرصيد الافتتاحي للتنوع (${v.suffix}) لحساب تقييم المخزون بدقة (حقل إلزامي).` : `Please enter unit cost for opening stock of variation (${v.suffix}) to ensure accurate FIFO valuation.`, variant: 'warning' });
-            return;
-          }
-        }
-      }
-    }
+    // Opening balances are managed exclusively in #ob_raw_materials (read-only here).
+    const existingVars = Array.isArray(originalItem?.variations) ? originalItem.variations : [];
 
-    // Process variations, preserve imageFile & Opening Balance metadata, and compute initial stock
+    // Process variations, preserve imageFile, live stock & Opening Balance metadata untouched
     const processedVariations = variationsListToSave.map((v, idx) => {
       const validSpecs = (v.specs || []).filter((s) => s.label?.trim() && s.value?.trim());
       const merged = validSpecs.map((s) => `${s.label.trim()}: ${s.value.trim()}`).join(' | ');
@@ -873,14 +933,17 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       const identifierBadgeText = identifierSpecs.map((s) => s.value.trim()).join(' • ');
       const colorCode = v.colorCode || DEFAULT_VARIANT_COLOR;
       const suffix = v.suffix || String.fromCharCode(65 + idx);
+      const vCode = `${targetCode}-${suffix}`;
       const isSelfMade = v.supplierId === 'IN_HOUSE';
       const sup = isSelfMade ? { name: isAr ? 'إنتاج داخلي' : 'In-House Production' } : suppliersList.find((s) => s.id === v.supplierId);
       const supplierNameResolved = isSelfMade ? (isAr ? 'إنتاج داخلي' : 'In-House Production') : (sup?.name || v.supplierName || '');
-      const openQty = Number(v.openingQtySmall || 0);
+      const existingVar = editingItemCode
+        ? existingVars.find((ev) => String(ev?.suffix || '').toUpperCase() === String(suffix).toUpperCase() || ev?.variantCode === vCode)
+        : null;
 
       return {
         suffix,
-        variantCode: `${targetCode}-${suffix}`,
+        variantCode: vCode,
         colorCode,
         identifierBadgeText,
         supplierId: v.supplierId || '',
@@ -891,14 +954,14 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
         specs: validSpecs,
         mergedSpecs: merged,
         imageFile: v.imageFile || '',
-        stock: openQty > 0 ? openQty : (Number(v.stock) || 0),
+        stock: existingVar ? (Number(existingVar.stock) || 0) : (editingItemCode ? (Number(v.stock) || 0) : 0),
         isActive: v.isActive !== false,
-        openingWarehouse: v.openingWarehouse || '',
-        openingQtySmall: openQty,
-        openingUnitCost: Number(v.openingUnitCost) || 0,
-        openingBatchNo: v.openingBatchNo || '',
-        openingProdDate: v.openingProdDate || '',
-        openingExpDate: v.openingExpDate || '',
+        openingWarehouse: existingVar?.openingWarehouse ?? (editingItemCode ? (v.openingWarehouse || '') : ''),
+        openingQtySmall: existingVar ? (Number(existingVar.openingQtySmall) || 0) : 0,
+        openingUnitCost: existingVar ? (Number(existingVar.openingUnitCost) || 0) : 0,
+        openingBatchNo: existingVar?.openingBatchNo ?? '',
+        openingProdDate: existingVar?.openingProdDate ?? '',
+        openingExpDate: existingVar?.openingExpDate ?? '',
       };
     });
 
@@ -930,6 +993,19 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       skipOrdinaryStockTransfer: Boolean(formData.skipOrdinaryStockTransfer),
       rawMaterialSourceWh: formData.skipOrdinaryStockTransfer ? formData.rawMaterialSourceWh : '',
       needsQA: Boolean(formData.needsQA),
+      linkedUsableMaterials: flags.S
+        ? linkedUsableMaterials
+            .filter((lk) => lk.targetVariantCode || lk.targetItemCode)
+            .map((lk) => ({
+              targetItemCode: String(lk.targetItemCode || '').trim(),
+              targetVariantCode: String(lk.targetVariantCode || '').trim(),
+              targetNameAr: String(lk.targetNameAr || '').trim(),
+              targetNameEn: String(lk.targetNameEn || '').trim(),
+              conversionRatio: Math.max(0.0001, Number(lk.conversionRatio) || 1),
+              defaultAllowedScrapPct: Math.max(0, Math.min(100, Number(lk.defaultAllowedScrapPct) || 0)),
+              notes: String(lk.notes || '').trim(),
+            }))
+        : [],
       variationsCount: processedVariations.length,
       variations: processedVariations,
       stock: formData.isStocklessUtility ? 0 : totalStock,
@@ -1024,79 +1100,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
         batch.set(doc(db, 'items', targetCode), itemPayload, { merge: true });
       }
 
-      // Phase 2: Decouple Opening Balances from goods_receipts into stock_ledger via Cloud Function
-      const todayStr = new Date().toISOString().split('T')[0];
-      const openingEntries = [];
-
-      variationsListToSave.forEach((v) => {
-        const vCode = `${targetCode}-${v.suffix}`;
-        const openQty = Number(v.openingQtySmall || 0);
-        const ledgerDocId = `OB-${targetCode}-${v.suffix}`;
-        const obLotNo = `OB-${targetCode}-${v.suffix}-01`;
-
-        // Check and purge legacy OB voucher from goods_receipts if present
-        let legacyObDocId = null;
-        goodsReceiptsList.forEach((grn) => {
-          if (grn.docType === 'opening_balance' || grn.id?.startsWith('OB-')) {
-            const match = (grn.lines || []).some(
-              (l) => l.code === vCode || l.variantCode === vCode || (l.itemId === targetCode && l.variantSuffix === v.suffix)
-            );
-            if (match) {
-              legacyObDocId = grn.id;
-            }
-          }
-        });
-
-        if (openQty > 0) {
-          const sup = suppliersList.find((s) => s.id === v.supplierId);
-          openingEntries.push({
-            ledgerDocId,
-            legacyObDocId,
-            openQty,
-            payload: {
-              id: ledgerDocId,
-              lotNumber: obLotNo,
-              action: 'opening_balance_initial',
-              docType: 'opening_balance',
-              itemId: targetCode,
-              variantCode: vCode,
-              variantSuffix: v.suffix,
-              materialNameAr: formData.nameAr.trim(),
-              qty: openQty,
-              unit: v.smallUnit || formData.smallUnit,
-              warehouse: v.openingWarehouse,
-              supplierId: v.supplierId || '',
-              supplierName: sup?.name || (isAr ? 'رصيد افتتاحي أولي' : 'Opening Balance'),
-              receiptDate: v.openingProdDate || todayStr,
-              batchNo: v.openingBatchNo || 'OB-LOT',
-              productionDate: v.openingProdDate || null,
-              expiryDate: v.openingExpDate || null,
-              unitPrice: Number(v.openingUnitCost) || 0,
-              currency: 'EGP',
-              totalValue: openQty * (Number(v.openingUnitCost) || 0),
-              receivedBy: currentUser?.nameAr || currentUser?.name || 'General Admin',
-            },
-          });
-        } else {
-          openingEntries.push({
-            ledgerDocId,
-            legacyObDocId,
-            openQty: 0,
-            payload: null,
-          });
-        }
-      });
-
       await batch.commit();
-
-      if (openingEntries.length > 0) {
-        const syncObFn = httpsCallable(functions, 'inventorySyncItemOpeningStock');
-        await syncObFn({
-          targetCode,
-          openingEntries,
-          currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
-        });
-      }
       setShowModal(false);
     } catch (error) {
       console.error('Error saving item to Firestore:', error);
@@ -1441,6 +1445,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                 f === 'R' ? 'bg-red-50 text-red-700 border border-red-200' :
                                 f === 'M' ? 'bg-blue-50 text-blue-700 border border-blue-200' :
                                 f === 'F' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                                f === 'S' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' :
                                 'bg-purple-50 text-purple-700 border border-purple-200'
                               }`}
                             >
@@ -1856,7 +1861,158 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                           <input type="checkbox" checked={flags.X} onChange={() => handleFlagToggle('X')} className="accent-purple-600" />
                           <span>{isAr ? 'X: غير تصنيعي' : 'X: Non-Prod'}</span>
                         </label>
+
+                        <label
+                          title={isAr ? 'خامات استراتيجية احتياطية تُسلم للموردين للتصنيع لدى الغير (مثل البريفورم) — مستبعدة من وصفات الإنتاج' : 'Strategic reserve / supplier-bound tolling material (excluded from internal BOMs & Work Orders)'}
+                          className={`col-span-2 flex items-center gap-2 p-2 border rounded-lg cursor-pointer transition select-none ${flags.S ? 'bg-indigo-50 border-indigo-400 font-bold text-indigo-900 shadow-2xs' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(flags.S)}
+                            onChange={() => {
+                              const nextS = !flags.S;
+                              handleFlagToggle('S');
+                              if (nextS && categories.some((c) => Number(c.id) === 10)) {
+                                setSelectedCatId(10);
+                              }
+                            }}
+                            className="accent-indigo-600"
+                          />
+                          <span>{isAr ? 'S: استراتيجي (تصنيع لدى الغير — مستبعد من الإنتاج)' : 'S: Strategic / Tolling (Excluded from internal BOMs)'}</span>
+                        </label>
                       </div>
+
+                      {flags.S && (
+                        <div className="mt-2.5 p-3 rounded-xl border border-indigo-200 bg-indigo-50/60 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <h4 className="text-xs font-extrabold text-indigo-950">
+                                {isAr ? 'الخامات القابلة للاستخدام المرتبطة (بعد التصنيع لدى المورد)' : 'Linked Usable Materials (Post-Tolling Output)'}
+                              </h4>
+                              <p className="text-[10px] text-indigo-700/90">
+                                {isAr
+                                  ? 'اختر الخامات بالاسم الفعلي التي يقوم المورد بتصنيعها من هذه الخامة الاستراتيجية (مثال: بريفورم ← زجاجة 500 مل).'
+                                  : 'Select by material name the usable materials suppliers convert this strategic input into.'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLinkedUsableMaterials((prev) => [
+                                  ...prev,
+                                  {
+                                    targetItemCode: '',
+                                    targetVariantCode: '',
+                                    targetNameAr: '',
+                                    targetNameEn: '',
+                                    conversionRatio: 1,
+                                    defaultAllowedScrapPct: '',
+                                    notes: '',
+                                  },
+                                ])
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold transition cursor-pointer shrink-0"
+                            >
+                              <Plus className="h-3 w-3" />
+                              <span>{isAr ? 'ربط خامة' : 'Link Material'}</span>
+                            </button>
+                          </div>
+
+                          {linkedUsableMaterials.length === 0 ? (
+                            <p className="text-[11px] text-indigo-700/80 italic">
+                              {isAr ? 'لم يتم ربط خامات بعد — اضغط «ربط خامة» للاختيار.' : 'No usable materials linked yet — click "Link Material" to add.'}
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {linkedUsableMaterials.map((lk, idx) => (
+                                <div key={idx} className="grid grid-cols-12 gap-2 items-end p-2 rounded-lg bg-white border border-indigo-200/80">
+                                  <div className="col-span-12 sm:col-span-6">
+                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                      {isAr ? 'الخامة القابلة للاستخدام (بالاسم)' : 'Usable Material (by Name)'}
+                                    </label>
+                                    <SearchableSelect
+                                      isAr={isAr}
+                                      value={lk.targetVariantCode || ''}
+                                      options={usableMaterialOptions}
+                                      placeholder={isAr ? 'ابحث باسم الخامة...' : 'Search by material name...'}
+                                      onChange={(val) => {
+                                        const picked = usableMaterialOptions.find((o) => o.value === val);
+                                        setLinkedUsableMaterials((prev) =>
+                                          prev.map((row, i) =>
+                                            i === idx
+                                              ? {
+                                                  ...row,
+                                                  targetVariantCode: val || '',
+                                                  targetItemCode: picked?.itemCode || '',
+                                                  targetNameAr: picked?.nameAr || '',
+                                                  targetNameEn: picked?.nameEn || '',
+                                                }
+                                              : row
+                                          )
+                                        );
+                                      }}
+                                    />
+                                  </div>
+
+                                  <div className="col-span-5 sm:col-span-2">
+                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                      {isAr ? 'معامل التحويل' : 'Ratio'}
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min="0.0001"
+                                      step="any"
+                                      placeholder="1"
+                                      value={lk.conversionRatio === '' ? '' : lk.conversionRatio}
+                                      onChange={(e) => {
+                                        const raw = e.target.value;
+                                        setLinkedUsableMaterials((prev) =>
+                                          prev.map((row, i) => (i === idx ? { ...row, conversionRatio: raw === '' ? '' : Number(raw) } : row))
+                                        );
+                                      }}
+                                      className="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-center font-mono text-xs font-bold"
+                                    />
+                                  </div>
+
+                                  <div className="col-span-5 sm:col-span-3">
+                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                      {isAr ? 'نسبة سماح %' : 'Allowed Scrap %'}
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max="100"
+                                      step="0.1"
+                                      placeholder="0"
+                                      value={lk.defaultAllowedScrapPct === '' ? '' : lk.defaultAllowedScrapPct}
+                                      onChange={(e) => {
+                                        const raw = e.target.value;
+                                        setLinkedUsableMaterials((prev) =>
+                                          prev.map((row, i) =>
+                                            i === idx ? { ...row, defaultAllowedScrapPct: raw === '' ? '' : Number(raw) } : row
+                                          )
+                                        );
+                                      }}
+                                      className="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-center font-mono text-xs font-bold"
+                                    />
+                                  </div>
+
+                                  <div className="col-span-2 sm:col-span-1 flex justify-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => setLinkedUsableMaterials((prev) => prev.filter((_, i) => i !== idx))}
+                                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                      title={isAr ? 'حذف' : 'Remove'}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       <label
                         className={`mt-2 flex items-center justify-between p-2 rounded-xl border transition cursor-pointer select-none ${formData.isStocklessUtility ? 'bg-cyan-50 border-cyan-400 text-cyan-950 font-bold shadow-2xs' : 'bg-slate-50/70 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
@@ -2560,143 +2716,136 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                               </button>
                             </div>
 
-                            {/* In-Flow Opening Stock / Initial Balance Card (Phase 4) */}
-                            <div className="p-3 bg-emerald-50/50 border border-emerald-300/80 rounded-xl space-y-2 text-xs">
-                              <div className="flex items-center justify-between border-b border-emerald-200 pb-1.5">
-                                <span
-                                  title={isAr ? 'تسجيل رصيد افتتاحي أولي للتنوع (اختياري) — يُرحّل لسجل المخزون بنظام FIFO' : 'Optional initial opening balance ingested into FIFO ledger'}
-                                  className="font-extrabold text-emerald-950 flex items-center gap-1.5"
-                                >
-                                  <Boxes className="h-3.5 w-3.5 text-emerald-700" />
-                                  <span>{isAr ? 'رصيد افتتاحي' : 'Opening Balance'}</span>
-                                </span>
-                                <span className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-200 font-mono">
-                                  OB FIFO
-                                </span>
-                              </div>
+                            {/* Read-Only Opening Balance Summary Card — managed exclusively via #ob_raw_materials */}
+                            {(() => {
+                              const resolvedItemCode = editingItemCode || activeItemCode || '';
+                              const resolvedVariantCode = resolvedItemCode ? `${resolvedItemCode}-${variant.suffix}` : '';
+                              const ledgerLots = resolvedVariantCode
+                                ? openingLedgerLots.filter(
+                                    (ld) =>
+                                      String(ld.itemId || '') === resolvedItemCode &&
+                                      String(ld.variantCode || '') === resolvedVariantCode &&
+                                      Number(ld.qty || 0) > 0
+                                  )
+                                : [];
+                              const legacyQty = Number(variant.openingQtySmall || 0);
+                              const totalObQty = ledgerLots.length > 0
+                                ? ledgerLots.reduce((s, l) => s + (Number(l.qty) || 0), 0)
+                                : legacyQty;
+                              const unitLabel = variant.smallUnit || formData.smallUnit || '';
+                              const resolveWhLabel = (whVal) => {
+                                const w = warehousesList.find((x) => x.id === whVal || x.code === whVal);
+                                return w ? `${w.code ? `${w.code} - ` : ''}${isAr ? w.nameAr : w.nameEn || w.nameAr}` : (whVal || '—');
+                              };
 
-                              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                                <div>
-                                  <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                                    {isAr ? 'المستودع' : 'Warehouse'}
-                                  </label>
-                                  <select
-                                    value={variant.openingWarehouse || ''}
-                                    onChange={(e) => handleVariationChange(vIdx, 'openingWarehouse', e.target.value)}
-                                    className="w-full p-1.5 border border-slate-300 rounded-lg bg-white font-bold text-slate-900 text-xs"
-                                  >
-                                    {warehousesList.map((wh) => (
-                                      <option key={wh.id || wh.code} value={wh.id || wh.code}>
-                                        {wh.code ? `${wh.code} - ` : ''}{isAr ? wh.nameAr : wh.nameEn || wh.nameAr}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </div>
+                              return (
+                                <div className="p-3 bg-slate-50/90 border border-slate-200 rounded-xl space-y-2 text-xs">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
+                                    <span className="font-extrabold text-slate-800 flex items-center gap-1.5">
+                                      <Lock className="h-3.5 w-3.5 text-slate-500" />
+                                      <span>{isAr ? 'الرصيد الافتتاحي (للقراءة فقط)' : 'Opening Balance (Read-Only)'}</span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowModal(false);
+                                        window.location.hash = '#ob_raw_materials';
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-brand-50 hover:bg-brand-100 border border-brand-200 text-[10px] font-bold text-brand-700 transition cursor-pointer"
+                                    >
+                                      <ExternalLink className="h-3 w-3" />
+                                      <span>{isAr ? 'إدارة الأرصدة الافتتاحية' : 'Manage in Opening Balances'}</span>
+                                    </button>
+                                  </div>
 
-                                <div>
-                                  <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                                    {isAr ? `كمية (${variant.smallUnit || formData.smallUnit})` : `Qty (${variant.smallUnit || formData.smallUnit})`}
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    placeholder="0"
-                                    value={variant.openingQtySmall || ''}
-                                    onChange={(e) => {
-                                      const val = e.target.value === '' ? '' : Math.max(0, Number(e.target.value));
-                                      const ratio = Number(variant.packagingRatio || 1);
-                                      const updated = [...variations];
-                                      updated[vIdx].openingQtySmall = val;
-                                      updated[vIdx].openingQtyLarge = val === '' ? '' : Number((val / ratio).toFixed(2));
-                                      setVariations(updated);
-                                    }}
-                                    className="w-full p-1.5 border border-slate-300 rounded-lg bg-white font-mono font-bold text-slate-900 text-xs"
-                                  />
+                                  {ledgerLots.length > 0 ? (
+                                    <div className="space-y-1.5">
+                                      {ledgerLots.map((ld) => (
+                                        <div
+                                          key={ld.id}
+                                          className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200"
+                                        >
+                                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                            <span className="font-bold text-slate-800">{resolveWhLabel(ld.warehouse)}</span>
+                                            <span className="font-mono font-black text-emerald-700">
+                                              {Number(ld.qty || 0).toLocaleString()} {ld.unit || unitLabel}
+                                            </span>
+                                            {Number(ld.unitPrice || 0) > 0 && (
+                                              <span className="font-mono text-slate-600">
+                                                @ {Number(ld.unitPrice).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
+                                              </span>
+                                            )}
+                                            {ld.batchNo && (
+                                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 font-mono text-[10px] font-bold text-indigo-800">
+                                                {ld.batchNo}
+                                              </span>
+                                            )}
+                                            {ld.expiryDate && (
+                                              <span className="font-mono text-[10px] text-slate-500">
+                                                {isAr ? 'صلاحية:' : 'Exp:'} {ld.expiryDate}
+                                              </span>
+                                            )}
+                                          </div>
+                                          <CountBreakdownAuditBadge
+                                            isAr={isAr}
+                                            showWhenEmpty={false}
+                                            countBreakdown={ld.countBreakdown || null}
+                                            itemCode={resolvedVariantCode}
+                                            itemTitle={isAr ? formData.nameAr : (formData.nameEn || formData.nameAr)}
+                                            unitLabel={ld.unit || unitLabel}
+                                            sourceLabelAr="تفاصيل عد الرصيد الافتتاحي (خامات)"
+                                            sourceLabelEn="Raw Material Opening Balance Breakdown"
+                                            sourceHash="#ob_raw_materials"
+                                            meta={{
+                                              warehouse: resolveWhLabel(ld.warehouse),
+                                              batchNo: ld.batchNo || ld.lotNumber || '',
+                                              qty: Number(ld.qty || 0),
+                                              unit: ld.unit || unitLabel,
+                                              countedBy: ld.receivedBy || '',
+                                              date: ld.receiptDate || '',
+                                              docRef: ld.id,
+                                              notes: ld.notes || '',
+                                            }}
+                                          />
+                                        </div>
+                                      ))}
+                                      {ledgerLots.length > 1 && (
+                                        <div className="flex items-center justify-between px-2.5 pt-1 text-[11px] font-bold text-slate-700">
+                                          <span>{isAr ? `إجمالي (${ledgerLots.length} لوطات):` : `Total (${ledgerLots.length} lots):`}</span>
+                                          <span className="font-mono font-black text-emerald-800">
+                                            {totalObQty.toLocaleString()} {unitLabel}
+                                          </span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : legacyQty > 0 ? (
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-slate-700">
+                                      <span className="font-bold">{resolveWhLabel(variant.openingWarehouse)}</span>
+                                      <span className="font-mono font-black text-emerald-700">
+                                        {legacyQty.toLocaleString()} {unitLabel}
+                                      </span>
+                                      {Number(variant.openingUnitCost || 0) > 0 && (
+                                        <span className="font-mono text-slate-600">
+                                          @ {Number(variant.openingUnitCost).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
+                                        </span>
+                                      )}
+                                      {variant.openingBatchNo && (
+                                        <span className="font-mono text-[10px] text-slate-500">{variant.openingBatchNo}</span>
+                                      )}
+                                      <span className="text-[10px] font-semibold text-amber-700">
+                                        {isAr ? '(رصيد قديم — يُرجى الترحيل من الأرصدة الافتتاحية)' : '(Legacy entry — reconcile in Opening Balances)'}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <p className="text-[11px] text-slate-500">
+                                      {isAr
+                                        ? 'لا يوجد رصيد افتتاحي مسجل لهذا التنوع. لإضافة أو تعديل الأرصدة الافتتاحية مع القيد المحاسبي (JE-OB-RAW)، استخدم وحدة الأرصدة الافتتاحية.'
+                                        : 'No opening balance recorded for this variation. Use the Opening Balances module to record or adjust opening stock with GL posting (JE-OB-RAW).'}
+                                    </p>
+                                  )}
                                 </div>
-
-                                <div>
-                                  <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
-                                    {isAr ? `كمية (${variant.largeUnitName || formData.largeUnitName})` : 'Large Qty'}
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    placeholder="0"
-                                    value={variant.openingQtyLarge || ''}
-                                    onChange={(e) => {
-                                      const val = e.target.value === '' ? '' : Math.max(0, Number(e.target.value));
-                                      const ratio = Number(variant.packagingRatio || 1);
-                                      const updated = [...variations];
-                                      updated[vIdx].openingQtyLarge = val;
-                                      updated[vIdx].openingQtySmall = val === '' ? '' : Math.round(val * ratio);
-                                      setVariations(updated);
-                                    }}
-                                    className="w-full p-1.5 border border-slate-300 rounded-lg bg-white font-mono font-bold text-slate-900 text-xs"
-                                  />
-                                </div>
-
-                                <div>
-                                  <label
-                                    title={isAr ? 'تكلفة الوحدة بالجنيه المصري (إلزامي عند وجود كمية افتتاحية)' : 'Unit cost in EGP (required if opening qty > 0)'}
-                                    className="block text-[10px] font-bold text-slate-700 mb-0.5"
-                                  >
-                                    {isAr ? 'تكلفة الوحدة *' : 'Unit Cost *'}
-                                  </label>
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    placeholder="0.00"
-                                    value={variant.openingUnitCost || ''}
-                                    onChange={(e) => handleVariationChange(vIdx, 'openingUnitCost', e.target.value)}
-                                    className={`w-full p-1.5 border rounded-lg bg-white font-mono font-bold text-xs ${
-                                      Number(variant.openingQtySmall) > 0 && (!variant.openingUnitCost || Number(variant.openingUnitCost) < 0)
-                                        ? 'border-amber-500 bg-amber-50/50 text-amber-900'
-                                        : 'border-slate-300 text-emerald-800'
-                                    }`}
-                                  />
-                                </div>
-                              </div>
-
-                              {/* Optional Batch & Expiry */}
-                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-emerald-100">
-                                <div>
-                                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                    {isAr ? 'رقم اللوط' : 'Batch #'}
-                                  </label>
-                                  <input
-                                    type="text"
-                                    placeholder="e.g. LOT-INIT-01"
-                                    value={variant.openingBatchNo || ''}
-                                    onChange={(e) => handleVariationChange(vIdx, 'openingBatchNo', e.target.value)}
-                                    className="w-full p-1 border border-slate-200 rounded bg-white text-xs font-mono"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                    {isAr ? 'تاريخ الإنتاج' : 'Prod Date'}
-                                  </label>
-                                  <input
-                                    type="date"
-                                    value={variant.openingProdDate || ''}
-                                    onChange={(e) => handleVariationChange(vIdx, 'openingProdDate', e.target.value)}
-                                    className="w-full p-1 border border-slate-200 rounded bg-white text-xs font-mono"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                    {isAr ? 'تاريخ الصلاحية' : 'Expiry Date'}
-                                  </label>
-                                  <input
-                                    type="date"
-                                    value={variant.openingExpDate || ''}
-                                    onChange={(e) => handleVariationChange(vIdx, 'openingExpDate', e.target.value)}
-                                    className="w-full p-1 border border-slate-200 rounded bg-white text-xs font-mono"
-                                  />
-                                </div>
-                              </div>
-                            </div>
+                              );
+                            })()}
 
                             {/* Variation Specs Table */}
                             <div className="space-y-1.5 pt-1">

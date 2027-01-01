@@ -8,8 +8,11 @@ import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogo
 import { db } from '../firebase';
 import {
   collection,
-  onSnapshot
+  onSnapshot,
+  query,
+  where
 } from 'firebase/firestore';
+import CountBreakdownAuditBadge from './shared/CountBreakdownAuditBadge';
 import {
   Boxes,
   Layers,
@@ -105,6 +108,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
   const [workOrders, setWorkOrders] = useState([]);
   const [usersList, setUsersList] = useState([]);
   const [intermediateRecipes, setIntermediateRecipes] = useState([]);
+  const [openingLedgerLots, setOpeningLedgerLots] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // View & Filter States (Synchronized with URL hash subTab)
@@ -205,6 +209,18 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
       setIntermediateRecipes(snap.docs.map((d) => ({ ...d.data(), id: d.id, code: d.id })));
     });
 
+    const unsubObLedger = onSnapshot(
+      query(collection(db, 'stock_ledger'), where('originModule', '==', 'opening_balances')),
+      (snap) => {
+        setOpeningLedgerLots(
+          snap.docs
+            .map((d) => ({ ...d.data(), id: d.id }))
+            .filter((ld) => !ld.isDeleted && ld.isOpeningBalance)
+        );
+      },
+      () => setOpeningLedgerLots([])
+    );
+
     return () => {
       unsubItems();
       unsubWh();
@@ -216,6 +232,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
       unsubOrders();
       unsubCategories();
       unsubRecipes();
+      unsubObLedger();
     };
   }, []);
 
@@ -285,8 +302,9 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
       transformations,
       sparePartsIssues,
       intermediateRecipes,
+      openingLedgerLots,
     });
-  }, [itemsMaster, warehouses, goodsReceipts, transfers, transformations, sparePartsIssues, intermediateRecipes]);
+  }, [itemsMaster, warehouses, goodsReceipts, transfers, transformations, sparePartsIssues, intermediateRecipes, openingLedgerLots]);
 
   // Compute Chronological Kardex Lifecycle for Slide-Over Drawer (9-Stream Unified Ledger)
   const kardexLedger = useMemo(() => {
@@ -1542,6 +1560,29 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                       {lot.supplierBatchNo && (
                         <div className="mt-0.5">
                           <CopyableCode code={lot.supplierBatchNo} prefix={isAr ? 'تشغيلة المورد:' : 'Batch:'} />
+                        </div>
+                      )}
+                      {lot.docType === 'opening_balance' && lot.countBreakdown && (
+                        <div className="mt-1">
+                          <CountBreakdownAuditBadge
+                            isAr={isAr}
+                            countBreakdown={lot.countBreakdown}
+                            itemCode={lot.variantCode}
+                            itemTitle={isAr ? (lot.nameAr || lot.nameEn) : (lot.nameEn || lot.nameAr)}
+                            unitLabel={lot.smallUnit}
+                            sourceLabelAr="تفاصيل عد الرصيد الافتتاحي (خامات)"
+                            sourceLabelEn="Raw Material Opening Balance Breakdown"
+                            sourceHash="#ob_raw_materials"
+                            meta={{
+                              warehouse: getWarehouseName(lot.warehouseId),
+                              batchNo: lot.supplierBatchNo || lot.lotNumber || '',
+                              qty: Number(lot.availableQty || 0),
+                              unit: lot.smallUnit,
+                              countedBy: lot.receivedBy || '',
+                              date: lot.receivedDate || '',
+                              docRef: lot.ledgerId || lot.lotNumber || '',
+                            }}
+                          />
                         </div>
                       )}
                     </td>

@@ -52,7 +52,8 @@ import {
   Wallet,
   GitBranch,
   Rows2,
-  Rows3
+  Rows3,
+  Repeat
 } from 'lucide-react';
 import AuthLoginGate from './components/AuthLoginGate';
 import LandingPage from './components/LandingPage';
@@ -78,6 +79,7 @@ import {
   hexToRgb
 } from './utils/tabAppearanceConfig';
 import ItemMaster from './components/ItemMaster';
+import SupplierTollingMaster from './components/SupplierTollingMaster';
 import SupplierMaster from './components/SupplierMaster';
 import ClientMaster from './components/ClientMaster';
 import ClientContractsMaster from './components/ClientContractsMaster';
@@ -1083,6 +1085,7 @@ export default function App() {
       { id: 'stock', labelAr: 'أرصدة المخازن', labelEn: 'Stock Balances', icon: Boxes, moduleKey: 'stock' },
       { id: 'stock_count', labelAr: 'الجرد', labelEn: 'Stock Count', icon: ClipboardCheck, moduleKey: 'stock_count' },
       { id: 'spare_parts', labelAr: 'صرف قطع الغيار', labelEn: 'Spare Parts Issue', icon: Wrench, moduleKey: 'spare_parts_issue' },
+      { id: 'tolling', labelAr: 'التصنيع لدى الغير', labelEn: 'Strategic & Tolling', icon: Repeat, moduleKey: 'tolling' },
     ],
     production: [
       { id: 'work_orders', labelAr: 'أوامر التشغيل', labelEn: 'Work Orders', icon: Factory, moduleKey: 'work_orders' },
@@ -2507,6 +2510,12 @@ export default function App() {
             )}
             {activeTab === 'spare_parts' && (
               <SparePartsConsumption 
+                currentUser={currentUser} 
+                permissions={effectivePermissions} 
+              />
+            )}
+            {activeTab === 'tolling' && (
+              <SupplierTollingMaster 
                 currentUser={currentUser} 
                 permissions={effectivePermissions} 
               />

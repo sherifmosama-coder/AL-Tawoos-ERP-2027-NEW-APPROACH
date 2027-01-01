@@ -41,6 +41,7 @@ test('getPermittedModuleIds ignores stale allowedModules and derives strictly fr
           stock: false,
           stock_count: false,
           spare_parts_issue: false,
+          tolling: false,
           items: false,
           suppliers: false,
           clients: false,

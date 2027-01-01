@@ -15,6 +15,7 @@ import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import MultiplierCountInput from '../shared/MultiplierCountInput';
+import CountBreakdownAuditBadge from '../shared/CountBreakdownAuditBadge';
 import { RowCommentButton } from '../comments';
 import { useNotification } from '../../context/NotificationContext';
 import { resolveDisplayPackingOptionLabel } from '../../utils/packingOptionUtils';
@@ -544,8 +545,26 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
                         />
                       </div>
                       {formula ? (
-                        <div className="text-[10px] font-mono text-brand-700 mt-0.5 truncate max-w-[165px]" title={formula}>
-                          {formula}
+                        <div className="mt-0.5 max-w-[175px]">
+                          <CountBreakdownAuditBadge
+                            isAr={isAr}
+                            countBreakdown={d.countBreakdown}
+                            itemCode={opt.optionCode}
+                            itemTitle={isAr ? opt.nameAr : opt.nameEn}
+                            unitLabel={opt.largeUnitName}
+                            sourceLabelAr="تفاصيل عد الرصيد الافتتاحي (منتج تام)"
+                            sourceLabelEn="Finished Goods Opening Balance Breakdown"
+                            meta={{
+                              warehouse: d.warehouse || '',
+                              batchNo: d.batchNo || '',
+                              qty: qtyLarge,
+                              unit: opt.largeUnitName,
+                              countedBy: d.updatedByName || d.createdByName || '',
+                              date: d.updatedAt ? String(d.updatedAt).slice(0, 10) : '',
+                              docRef: d.id || opt.optionCode,
+                              notes: d.notes || '',
+                            }}
+                          />
                         </div>
                       ) : qtyLarge > 0 && opt.packagingRatio > 1 ? (
                         <div
