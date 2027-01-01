@@ -10,7 +10,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { Plus, Trash2, Download, Upload, Save, Search } from 'lucide-react';
+import { Plus, Trash2, Download, Upload, Save, Search, Wand2, AlertTriangle } from 'lucide-react';
 import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
@@ -29,6 +29,10 @@ import {
   summarizeRawRecords,
   isOpeningDataRecord,
   roundQty,
+  isMissingOpeningCost,
+  generateUniqueOpeningLotCode,
+  findDuplicateLotCodes,
+  getWarehouseColor,
 } from '../../utils/openingBalancesInventoryHelpers';
 import {
   exportRawOpeningTemplate,
@@ -57,6 +61,8 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
   const [dirty, setDirty] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [flagFilter, setFlagFilter] = useState('all');
+  const [missingCostOnly, setMissingCostOnly] = useState(false);
+  const [duplicateLotOnly, setDuplicateLotOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -163,17 +169,63 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
     [flattenedVars, rows]
   );
 
+  const missingCostCount = useMemo(
+    () => rows.filter((r) => isMissingOpeningCost(r.qtySmall, r.unitCost)).length,
+    [rows]
+  );
+
+  const duplicateLotSet = useMemo(
+    () => findDuplicateLotCodes(rows.map((r) => r.batchNo)),
+    [rows]
+  );
+
+  const duplicateLotRowCount = useMemo(
+    () => rows.filter((r) => duplicateLotSet.has(String(r.batchNo || '').trim().toUpperCase())).length,
+    [rows, duplicateLotSet]
+  );
+
   const filteredRows = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return rows.filter((r) => {
       if (flagFilter !== 'all' && !String(r.flags || '').includes(flagFilter)) return false;
+      if (missingCostOnly && !isMissingOpeningCost(r.qtySmall, r.unitCost)) return false;
+      if (duplicateLotOnly && !duplicateLotSet.has(String(r.batchNo || '').trim().toUpperCase())) return false;
       if (q) {
-        const hay = `${r.itemCode} ${r.variantCode} ${r.nameAr} ${r.nameEn} ${r.specsLabel || ''} ${r.packingLabel || ''} ${r.supplierNameAr || ''} ${r.supplierNameEn || ''} ${r.batchNo}`.toLowerCase();
+        const hay = `${r.itemCode} ${r.variantCode} ${r.nameAr} ${r.nameEn} ${r.shortName || ''} ${r.specsLabel || ''} ${r.packingLabel || ''} ${r.supplierNameAr || ''} ${r.supplierNameEn || ''} ${r.batchNo}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [rows, searchTerm, flagFilter]);
+  }, [rows, searchTerm, flagFilter, missingCostOnly, duplicateLotOnly, duplicateLotSet]);
+
+  const handleGenerateLotForRow = (row) => {
+    if (isLocked) return;
+    const existing = new Set(rows.filter((x) => x.id !== row.id).map((x) => x.batchNo));
+    const code = generateUniqueOpeningLotCode(row, existing);
+    updateRow(row.id, { batchNo: code });
+  };
+
+  const handleBulkGenerateLots = () => {
+    if (isLocked) return;
+    const existing = new Set(rows.map((x) => x.batchNo).filter((b) => String(b || '').trim()));
+    let generated = 0;
+    const nextRows = rows.map((r) => {
+      if (Number(r.qtySmall) > 0 && !String(r.batchNo || '').trim()) {
+        const code = generateUniqueOpeningLotCode(r, existing);
+        existing.add(code);
+        generated += 1;
+        return { ...r, batchNo: code };
+      }
+      return r;
+    });
+    if (generated === 0) {
+      showToast(isAr ? 'لا توجد صفوف بكمية وبدون كود لوط فارغ' : 'No counted rows with blank LOT codes');
+      return;
+    }
+    setRows(nextRows);
+    setDirty(true);
+    showToast(isAr ? `تم توليد ${generated} كود لوط فريد` : `Generated ${generated} unique LOT code(s)`);
+  };
 
   const updateRow = (recId, patch) => {
     if (isLocked) return;
@@ -404,9 +456,52 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
             <option value="M">{isAr ? 'وسيطة (M)' : 'Intermediate (M)'}</option>
             <option value="X">{isAr ? 'قطع غيار (X)' : 'Spare Parts (X)'}</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => setMissingCostOnly((v) => !v)}
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
+              missingCostOnly
+                ? 'bg-rose-600 border-rose-700 text-white'
+                : missingCostCount > 0
+                ? 'bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100'
+                : 'bg-white border-slate-300 text-slate-500 hover:bg-slate-50'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>{isAr ? 'بدون تكلفة' : 'Missing Cost'}</span>
+            <span className="font-mono text-[10px] px-1.5 rounded-full bg-white/80 text-slate-900">{missingCostCount}</span>
+          </button>
+
+          {duplicateLotRowCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setDuplicateLotOnly((v) => !v)}
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
+                duplicateLotOnly
+                  ? 'bg-amber-600 border-amber-700 text-white'
+                  : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{isAr ? 'لوط مكرر' : 'Duplicate LOT'}</span>
+              <span className="font-mono text-[10px] px-1.5 rounded-full bg-white/80 text-slate-900">{duplicateLotRowCount}</span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!isLocked && (
+            <button
+              type="button"
+              onClick={handleBulkGenerateLots}
+              title={isAr ? 'توليد أكواد لوط فريدة للصفوف الفارغة التي تحتوي على كمية (دون تعديل الأكواد الموجودة)' : 'Generate unique LOT codes for blank counted rows (keeps existing codes)'}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[11px] font-bold text-indigo-800 transition cursor-pointer"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>{isAr ? 'توليد أكواد اللوط' : 'Generate LOTs'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportTemplate}
@@ -506,8 +601,23 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
               {filteredRows.map((r) => {
                 const val = computeRawLotValue(r.qtySmall, r.unitCost);
                 const formula = formatBreakdownSummary(r.countBreakdown, { isAr });
+                const whCode = r.warehouse || defaultWh;
+                const whColor = getWarehouseColor(warehouses, whCode);
+                const missingCost = isMissingOpeningCost(r.qtySmall, r.unitCost);
+                const normBatch = String(r.batchNo || '').trim().toUpperCase();
+                const isDupLot = Boolean(normBatch && duplicateLotSet.has(normBatch));
                 return (
-                  <tr key={r.id} className={r.isExtraLot ? 'bg-brand-50/25 hover:bg-brand-50/40' : 'hover:bg-slate-50/60'}>
+                  <tr
+                    key={r.id}
+                    style={{ borderInlineStartColor: whColor }}
+                    className={`border-s-[4px] ${
+                      missingCost
+                        ? 'bg-rose-50/35 hover:bg-rose-50/60'
+                        : r.isExtraLot
+                        ? 'bg-brand-50/25 hover:bg-brand-50/40'
+                        : 'hover:bg-slate-50/60'
+                    }`}
+                  >
                     <td className="py-2 px-3">
                       <div className="font-black text-slate-900 leading-snug">
                         {isAr ? r.nameAr : r.nameEn}
@@ -549,26 +659,61 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
                     <td className="py-1.5 px-2">
                       <select
                         disabled={isLocked}
-                        value={r.warehouse || defaultWh}
+                        value={whCode}
                         onChange={(e) => updateRow(r.id, { warehouse: e.target.value })}
-                        className="w-full h-8 px-1.5 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-800 focus:border-brand-600 outline-none disabled:bg-slate-100"
+                        style={{
+                          borderColor: `${whColor}80`,
+                          backgroundColor: `${whColor}14`,
+                          color: whColor,
+                        }}
+                        className="w-full h-8 px-1.5 rounded-lg border font-bold text-[11px] focus:outline-none disabled:opacity-75"
                       >
                         {warehouses.map((w) => (
-                          <option key={w.id} value={w.code || w.id}>
+                          <option key={w.id} value={w.code || w.id} style={{ color: '#0f172a', backgroundColor: '#ffffff' }}>
                             {isAr ? w.nameAr || w.code || w.id : w.nameEn || w.code || w.id}
                           </option>
                         ))}
                       </select>
                     </td>
                     <td className="py-1.5 px-2">
-                      <input
-                        type="text"
-                        disabled={isLocked}
-                        value={r.batchNo || ''}
-                        onChange={(e) => updateRow(r.id, { batchNo: e.target.value })}
-                        placeholder="OB-LOT-01"
-                        className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white font-mono text-xs text-slate-800 placeholder:text-slate-300 focus:border-brand-600 outline-none disabled:bg-slate-100"
-                      />
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          disabled={isLocked}
+                          value={r.batchNo || ''}
+                          onChange={(e) => updateRow(r.id, { batchNo: e.target.value })}
+                          placeholder="OB-LOT-01"
+                          title={
+                            isDupLot
+                              ? isAr
+                                ? 'كود لوط مكرر — يُرجى التعديل أو التوليد الفريد'
+                                : 'Duplicate LOT code — must be unique'
+                              : undefined
+                          }
+                          className={`w-full h-8 px-2 rounded-lg border font-mono text-xs focus:outline-none disabled:bg-slate-100 ${
+                            isDupLot
+                              ? 'border-amber-500 bg-amber-50 text-amber-900 font-bold'
+                              : 'border-slate-200 bg-white text-slate-800 placeholder:text-slate-300 focus:border-brand-600'
+                          }`}
+                        />
+                        {!isLocked && (
+                          <button
+                            type="button"
+                            onClick={() => handleGenerateLotForRow(r)}
+                            title={isAr ? 'توليد كود لوط فريد لهذا الصف' : 'Generate unique LOT code'}
+                            aria-label={isAr ? 'توليد كود لوط' : 'Generate LOT'}
+                            className="p-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 cursor-pointer shrink-0"
+                          >
+                            <Wand2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      {isDupLot && (
+                        <div className="text-[9.5px] font-bold text-amber-700 mt-0.5 flex items-center gap-0.5">
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                          <span>{isAr ? 'مكرر' : 'Duplicate'}</span>
+                        </div>
+                      )}
                     </td>
                     <td className="py-1.5 px-2">
                       <input
@@ -659,8 +804,17 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
                             unitCost: e.target.value === '' ? '' : String(Math.max(0, Number(e.target.value) || 0)),
                           })
                         }
-                        className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white text-center font-mono text-xs font-bold text-slate-900 placeholder:text-slate-300 focus:border-brand-600 outline-none disabled:bg-slate-100"
+                        className={`w-full h-8 px-2 rounded-lg border text-center font-mono text-xs font-bold placeholder:text-slate-300 focus:outline-none disabled:bg-slate-100 ${
+                          missingCost
+                            ? 'border-rose-500 bg-rose-50 text-rose-900 ring-1 ring-rose-300'
+                            : 'border-slate-200 bg-white text-slate-900 focus:border-brand-600'
+                        }`}
                       />
+                      {missingCost && (
+                        <div className="text-[9.5px] font-bold text-rose-600 text-center mt-0.5">
+                          {isAr ? 'مطلوب' : 'Required'}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2 px-3 text-end font-mono font-black text-slate-900 tabular-nums whitespace-nowrap">
                       {val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

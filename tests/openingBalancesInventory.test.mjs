@@ -12,6 +12,11 @@ import {
   summarizeFgRecords,
   buildInventoryOpeningJeLines,
   OPENING_SUSPENSE_CODE,
+  isMissingOpeningCost,
+  sanitizeLotSlug,
+  generateUniqueOpeningLotCode,
+  findDuplicateLotCodes,
+  getWarehouseColor,
 } from '../src/utils/openingBalancesInventoryHelpers.js';
 
 test('flattenItemVariations skips utility/deleted items and falls back to suffix A', () => {
@@ -153,4 +158,35 @@ test('flattenItemVariations labels variations by specs, packing, and supplier (i
   assert.equal(result[1].supplierNameAr, 'إنتاج داخلي');
   assert.equal(result[1].supplierNameEn, 'In-House');
   assert.equal(result[1].isInHouse, true);
+});
+
+test('Opening LOT generator produces OB-LOT-<SHORT_NAME>-<SEQ> and avoids duplicates', () => {
+  assert.equal(sanitizeLotSlug('Makka L24'), 'MAKKA-L24');
+  assert.equal(sanitizeLotSlug('عربي فقط', 'F-106-A'), 'F-106-A');
+
+  const existing = new Set(['OB-LOT-MAKKA-L24-01', 'OB-LOT-500']);
+  const c1 = generateUniqueOpeningLotCode({ shortName: 'Makka L24', variantCode: 'F-101-A' }, existing);
+  assert.equal(c1, 'OB-LOT-MAKKA-L24-02');
+  existing.add(c1);
+
+  const c2 = generateUniqueOpeningLotCode({ shortName: 'Makka L24', variantCode: 'F-101-A' }, existing);
+  assert.equal(c2, 'OB-LOT-MAKKA-L24-03');
+
+  const dups = findDuplicateLotCodes(['OB-LOT-500', 'ob-lot-500', 'OB-LOT-GAL11', '', '  ', 'OB-LOT-A-01']);
+  assert.deepEqual([...dups], ['OB-LOT-500']);
+});
+
+test('isMissingOpeningCost and getWarehouseColor behave accurately', () => {
+  assert.equal(isMissingOpeningCost(100, ''), true);
+  assert.equal(isMissingOpeningCost(100, 0), true);
+  assert.equal(isMissingOpeningCost(100, 3.5), false);
+  assert.equal(isMissingOpeningCost(0, ''), false);
+
+  const whs = [
+    { id: 'WH-01', code: 'WH-01', color: '#059669' },
+    { id: 'WH-02', code: 'WH-02', color: '#0d6cba' },
+  ];
+  assert.equal(getWarehouseColor(whs, 'WH-01'), '#059669');
+  assert.equal(getWarehouseColor(whs, 'WH-02'), '#0d6cba');
+  assert.equal(getWarehouseColor(whs, 'WH-99'), '#64748b');
 });

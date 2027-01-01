@@ -106,7 +106,7 @@ export default function SearchableSelect({
 
     const openUpward = spaceBelow < popoverEstimatedHeight && spaceAbove > spaceBelow;
 
-    const minWidth = allowWrap ? 320 : 260;
+    const minWidth = allowWrap ? 420 : 260;
     const desiredWidth = Math.max(rect.width, minWidth);
     const maxWidth = Math.min(desiredWidth, Math.max(window.innerWidth - 20, 260));
 

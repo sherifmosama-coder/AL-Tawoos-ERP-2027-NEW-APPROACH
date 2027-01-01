@@ -834,12 +834,13 @@ export default function SupplierTollingMaster({ currentUser, permissions }) {
             <div className="p-5 space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المورد (مصنع التصنيع) *' : 'Supplier *'}</label>
-                <SearchableSelect isAr={isAr} value={dForm.supplierId} options={supplierOptions} onChange={(v) => setDForm({ ...dForm, supplierId: v || '' })} placeholder={isAr ? 'اختر المورد...' : 'Select supplier...'} />
+                <SearchableSelect isAr={isAr} allowWrap value={dForm.supplierId} options={supplierOptions} onChange={(v) => setDForm({ ...dForm, supplierId: v || '' })} placeholder={isAr ? 'اختر المورد...' : 'Select supplier...'} />
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الخامة الاستراتيجية (S) *' : 'Strategic Item (S) *'}</label>
                 <SearchableSelect
                   isAr={isAr}
+                  allowWrap
                   value={dForm.variantCode}
                   options={strategicVariantOptions}
                   placeholder={isAr ? 'اختر الخامة الاستراتيجية...' : 'Select S-flagged material...'}
@@ -916,7 +917,7 @@ export default function SupplierTollingMaster({ currentUser, permissions }) {
                     <span>{isAr ? 'لا توجد خامات مرتبطة بهذا الصنف الاستراتيجي في دليل الخامات.' : 'No linked usable materials configured on this strategic item.'}</span>
                   </div>
                 ) : (
-                  <SearchableSelect isAr={isAr} value={rForm.outputVariantCode} options={receiveLinkedOptions} onChange={(v) => setRForm({ ...rForm, outputVariantCode: v || '' })} placeholder={isAr ? 'اختر الخامة المستلمة...' : 'Select output material...'} />
+                  <SearchableSelect isAr={isAr} allowWrap value={rForm.outputVariantCode} options={receiveLinkedOptions} onChange={(v) => setRForm({ ...rForm, outputVariantCode: v || '' })} placeholder={isAr ? 'اختر الخامة المستلمة...' : 'Select output material...'} />
                 )}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">

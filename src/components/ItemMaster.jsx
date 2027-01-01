@@ -1882,138 +1882,6 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                         </label>
                       </div>
 
-                      {flags.S && (
-                        <div className="mt-2.5 p-3 rounded-xl border border-indigo-200 bg-indigo-50/60 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <div>
-                              <h4 className="text-xs font-extrabold text-indigo-950">
-                                {isAr ? 'الخامات القابلة للاستخدام المرتبطة (بعد التصنيع لدى المورد)' : 'Linked Usable Materials (Post-Tolling Output)'}
-                              </h4>
-                              <p className="text-[10px] text-indigo-700/90">
-                                {isAr
-                                  ? 'اختر الخامات بالاسم الفعلي التي يقوم المورد بتصنيعها من هذه الخامة الاستراتيجية (مثال: بريفورم ← زجاجة 500 مل).'
-                                  : 'Select by material name the usable materials suppliers convert this strategic input into.'}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setLinkedUsableMaterials((prev) => [
-                                  ...prev,
-                                  {
-                                    targetItemCode: '',
-                                    targetVariantCode: '',
-                                    targetNameAr: '',
-                                    targetNameEn: '',
-                                    conversionRatio: 1,
-                                    defaultAllowedScrapPct: '',
-                                    notes: '',
-                                  },
-                                ])
-                              }
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold transition cursor-pointer shrink-0"
-                            >
-                              <Plus className="h-3 w-3" />
-                              <span>{isAr ? 'ربط خامة' : 'Link Material'}</span>
-                            </button>
-                          </div>
-
-                          {linkedUsableMaterials.length === 0 ? (
-                            <p className="text-[11px] text-indigo-700/80 italic">
-                              {isAr ? 'لم يتم ربط خامات بعد — اضغط «ربط خامة» للاختيار.' : 'No usable materials linked yet — click "Link Material" to add.'}
-                            </p>
-                          ) : (
-                            <div className="space-y-2">
-                              {linkedUsableMaterials.map((lk, idx) => (
-                                <div key={idx} className="grid grid-cols-12 gap-2 items-end p-2 rounded-lg bg-white border border-indigo-200/80">
-                                  <div className="col-span-12 sm:col-span-6">
-                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                                      {isAr ? 'الخامة القابلة للاستخدام (بالاسم)' : 'Usable Material (by Name)'}
-                                    </label>
-                                    <SearchableSelect
-                                      isAr={isAr}
-                                      value={lk.targetVariantCode || ''}
-                                      options={usableMaterialOptions}
-                                      placeholder={isAr ? 'ابحث باسم الخامة...' : 'Search by material name...'}
-                                      onChange={(val) => {
-                                        const picked = usableMaterialOptions.find((o) => o.value === val);
-                                        setLinkedUsableMaterials((prev) =>
-                                          prev.map((row, i) =>
-                                            i === idx
-                                              ? {
-                                                  ...row,
-                                                  targetVariantCode: val || '',
-                                                  targetItemCode: picked?.itemCode || '',
-                                                  targetNameAr: picked?.nameAr || '',
-                                                  targetNameEn: picked?.nameEn || '',
-                                                }
-                                              : row
-                                          )
-                                        );
-                                      }}
-                                    />
-                                  </div>
-
-                                  <div className="col-span-5 sm:col-span-2">
-                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                                      {isAr ? 'معامل التحويل' : 'Ratio'}
-                                    </label>
-                                    <input
-                                      type="number"
-                                      min="0.0001"
-                                      step="any"
-                                      placeholder="1"
-                                      value={lk.conversionRatio === '' ? '' : lk.conversionRatio}
-                                      onChange={(e) => {
-                                        const raw = e.target.value;
-                                        setLinkedUsableMaterials((prev) =>
-                                          prev.map((row, i) => (i === idx ? { ...row, conversionRatio: raw === '' ? '' : Number(raw) } : row))
-                                        );
-                                      }}
-                                      className="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-center font-mono text-xs font-bold"
-                                    />
-                                  </div>
-
-                                  <div className="col-span-5 sm:col-span-3">
-                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                                      {isAr ? 'نسبة سماح %' : 'Allowed Scrap %'}
-                                    </label>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      max="100"
-                                      step="0.1"
-                                      placeholder="0"
-                                      value={lk.defaultAllowedScrapPct === '' ? '' : lk.defaultAllowedScrapPct}
-                                      onChange={(e) => {
-                                        const raw = e.target.value;
-                                        setLinkedUsableMaterials((prev) =>
-                                          prev.map((row, i) =>
-                                            i === idx ? { ...row, defaultAllowedScrapPct: raw === '' ? '' : Number(raw) } : row
-                                          )
-                                        );
-                                      }}
-                                      className="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-center font-mono text-xs font-bold"
-                                    />
-                                  </div>
-
-                                  <div className="col-span-2 sm:col-span-1 flex justify-center">
-                                    <button
-                                      type="button"
-                                      onClick={() => setLinkedUsableMaterials((prev) => prev.filter((_, i) => i !== idx))}
-                                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
-                                      title={isAr ? 'حذف' : 'Remove'}
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
                       <label
                         className={`mt-2 flex items-center justify-between p-2 rounded-xl border transition cursor-pointer select-none ${formData.isStocklessUtility ? 'bg-cyan-50 border-cyan-400 text-cyan-950 font-bold shadow-2xs' : 'bg-slate-50/70 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
                         title={isAr ? 'تُستخدم في معادلات الـ BOM كمدخل (R) بدون فحص أرصدة المستودعات أو تقييم FIFO' : 'Used as component (R) without warehouse stock validation or FIFO cost'}
@@ -2103,6 +1971,139 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                       </label>
                     </div>
                   </div>
+
+                  {flags.S && (
+                    <div className="mt-3 p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/60 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-xs font-extrabold text-indigo-950">
+                            {isAr ? 'الخامات القابلة للاستخدام المرتبطة (بعد التصنيع لدى المورد)' : 'Linked Usable Materials (Post-Tolling Output)'}
+                          </h4>
+                          <p className="text-[11px] text-indigo-700/90">
+                            {isAr
+                              ? 'اختر الخامات بالاسم الفعلي التي يقوم المورد بتصنيعها من هذه الخامة الاستراتيجية (مثال: بريفورم ← زجاجة 500 مل).'
+                              : 'Select by material name the usable materials suppliers convert this strategic input into.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLinkedUsableMaterials((prev) => [
+                              ...prev,
+                              {
+                                targetItemCode: '',
+                                targetVariantCode: '',
+                                targetNameAr: '',
+                                targetNameEn: '',
+                                conversionRatio: 1,
+                                defaultAllowedScrapPct: '',
+                                notes: '',
+                              },
+                            ])
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer shrink-0"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'ربط خامة' : 'Link Material'}</span>
+                        </button>
+                      </div>
+
+                      {linkedUsableMaterials.length === 0 ? (
+                        <p className="text-[11px] text-indigo-700/80 italic">
+                          {isAr ? 'لم يتم ربط خامات بعد — اضغط «ربط خامة» للاختيار.' : 'No usable materials linked yet — click "Link Material" to add.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {linkedUsableMaterials.map((lk, idx) => (
+                            <div key={idx} className="grid grid-cols-12 gap-2.5 items-end p-2.5 rounded-xl bg-white border border-indigo-200/80">
+                              <div className="col-span-12 sm:col-span-7">
+                                <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                                  {isAr ? 'الخامة القابلة للاستخدام (بالاسم)' : 'Usable Material (by Name)'}
+                                </label>
+                                <SearchableSelect
+                                  isAr={isAr}
+                                  allowWrap
+                                  value={lk.targetVariantCode || ''}
+                                  options={usableMaterialOptions}
+                                  placeholder={isAr ? 'ابحث باسم الخامة...' : 'Search by material name...'}
+                                  onChange={(val) => {
+                                    const picked = usableMaterialOptions.find((o) => o.value === val);
+                                    setLinkedUsableMaterials((prev) =>
+                                      prev.map((row, i) =>
+                                        i === idx
+                                          ? {
+                                              ...row,
+                                              targetVariantCode: val || '',
+                                              targetItemCode: picked?.itemCode || '',
+                                              targetNameAr: picked?.nameAr || '',
+                                              targetNameEn: picked?.nameEn || '',
+                                            }
+                                          : row
+                                      )
+                                    );
+                                  }}
+                                />
+                              </div>
+
+                              <div className="col-span-5 sm:col-span-2">
+                                <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                                  {isAr ? 'معامل التحويل' : 'Ratio'}
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0.0001"
+                                  step="any"
+                                  placeholder="1"
+                                  value={lk.conversionRatio === '' ? '' : lk.conversionRatio}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    setLinkedUsableMaterials((prev) =>
+                                      prev.map((row, i) => (i === idx ? { ...row, conversionRatio: raw === '' ? '' : Number(raw) } : row))
+                                    );
+                                  }}
+                                  className="w-full p-2 border border-slate-300 rounded-lg bg-white text-center font-mono text-xs font-bold"
+                                />
+                              </div>
+
+                              <div className="col-span-5 sm:col-span-2">
+                                <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                                  {isAr ? 'نسبة سماح %' : 'Allowed Scrap %'}
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="0.1"
+                                  placeholder="0"
+                                  value={lk.defaultAllowedScrapPct === '' ? '' : lk.defaultAllowedScrapPct}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    setLinkedUsableMaterials((prev) =>
+                                      prev.map((row, i) =>
+                                        i === idx ? { ...row, defaultAllowedScrapPct: raw === '' ? '' : Number(raw) } : row
+                                      )
+                                    );
+                                  }}
+                                  className="w-full p-2 border border-slate-300 rounded-lg bg-white text-center font-mono text-xs font-bold"
+                                />
+                              </div>
+
+                              <div className="col-span-2 sm:col-span-1 flex justify-center pb-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setLinkedUsableMaterials((prev) => prev.filter((_, i) => i !== idx))}
+                                  className="p-2 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                  title={isAr ? 'حذف' : 'Remove'}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* 2. Nomenclature & Master Names */}

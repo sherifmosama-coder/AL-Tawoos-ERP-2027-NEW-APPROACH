@@ -2180,17 +2180,6 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                 />
 
                 <button
-                  onClick={() => {
-                    window.location.hash = '#tolling?subTab=custodies&modal=receive';
-                  }}
-                  title={isAr ? 'استلام خامات مصنّعة لدى الغير (تصنيع لدى الغير)' : 'Receive converted materials from Supplier Tolling'}
-                  className="flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-                >
-                  <ArrowDownLeft className="h-4 w-4" />
-                  <span>{isAr ? 'استلام تصنيع لدى الغير' : 'Tolling Receipt'}</span>
-                </button>
-
-                <button
                   onClick={() => handleOpenCreate('return')}
                   title={isAr ? 'إذن مرتجع خامات للمورد (RTV)' : 'Supplier Return (RTV)'}
                   className="flex items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
