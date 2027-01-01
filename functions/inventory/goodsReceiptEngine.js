@@ -113,11 +113,12 @@ export const inventoryPostGoodsReceiptOrReturn = onCall(
       const jeRef = db.collection("journal_entries").doc(`JE-${grnId}`);
       const existingJeSnap = wasPreviouslyApproved && !isNowApproved ? await tx.get(jeRef) : null;
 
-      // Normalize lines with FX rate and landed cost allocation in EGP
+      // Normalize lines with FX rate, landed cost allocation, and optional non-deductible VAT capitalization in EGP
       const convertedLines = applyGrnCurrencyAndLandedCost({
         lines: grnPayload.lines || [],
         exchangeRate: grnPayload.exchangeRate ?? grnPayload.financials?.exchangeRate ?? 1,
         landedCostTotal: grnPayload.landedCostTotal ?? grnPayload.financials?.landedCostTotal ?? 0,
+        isTaxOfficial: Boolean(grnPayload.isTaxOfficial),
       });
 
       // --- WRITE PHASE (Strictly after all tx.get reads) ---

@@ -177,6 +177,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     allowFractions: false,
     vatRate: '14%',
     whtRate: '1%',
+    nonDeductibleVatToCost: false,
     reorderLevel: '',
     status: 'active',
     isStocklessUtility: false,
@@ -640,6 +641,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       allowFractions: false,
       vatRate: '14%',
       whtRate: '1%',
+      nonDeductibleVatToCost: false,
       reorderLevel: '',
       status: 'active',
       isStocklessUtility: false,
@@ -685,6 +687,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       allowFractions: resolveItemAllowFractions(item),
       vatRate: item.vatRate || '14%',
       whtRate: item.whtRate || '1%',
+      nonDeductibleVatToCost: Boolean(item.nonDeductibleVatToCost),
       reorderLevel: item.reorderLevel || '',
       status: item.status || 'active',
       isStocklessUtility: item.isStocklessUtility || false,
@@ -985,6 +988,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       allowFractions: Boolean(formData.allowFractions),
       vatRate: formData.vatRate,
       whtRate: formData.whtRate,
+      nonDeductibleVatToCost: formData.vatRate !== '0%' ? Boolean(formData.nonDeductibleVatToCost) : false,
       reorderLevel: Number(formData.reorderLevel) || 0,
       masterSpecs: validMasterSpecs,
       mergedSpecs: mergedMasterSpecs,
@@ -1454,6 +1458,14 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                           ))}
                           {item.shortName && (
                             <span className="text-[10px] text-slate-400">({item.shortName})</span>
+                          )}
+                          {item.nonDeductibleVatToCost && item.vatRate !== '0%' && (
+                            <span
+                              title={isAr ? 'ضريبة مدخلات غير قابلة للخصم — تُضاف للتكلفة عند تفعيل الضريبة في GRN' : 'Non-deductible input VAT capitalized into cost when VAT is checked on GRN'}
+                              className="text-[10px] px-1.5 py-0.2 rounded font-mono font-bold bg-amber-50 text-amber-800 border border-amber-200"
+                            >
+                              VAT→Cost
+                            </span>
                           )}
                         </div>
                       </td>
@@ -2299,6 +2311,40 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                       </a>
                     </div>
                   </div>
+
+                  {formData.vatRate !== '0%' && (
+                    <label
+                      className={`mt-2 flex items-center justify-between gap-2 p-2.5 rounded-xl border transition cursor-pointer select-none ${
+                        formData.nonDeductibleVatToCost
+                          ? 'bg-amber-50 border-amber-400 text-amber-950 font-bold shadow-2xs'
+                          : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(formData.nonDeductibleVatToCost)}
+                          onChange={(e) => setFormData({ ...formData, nonDeductibleVatToCost: e.target.checked })}
+                          className="accent-amber-600 h-4 w-4 rounded mt-0.5 shrink-0"
+                        />
+                        <div className="text-xs leading-snug">
+                          <div>
+                            {isAr
+                              ? 'ضريبة مدخلات غير قابلة للخصم — تُضاف للتكلفة (سلع معفاة كالأرز والطحينة)'
+                              : 'Non-Deductible Input VAT → Add to Cost (dedicated to VAT-exempt FGs)'}
+                          </div>
+                          <div className="text-[10px] font-medium text-slate-500 mt-0.5">
+                            {isAr
+                              ? 'عند تفعيل خيار الضريبة (VAT) في إذن الاستلام (GRN)، تُرسمل الـ 14% ضمن تكلفة الصنف (1020201) بدلاً من حـ/ 1020404.'
+                              : 'Only when the VAT checkbox is checked on GRN, 14% VAT is capitalized into item cost (1020201) instead of 1020404.'}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-mono text-[10px] font-extrabold text-amber-800 bg-white px-2 py-0.5 rounded border border-amber-200 shrink-0">
+                        VAT→Cost
+                      </span>
+                    </label>
+                  )}
                 </div>
 
                 {/* 5. Master Technical Specs Defined in Step 1 */}

@@ -2771,10 +2771,45 @@ export function buildGrnJournalEntry({
   const roundAmt = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
   const baseSubtotalEgp = roundAmt((Number(computedTotals.subtotal) || 0) * exchangeRate);
-  const subtotal = roundAmt(baseSubtotalEgp + (!isReturn ? landedCostTotal : 0));
   const totalVat = isTaxOfficial ? roundAmt((Number(computedTotals.totalVat) || 0) * exchangeRate) : 0;
   const totalWht = isTaxOfficial ? roundAmt((Number(computedTotals.totalWht) || 0) * exchangeRate) : 0;
   const netPayable = roundAmt(baseSubtotalEgp + totalVat - totalWht);
+
+  // Split non-deductible input VAT (ONLY when GRN VAT checkbox `isTaxOfficial` is ON)
+  let nonDeductibleVatEgp = 0;
+  let stratRawShare = 0;
+  let stratNonDeductibleVatEgp = 0;
+  let totalLineRaw = 0;
+  if (Array.isArray(grnLines) && grnLines.length > 0) {
+    for (const ln of grnLines) {
+      const lnItemCode = String(ln?.itemId || ln?.itemCode || ln?.code?.split('-')[0] || '').trim();
+      const lnItem = Array.isArray(itemsMaster)
+        ? itemsMaster.find((it) => it.code === lnItemCode || it.id === lnItemCode)
+        : null;
+      const isStrat = Array.isArray(lnItem?.flags)
+        ? lnItem.flags.includes('S')
+        : lnItemCode.toUpperCase().startsWith('S-');
+      const lnBase = Math.max(0, Number(ln?.lineTotal ?? ln?.subtotal ?? (Number(ln?.receivedSmallUnits || ln?.qty || 0) * Number(ln?.unitPrice || 0))) || 0);
+      totalLineRaw += lnBase;
+      if (isStrat) stratRawShare += lnBase;
+
+      const isNonDed =
+        ln?.nonDeductibleVatToCost !== undefined
+          ? Boolean(ln.nonDeductibleVatToCost)
+          : Boolean(lnItem?.nonDeductibleVatToCost);
+      const lnVatPct = Number(ln?.vatPercent ?? (lnItem?.vatRate === '0%' ? 0 : 14)) || 0;
+      if (isTaxOfficial && isNonDed && lnVatPct > 0 && lnBase > 0) {
+        const lnVatEgp = roundAmt(lnBase * exchangeRate * (lnVatPct / 100));
+        nonDeductibleVatEgp = roundAmt(nonDeductibleVatEgp + lnVatEgp);
+        if (isStrat) stratNonDeductibleVatEgp = roundAmt(stratNonDeductibleVatEgp + lnVatEgp);
+      }
+    }
+  }
+  nonDeductibleVatEgp = Math.min(totalVat, roundAmt(nonDeductibleVatEgp));
+  stratNonDeductibleVatEgp = Math.min(nonDeductibleVatEgp, roundAmt(stratNonDeductibleVatEgp));
+  const normalNonDeductibleVatEgp = roundAmt(nonDeductibleVatEgp - stratNonDeductibleVatEgp);
+  const recoverableVat = roundAmt(Math.max(0, totalVat - nonDeductibleVatEgp));
+  const subtotal = roundAmt(baseSubtotalEgp + (!isReturn ? landedCostTotal : 0) + nonDeductibleVatEgp);
 
   // Helper to resolve account name
   const findName = (code, fallback) => {
@@ -2809,26 +2844,12 @@ export function buildGrnJournalEntry({
   const lines = [];
 
   if (!isReturn) {
-    // 1. Debit Inventory (Subtotal before tax) — split Strategic (S-flagged) items to 1020204
+    // 1. Debit Inventory (Subtotal before tax + non-deductible VAT if isTaxOfficial) — split Strategic (S-flagged) items to 1020204
     if (subtotal > 0) {
-      let stratRawShare = 0;
-      let totalLineRaw = 0;
-      if (Array.isArray(grnLines) && grnLines.length > 0 && Array.isArray(itemsMaster) && itemsMaster.length > 0) {
-        for (const ln of grnLines) {
-          const lnItemCode = String(ln?.itemId || ln?.itemCode || ln?.code?.split('-')[0] || '').trim();
-          const lnItem = itemsMaster.find((it) => it.code === lnItemCode || it.id === lnItemCode);
-          const isStrat = Array.isArray(lnItem?.flags)
-            ? lnItem.flags.includes('S')
-            : lnItemCode.toUpperCase().startsWith('S-');
-          const lnAmt = Math.max(0, Number(ln?.lineTotal ?? ln?.subtotal ?? (Number(ln?.receivedSmallUnits || ln?.qty || 0) * Number(ln?.unitPrice || 0))) || 0);
-          totalLineRaw += lnAmt;
-          if (isStrat) stratRawShare += lnAmt;
-        }
-      }
-
+      const basePlusLanded = roundAmt(baseSubtotalEgp + landedCostTotal);
       if (stratRawShare > 0 && totalLineRaw > 0) {
         const stratRatio = Math.min(1, stratRawShare / totalLineRaw);
-        const stratSubtotal = roundAmt(subtotal * stratRatio);
+        const stratSubtotal = roundAmt(roundAmt(basePlusLanded * stratRatio) + stratNonDeductibleVatEgp);
         const normalSubtotal = roundAmt(subtotal - stratSubtotal);
         if (normalSubtotal > 0) {
           lines.push({
@@ -2838,7 +2859,9 @@ export function buildGrnJournalEntry({
             debit: normalSubtotal,
             credit: 0,
             subledgerType: 'inventory',
-            notes: `قيمة بضاعة خامات ومواد تعبئة مستلمة بموجب ${grnId}`
+            notes: normalNonDeductibleVatEgp > 0
+              ? `قيمة بضاعة خامات ومواد تعبئة + ض.ق.م غير قابلة للخصم (${normalNonDeductibleVatEgp}) بموجب ${grnId}`
+              : `قيمة بضاعة خامات ومواد تعبئة مستلمة بموجب ${grnId}`
           });
         }
         if (stratSubtotal > 0) {
@@ -2860,18 +2883,20 @@ export function buildGrnJournalEntry({
           debit: subtotal,
           credit: 0,
           subledgerType: 'inventory',
-          notes: `قيمة بضاعة خامات ومواد تعبئة مستلمة بموجب ${grnId}`
+          notes: nonDeductibleVatEgp > 0
+            ? `قيمة بضاعة خامات ومواد تعبئة + ض.ق.م غير قابلة للخصم (${nonDeductibleVatEgp}) بموجب ${grnId}`
+            : `قيمة بضاعة خامات ومواد تعبئة مستلمة بموجب ${grnId}`
         });
       }
     }
 
-    // 2. Debit Input VAT (14% claimable)
-    if (totalVat > 0) {
+    // 2. Debit Recoverable Input VAT (14% claimable ONLY — excludes nonDeductibleVatEgp)
+    if (recoverableVat > 0) {
       lines.push({
         accountCode: vatCode,
         accountNameAr: vatName,
         nature: 'debit',
-        debit: totalVat,
+        debit: recoverableVat,
         credit: 0,
         subledgerType: 'tax_authority',
         notes: `ض.ق.م مدخلات (١٤٪) مستحقة للخصم عن إذن ${grnId}`
@@ -2944,14 +2969,14 @@ export function buildGrnJournalEntry({
       });
     }
 
-    // Credit Input VAT (reversing VAT claim)
-    if (totalVat > 0) {
+    // Credit Input VAT (reversing recoverable VAT claim only)
+    if (recoverableVat > 0) {
       lines.push({
         accountCode: vatCode,
         accountNameAr: vatName,
         nature: 'credit',
         debit: 0,
-        credit: totalVat,
+        credit: recoverableVat,
         subledgerType: 'tax_authority',
         notes: `عكس ض.ق.م مدخلات عن بضاعة مرتجعة بإذن ${grnId}`
       });
