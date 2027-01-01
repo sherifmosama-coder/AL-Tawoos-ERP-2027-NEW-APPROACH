@@ -20,14 +20,24 @@ import {
   calculateBanknoteTotal,
   validateBanknoteMatch,
   checkSufficientBanknotes,
-  initiateInterSafeTransfer
+  initiateInterSafeTransfer,
+  transferSafeToBank
 } from '../utils/cashLedgerEngine.js';
+import {
+  isVirtualSafe,
+  computeVirtualSafeFee,
+  evaluateLimitWarnings,
+  round2,
+} from '../utils/virtualSafeHelpers.js';
+import { getCairoTodayDateKey } from '../utils/cairoTime.js';
 import { fileToDataUrl } from '../firebase.js';
 import SearchableSelect from './SearchableSelect.jsx';
 
 export default function InterSafeTransferModal({
   sourceSafe,
   allSafes = [],
+  corporateBanks = [],
+  limitUsage = {},
   currentUser,
   isOpen,
   onClose,
@@ -35,9 +45,23 @@ export default function InterSafeTransferModal({
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const sourceIsVirtual = isVirtualSafe(sourceSafe);
 
+  const activeCorporateBanks = useMemo(() => {
+    return (corporateBanks || []).filter((b) => b && b.isActive !== false && !b.isDeleted);
+  }, [corporateBanks]);
+
+  const [destinationKind, setDestinationKind] = useState(() =>
+    sourceSafe?.defaultTargetBankId ? 'bank' : 'safe'
+  ); // 'safe' | 'bank'
   const [targetSafeId, setTargetSafeId] = useState('');
+  const [targetBankId, setTargetBankId] = useState(() => sourceSafe?.defaultTargetBankId || '');
+  const [bankTxStatus, setBankTxStatus] = useState('done'); // 'done' | 'not_yet'
   const [amount, setAmount] = useState('');
+  const [feeInput, setFeeInput] = useState('');
+  const [feeManuallyEdited, setFeeManuallyEdited] = useState(false);
+  const [transferRef, setTransferRef] = useState('');
+  const [counterpartyHandle, setCounterpartyHandle] = useState('');
   const [description, setDescription] = useState('');
   const [attachments, setAttachments] = useState([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -76,6 +100,23 @@ export default function InterSafeTransferModal({
     return allSafes.find((s) => s.id === targetSafeId) || null;
   }, [allSafes, targetSafeId]);
 
+  const targetIsVirtual = isVirtualSafe(targetSafe);
+
+  const bankOptions = useMemo(() => {
+    return activeCorporateBanks.map((b) => ({
+      value: b.id,
+      label: `${isAr ? (b.bankNameAr || b.accountLabel || b.id) : (b.bankNameEn || b.accountLabel || b.id)}`,
+      sublabel: `${b.accountNumber || b.id} (${b.currency || 'EGP'})`,
+      badgeText: isAr ? 'بنك' : 'Bank',
+    }));
+  }, [activeCorporateBanks, isAr]);
+
+  useEffect(() => {
+    if (destinationKind === 'bank' && !targetBankId && activeCorporateBanks.length > 0) {
+      setTargetBankId(sourceSafe?.defaultTargetBankId || activeCorporateBanks[0].id);
+    }
+  }, [destinationKind, targetBankId, activeCorporateBanks, sourceSafe?.defaultTargetBankId]);
+
   // Source safe balances & note inventory
   const sourceWallet = sourceSafe?.balances?.EGP || { currentBalance: 0, denominations: {} };
   const sourceBalance = Number(sourceWallet.currentBalance) || 0;
@@ -86,17 +127,53 @@ export default function InterSafeTransferModal({
   const targetDenoms = targetWallet.denominations || {};
 
   // Banknote calculations
-  const numAmount = Number(amount) || 0;
+  const numAmount = round2(Number(amount) || 0);
   const countedTotal = useMemo(() => calculateBanknoteTotal(denominations), [denominations]);
   const banknoteDiff = countedTotal - numAmount;
-  const isBanknoteBalanced = validateBanknoteMatch(numAmount, denominations);
+  const isBanknoteBalanced = sourceIsVirtual ? true : validateBanknoteMatch(numAmount, denominations);
+
+  // Fee auto-calculation (Virtual -> Physical uses withdrawal rule; otherwise outgoing rule)
+  const activeFeeRule = useMemo(() => {
+    if (!sourceIsVirtual) return null;
+    if (destinationKind === 'safe' && targetSafe && !targetIsVirtual) {
+      return sourceSafe?.feeRules?.withdrawal || sourceSafe?.feeRules?.outgoing || null;
+    }
+    return sourceSafe?.feeRules?.outgoing || null;
+  }, [sourceIsVirtual, destinationKind, targetSafe, targetIsVirtual, sourceSafe?.feeRules]);
+
+  const suggestedFee = useMemo(
+    () => (sourceIsVirtual ? computeVirtualSafeFee(activeFeeRule, numAmount) : 0),
+    [sourceIsVirtual, activeFeeRule, numAmount]
+  );
+
+  useEffect(() => {
+    if (!sourceIsVirtual || feeManuallyEdited) return;
+    setFeeInput(suggestedFee > 0 ? String(suggestedFee) : '');
+  }, [suggestedFee, sourceIsVirtual, feeManuallyEdited]);
+
+  const numFee = sourceIsVirtual ? round2(Math.max(0, Number(feeInput) || 0)) : 0;
+  const totalDeduction = round2(numAmount + numFee);
+
+  const limitWarnings = useMemo(() => {
+    if (!sourceIsVirtual || numAmount <= 0) return [];
+    return evaluateLimitWarnings({
+      amount: numAmount,
+      limits: sourceSafe?.transactionLimits,
+      usage: limitUsage,
+      isAr,
+    });
+  }, [sourceIsVirtual, numAmount, sourceSafe?.transactionLimits, limitUsage, isAr]);
 
   // Sufficiency checks: Source safe must have positive notes, Target safe must have negative change notes
   const sourceSufficiency = useMemo(() => {
+    if (sourceIsVirtual) return { isSufficient: true, shortages: [] };
     return checkSufficientBanknotes(sourceDenoms, denominations, true);
-  }, [sourceDenoms, denominations]);
+  }, [sourceIsVirtual, sourceDenoms, denominations]);
 
   const targetSufficiency = useMemo(() => {
+    if (sourceIsVirtual || destinationKind === 'bank' || targetIsVirtual) {
+      return { isSufficient: true, shortages: [] };
+    }
     const shortages = [];
     for (const denom of EGP_DENOMINATIONS) {
       const count = Number(denominations[denom]) || 0;
@@ -112,7 +189,7 @@ export default function InterSafeTransferModal({
       isSufficient: shortages.length === 0,
       shortages
     };
-  }, [targetDenoms, denominations]);
+  }, [sourceIsVirtual, destinationKind, targetIsVirtual, targetDenoms, denominations]);
 
   const isOverallSufficient = sourceSufficiency.isSufficient && targetSufficiency.isSufficient;
 
@@ -194,23 +271,27 @@ export default function InterSafeTransferModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!targetSafeId) {
+    if (destinationKind === 'safe' && !targetSafeId) {
       setErrorMsg(isAr ? 'يرجى اختيار الخزينة المستلمة' : 'Please select target safe');
+      return;
+    }
+    if (destinationKind === 'bank' && !targetBankId) {
+      setErrorMsg(isAr ? 'يرجى اختيار الحساب البنكي المستلم' : 'Please select destination bank account');
       return;
     }
     if (numAmount <= 0) {
       setErrorMsg(isAr ? 'يرجى إدخال مبلغ تحويل صحيح أكبر من الصفر' : 'Please enter a valid transfer amount');
       return;
     }
-    if (numAmount > sourceBalance) {
+    if (totalDeduction > sourceBalance) {
       setErrorMsg(
         isAr
-          ? `رصيد الخزينة المصدر (${sourceBalance.toLocaleString()} ج.م) لا يكفي لإتمام تحويل (${numAmount.toLocaleString()} ج.م)`
-          : `Source safe balance (${sourceBalance.toLocaleString()} EGP) is insufficient for (${numAmount.toLocaleString()} EGP)`
+          ? `رصيد الخزينة المصدر (${sourceBalance.toLocaleString()} ج.م) لا يكفي لإجمالي الخصم (${totalDeduction.toLocaleString()} ج.م)`
+          : `Source safe balance (${sourceBalance.toLocaleString()} EGP) is insufficient for (${totalDeduction.toLocaleString()} EGP)`
       );
       return;
     }
-    if (!isBanknoteBalanced) {
+    if (!sourceIsVirtual && !isBanknoteBalanced) {
       setErrorMsg(
         isAr
           ? `تفقيط الفئات الورقية (${countedTotal.toLocaleString()} ج.م) لا يتطابق مع إجمالي التحويل (${numAmount.toLocaleString()} ج.م)`
@@ -246,25 +327,55 @@ export default function InterSafeTransferModal({
 
     try {
       const sourceName = isAr ? sourceSafe.nameAr : (sourceSafe.nameEn || sourceSafe.nameAr);
-      const targetName = isAr ? targetSafe?.nameAr : (targetSafe?.nameEn || targetSafe?.nameAr);
-      const defaultDesc = isAr
-        ? `تحويل سيولة نقدية من ${sourceName} إلى ${targetName}`
-        : `Cash liquidity transfer from ${sourceName} to ${targetName}`;
+      const cleanDenominations = sourceIsVirtual
+        ? {}
+        : Object.fromEntries(Object.entries(denominations).map(([k, v]) => [k, Number(v) || 0]));
 
-      const cleanDenominations = Object.fromEntries(
-        Object.entries(denominations).map(([k, v]) => [k, Number(v) || 0])
-      );
+      if (destinationKind === 'bank') {
+        const selectedBank = activeCorporateBanks.find((b) => b.id === targetBankId);
+        const bankName = selectedBank ? (isAr ? (selectedBank.bankNameAr || selectedBank.accountLabel) : (selectedBank.bankNameEn || selectedBank.accountLabel)) : targetBankId;
+        const defaultDesc = isAr
+          ? `تحويل من ${sourceName} إلى ${bankName}`
+          : `Transfer from ${sourceName} to ${bankName}`;
 
-      await initiateInterSafeTransfer({
-        sourceSafeId: sourceSafe.id,
-        targetSafeId,
-        amount: numAmount,
-        currency: 'EGP',
-        denominations: cleanDenominations,
-        description: description.trim() || defaultDesc,
-        attachments,
-        currentUser
-      });
+        await transferSafeToBank({
+          sourceSafeId: sourceSafe.id,
+          targetBankAccountId: targetBankId,
+          amount: numAmount,
+          feeAmount: numFee,
+          transferRef,
+          counterpartyHandle,
+          bankTxStatus,
+          date: getCairoTodayDateKey(),
+          description: description.trim() || defaultDesc,
+          attachments,
+          denominations: cleanDenominations,
+          currency: 'EGP',
+          sourceIsVirtual,
+          currentUser
+        });
+      } else {
+        const targetName = isAr ? targetSafe?.nameAr : (targetSafe?.nameEn || targetSafe?.nameAr);
+        const defaultDesc = isAr
+          ? `تحويل سيولة نقدية من ${sourceName} إلى ${targetName}`
+          : `Cash liquidity transfer from ${sourceName} to ${targetName}`;
+
+        await initiateInterSafeTransfer({
+          sourceSafeId: sourceSafe.id,
+          targetSafeId,
+          amount: numAmount,
+          currency: 'EGP',
+          denominations: cleanDenominations,
+          description: description.trim() || defaultDesc,
+          attachments,
+          sourceIsVirtual,
+          feeAmount: numFee,
+          transferRef,
+          counterpartyHandle,
+          date: getCairoTodayDateKey(),
+          currentUser
+        });
+      }
 
       if (onSuccess) onSuccess();
       onClose();
@@ -323,6 +434,34 @@ export default function InterSafeTransferModal({
               </div>
             )}
 
+          {/* Destination Kind Switcher */}
+          <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setDestinationKind('safe')}
+              className={`py-2 px-3 rounded-xl font-extrabold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                destinationKind === 'safe'
+                  ? 'bg-white text-indigo-700 shadow-xs border border-indigo-200/70'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              <span>{isAr ? 'إلى خزينة أخرى' : 'Another Safe'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDestinationKind('bank')}
+              className={`py-2 px-3 rounded-xl font-extrabold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                destinationKind === 'bank'
+                  ? 'bg-white text-emerald-700 shadow-xs border border-emerald-200/70'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              <span>{isAr ? 'إلى حساب بنكي' : 'Corporate Bank'}</span>
+            </button>
+          </div>
+
           {/* Safe Transfer Flow Visualizer */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
             {/* Source Safe (From) */}
@@ -346,55 +485,103 @@ export default function InterSafeTransferModal({
               </div>
             </div>
 
-            {/* Target Safe (To) */}
-            <div className="p-4 bg-indigo-50/50 border border-indigo-200 rounded-2xl space-y-1.5">
-              <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider block">
-                {isAr ? 'الخزينة المحول إليها (المستلم)' : 'Destination Vault (Credit)'}
-              </span>
-              {availableTargetSafes.length === 0 ? (
-                <div className="text-rose-600 font-bold py-1">
-                  {isAr ? 'لا توجد خزينة أخرى متاحة للتحويل إليها' : 'No other vaults available'}
+            {/* Target Safe OR Corporate Bank (To) */}
+            {destinationKind === 'bank' ? (
+              <div className="p-4 bg-emerald-50/50 border border-emerald-200 rounded-2xl space-y-2">
+                <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block">
+                  {isAr ? 'الحساب البنكي المستلم (إيداع)' : 'Destination Bank Account'}
+                </span>
+                {activeCorporateBanks.length === 0 ? (
+                  <div className="text-rose-600 font-bold py-1">
+                    {isAr ? 'لا توجد حسابات بنكية نشطة' : 'No active bank accounts'}
+                  </div>
+                ) : (
+                  <SearchableSelect
+                    options={bankOptions}
+                    value={targetBankId}
+                    onChange={(val) => setTargetBankId(val)}
+                    isAr={isAr}
+                    placeholder={isAr ? '-- اختر الحساب البنكي --' : '-- Select Bank Account --'}
+                  />
+                )}
+                <div className="flex items-center gap-2 pt-1 border-t border-emerald-100 text-[11px]">
+                  <span className="text-slate-600 font-bold">{isAr ? 'حالة الإيداع:' : 'Deposit Status:'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setBankTxStatus('done')}
+                    className={`px-2 py-0.5 rounded-lg font-bold cursor-pointer border ${
+                      bankTxStatus === 'done'
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {isAr ? 'فوري / منفذ' : 'Cleared (Done)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBankTxStatus('not_yet')}
+                    className={`px-2 py-0.5 rounded-lg font-bold cursor-pointer border ${
+                      bankTxStatus === 'not_yet'
+                        ? 'bg-amber-500 text-white border-amber-500'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {isAr ? 'معلق / قيد التحصيل' : 'In-Transit'}
+                  </button>
                 </div>
-              ) : (
-                <SearchableSelect
-                  options={targetSafeOptions}
-                  value={targetSafeId}
-                  onChange={(val) => setTargetSafeId(val)}
-                  isAr={isAr}
-                  placeholder={isAr ? '-- اختر الخزينة المستلمة --' : '-- Select Destination Vault --'}
-                />
-              )}
-              {targetSafe && (
-                <div className="text-[11px] text-slate-600 flex items-center justify-between pt-1 border-t border-indigo-100">
-                  <span>{isAr ? 'الرصيد الحالي:' : 'Current Balance:'}</span>
-                  <span className="font-mono font-bold text-indigo-700">
-                    {targetBalance.toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
-                  </span>
-                </div>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="p-4 bg-indigo-50/50 border border-indigo-200 rounded-2xl space-y-1.5">
+                <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider block">
+                  {isAr ? 'الخزينة المحول إليها (المستلم)' : 'Destination Vault (Credit)'}
+                </span>
+                {availableTargetSafes.length === 0 ? (
+                  <div className="text-rose-600 font-bold py-1">
+                    {isAr ? 'لا توجد خزينة أخرى متاحة للتحويل إليها' : 'No other vaults available'}
+                  </div>
+                ) : (
+                  <SearchableSelect
+                    options={targetSafeOptions}
+                    value={targetSafeId}
+                    onChange={(val) => setTargetSafeId(val)}
+                    isAr={isAr}
+                    placeholder={isAr ? '-- اختر الخزينة المستلمة --' : '-- Select Destination Vault --'}
+                  />
+                )}
+                {targetSafe && (
+                  <div className="text-[11px] text-slate-600 flex items-center justify-between pt-1 border-t border-indigo-100">
+                    <span>{isAr ? 'الرصيد الحالي:' : 'Current Balance:'}</span>
+                    <span className="font-mono font-bold text-indigo-700">
+                      {targetBalance.toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Transfer Amount */}
           <div className="bg-white p-4 border border-slate-200 rounded-2xl space-y-2">
             <div className="flex items-center justify-between">
               <label className="font-extrabold text-slate-800">
-                {isAr ? 'مبلغ التحويل النقدي (EGP):' : 'Transfer Amount (EGP):'}
+                {isAr ? 'مبلغ التحويل (EGP):' : 'Transfer Amount (EGP):'}
               </label>
-              <button
-                type="button"
-                onClick={handleAutoFillBanknotes}
-                className="inline-flex items-center gap-1.5 px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl font-bold text-xs transition cursor-pointer"
-              >
-                <Wand2 className="h-3.5 w-3.5 text-indigo-600" />
-                <span>{isAr ? 'توزيع تلقائي للفئات' : 'Auto-Fill Banknotes'}</span>
-              </button>
+              {!sourceIsVirtual && (
+                <button
+                  type="button"
+                  onClick={handleAutoFillBanknotes}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl font-bold text-xs transition cursor-pointer"
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-indigo-600" />
+                  <span>{isAr ? 'توزيع تلقائي للفئات' : 'Auto-Fill Banknotes'}</span>
+                </button>
+              )}
             </div>
             <div className="relative">
               <input
                 type="number"
-                min="1"
-                step="any"
+                min="0.01"
+                step="0.01"
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -407,9 +594,76 @@ export default function InterSafeTransferModal({
                 {isAr ? 'جنيه مصري' : 'EGP'}
               </span>
             </div>
+
+            {/* Virtual Safe Fee, RRN & Counterparty Handle */}
+            {sourceIsVirtual && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                    {isAr ? 'عمولة التحويل (ج.م - تتحملها الشركة):' : 'Transfer Fee (EGP - company borne):'}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={feeInput}
+                    onChange={(e) => {
+                      setFeeManuallyEdited(true);
+                      setFeeInput(e.target.value);
+                    }}
+                    placeholder="0.00"
+                    className="w-full px-2.5 py-1.5 bg-amber-50/60 border border-amber-300 rounded-xl font-mono font-bold text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                    {isAr ? 'رقم المرجع / RRN (اختياري):' : 'Transfer Ref / RRN (optional):'}
+                  </label>
+                  <input
+                    type="text"
+                    value={transferRef}
+                    onChange={(e) => setTransferRef(e.target.value)}
+                    placeholder="RRN / Ref #"
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                    {isAr ? 'هاتف / IPA المستلم (اختياري):' : 'Counterparty Phone / IPA:'}
+                  </label>
+                  <input
+                    type="text"
+                    value={counterpartyHandle}
+                    onChange={(e) => setCounterpartyHandle(e.target.value)}
+                    placeholder="01X... / name@instapay"
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs"
+                  />
+                </div>
+                {numFee > 0 && (
+                  <div className="sm:col-span-3 text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 flex items-center justify-between">
+                    <span>{isAr ? 'إجمالي الخصم من المحفظة (الأصل + عمولة .2):' : 'Total deduction (Principal + .2 Fee):'}</span>
+                    <span className="font-mono">{totalDeduction.toLocaleString()} EGP</span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Banknotes Breakdown Grid */}
+          {/* Soft Limit Warning Banner (never hard-blocks) */}
+          {limitWarnings.length > 0 && (
+            <div className="p-3 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl space-y-1 text-[11px] font-bold">
+              <div className="flex items-center gap-1.5">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                <span>{isAr ? 'تنبيه حدود المعاملات (يمكنك المتابعة):' : 'Limit warning (soft — you may proceed):'}</span>
+              </div>
+              {limitWarnings.map((w, idx) => (
+                <div key={idx} className="ps-5 font-medium">{w}</div>
+              ))}
+            </div>
+          )}
+
+          {/* Banknotes Breakdown Grid (Physical Source only) */}
+          {!sourceIsVirtual && (
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -497,6 +751,7 @@ export default function InterSafeTransferModal({
               })}
             </div>
           </div>
+          )}
 
           {/* Description & Memo */}
           <div>
@@ -575,7 +830,11 @@ export default function InterSafeTransferModal({
             ) : (
               <>
                 <ArrowRightLeft className="h-4 w-4" />
-                <span>{isAr ? 'خصم وترحيل التحويل إلى الخزينة المستلمة' : 'Dispatch Transfer to Target Safe'}</span>
+                <span>
+                  {destinationKind === 'bank'
+                    ? (isAr ? 'تنفيذ التحويل وإيداعه بالبنك' : 'Transfer & Deposit to Bank')
+                    : (isAr ? 'خصم وترحيل التحويل إلى الخزينة المستلمة' : 'Dispatch Transfer to Target Safe')}
+                </span>
               </>
             )}
           </button>

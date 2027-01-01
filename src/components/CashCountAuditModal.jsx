@@ -6,10 +6,12 @@ import {
   calculateBanknoteTotal,
   executeSafeCountAuditAndAdjustment
 } from '../utils/cashLedgerEngine.js';
+import { isVirtualSafe, round2 } from '../utils/virtualSafeHelpers.js';
 
 export default function CashCountAuditModal({ safe, currentUser, isOpen, onClose, onSuccess }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const safeIsVirtual = isVirtualSafe(safe);
 
   const currentWallet = safe?.balances?.EGP || { currentBalance: 0, denominations: {} };
   const bookTotal = Number(currentWallet.currentBalance) || 0;
@@ -17,14 +19,17 @@ export default function CashCountAuditModal({ safe, currentUser, isOpen, onClose
 
   // Initialize counted inputs with current safe denominations as starting values
   const [countedDenoms, setCountedDenoms] = useState(() => ({ ...currentDenoms }));
+  const [actualVirtualBalance, setActualVirtualBalance] = useState(() => String(bookTotal));
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   if (!isOpen || !safe) return null;
 
-  const countedTotal = calculateBanknoteTotal(countedDenoms);
-  const variance = countedTotal - bookTotal;
+  const countedTotal = safeIsVirtual
+    ? round2(Math.max(0, Number(actualVirtualBalance) || 0))
+    : calculateBanknoteTotal(countedDenoms);
+  const variance = round2(countedTotal - bookTotal);
   const isExactMatch = Math.abs(variance) < 0.005;
   const isSurplus = variance > 0.005;
   const isDeficit = variance < -0.005;
@@ -57,7 +62,8 @@ export default function CashCountAuditModal({ safe, currentUser, isOpen, onClose
     try {
       await executeSafeCountAuditAndAdjustment({
         safeId: safe.id,
-        countedDenominations: countedDenoms,
+        countedDenominations: safeIsVirtual ? {} : countedDenoms,
+        actualBalance: safeIsVirtual ? countedTotal : null,
         notes,
         currentUser
       });
@@ -82,9 +88,9 @@ export default function CashCountAuditModal({ safe, currentUser, isOpen, onClose
             <div>
               <h3
                 className="text-base font-extrabold"
-                title={`${safeDisplayName} — ${isAr ? 'مطابقة النقدية الفعلية مع السجلات الدفترية' : 'Reconciling physical banknotes with ledger books'}`}
+                title={`${safeDisplayName} — ${safeIsVirtual ? (isAr ? 'مطابقة رصيد التطبيق مع الدفاتر' : 'Reconciling app balance with ledger') : (isAr ? 'مطابقة النقدية الفعلية مع السجلات الدفترية' : 'Reconciling physical banknotes with ledger books')}`}
               >
-                {isAr ? 'جرد الخزينة الفعلي' : 'Physical Safe Audit'} ({safeDisplayName})
+                {safeIsVirtual ? (isAr ? 'مطابقة رصيد الحساب الافتراضي' : 'Virtual Balance Reconciliation') : (isAr ? 'جرد الخزينة الفعلي' : 'Physical Safe Audit')} ({safeDisplayName})
               </h3>
             </div>
           </div>
@@ -143,7 +149,26 @@ export default function CashCountAuditModal({ safe, currentUser, isOpen, onClose
             </div>
           </div>
 
-          {/* Denominations Counting Grid */}
+          {/* Virtual Direct Balance Input OR Denominations Counting Grid */}
+          {safeIsVirtual ? (
+            <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-2">
+              <label className="block text-xs font-extrabold text-indigo-950">
+                {isAr ? 'الرصيد الفعلي الظاهر في التطبيق / المحفظة (ج.م):' : 'Actual Balance Shown in App / Wallet (EGP):'}
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={actualVirtualBalance}
+                onChange={(e) => {
+                  setActualVirtualBalance(e.target.value);
+                  setErrorMsg('');
+                }}
+                placeholder="0.00"
+                className="w-full px-4 py-3 text-center font-mono font-black text-lg bg-white border border-indigo-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              />
+            </div>
+          ) : (
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-extrabold text-slate-700">
@@ -197,6 +222,7 @@ export default function CashCountAuditModal({ safe, currentUser, isOpen, onClose
               })}
             </div>
           </div>
+          )}
 
           {/* Variance Warning Notice */}
           {!isExactMatch && (

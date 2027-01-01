@@ -314,21 +314,31 @@ export const financePostOpeningTreasuryTab = onCall(
           if (!rec) continue;
           completedItems += 1;
 
-          const newDenoms = sanitizeDenominationsMap(rec.denominations);
-          const newOpening = computeSafeDenominationTotal(newDenoms);
+          const isVirt =
+            s.data.safeType === "e_wallet" ||
+            s.data.safeType === "instapay" ||
+            s.data.isVirtual === true;
+          const newDenoms = isVirt ? {} : sanitizeDenominationsMap(rec.denominations);
+          const newOpening = isVirt
+            ? round2(Math.max(0, Number(rec.amount ?? rec.openingBalance ?? 0) || 0))
+            : computeSafeDenominationTotal(newDenoms);
 
           const prevOpening = round2(
             Number(s.data.openingBalance ?? s.data.balances?.EGP?.openingBalance ?? 0) || 0
           );
-          const prevOpeningDenoms = sanitizeDenominationsMap(
-            s.data.openingDenominations || s.data.balances?.EGP?.openingDenominations || {}
-          );
+          const prevOpeningDenoms = isVirt
+            ? {}
+            : sanitizeDenominationsMap(
+                s.data.openingDenominations || s.data.balances?.EGP?.openingDenominations || {}
+              );
           const currBalance = round2(
             Number(s.data.balances?.EGP?.currentBalance ?? s.data.currentBalance ?? s.data.balance ?? 0) || 0
           );
-          const currDenoms = sanitizeDenominationsMap(
-            s.data.balances?.EGP?.denominations || s.data.denominations || {}
-          );
+          const currDenoms = isVirt
+            ? {}
+            : sanitizeDenominationsMap(
+                s.data.balances?.EGP?.denominations || s.data.denominations || {}
+              );
 
           // Self-heal if currentBalance was previously wiped to 0 while prevOpening was already posted
           const wasWipedToZero = currBalance === 0 && prevOpening > 0;
@@ -336,17 +346,19 @@ export const financePostOpeningTreasuryTab = onCall(
           const baseCurrDenoms = wasWipedToZero ? prevOpeningDenoms : currDenoms;
 
           const updatedDenoms = {};
-          for (const d of EGP_SAFE_DENOMS) {
-            const k = String(d);
-            const deltaCount = (newDenoms[k] || 0) - (prevOpeningDenoms[k] || 0);
-            const nextCount = (baseCurrDenoms[k] || 0) + deltaCount;
-            if (nextCount < 0) {
-              throw new HttpsError(
-                "failed-precondition",
-                `Cannot reduce ${d} EGP notes in safe "${s.data.nameAr || s.id}" below already-spent notes (current: ${baseCurrDenoms[k] || 0}, delta: ${deltaCount}).`
-              );
+          if (!isVirt) {
+            for (const d of EGP_SAFE_DENOMS) {
+              const k = String(d);
+              const deltaCount = (newDenoms[k] || 0) - (prevOpeningDenoms[k] || 0);
+              const nextCount = (baseCurrDenoms[k] || 0) + deltaCount;
+              if (nextCount < 0) {
+                throw new HttpsError(
+                  "failed-precondition",
+                  `Cannot reduce ${d} EGP notes in safe "${s.data.nameAr || s.id}" below already-spent notes (current: ${baseCurrDenoms[k] || 0}, delta: ${deltaCount}).`
+                );
+              }
+              updatedDenoms[k] = nextCount;
             }
-            updatedDenoms[k] = nextCount;
           }
 
           const balDelta = round2(newOpening - prevOpening);

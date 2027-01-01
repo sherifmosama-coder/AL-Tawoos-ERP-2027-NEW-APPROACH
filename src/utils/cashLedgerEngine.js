@@ -104,7 +104,8 @@ export const CASH_TRANSACTION_TYPES = [
   { id: 'advance_settle', labelAr: 'رد سلفة', labelEn: 'Settle Advance', direction: 'in', defaultAccount: '1020401' },
   { id: 'change_exchange', labelAr: 'فكة وتظبيط فئات', labelEn: 'Change Exchange', direction: 'zero_sum', defaultAccount: '1020101' },
   { id: 'balance_adjustment', labelAr: 'تظبيط رصيد (عجز/زيادة)', labelEn: 'Balance Adjustment', direction: 'variable', defaultAccount: '4010204' },
-  { id: 'safe_transfer', labelAr: 'تحويل بين الخزن', labelEn: 'Inter-Safe Transfer', direction: 'out', defaultAccount: '1020101' }
+  { id: 'safe_transfer', labelAr: 'تحويل بين الخزن', labelEn: 'Inter-Safe Transfer', direction: 'out', defaultAccount: '1020101' },
+  { id: 'bank_transfer', labelAr: 'تحويل إلى حساب بنكي', labelEn: 'Transfer to Bank', direction: 'out', defaultAccount: '1020101' }
 ];
 
 export const CORPORATE_BANK_ACCOUNTS = [
@@ -1623,7 +1624,12 @@ export async function postCashVoucher({
   chequeDueDate = '',
   bankRefNumber = '',
   accountingMonth = '',
+  date = '',
   isBankAccount = false,
+  isVirtual = false,
+  feeAmount = 0,
+  transferRef = '',
+  counterpartyHandle = '',
 }) {
   const numAmount = Number(amount);
   if (isNaN(numAmount) || numAmount <= 0) {
@@ -1632,7 +1638,7 @@ export async function postCashVoucher({
 
   const isBank = Boolean(safeId?.startsWith('BANK-') || isBankAccount);
   const cleanDraftMode = draftMode === 'final_je_posted' || draftMode === 'future_unposted' ? draftMode : '';
-  if (currency === 'EGP' && !isBank && !cleanDraftMode && !validateBanknoteMatch(numAmount, denominations)) {
+  if (currency === 'EGP' && !isBank && !isVirtual && !cleanDraftMode && !validateBanknoteMatch(numAmount, denominations)) {
     const actualCounted = calculateBanknoteTotal(denominations);
     throw new Error(
       `إجمالي تفقيط الفئات الورقية (${actualCounted.toLocaleString()} ج.م) لا يتطابق مع إجمالي السند (${numAmount.toLocaleString()} ج.م)`
@@ -1706,6 +1712,10 @@ export async function postCashVoucher({
     bankRefNumber,
     isBankAccount: isBank,
     accountingMonth,
+    ...(date ? { date } : {}),
+    feeAmount: Number(feeAmount) || 0,
+    transferRef: String(transferRef || '').trim(),
+    counterpartyHandle: String(counterpartyHandle || '').trim(),
   });
 
   if (result.status === 'pending_approval' && result.voucherId) {
@@ -1761,7 +1771,12 @@ export async function initiateInterSafeTransfer({
   denominations = {},
   description = '',
   attachments = [],
-  currentUser
+  currentUser,
+  sourceIsVirtual = false,
+  feeAmount = 0,
+  transferRef = '',
+  counterpartyHandle = '',
+  date = ''
 }) {
   if (!sourceSafeId || !targetSafeId) {
     throw new Error('يرجى تحديد الخزينة المصدر والخزينة المستلمة');
@@ -1774,7 +1789,7 @@ export async function initiateInterSafeTransfer({
   if (numAmount <= 0) {
     throw new Error('مبلغ التحويل يجب أن يكون أكبر من الصفر');
   }
-  if (currency === 'EGP' && !validateBanknoteMatch(numAmount, denominations)) {
+  if (currency === 'EGP' && !sourceIsVirtual && !validateBanknoteMatch(numAmount, denominations)) {
     throw new Error('إجمالي الفئات الورقية لا يتطابق مع مبلغ التحويل');
   }
 
@@ -1783,9 +1798,13 @@ export async function initiateInterSafeTransfer({
     targetSafeId,
     amount: numAmount,
     currency,
-    denominations,
+    denominations: sourceIsVirtual ? {} : denominations,
     description,
     attachments,
+    feeAmount: Number(feeAmount) || 0,
+    transferRef: String(transferRef || '').trim(),
+    counterpartyHandle: String(counterpartyHandle || '').trim(),
+    date,
     currentUser: serializeActorUser(currentUser)
   });
 
@@ -1825,6 +1844,50 @@ export async function initiateInterSafeTransfer({
   };
 }
 
+export async function transferSafeToBank({
+  sourceSafeId,
+  targetBankAccountId,
+  amount,
+  feeAmount = 0,
+  transferRef = '',
+  counterpartyHandle = '',
+  bankTxStatus = 'done',
+  date = '',
+  description = '',
+  attachments = [],
+  denominations = {},
+  currency = 'EGP',
+  sourceIsVirtual = false,
+  currentUser
+}) {
+  if (!sourceSafeId || !targetBankAccountId) {
+    throw new Error('يرجى تحديد الخزينة المصدر والحساب البنكي المستلم');
+  }
+  const numAmount = Number(amount) || 0;
+  if (numAmount <= 0) {
+    throw new Error('مبلغ التحويل يجب أن يكون أكبر من الصفر');
+  }
+  if (currency === 'EGP' && !sourceIsVirtual && !validateBanknoteMatch(numAmount, denominations)) {
+    throw new Error('إجمالي الفئات الورقية لا يتطابق مع مبلغ التحويل');
+  }
+
+  return callFinanceCallable('financeTransferSafeToBank', {
+    sourceSafeId,
+    targetBankAccountId,
+    amount: numAmount,
+    feeAmount: Number(feeAmount) || 0,
+    transferRef: String(transferRef || '').trim(),
+    counterpartyHandle: String(counterpartyHandle || '').trim(),
+    bankTxStatus: bankTxStatus === 'not_yet' ? 'not_yet' : 'done',
+    date,
+    description,
+    attachments,
+    denominations: sourceIsVirtual ? {} : denominations,
+    currency,
+    currentUser: serializeActorUser(currentUser)
+  });
+}
+
 /**
  * Confirms receipt of an Inter-Safe Transfer by the target safe custodian.
  * Credits the target safe's balance and denominations, sets voucher status to 'posted',
@@ -1832,12 +1895,14 @@ export async function initiateInterSafeTransfer({
  */
 export async function confirmInterSafeTransfer({
   voucherId,
+  denominations = null,
   currentUser
 }) {
   if (!voucherId) throw new Error('معرف السند غير صالح');
 
   const result = await callFinanceCallable('financeConfirmInterSafeTransfer', {
     voucherId,
+    ...(denominations ? { denominations } : {}),
     currentUser: serializeActorUser(currentUser)
   });
 
@@ -1914,6 +1979,7 @@ export async function executeChangeExchange({
 export async function executeSafeCountAuditAndAdjustment({
   safeId,
   countedDenominations = {},
+  actualBalance = null,
   notes = '',
   currentUser,
   accountingLinks = null
@@ -1921,6 +1987,7 @@ export async function executeSafeCountAuditAndAdjustment({
   return callFinanceCallable('financeExecuteSafeCountAudit', {
     safeId,
     countedDenominations,
+    actualBalance,
     notes,
     accountingLinks,
     currentUser: serializeActorUser(currentUser)

@@ -75,6 +75,15 @@ import VoucherAuditLogModal from './VoucherAuditLogModal.jsx';
 import EditCashVoucherModal from './EditCashVoucherModal.jsx';
 import AttachmentViewerModal from './AttachmentViewerModal.jsx';
 import CashVoucherApprovalModal from './CashVoucherApprovalModal.jsx';
+import SafeAvatar from './SafeAvatar.jsx';
+import {
+  isVirtualSafe,
+  getSafeTypeLabel,
+  getWalletProviderLabel,
+  computeVirtualSafeLimitUsage,
+  round2,
+} from '../utils/virtualSafeHelpers.js';
+import { getCairoTodayDateKey } from '../utils/cairoTime.js';
 import { PRINTED_RECEIPT_KIND } from '../utils/printedReceiptArchiveHelpers.js';
 import { highlightTargetRow } from '../utils/notificationEngine.js';
 import {
@@ -278,6 +287,7 @@ export default function CashSafesMaster({
   const [suppliersList, setSuppliersList] = useState([]);
   const [workersList, setWorkersList] = useState([]);
   const [clientsList, setClientsList] = useState([]);
+  const [corporateBanks, setCorporateBanks] = useState([]);
   const [accountingLinks, setAccountingLinks] = useState(null);
   const [chartAccounts, setChartAccounts] = useState([]);
 
@@ -510,6 +520,10 @@ export default function CashSafesMaster({
       setClientsList(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     });
 
+    const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
+      setCorporateBanks(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    });
+
     const unsubLinks = onSnapshot(doc(db, 'system_config', 'accounting_links'), (snap) => {
       if (snap.exists()) {
         setAccountingLinks(snap.data());
@@ -530,6 +544,7 @@ export default function CashSafesMaster({
       unsubSuppliers();
       unsubWorkers();
       unsubClients();
+      unsubBanks();
       unsubLinks();
       unsubCoa();
       unsubTreasury();
@@ -604,6 +619,7 @@ export default function CashSafesMaster({
     transfer: null,
     mode: 'confirm', // 'confirm' | 'reject'
     rejectReason: '',
+    receiverDenominations: {},
     isSubmitting: false
   });
 
@@ -636,6 +652,12 @@ export default function CashSafesMaster({
   // Distinct Theme for Selected Safe
   const safeTheme = SAFE_THEMES[activeSafe?.color] || SAFE_THEMES.blue;
 
+  const activeSafeIsVirtual = isVirtualSafe(activeSafe);
+  const virtualLimitUsage = useMemo(() => {
+    if (!activeSafeIsVirtual || !activeSafe?.id) return { dailyUsed: 0, monthlyUsed: 0 };
+    return computeVirtualSafeLimitUsage(transactionsList, activeSafe.id, getCairoTodayDateKey());
+  }, [activeSafeIsVirtual, activeSafe?.id, transactionsList]);
+
   const activeWallet = activeSafe?.balances?.EGP || { currentBalance: 0, denominations: {} };
   const currentSafeBal = Number(activeWallet.currentBalance) || 0;
   const currentSafeDenoms = activeWallet.denominations || {};
@@ -658,7 +680,9 @@ export default function CashSafesMaster({
         const by = (tx.issuedByName || '').toLowerCase();
         const srcSafe = (tx.sourceSafeNameAr || tx.sourceSafeNameEn || '').toLowerCase();
         const tgtSafe = (tx.targetSafeNameAr || tx.targetSafeNameEn || '').toLowerCase();
-        return desc.includes(q) || id.includes(q) || sub.includes(q) || by.includes(q) || srcSafe.includes(q) || tgtSafe.includes(q);
+        const ref = (tx.transferRef || '').toLowerCase();
+        const handle = (tx.counterpartyHandle || '').toLowerCase();
+        return desc.includes(q) || id.includes(q) || sub.includes(q) || by.includes(q) || srcSafe.includes(q) || tgtSafe.includes(q) || ref.includes(q) || handle.includes(q);
       }
       return true;
     });
@@ -684,13 +708,31 @@ export default function CashSafesMaster({
   const handleExecuteConfirmTransfer = async () => {
     const tr = transferHandshakeModal.transfer;
     if (!tr) return;
+    const needsDenoms = Boolean(tr.needsReceiverBanknotes && !isVirtualSafe(activeSafe));
+    let cleanDenoms = null;
+    if (needsDenoms) {
+      cleanDenoms = Object.fromEntries(
+        Object.entries(transferHandshakeModal.receiverDenominations || {}).map(([k, v]) => [k, Number(v) || 0])
+      );
+      const total = calculateBanknoteTotal(cleanDenoms);
+      if (Math.abs(total - Number(tr.amount || 0)) > 0.005) {
+        showAlert({
+          message: isAr
+            ? `إجمالي الفئات الورقية المستلمة (${total.toLocaleString()}) يجب أن يطابق مبلغ التحويل (${Number(tr.amount || 0).toLocaleString()}).`
+            : `Received banknote total (${total.toLocaleString()}) must equal transfer amount (${Number(tr.amount || 0).toLocaleString()}).`,
+          variant: 'warning',
+        });
+        return;
+      }
+    }
     setTransferHandshakeModal((prev) => ({ ...prev, isSubmitting: true }));
     try {
       await confirmInterSafeTransfer({
         voucherId: tr.id,
+        denominations: cleanDenoms,
         currentUser
       });
-      setTransferHandshakeModal({ isOpen: false, transfer: null, mode: 'confirm', rejectReason: '', isSubmitting: false });
+      setTransferHandshakeModal({ isOpen: false, transfer: null, mode: 'confirm', rejectReason: '', receiverDenominations: {}, isSubmitting: false });
     } catch (err) {
       showAlert({ message: err.message || (isAr ? 'فشل تأكيد الاستلام' : 'Failed to confirm receipt'), variant: 'error' });
       setTransferHandshakeModal((prev) => ({ ...prev, isSubmitting: false }));
@@ -817,6 +859,7 @@ export default function CashSafesMaster({
               const safeBal = (safe.balances?.EGP?.currentBalance || 0).toLocaleString();
               return {
                 id: safe.id,
+                avatarUrl: safe.logoDataUrl || '',
                 dotClass: theme.dot,
                 label: safeName,
                 title: safeName,
@@ -845,14 +888,28 @@ export default function CashSafesMaster({
               {/* Balance & Safe Identity */}
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-slate-500 text-xs mb-1.5 font-medium">
-                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-brand-50 text-brand-600 border border-brand-200/70 shrink-0">
-                    <Vault className="h-3.5 w-3.5" />
-                  </span>
+                  <SafeAvatar safe={activeSafe} size="md" />
                   <div className="min-w-0 leading-tight">
-                    <div className="font-extrabold text-slate-900 text-sm truncate">
-                      {isAr ? activeSafe.nameAr : (activeSafe.nameEn || activeSafe.nameAr)}
+                    <div className="font-extrabold text-slate-900 text-sm truncate flex flex-wrap items-center gap-1.5">
+                      <span>{isAr ? activeSafe.nameAr : (activeSafe.nameEn || activeSafe.nameAr)}</span>
+                      {activeSafeIsVirtual && (
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            activeSafe.safeType === 'instapay'
+                              ? 'bg-purple-50 text-purple-700 border-purple-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          {getWalletProviderLabel(activeSafe, isAr) || getSafeTypeLabel(activeSafe, isAr)}
+                        </span>
+                      )}
                     </div>
-                    <CopyableCode code={activeSafe.id} />
+                    <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                      <CopyableCode code={activeSafe.id} />
+                      {activeSafeIsVirtual && activeSafe.accountIdentifier && (
+                        <CopyableCode code={activeSafe.accountIdentifier} className="text-indigo-700" />
+                      )}
+                    </div>
                   </div>
                   <span className="text-slate-300">•</span>
                   <span className="text-slate-500">
@@ -909,6 +966,56 @@ export default function CashSafesMaster({
                     </span>
                   )}
                 </div>
+
+                {/* Virtual Safe Daily / Monthly Outgoing Limit Progress Bars */}
+                {activeSafeIsVirtual &&
+                  (Number(activeSafe.transactionLimits?.daily) > 0 ||
+                    Number(activeSafe.transactionLimits?.monthly) > 0) && (
+                    <div className="mt-3 max-w-md grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {Number(activeSafe.transactionLimits?.daily) > 0 && (() => {
+                        const lim = Number(activeSafe.transactionLimits.daily);
+                        const pct = Math.min(100, Math.round((virtualLimitUsage.dailyUsed / lim) * 100));
+                        const over = virtualLimitUsage.dailyUsed > lim;
+                        return (
+                          <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                            <div className="flex items-center justify-between text-[10px] mb-1">
+                              <span className="font-bold text-slate-600">{isAr ? 'الحد اليومي' : 'Daily Limit'}</span>
+                              <span className={`font-mono font-bold ${over ? 'text-rose-600' : 'text-slate-800'}`}>
+                                {virtualLimitUsage.dailyUsed.toLocaleString()} / {lim.toLocaleString()}
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${over ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-500' : 'bg-indigo-500'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()}
+                      {Number(activeSafe.transactionLimits?.monthly) > 0 && (() => {
+                        const lim = Number(activeSafe.transactionLimits.monthly);
+                        const pct = Math.min(100, Math.round((virtualLimitUsage.monthlyUsed / lim) * 100));
+                        const over = virtualLimitUsage.monthlyUsed > lim;
+                        return (
+                          <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                            <div className="flex items-center justify-between text-[10px] mb-1">
+                              <span className="font-bold text-slate-600">{isAr ? 'الحد الشهري' : 'Monthly Limit'}</span>
+                              <span className={`font-mono font-bold ${over ? 'text-rose-600' : 'text-slate-800'}`}>
+                                {virtualLimitUsage.monthlyUsed.toLocaleString()} / {lim.toLocaleString()}
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${over ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-500' : 'bg-purple-500'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
               </div>
 
               {/* Action Triggers: Primary Brand Blue & Soft Semantic Operations */}
@@ -941,30 +1048,32 @@ export default function CashSafesMaster({
                     type="button"
                     onClick={() => setIsTransferModalOpen(true)}
                     className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
-                    title={isAr ? 'تحويل نقدية بين الخزائن' : 'Inter-Safe Cash Transfer'}
+                    title={isAr ? 'تحويل إلى خزينة أخرى أو حساب بنكي' : 'Transfer to another safe or bank account'}
                   >
                     <ArrowLeftRight className="h-3.5 w-3.5 text-brand-600 shrink-0" />
-                    <span className="truncate">{isAr ? 'تحويل خزائن' : 'Safe Transfer'}</span>
+                    <span className="truncate">{isAr ? 'تحويل / بنك' : 'Transfer / Bank'}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsChangeModalOpen(true)}
-                    className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
-                    title={isAr ? 'عملية فكة وتظبيط فئات' : 'Change Exchange'}
-                  >
-                    <Coins className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                    <span className="truncate">{isAr ? 'فكة فئات' : 'Change Notes'}</span>
-                  </button>
+                  {!activeSafeIsVirtual && (
+                    <button
+                      type="button"
+                      onClick={() => setIsChangeModalOpen(true)}
+                      className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
+                      title={isAr ? 'عملية فكة وتظبيط فئات' : 'Change Exchange'}
+                    >
+                      <Coins className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                      <span className="truncate">{isAr ? 'فكة فئات' : 'Change Notes'}</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
                     onClick={() => setIsAuditModalOpen(true)}
                     className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
-                    title={isAr ? 'جرد فعلي وتظبيط رصيد الخزينة' : 'Audit & Reconcile'}
+                    title={activeSafeIsVirtual ? (isAr ? 'مطابقة رصيد الحساب مع التطبيق' : 'Reconcile virtual app balance') : (isAr ? 'جرد فعلي وتظبيط رصيد الخزينة' : 'Audit & Reconcile')}
                   >
                     <Scale className="h-3.5 w-3.5 text-slate-600 shrink-0" />
-                    <span className="truncate">{isAr ? 'جرد وتظبيط' : 'Reconcile'}</span>
+                    <span className="truncate">{activeSafeIsVirtual ? (isAr ? 'مطابقة رصيد' : 'Reconcile') : (isAr ? 'جرد وتظبيط' : 'Reconcile')}</span>
                   </button>
                 </div>
               </div>
@@ -1119,7 +1228,8 @@ export default function CashSafesMaster({
             </div>
           )}
 
-          {/* 2. Real-Time Banknote Inventory Grid */}
+          {/* 2. Real-Time Banknote Inventory Grid (Physical Safes only) */}
+          {!activeSafeIsVirtual && (
           <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1163,6 +1273,7 @@ export default function CashSafesMaster({
               })}
             </div>
           </div>
+          )}
 
           {/* 3. Chronological Transactions Stream Table */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden space-y-4 p-5">
@@ -1727,8 +1838,27 @@ export default function CashSafesMaster({
                           </td>
 
                           {/* Description */}
-                          <td className="py-3 px-3 max-w-[200px] truncate text-slate-700" title={tx.description}>
-                            {tx.description || '—'}
+                          <td className="py-3 px-3 max-w-[240px] text-slate-700" title={tx.description}>
+                            <div className="truncate">{tx.description || '—'}</div>
+                            {(tx.isFeeChild || tx.transferRef || tx.counterpartyHandle) && (
+                              <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                                {tx.isFeeChild && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold">
+                                    {isAr ? 'عمولة (.2)' : 'Fee (.2)'}
+                                  </span>
+                                )}
+                                {tx.transferRef && (
+                                  <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-mono font-bold" dir="ltr">
+                                    RRN: {tx.transferRef}
+                                  </span>
+                                )}
+                                {tx.counterpartyHandle && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[9px] font-mono truncate max-w-[140px]" dir="ltr">
+                                    {tx.counterpartyHandle}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </td>
 
                           {/* Column 6: Attachments Column with Thumbnail on Hover & Click to View */}
@@ -2100,6 +2230,7 @@ export default function CashSafesMaster({
           currentUser={currentUser}
           isOpen={voucherModal.isOpen}
           initialType={voucherModal.initialType}
+          limitUsage={virtualLimitUsage}
           onClose={() => setVoucherModal({ isOpen: false, initialType: 'disbursement' })}
           onSuccess={(createdVoucher, opts) => {
             if (opts?.openPrint && createdVoucher) {
@@ -2109,11 +2240,13 @@ export default function CashSafesMaster({
         />
       )}
 
-      {/* 2. Independent Inter-Safe Transfer Modal */}
+      {/* 2. Independent Inter-Safe & Safe-to-Bank Transfer Modal */}
       {isTransferModalOpen && (
         <InterSafeTransferModal
           sourceSafe={activeSafe}
           allSafes={safesList}
+          corporateBanks={corporateBanks}
+          limitUsage={virtualLimitUsage}
           currentUser={currentUser}
           isOpen={isTransferModalOpen}
           onClose={() => setIsTransferModalOpen(false)}
@@ -2164,6 +2297,7 @@ export default function CashSafesMaster({
         <DynamicSafeSettingsModal
           allSafes={safesList}
           usersList={usersList}
+          corporateBanks={corporateBanks}
           currentUser={currentUser}
           isOpen={isSettingsModalOpen}
           onClose={() => setIsSettingsModalOpen(false)}
@@ -2276,8 +2410,46 @@ export default function CashSafesMaster({
                 </div>
               </div>
 
-              {/* Denominations Verification Breakdown */}
-              {transferHandshakeModal.transfer.denominations && (
+              {/* Denominations Verification Breakdown OR Receiver Banknote Entry (Virtual -> Physical) */}
+              {transferHandshakeModal.mode === 'confirm' && transferHandshakeModal.transfer.needsReceiverBanknotes && !activeSafeIsVirtual ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h5 className="text-xs font-extrabold text-slate-800">
+                      {isAr ? 'أدخل تفقيط الفئات الورقية المستلمة فعلياً:' : 'Enter received banknote breakdown:'}
+                    </h5>
+                    <span className="text-[11px] font-mono font-bold text-indigo-700">
+                      {calculateBanknoteTotal(transferHandshakeModal.receiverDenominations || {}).toLocaleString()} / {Number(transferHandshakeModal.transfer.amount || 0).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {EGP_DENOMINATIONS.map((denom) => {
+                      const cnt = Number(transferHandshakeModal.receiverDenominations?.[denom]) || 0;
+                      return (
+                        <div key={denom} className="p-2 rounded-xl border border-slate-200 bg-slate-50">
+                          <div className="text-[11px] font-bold text-slate-700 mb-1 text-center">{denom} {isAr ? 'ج' : 'EGP'}</div>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="0"
+                            value={cnt || ''}
+                            onChange={(e) => {
+                              const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                              setTransferHandshakeModal((prev) => ({
+                                ...prev,
+                                receiverDenominations: { ...(prev.receiverDenominations || {}), [denom]: val },
+                              }));
+                            }}
+                            className="w-full px-2 py-1 text-center font-mono font-bold text-xs bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                !activeSafeIsVirtual &&
+                transferHandshakeModal.transfer.denominations &&
+                Object.keys(transferHandshakeModal.transfer.denominations).some((k) => Number(transferHandshakeModal.transfer.denominations[k]) !== 0) && (
                 <div className="space-y-2">
                   <h5
                     className="text-xs font-extrabold text-slate-700"
@@ -2307,6 +2479,7 @@ export default function CashSafesMaster({
                       })}
                   </div>
                 </div>
+                )
               )}
 
               {/* Rejection reason if in reject mode */}

@@ -21,6 +21,8 @@ import { tafqeetArabic } from '../utils/tafqeet.js';
 import { generateQRCodeDataURL } from '../utils/qrCodeGenerator.js';
 import { EGP_DENOMINATIONS } from '../utils/cashLedgerEngine.js';
 import { useCompanyProfile } from '../hooks/useCompanyProfile.js';
+import { isVirtualSafe } from '../utils/virtualSafeHelpers.js';
+import SafeAvatar from './SafeAvatar.jsx';
 import VatNumberDisplay from './VatNumberDisplay.jsx';
 import ChequeFrameCaptureModal from './banks/ChequeFrameCaptureModal.jsx';
 import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos.js';
@@ -536,6 +538,12 @@ export default function CashVoucherPrintSlip({
               <div className="text-[10px] text-slate-500 mt-0.5 font-mono">
                 {liveVoucher.createdAt ? new Date(liveVoucher.createdAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US') : ''} • {liveVoucher.createdAt ? new Date(liveVoucher.createdAt).toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }) : ''}
               </div>
+              {safe?.logoDataUrl && (
+                <div className="mt-1 flex items-center justify-end gap-1.5">
+                  <SafeAvatar safe={safe} size="xs" />
+                  <span className="text-[10px] font-bold text-slate-600">{safeName}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -602,11 +610,25 @@ export default function CashVoucherPrintSlip({
               <p className="text-slate-800 font-medium leading-relaxed text-xs">
                 {liveVoucher.description || (isAr ? 'صرف نقدية' : 'Cash transaction')}
               </p>
+              {(liveVoucher.transferRef || Number(liveVoucher.feeAmount) > 0) && (
+                <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[10px] font-mono">
+                  {liveVoucher.transferRef && (
+                    <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold" dir="ltr">
+                      RRN: {liveVoucher.transferRef}
+                    </span>
+                  )}
+                  {Number(liveVoucher.feeAmount) > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">
+                      {isAr ? 'العمولة:' : 'Fee:'} {Number(liveVoucher.feeAmount).toLocaleString()} {liveVoucher.currency || 'EGP'}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* 4. Banknote Breakdown (Compact, non-dense) */}
-          {activeDenominations.length > 0 && (
+          {/* 4. Banknote Breakdown (Compact, non-dense — hidden for virtual safes) */}
+          {!isVirtualSafe(safe) && activeDenominations.length > 0 && (
             <div className="border border-slate-200 rounded-xl p-1.5 mb-2 bg-slate-50/50 text-xs">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-[10px] font-bold text-slate-600">

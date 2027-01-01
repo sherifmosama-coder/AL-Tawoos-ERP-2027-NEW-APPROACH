@@ -107,8 +107,16 @@ export default function FolderTabs({
               />
             )}
 
-            {tab.dotClass && (
-              <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${tab.dotClass}`} />
+            {tab.avatarUrl ? (
+              <img
+                src={tab.avatarUrl}
+                alt=""
+                className={`${isSmall ? 'w-3.5 h-3.5' : 'w-4 h-4'} rounded-sm object-contain bg-white border border-slate-200/70 shrink-0`}
+              />
+            ) : (
+              tab.dotClass && (
+                <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${tab.dotClass}`} />
+              )
             )}
             {Icon && (
               <Icon

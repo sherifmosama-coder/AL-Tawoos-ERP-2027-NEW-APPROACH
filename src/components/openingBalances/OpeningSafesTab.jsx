@@ -29,6 +29,7 @@ import {
   exportSafesOpeningTemplate,
   parseSafesOpeningImport,
 } from '../../utils/openingBalancesExcel';
+import { isVirtualSafe, round2 } from '../../utils/virtualSafeHelpers';
 
 /**
  * Opening Balances — Cash Safes & Physical Banknote Denominations (`ob_safes`).
@@ -110,6 +111,12 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
         });
         next[s.id] = {
           denominations: cleanDenoms,
+          directAmount:
+            rec?.openingBalance !== undefined && rec?.openingBalance !== null
+              ? String(rec.openingBalance)
+              : s.openingBalance
+              ? String(s.openingBalance)
+              : '',
           notes: rec?.notes || '',
         };
       });
@@ -123,11 +130,16 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
       const draft = draftsById[s.id];
       const rec = savedRecordsById[s.id];
       if (!draft && !rec) return;
-      const denoms = sanitizeDenominationsMap(draft?.denominations || rec?.denominations || {});
+      const isVirt = isVirtualSafe(s);
+      const denoms = isVirt ? {} : sanitizeDenominationsMap(draft?.denominations || rec?.denominations || {});
+      const openingBalance = isVirt
+        ? round2(Math.max(0, Number(draft?.directAmount ?? rec?.openingBalance ?? 0) || 0))
+        : computeSafeDenominationTotal(denoms);
       out[s.id] = {
         entityId: s.id,
         denominations: denoms,
-        openingBalance: computeSafeDenominationTotal(denoms),
+        openingBalance,
+        amount: openingBalance,
         notes: draft?.notes ?? rec?.notes ?? '',
       };
     });
@@ -152,11 +164,26 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
     setDirtyIds((prev) => new Set(prev).add(safeId));
   };
 
+  const handleDirectAmountChange = (safeId, rawVal) => {
+    if (isLocked) return;
+    setDraftsById((prev) => ({
+      ...prev,
+      [safeId]: {
+        ...(prev[safeId] || {}),
+        denominations: {},
+        directAmount: rawVal,
+        notes: prev[safeId]?.notes || '',
+      },
+    }));
+    setDirtyIds((prev) => new Set(prev).add(safeId));
+  };
+
   const handleNoteChange = (safeId, val) => {
     if (isLocked) return;
     setDraftsById((prev) => ({
       ...prev,
       [safeId]: {
+        ...(prev[safeId] || {}),
         denominations: { ...(prev[safeId]?.denominations || {}) },
         notes: val,
       },
@@ -173,9 +200,12 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
       const toWrite = targetSafes.length > 0 ? targetSafes : safes;
 
       toWrite.forEach((s) => {
-        const draft = draftsById[s.id] || { denominations: {}, notes: '' };
-        const denoms = sanitizeDenominationsMap(draft.denominations);
-        const total = computeSafeDenominationTotal(denoms);
+        const isVirt = isVirtualSafe(s);
+        const draft = draftsById[s.id] || { denominations: {}, directAmount: '', notes: '' };
+        const denoms = isVirt ? {} : sanitizeDenominationsMap(draft.denominations);
+        const total = isVirt
+          ? round2(Math.max(0, Number(draft.directAmount) || 0))
+          : computeSafeDenominationTotal(denoms);
         const recId = `OBREC-safes-${s.id}`;
         const existing = savedRecordsById[s.id];
         batch.set(
@@ -188,6 +218,8 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
             entityNameEn: s.nameEn || s.nameAr || s.id,
             denominations: denoms,
             openingBalance: total,
+            amount: total,
+            isVirtualSafe: isVirt,
             notes: String(draft.notes || '').trim(),
             ...(existing ? {} : { createdBy: actorId, createdByName: actorName, createdAt: serverTimestamp() }),
             updatedBy: actorId,
@@ -387,8 +419,11 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
             </thead>
             <tbody className="divide-y divide-slate-100">
               {safes.map((safe) => {
-                const draft = draftsById[safe.id] || { denominations: {}, notes: '' };
-                const total = computeSafeDenominationTotal(sanitizeDenominationsMap(draft.denominations));
+                const isVirt = isVirtualSafe(safe);
+                const draft = draftsById[safe.id] || { denominations: {}, directAmount: '', notes: '' };
+                const total = isVirt
+                  ? round2(Math.max(0, Number(draft.directAmount) || 0))
+                  : computeSafeDenominationTotal(sanitizeDenominationsMap(draft.denominations));
                 const isDirty = dirtyIds.has(safe.id);
                 const recId = `OBREC-safes-${safe.id}`;
 
@@ -404,24 +439,44 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
                       <CopyableCode code={safe.id} className="mt-0.5" />
                     </td>
 
-                    {EGP_SAFE_DENOMS.map((d) => {
-                      const key = String(d);
-                      return (
-                        <td key={key} className="py-1.5 px-1">
+                    {isVirt ? (
+                      <td colSpan={EGP_SAFE_DENOMS.length} className="py-1.5 px-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">
+                            {isAr ? 'رصيد افتراضي مباشر' : 'Direct Virtual Balance'}
+                          </span>
                           <input
                             type="number"
-                            inputMode="numeric"
                             min="0"
-                            step="1"
+                            step="0.01"
                             disabled={isLocked}
-                            placeholder="0"
-                            value={draft.denominations?.[key] ?? ''}
-                            onChange={(e) => handleDenomChange(safe.id, key, e.target.value)}
-                            className="w-16 h-8 px-1.5 rounded-lg border border-slate-200 bg-white text-center font-mono text-xs font-bold text-slate-900 placeholder:text-slate-300 focus:border-brand-600 outline-none disabled:bg-slate-100"
+                            placeholder="0.00"
+                            value={draft.directAmount ?? ''}
+                            onChange={(e) => handleDirectAmountChange(safe.id, e.target.value)}
+                            className="w-40 h-8 px-2.5 rounded-lg border border-indigo-300 bg-white text-end font-mono text-xs font-bold text-slate-900 placeholder:text-slate-300 focus:border-brand-600 outline-none disabled:bg-slate-100"
                           />
-                        </td>
-                      );
-                    })}
+                        </div>
+                      </td>
+                    ) : (
+                      EGP_SAFE_DENOMS.map((d) => {
+                        const key = String(d);
+                        return (
+                          <td key={key} className="py-1.5 px-1">
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min="0"
+                              step="1"
+                              disabled={isLocked}
+                              placeholder="0"
+                              value={draft.denominations?.[key] ?? ''}
+                              onChange={(e) => handleDenomChange(safe.id, key, e.target.value)}
+                              className="w-16 h-8 px-1.5 rounded-lg border border-slate-200 bg-white text-center font-mono text-xs font-bold text-slate-900 placeholder:text-slate-300 focus:border-brand-600 outline-none disabled:bg-slate-100"
+                            />
+                          </td>
+                        );
+                      })
+                    )}
 
                     <td className="py-2 px-3 text-end font-mono font-black text-slate-900 tabular-nums whitespace-nowrap">
                       {total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
