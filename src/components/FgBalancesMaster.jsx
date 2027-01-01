@@ -30,6 +30,10 @@ import FilterToggleButton from './FilterToggleButton';
 import FolderTabs from './FolderTabs';
 import CopyableCode from './CopyableCode';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import {
+  parseFgBalancesHash,
+  setOrDeleteParam,
+} from '../utils/productionDeepLinkHelpers';
 import { RowCommentButton } from './comments';
 import { buildFgStockMatrix } from '../utils/fgStockEngine';
 import { canAccessAction, canAccessField } from '../config/appArchitecture';
@@ -142,6 +146,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   const canViewTotals = canAccessField(permissions, 'fg_balances', 'totalValue', currentUser);
 
   const VALID_FG_SUBTABS = ['balances', 'stocktake'];
+  const initialDeep = useMemo(() => parseFgBalancesHash(), []);
   const [activeSubTab, setActiveSubTab] = useState(() => {
     const params = getScopedHashParams(['fg_balances']);
     const s = params.get('subTab');
@@ -161,9 +166,56 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
       }
     };
     const onFocusEvent = (e) => applyFocus(e?.detail);
+    const onHash = () => {
+      if (!window.location.hash.startsWith('#fg_balances')) return;
+      const p = parseFgBalancesHash();
+      setActiveSubTab(p.subTab);
+      setLineFilter(p.line);
+      setBrandFilter(p.brand);
+      setHealthFilter(p.health);
+      setShowInactive(p.inactive);
+      setPeriodStartDate(p.from);
+      setPeriodEndDate(p.to);
+      setIsFiltersOpen(p.filters);
+      setKardexSkuCode(p.sku || null);
+      setKardexTypeFilter(p.kardexType);
+      setKardexOptionFilter(p.kardexOption);
+      setKardexStartDate(p.kardexFrom);
+      setKardexEndDate(p.kardexTo);
+      setIsKardexFiltersOpen(p.kardexFilters);
+    };
     window.addEventListener('app_focus_fg_balances', onFocusEvent);
-    return () => window.removeEventListener('app_focus_fg_balances', onFocusEvent);
+    window.addEventListener('hashchange', onHash);
+    return () => {
+      window.removeEventListener('app_focus_fg_balances', onFocusEvent);
+      window.removeEventListener('hashchange', onHash);
+    };
   }, []);
+
+  // Filters & Period State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(initialDeep.filters);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [lineFilter, setLineFilter] = useState(initialDeep.line);
+  const [brandFilter, setBrandFilter] = useState(initialDeep.brand);
+  const [healthFilter, setHealthFilter] = useState(initialDeep.health);
+  const [showInactive, setShowInactive] = useState(initialDeep.inactive);
+  const [periodStartDate, setPeriodStartDate] = useState(initialDeep.from);
+  const [periodEndDate, setPeriodEndDate] = useState(initialDeep.to);
+
+  // Expandable SKU rows & Option Movement Accordions
+  const [expandedSkus, setExpandedSkus] = useState({});
+  const [expandedOptionMovements, setExpandedOptionMovements] = useState({});
+
+  // Lightbox Image Preview
+  const [imagePreview, setImagePreview] = useState(null);
+
+  // Kardex Modal State
+  const [kardexSkuCode, setKardexSkuCode] = useState(initialDeep.sku || null);
+  const [isKardexFiltersOpen, setIsKardexFiltersOpen] = useState(initialDeep.kardexFilters);
+  const [kardexTypeFilter, setKardexTypeFilter] = useState(initialDeep.kardexType);
+  const [kardexOptionFilter, setKardexOptionFilter] = useState(initialDeep.kardexOption);
+  const [kardexStartDate, setKardexStartDate] = useState(initialDeep.kardexFrom);
+  const [kardexEndDate, setKardexEndDate] = useState(initialDeep.kardexTo);
 
   useEffect(() => {
     syncTabHashParams(['fg_balances'], 'production', (params) => {
@@ -171,9 +223,61 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
       if (activeSubTab !== 'stocktake') {
         params.delete('stocktakeDate');
         params.delete('mobileStocktake');
+        params.delete('status');
+        setOrDeleteParam(params, 'line', lineFilter, 'all');
+        setOrDeleteParam(params, 'brand', brandFilter, 'all');
+        setOrDeleteParam(params, 'health', healthFilter, 'all');
+        setOrDeleteParam(params, 'inactive', showInactive);
+        setOrDeleteParam(params, 'from', periodStartDate);
+        setOrDeleteParam(params, 'to', periodEndDate);
+        setOrDeleteParam(params, 'filters', isFiltersOpen);
+        setOrDeleteParam(params, 'sku', kardexSkuCode || '');
+        if (kardexSkuCode) {
+          params.set('modal', 'kardex');
+          setOrDeleteParam(params, 'kardexType', kardexTypeFilter, 'all');
+          setOrDeleteParam(params, 'kardexOption', kardexOptionFilter, 'all');
+          setOrDeleteParam(params, 'kardexFrom', kardexStartDate);
+          setOrDeleteParam(params, 'kardexTo', kardexEndDate);
+          setOrDeleteParam(params, 'kardexFilters', isKardexFiltersOpen);
+        } else {
+          if (params.get('modal') === 'kardex') params.delete('modal');
+          params.delete('kardexType');
+          params.delete('kardexOption');
+          params.delete('kardexFrom');
+          params.delete('kardexTo');
+          params.delete('kardexFilters');
+        }
+      } else {
+        params.delete('brand');
+        params.delete('health');
+        params.delete('inactive');
+        params.delete('from');
+        params.delete('to');
+        params.delete('sku');
+        params.delete('kardexType');
+        params.delete('kardexOption');
+        params.delete('kardexFrom');
+        params.delete('kardexTo');
+        params.delete('kardexFilters');
+        if (params.get('modal') === 'kardex') params.delete('modal');
       }
     });
-  }, [activeSubTab]);
+  }, [
+    activeSubTab,
+    lineFilter,
+    brandFilter,
+    healthFilter,
+    showInactive,
+    periodStartDate,
+    periodEndDate,
+    isFiltersOpen,
+    kardexSkuCode,
+    kardexTypeFilter,
+    kardexOptionFilter,
+    kardexStartDate,
+    kardexEndDate,
+    isKardexFiltersOpen,
+  ]);
 
   // Firestore Collections State
   const [finishedProducts, setFinishedProducts] = useState([]);
@@ -186,31 +290,6 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   const [fgStocktakes, setFgStocktakes] = useState([]);
   const [companyProfile, setCompanyProfile] = useState({});
   const [loading, setLoading] = useState(true);
-
-  // Filters & Period State
-  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [lineFilter, setLineFilter] = useState('all');
-  const [brandFilter, setBrandFilter] = useState('all');
-  const [healthFilter, setHealthFilter] = useState('all');
-  const [showInactive, setShowInactive] = useState(false);
-  const [periodStartDate, setPeriodStartDate] = useState('');
-  const [periodEndDate, setPeriodEndDate] = useState('');
-
-  // Expandable SKU rows & Option Movement Accordions
-  const [expandedSkus, setExpandedSkus] = useState({});
-  const [expandedOptionMovements, setExpandedOptionMovements] = useState({});
-
-  // Lightbox Image Preview
-  const [imagePreview, setImagePreview] = useState(null);
-
-  // Kardex Modal State
-  const [kardexSkuCode, setKardexSkuCode] = useState(null);
-  const [isKardexFiltersOpen, setIsKardexFiltersOpen] = useState(false);
-  const [kardexTypeFilter, setKardexTypeFilter] = useState('all');
-  const [kardexOptionFilter, setKardexOptionFilter] = useState('all');
-  const [kardexStartDate, setKardexStartDate] = useState('');
-  const [kardexEndDate, setKardexEndDate] = useState('');
 
   // Subscribe to all SSOT Firestore Streams
   useEffect(() => {

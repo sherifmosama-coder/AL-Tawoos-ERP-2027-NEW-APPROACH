@@ -27,6 +27,11 @@ import {
   hasQualityDayOverrides,
   computeQualityDayBreakdown,
 } from '../../utils/hrQualityCommissionsHelpers';
+import { syncTabHashParams } from '../../utils/urlRouting';
+import {
+  parseWorkOrdersHash,
+  setOrDeleteParam,
+} from '../../utils/productionDeepLinkHelpers';
 
 const ARABIC_WEEKDAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const ENGLISH_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -61,7 +66,8 @@ export default function WorkOrdersQualityLogSubTab({
 }) {
   const { toast, showConfirm } = useNotification();
   const todayIso = useMemo(() => getTodayIsoDate(), []);
-  const [monthKey, setMonthKey] = useState(() => todayIso.slice(0, 7));
+  const initialDeep = useMemo(() => parseWorkOrdersHash(), []);
+  const [monthKey, setMonthKey] = useState(() => initialDeep.month || todayIso.slice(0, 7));
 
   const [departments, setDepartments] = useState([]);
   const [attendanceLogs, setAttendanceLogs] = useState([]);
@@ -73,9 +79,32 @@ export default function WorkOrdersQualityLogSubTab({
   const [draftsByDate, setDraftsByDate] = useState({});
   const [savingDates, setSavingDates] = useState(() => new Set());
   const [savingAll, setSavingAll] = useState(false);
-  const [overrideDrawerDate, setOverrideDrawerDate] = useState('');
+  const [overrideDrawerDate, setOverrideDrawerDate] = useState(initialDeep.overrideDate || '');
   const [addEmpPickByDate, setAddEmpPickByDate] = useState({});
-  const [dayFilter, setDayFilter] = useState('all'); // 'all' | 'production'
+  const [dayFilter, setDayFilter] = useState(initialDeep.dayFilter || 'all'); // 'all' | 'production'
+
+  // Bidirectional URL hash sync (quality_log month, dayFilter, overrideDate drawer)
+  useEffect(() => {
+    const onHash = () => {
+      if (!window.location.hash.startsWith('#work_orders')) return;
+      const p = parseWorkOrdersHash();
+      if (p.subTab !== 'quality_log') return;
+      setMonthKey(p.month || todayIso.slice(0, 7));
+      setDayFilter(p.dayFilter || 'all');
+      setOverrideDrawerDate(p.overrideDate || '');
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [todayIso]);
+
+  useEffect(() => {
+    syncTabHashParams(['work_orders'], 'production', (params) => {
+      if (params.get('subTab') !== 'quality_log') return;
+      setOrDeleteParam(params, 'month', monthKey, todayIso.slice(0, 7));
+      setOrDeleteParam(params, 'dayFilter', dayFilter, 'all');
+      setOrDeleteParam(params, 'overrideDate', overrideDrawerDate);
+    });
+  }, [monthKey, dayFilter, overrideDrawerDate, todayIso]);
 
   const qualityYear = /^\d{4}/.test(monthKey) ? monthKey.slice(0, 4) : todayIso.slice(0, 4);
 

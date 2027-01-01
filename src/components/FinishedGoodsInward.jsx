@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import {
@@ -51,6 +51,10 @@ import FilterToggleButton from './FilterToggleButton';
 import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
 import QrScannerModal from './QrScannerModal';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import {
+  parseFgInwardHash,
+  setOrDeleteParam,
+} from '../utils/productionDeepLinkHelpers';
 import { buildFgInwardMobileGateUrl } from '../utils/qrNavigationHelpers';
 import {
   completeActionRequired,
@@ -123,13 +127,23 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
   // Date accordion toggle state in ledger
   const [expandedDates, setExpandedDates] = useState({});
 
-  // Filters State for the Historical Pallet Repository
-  const [isLedgerFiltersOpen, setIsLedgerFiltersOpen] = useState(false);
+  // Filters State for the Historical Pallet Repository (Bidirectionally synced with URL hash)
+  const initialDeepRef = useRef(parseFgInwardHash());
+  const pendingModalRestoreRef = useRef(
+    initialDeepRef.current.modal || initialDeepRef.current.palletId
+      ? {
+          modal: initialDeepRef.current.modal || (initialDeepRef.current.palletId ? 'passport' : ''),
+          palletId: initialDeepRef.current.palletId,
+        }
+      : null
+  );
+  const [hashRestoreTick, setHashRestoreTick] = useState(0);
+  const [isLedgerFiltersOpen, setIsLedgerFiltersOpen] = useState(initialDeepRef.current.filters);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedWarehouseFilter, setSelectedWarehouseFilter] = useState('ALL');
-  const [selectedProductFilter, setSelectedProductFilter] = useState('ALL');
-  const [dateFromFilter, setDateFromFilter] = useState('');
-  const [dateToFilter, setDateToFilter] = useState('');
+  const [selectedWarehouseFilter, setSelectedWarehouseFilter] = useState(initialDeepRef.current.wh);
+  const [selectedProductFilter, setSelectedProductFilter] = useState(initialDeepRef.current.product);
+  const [dateFromFilter, setDateFromFilter] = useState(initialDeepRef.current.from);
+  const [dateToFilter, setDateToFilter] = useState(initialDeepRef.current.to);
 
   // Modals State
   const [selectedPalletPassport, setSelectedPalletPassport] = useState(null);
@@ -245,15 +259,48 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
     };
   }, []);
 
-  // Auto-open Pallet Passport when deep-linked with palletId in URL or hash
+  // Auto-open Pallet Passport / Scanner / Print / Respond modal when deep-linked
   useEffect(() => {
-    if (selectedPalletPassport) return;
-    const searchStr = typeof window !== 'undefined' ? window.location.search || '' : '';
-    const hashStr = typeof window !== 'undefined' ? window.location.hash || '' : '';
-    const searchParams = new URLSearchParams(searchStr || (hashStr.includes('?') ? hashStr.split('?')[1] : ''));
-    const targetPalletId = searchParams.get('palletId');
-    if (!targetPalletId) return;
+    const onHash = () => {
+      if (!window.location.hash.startsWith('#fg_inward')) return;
+      const p = parseFgInwardHash();
+      if (p.mobileGate !== null) setIsMobileGateMode(p.mobileGate);
+      setSelectedWarehouseFilter(p.wh);
+      setSelectedProductFilter(p.product);
+      setDateFromFilter(p.from);
+      setDateToFilter(p.to);
+      setIsLedgerFiltersOpen(p.filters);
+      if (!p.modal && !p.palletId) {
+        pendingModalRestoreRef.current = null;
+        setSelectedPalletPassport(null);
+        setIsPalletScannerOpen(false);
+        setRespondingPallet(null);
+        setThermalPrintItems(null);
+      } else {
+        pendingModalRestoreRef.current = {
+          modal: p.modal || (p.palletId ? 'passport' : ''),
+          palletId: p.palletId,
+        };
+        setHashRestoreTick((n) => n + 1);
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
+  useEffect(() => {
+    const pending = pendingModalRestoreRef.current;
+    if (!pending) return;
+    if (pending.modal === 'scanner') {
+      setIsPalletScannerOpen(true);
+      pendingModalRestoreRef.current = null;
+      return;
+    }
+    const targetPalletId = pending.palletId;
+    if (!targetPalletId) {
+      pendingModalRestoreRef.current = null;
+      return;
+    }
     let found = stagedPallets.find((p) => (p.palletId || p.id) === targetPalletId);
     if (!found) {
       for (const t of transfers) {
@@ -266,10 +313,56 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
         }
       }
     }
+    if (!found && (stagedPallets.length === 0 && transfers.length === 0)) return;
     if (found) {
-      setSelectedPalletPassport(found.stagedPallet || found);
+      if (pending.modal === 'print') {
+        handleOpenThermalLabel(found.stagedPallet || found);
+      } else if (pending.modal === 'respond') {
+        setRespondingPallet(found);
+      } else {
+        setSelectedPalletPassport(found.stagedPallet || found);
+      }
     }
-  }, [stagedPallets, transfers, selectedPalletPassport]);
+    pendingModalRestoreRef.current = null;
+  }, [stagedPallets, transfers, hashRestoreTick]);
+
+  useEffect(() => {
+    if (pendingModalRestoreRef.current) return;
+    syncTabHashParams(['fg_inward'], 'production', (params) => {
+      setOrDeleteParam(params, 'wh', selectedWarehouseFilter, 'ALL');
+      setOrDeleteParam(params, 'product', selectedProductFilter, 'ALL');
+      setOrDeleteParam(params, 'from', dateFromFilter);
+      setOrDeleteParam(params, 'to', dateToFilter);
+      setOrDeleteParam(params, 'filters', isLedgerFiltersOpen);
+
+      let modal = '';
+      let palletId = '';
+      if (isPalletScannerOpen) {
+        modal = 'scanner';
+      } else if (respondingPallet) {
+        modal = 'respond';
+        palletId = respondingPallet.palletId || respondingPallet.id || '';
+      } else if (thermalPrintItems && thermalPrintItems.length > 0) {
+        modal = 'print';
+        palletId = thermalPrintItems[0]?.pallet?.palletId || thermalPrintItems[0]?.pallet?.id || '';
+      } else if (selectedPalletPassport) {
+        modal = 'passport';
+        palletId = selectedPalletPassport.palletId || selectedPalletPassport.id || '';
+      }
+      setOrDeleteParam(params, 'modal', modal);
+      setOrDeleteParam(params, 'palletId', palletId);
+    });
+  }, [
+    selectedWarehouseFilter,
+    selectedProductFilter,
+    dateFromFilter,
+    dateToFilter,
+    isLedgerFiltersOpen,
+    isPalletScannerOpen,
+    respondingPallet,
+    thermalPrintItems,
+    selectedPalletPassport,
+  ]);
 
   // Open Thermal Label Print Modal for a Pallet
   const handleOpenThermalLabel = (palletItem, orderItem = null) => {

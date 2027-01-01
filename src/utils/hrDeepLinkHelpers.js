@@ -5,6 +5,10 @@
  */
 
 import { parseHashLocation, buildCanonicalHash } from './urlRouting.js';
+import {
+  PRODUCTION_SUBTAB_LABELS,
+  PRODUCTION_VIEW_LABELS,
+} from './productionDeepLinkHelpers.js';
 
 export const HR_SUBTAB_LABELS = {
   hr_org: {
@@ -74,15 +78,30 @@ export function buildRecentTabEntry({ tabId = '', moduleId = '', hash = '' } = {
   const sameTab = !parsed.tab || parsed.tab === cleanTab;
   const sourceParams = sameTab ? parsed.params : null;
   const subTab = String(sourceParams?.get('subTab') || sourceParams?.get('subtab') || '').trim();
-  const view = String(sourceParams?.get('view') || '').trim();
+  const subSubTab = String(sourceParams?.get('subSubTab') || '').trim();
+  const rawView = String(sourceParams?.get('view') || '').trim();
+  const view =
+    rawView ||
+    (cleanTab === 'production_reports' ? String(sourceParams?.get('preset') || '').trim() : '') ||
+    (cleanTab === 'liquid_tanks' || cleanTab === 'faulty_fg'
+      ? String(sourceParams?.get('status') || '').trim()
+      : '') ||
+    (cleanTab === 'fg_balances' && subTab === 'stocktake'
+      ? String(sourceParams?.get('status') || '').trim()
+      : '') ||
+    (cleanTab === 'work_orders' && subTab === 'quality_log'
+      ? String(sourceParams?.get('dayFilter') || '').trim()
+      : '') ||
+    (cleanTab === 'fg_inward' && sourceParams?.get('mobileGate') === '1' ? 'mobile' : '');
   const canonicalHash = buildCanonicalHash(cleanTab, cleanMod, sourceParams);
-  const key = [cleanTab, subTab, view].filter(Boolean).join('::');
+  const key = [cleanTab, subTab, subSubTab, view].filter(Boolean).join('::');
 
   return {
     key,
     id: cleanTab,
     module: cleanMod,
     subTab,
+    ...(subSubTab ? { subSubTab } : {}),
     view,
     hash: canonicalHash,
   };
@@ -94,10 +113,15 @@ export function buildRecentTabEntry({ tabId = '', moduleId = '', hash = '' } = {
 export function resolveRecentTabDeepLabels(entry = {}) {
   const tabId = String(entry?.id || '').trim();
   const subTab = String(entry?.subTab || '').trim();
+  const subSubTab = String(entry?.subSubTab || '').trim();
   const view = String(entry?.view || '').trim();
 
-  const subMeta = subTab ? HR_SUBTAB_LABELS[tabId]?.[subTab] || null : null;
-  const viewMeta = view ? HR_VIEW_LABELS[tabId]?.[view] || null : null;
+  const subMeta = subTab
+    ? HR_SUBTAB_LABELS[tabId]?.[subTab] || PRODUCTION_SUBTAB_LABELS[tabId]?.[subTab] || null
+    : null;
+  const viewMeta = view
+    ? HR_VIEW_LABELS[tabId]?.[view] || PRODUCTION_VIEW_LABELS[tabId]?.[view] || null
+    : null;
 
   const arParts = [];
   const enParts = [];
@@ -107,6 +131,10 @@ export function resolveRecentTabDeepLabels(entry = {}) {
   } else if (subTab) {
     arParts.push(subTab);
     enParts.push(subTab);
+  }
+  if (subSubTab) {
+    arParts.push(subSubTab);
+    enParts.push(subSubTab);
   }
   if (viewMeta) {
     arParts.push(viewMeta.ar);
@@ -128,13 +156,28 @@ export function resolveRecentTabDeepLabels(entry = {}) {
 export function isRecentTabEntryActive(entry = {}, activeTab = '', currentHash = '') {
   if (!entry?.id || entry.id !== activeTab) return false;
   const entrySub = String(entry.subTab || '').trim();
+  const entrySubSub = String(entry.subSubTab || '').trim();
   const entryView = String(entry.view || '').trim();
-  if (!entrySub && !entryView) return true;
+  if (!entrySub && !entrySubSub && !entryView) return true;
 
   const parsed = parseHashLocation(currentHash || '');
   const curSub = String(parsed.params.get('subTab') || parsed.params.get('subtab') || '').trim();
-  const curView = String(parsed.params.get('view') || '').trim();
+  const curSubSub = String(parsed.params.get('subSubTab') || '').trim();
+  const curView =
+    String(parsed.params.get('view') || '').trim() ||
+    (activeTab === 'production_reports' ? String(parsed.params.get('preset') || '').trim() : '') ||
+    (activeTab === 'liquid_tanks' || activeTab === 'faulty_fg'
+      ? String(parsed.params.get('status') || '').trim()
+      : '') ||
+    (activeTab === 'fg_balances' && curSub === 'stocktake'
+      ? String(parsed.params.get('status') || '').trim()
+      : '') ||
+    (activeTab === 'work_orders' && curSub === 'quality_log'
+      ? String(parsed.params.get('dayFilter') || '').trim()
+      : '') ||
+    (activeTab === 'fg_inward' && parsed.params.get('mobileGate') === '1' ? 'mobile' : '');
   if (entrySub && curSub !== entrySub) return false;
+  if (entrySubSub && curSubSub !== entrySubSub) return false;
   if (entryView && curView !== entryView) return false;
   return true;
 }

@@ -219,14 +219,18 @@ export default function FgDailyStocktakePanel({
   });
 
   // Uncounted lines stay strictly '' — virtual placeholders display Expected
+  const initialDeep = useMemo(() => getScopedHashParams(['fg_balances']), []);
   const [draftInputs, setDraftInputs] = useState({});
   const dirtyLineKeysRef = useRef(new Set());
   const lastLoadedDateRef = useRef(selectedDate);
   const [sessionNotes, setSessionNotes] = useState('');
-  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(() => initialDeep.get('filters') === '1');
   const [searchTerm, setSearchTerm] = useState('');
-  const [lineFilter, setLineFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'discrepant' | 'uncounted'
+  const [lineFilter, setLineFilter] = useState(() => initialDeep.get('line') || 'all');
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const raw = initialDeep.get('status') || '';
+    return ['all', 'discrepant', 'uncounted'].includes(raw) ? raw : 'all';
+  }); // 'all' | 'discrepant' | 'uncounted'
 
   useEffect(() => {
     const applyFocus = (detail) => {
@@ -239,13 +243,43 @@ export default function FgDailyStocktakePanel({
       }
     };
     const onFocusEvent = (e) => applyFocus(e?.detail);
+    const onHash = () => {
+      if (!window.location.hash.startsWith('#fg_balances')) return;
+      const params = getScopedHashParams(['fg_balances']);
+      const urlDate = params.get('stocktakeDate');
+      if (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) setSelectedDate(urlDate);
+      const urlMob = params.get('mobileStocktake');
+      if (urlMob !== null) setIsMobileMode(urlMob === '1' || urlMob === 'true');
+      setLineFilter(params.get('line') || 'all');
+      const rawStatus = params.get('status') || '';
+      setStatusFilter(['all', 'discrepant', 'uncounted'].includes(rawStatus) ? rawStatus : 'all');
+      setIsFiltersOpen(params.get('filters') === '1');
+      const urlModal = params.get('modal') || '';
+      setApproveConfirmOpen(urlModal === 'approve');
+      setReopenConfirmOpen(urlModal === 'reopen');
+      setFallbackPrintOpen(urlModal === 'print');
+    };
     window.addEventListener('app_focus_fg_balances', onFocusEvent);
+    window.addEventListener('hashchange', onHash);
     if (typeof window !== 'undefined' && window.__appFocusFgBalances) {
       applyFocus(window.__appFocusFgBalances);
       window.__appFocusFgBalances = null;
     }
-    return () => window.removeEventListener('app_focus_fg_balances', onFocusEvent);
+    return () => {
+      window.removeEventListener('app_focus_fg_balances', onFocusEvent);
+      window.removeEventListener('hashchange', onHash);
+    };
   }, []);
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [isApproving, setIsApproving] = useState(false);
+  const [approveConfirmOpen, setApproveConfirmOpen] = useState(() => initialDeep.get('modal') === 'approve');
+  const [approvalNotes, setApprovalNotes] = useState('');
+  const [reopenConfirmOpen, setReopenConfirmOpen] = useState(() => initialDeep.get('modal') === 'reopen');
+  const [reopenReason, setReopenReason] = useState('');
+  const [isReopening, setIsReopening] = useState(false);
+  const [isTogglingLock, setIsTogglingLock] = useState(false);
+  const [fallbackPrintOpen, setFallbackPrintOpen] = useState(() => initialDeep.get('modal') === 'print');
 
   useEffect(() => {
     syncTabHashParams(['fg_balances'], 'production', (params) => {
@@ -256,8 +290,18 @@ export default function FgDailyStocktakePanel({
       } else {
         params.delete('mobileStocktake');
       }
+      if (lineFilter && lineFilter !== 'all') params.set('line', lineFilter);
+      else params.delete('line');
+      if (statusFilter && statusFilter !== 'all') params.set('status', statusFilter);
+      else params.delete('status');
+      if (isFiltersOpen) params.set('filters', '1');
+      else params.delete('filters');
+      if (approveConfirmOpen) params.set('modal', 'approve');
+      else if (reopenConfirmOpen) params.set('modal', 'reopen');
+      else if (fallbackPrintOpen) params.set('modal', 'print');
+      else if (['approve', 'reopen', 'print'].includes(params.get('modal') || '')) params.delete('modal');
     });
-  }, [selectedDate, isMobileMode]);
+  }, [selectedDate, isMobileMode, lineFilter, statusFilter, isFiltersOpen, approveConfirmOpen, reopenConfirmOpen, fallbackPrintOpen]);
 
   const stocktakeQrUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -269,16 +313,6 @@ export default function FgDailyStocktakePanel({
     });
     return `${window.location.origin}${window.location.pathname}#fg_balances?${params.toString()}`;
   }, [selectedDate]);
-
-  const [isSaving, setIsSaving] = useState(false);
-  const [isApproving, setIsApproving] = useState(false);
-  const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
-  const [approvalNotes, setApprovalNotes] = useState('');
-  const [reopenConfirmOpen, setReopenConfirmOpen] = useState(false);
-  const [reopenReason, setReopenReason] = useState('');
-  const [isReopening, setIsReopening] = useState(false);
-  const [isTogglingLock, setIsTogglingLock] = useState(false);
-  const [fallbackPrintOpen, setFallbackPrintOpen] = useState(false);
 
   const [activePopover, setActivePopover] = useState(null);
   const popoverRef = useRef(null);

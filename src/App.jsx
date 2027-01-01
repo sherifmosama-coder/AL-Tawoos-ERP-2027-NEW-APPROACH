@@ -58,7 +58,6 @@ import AuthLoginGate from './components/AuthLoginGate';
 import LandingPage from './components/LandingPage';
 import TopNavbar from './components/TopNavbar';
 import QrScannerModal from './components/QrScannerModal';
-import GlobalCommandPalette from './components/GlobalCommandPalette';
 import MobileBottomNavBar from './components/MobileBottomNavBar';
 import { initMobileTableCardsObserver } from './utils/mobileTableEnhancer';
 import OpeningBalancesHub from './components/openingBalances/OpeningBalancesHub';
@@ -1311,7 +1310,6 @@ export default function App() {
     targetKey: ''
   });
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
-  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const mainContentRef = useRef(null);
   const [uiDensity, setUiDensity] = useState(() => {
     try {
@@ -1348,18 +1346,6 @@ export default function App() {
       return [];
     }
   });
-
-  // Global ⌘K / Ctrl+K shortcut for Command Palette
-  useEffect(() => {
-    const handleGlobalCmdKey = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === 'k') {
-        e.preventDefault();
-        setIsCommandPaletteOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleGlobalCmdKey);
-    return () => window.removeEventListener('keydown', handleGlobalCmdKey);
-  }, []);
 
   // Track last 8 visited tabs/deep links (excluding landing & admin_panel)
   useEffect(() => {
@@ -1547,7 +1533,6 @@ export default function App() {
         headerAlerts={headerAlerts}
         canSeeOpeningBalances={canSeeOpeningBalances}
         assignedOpeningDomainIds={assignedOpeningDomainIds}
-        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         recentTabs={enrichedRecentTabs}
       />
 
@@ -2766,27 +2751,17 @@ export default function App() {
       <CommentContextMenu />
       <CommentThreadPopover />
       <GlobalCommentsDrawer />
-      <GlobalCommandPalette
-        isOpen={isCommandPaletteOpen}
-        onClose={() => setIsCommandPaletteOpen(false)}
-        items={permittedCommandItems}
-        onSelectTab={(mod, tab) => handleSelectModule(mod, tab)}
-        onToggleLanguage={toggleLanguage}
-        onOpenQrScanner={() => setIsQrScannerOpen(true)}
-        isAr={isAr}
-      />
       <MobileBottomNavBar
         activeTab={activeTab}
         onGoHome={() => handleSelectModule('landing', 'landing')}
         onOpenTabs={() => {
           if (activeTab === 'landing' || activeTab === 'admin_panel') {
-            setIsCommandPaletteOpen(true);
+            handleSelectModule('landing', 'landing');
           } else {
             setIsSidebarVisible((prev) => !prev);
           }
         }}
         onOpenQrScanner={() => setIsQrScannerOpen(true)}
-        onOpenSearch={() => setIsCommandPaletteOpen(true)}
         alertsCount={(headerAlerts?.actionsBadgeCount || 0) + (headerAlerts?.notificationsBadgeCount || 0)}
         onOpenAlerts={() => {
           window.scrollTo({ top: 0, behavior: 'smooth' });
