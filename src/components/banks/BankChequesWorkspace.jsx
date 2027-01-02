@@ -303,6 +303,14 @@ export default function BankChequesWorkspace({
     [bankConfig.chequePrintTemplates]
   );
 
+  const banksMap = useMemo(() => {
+    const map = {};
+    (banksList || []).forEach((b) => {
+      if (b?.id) map[b.id] = b;
+    });
+    return map;
+  }, [banksList]);
+
   // SSOT Outgoing Cheques from `bank_transactions`
   const outgoingCheques = useMemo(() => {
     return bankTransactions
@@ -347,6 +355,7 @@ export default function BankChequesWorkspace({
     let pendingCount = 0;
     let pendingTotal = 0;
     let dueSoonCount = 0;
+    let dueSoonTotal = 0;
     let clearedCount = 0;
     let printedCount = 0;
     let unprintedCount = 0;
@@ -359,6 +368,7 @@ export default function BankChequesWorkspace({
         const due = tx.chequeDueDate || '';
         if (due && due >= today && due <= in7 && !tx.isUndated) {
           dueSoonCount += 1;
+          dueSoonTotal += amt;
         }
       } else if (tx.status === 'done') {
         clearedCount += 1;
@@ -374,6 +384,7 @@ export default function BankChequesWorkspace({
       pendingCount,
       pendingTotal,
       dueSoonCount,
+      dueSoonTotal,
       clearedCount,
       printedCount,
       unprintedCount,
@@ -1222,12 +1233,19 @@ export default function BankChequesWorkspace({
               <span className="text-[11px] font-bold text-slate-500 block">
                 {isAr ? 'تستحق خلال 7 أيام' : 'Due Within 7 Days'}
               </span>
-              <div className="mt-1 flex items-baseline justify-between">
-                <span className="text-lg font-black font-mono text-rose-600">{kpis.dueSoonCount}</span>
-                <span className="text-[11px] font-bold text-slate-400">
-                  {isAr ? 'تأكد من الرصيد' : 'Verify funds'}
+              <div className="mt-1 flex items-baseline justify-between gap-2">
+                <span className="text-lg font-black font-mono text-rose-600">
+                  {kpis.dueSoonTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                </span>
+                <span className="text-xs font-bold text-slate-500 whitespace-nowrap">
+                  {kpis.dueSoonCount} {isAr ? 'شيك' : 'chq'}
                 </span>
               </div>
+              {kpis.dueSoonCount > 0 && (
+                <span className="mt-0.5 block text-[10px] font-bold text-rose-500/90">
+                  {isAr ? 'تأكد من الرصيد' : 'Verify funds'}
+                </span>
+              )}
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-3.5">
@@ -1371,6 +1389,13 @@ export default function BankChequesWorkspace({
                     filteredCheques.map((tx) => {
                       const st = STATUS_BADGE[tx.status] || STATUS_BADGE.not_yet;
                       const isPrinted = Number(tx.printCount || 0) > 0 || Boolean(tx.printedAt);
+                      const bankObj = banksMap[tx.bankAccountId] || null;
+                      const resolvedBankGroup = tx.bankGroup || (bankObj ? inferBankGroup(bankObj) : '');
+                      const resolvedBankName = bankObj
+                        ? getAccountDisplayName(bankObj, isAr)
+                        : (isAr
+                            ? tx.bankAccountNameAr || tx.bankAccountNameEn
+                            : tx.bankAccountNameEn || tx.bankAccountNameAr) || tx.bankAccountId;
                       return (
                         <tr key={tx.id} className="hover:bg-slate-50/70">
                           <td className="px-3 py-2.5 font-mono font-extrabold text-slate-900">
@@ -1379,10 +1404,8 @@ export default function BankChequesWorkspace({
                           </td>
                           <td className="px-3 py-2.5">
                             <div className="flex items-center gap-2">
-                              <BankGroupAvatar bankGroup={tx.bankGroup} size="xs" />
-                              <span className="font-bold text-slate-700">
-                                {isAr ? tx.bankAccountNameAr : tx.bankAccountNameEn || tx.bankAccountId}
-                              </span>
+                              <BankGroupAvatar bankGroup={resolvedBankGroup} size="xs" />
+                              <span className="font-bold text-slate-700">{resolvedBankName}</span>
                             </div>
                           </td>
                           <td className="px-3 py-2.5 font-bold text-slate-800">
