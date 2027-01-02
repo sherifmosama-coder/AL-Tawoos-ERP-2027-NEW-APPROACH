@@ -14,6 +14,7 @@ import { Plus, Trash2, Download, Upload, Save } from 'lucide-react';
 import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
+import SearchableSelect from '../SearchableSelect';
 import { RowCommentButton } from '../comments';
 import OpenRecordInNewTabButton from './OpenRecordInNewTabButton';
 import { useOpeningDeepLinkTarget } from '../../hooks/useOpeningDeepLinkTarget';
@@ -480,20 +481,23 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
                         ))}
                       </select>
                     </td>
-                    <td className="py-1.5 px-2">
-                      <select
+                    <td className="py-1.5 px-2 min-w-[200px]">
+                      <SearchableSelect
                         disabled={isLocked}
+                        isAr={isAr}
                         value={r.partnerId || ''}
-                        onChange={(e) => updateRow(idx, { partnerId: e.target.value })}
-                        className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:border-brand-600 outline-none disabled:bg-slate-100"
-                      >
-                        <option value="">{isAr ? 'اختر الطرف...' : 'Select party...'}</option>
-                        {parties.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {getPartyDisplayName(p, isAr)}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => updateRow(idx, { partnerId: val })}
+                        placeholder={isAr ? 'اختر الطرف...' : 'Select party...'}
+                        options={parties.map((p) => {
+                          const label = getPartyDisplayName(p, isAr);
+                          const code = p.code || p.id;
+                          return {
+                            value: p.id,
+                            label,
+                            sublabel: code && code !== label ? code : '',
+                          };
+                        })}
+                      />
                     </td>
                     <td className="py-1.5 px-2">
                       <input
