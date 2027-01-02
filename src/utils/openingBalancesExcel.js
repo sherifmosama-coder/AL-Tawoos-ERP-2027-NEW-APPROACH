@@ -209,7 +209,13 @@ export async function parseChequesOpeningImport(file, { banks = [], clients = []
       bankAccountNameAr: bankById[bankId]?.bankNameAr || bankById[bankId]?.accountLabel || '',
       partnerType: dir === 'out' ? 'supplier' : 'client',
       partnerId: partyObj?.id || partyKey,
-      partnerName: partyObj?.nameAr || partyObj?.nameEn || String(r.party_name || '').trim(),
+      partnerName:
+        partyObj?.tradeNameAr ||
+        partyObj?.nameAr ||
+        partyObj?.name ||
+        partyObj?.tradeNameEn ||
+        partyObj?.nameEn ||
+        String(r.party_name || '').trim(),
       documentDate: cleanDate(r.issue_date),
       chequeDueDate: cleanDate(r.maturity_date),
       amount: amt > 0 ? amt : '',

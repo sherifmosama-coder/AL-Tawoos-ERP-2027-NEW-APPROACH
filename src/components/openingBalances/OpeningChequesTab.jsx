@@ -32,6 +32,14 @@ function makeLocalId() {
   return `chq_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function getPartyDisplayName(p, isAr = true) {
+  if (!p) return '';
+  if (isAr) {
+    return p.tradeNameAr || p.nameAr || p.name || p.tradeNameEn || p.nameEn || p.id || '';
+  }
+  return p.tradeNameEn || p.nameEn || p.name || p.tradeNameAr || p.nameAr || p.id || '';
+}
+
 /**
  * Opening Balances — Post-Dated Cheques in Transit (`ob_cheques`).
  * Client PDCs (`1020302` Notes Receivable) & Supplier PDCs (`2020103` Notes Payable).
@@ -62,8 +70,18 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
       getDocs(collection(db, 'suppliers')).catch(() => ({ docs: [] })),
     ]).then(([bSnap, cSnap, sSnap]) => {
       setBanks(bSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => !x.isDeleted));
-      setClients(cSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => !x.isDeleted));
-      setSuppliers(sSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => !x.isDeleted));
+      setClients(
+        cSnap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((x) => !x.isDeleted)
+          .sort((a, b) => getPartyDisplayName(a, isAr).localeCompare(getPartyDisplayName(b, isAr)))
+      );
+      setSuppliers(
+        sSnap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((x) => !x.isDeleted)
+          .sort((a, b) => getPartyDisplayName(a, isAr).localeCompare(getPartyDisplayName(b, isAr)))
+      );
     });
 
     const recQuery = query(
@@ -143,7 +161,7 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
         if (patch.partnerId !== undefined) {
           const list = next.direction === 'out' ? suppliers : clients;
           const p = list.find((x) => x.id === patch.partnerId);
-          next.partnerName = p?.nameAr || p?.nameEn || '';
+          next.partnerName = p ? getPartyDisplayName(p, isAr) : '';
         }
         return next;
       })
@@ -472,7 +490,7 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
                         <option value="">{isAr ? 'اختر الطرف...' : 'Select party...'}</option>
                         {parties.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.nameAr || p.nameEn || p.id}
+                            {getPartyDisplayName(p, isAr)}
                           </option>
                         ))}
                       </select>
