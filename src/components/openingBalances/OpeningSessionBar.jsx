@@ -203,6 +203,7 @@ export default function OpeningSessionBar({
         messageEn: `${actorName} marked (${tabLabelEn}) ready for General Admin review.`,
         targetModule: 'opening_balances',
         targetTab,
+        highlightId: `OB-SESSION-${tab.id}`,
         targetRoles: ['general_admin'],
         includeGeneralAdmins: true,
         createdBy: actorId,
@@ -387,12 +388,19 @@ export default function OpeningSessionBar({
               isLocked={isLocked}
             />
 
-            <RowCommentButton
-              docId={`OB-SESSION-${tab.id}`}
-              docNumber={`${isAr ? 'افتتاحي' : 'Opening'} • ${isAr ? tab.shortLabelAr : tab.shortLabelEn}`}
-              tab={routeTabId || 'opening_balances'}
-              module="opening_balances"
-            />
+            <div
+              data-comment-doc={`OB-SESSION-${tab.id}`}
+              data-highlight-id={`OB-SESSION-${tab.id}`}
+              id={`row-OB-SESSION-${tab.id}`}
+              className="inline-flex items-center rounded-xl scroll-mt-44"
+            >
+              <RowCommentButton
+                docId={`OB-SESSION-${tab.id}`}
+                docNumber={`${isAr ? 'افتتاحي' : 'Opening'} • ${isAr ? tab.shortLabelAr : tab.shortLabelEn}`}
+                tab={routeTabId || 'opening_balances'}
+                module="opening_balances"
+              />
+            </div>
 
             {/* Strict Single Primary CTA per Stage */}
             {isLocked ? (

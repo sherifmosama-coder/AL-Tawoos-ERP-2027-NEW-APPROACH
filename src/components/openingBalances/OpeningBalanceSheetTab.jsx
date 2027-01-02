@@ -28,6 +28,8 @@ import PeacockLoader from '../PeacockLoader';
 import HairlineEmptyState from '../HairlineEmptyState';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
+import OpenRecordInNewTabButton from './OpenRecordInNewTabButton';
+import { useOpeningDeepLinkTarget } from '../../hooks/useOpeningDeepLinkTarget';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_RECORDS_COLLECTION,
@@ -248,6 +250,24 @@ export default function OpeningBalanceSheetTab({
     if (activeGroup === 'all') return groups;
     return groups.filter((g) => g.id === activeGroup);
   }, [rows, activeGroup]);
+
+  const { highlightedRecordId } = useOpeningDeepLinkTarget({
+    routeTabId: tab?.routeTabId || 'ob_balance_sheet',
+    loading,
+    hasRecord: (id) => rows.some((r) => r.id === id || `bs_${r.accountCode}` === id || String(r.accountCode) === id),
+    onRevealRecord: (id) => {
+      const target = rows.find((r) => r.id === id || `bs_${r.accountCode}` === id || String(r.accountCode) === id);
+      if (target && activeGroup !== 'all' && target.groupId !== activeGroup) {
+        setActiveGroup('all');
+      }
+    },
+    onNotFound: (id) => {
+      showToast(
+        isAr ? `الحساب (${id}) غير موجود في الميزانية الافتتاحية` : `Account (${id}) was not found in Balance Sheet`,
+        'warning'
+      );
+    },
+  });
 
   const updateRowAmount = (code, side, rawVal) => {
     if (effectiveLocked) return;
@@ -747,8 +767,21 @@ export default function OpeningBalanceSheetTab({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {grpRows.map((r) => (
-                      <tr key={r.accountCode} className="hover:bg-slate-50/70">
+                    {grpRows.map((r) => {
+                      const recId = r.id || `bs_${r.accountCode}`;
+                      const isHl = highlightedRecordId === recId || highlightedRecordId === `bs_${r.accountCode}` || highlightedRecordId === String(r.accountCode);
+                      return (
+                      <tr
+                        key={r.accountCode}
+                        id={`row-${recId}`}
+                        data-comment-doc={recId}
+                        data-highlight-id={recId}
+                        data-comment-tab={tab?.routeTabId || 'ob_balance_sheet'}
+                        data-comment-module="opening_balances"
+                        className={`scroll-mt-44 transition-colors ${
+                          isHl ? 'ring-2 ring-inset ring-amber-400 bg-amber-100/80' : 'hover:bg-slate-50/70'
+                        }`}
+                      >
                         <td className="py-1.5 px-3">
                           <div className="font-bold text-slate-900">
                             {isAr ? r.nameAr : r.nameEn}
@@ -790,17 +823,25 @@ export default function OpeningBalanceSheetTab({
                           />
                         </td>
                         <td className="py-1.5 px-2 text-center">
-                          {savedIds.has(r.id) && (
+                          <div className="inline-flex items-center gap-1">
                             <RowCommentButton
-                              collectionName={OPENING_RECORDS_COLLECTION}
-                              recordId={r.id}
-                              recordTitle={`${r.accountCode} - ${isAr ? r.nameAr : r.nameEn}`}
-                              currentUser={currentUser}
+                              docId={recId}
+                              docNumber={`${r.accountCode} - ${isAr ? r.nameAr : r.nameEn}`}
+                              tab={tab?.routeTabId || 'ob_balance_sheet'}
+                              module="opening_balances"
                             />
-                          )}
+                            <OpenRecordInNewTabButton
+                              tab={tab?.routeTabId || 'ob_balance_sheet'}
+                              module="opening_balances"
+                              recordId={recId}
+                              subTab={r.groupId && r.groupId !== 'all' ? r.groupId : ''}
+                              isAr={isAr}
+                            />
+                          </div>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

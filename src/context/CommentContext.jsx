@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 import { db } from '../firebase';
 import { collection, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
 import { markThreadAsRead, isUserAuthorizedForTab, isCommentMessageUnreadForUser } from '../utils/commentEngine';
+import { resolveModuleAndTab, highlightTargetRow } from '../utils/notificationEngine';
+import { buildRecordDeepUrl } from '../utils/urlRouting';
 
 const CommentContext = createContext(null);
 
@@ -336,16 +338,37 @@ export function CommentProvider({
     setContextMenuState((prev) => ({ ...prev, isOpen: false }));
   }, []);
 
-  // 5. Jump-to-Target Navigation Coordinator (always opens popover even if row is filtered out)
+  // 5. Jump-to-Target Navigation Coordinator
+  // Builds canonical deep URL (`recordId` for Opening Balances, `highlight` for other tabs)
+  // so URL bar always mirrors the target and async Opening Balances tabs handle reveal + scroll cleanly.
   const jumpToTarget = useCallback(
     ({ module, tab, docId, fieldKey, threadId = null }) => {
       setIsDrawerOpen(false);
 
-      if (module && tab && onSelectModule) {
-        onSelectModule(module, tab);
+      const resolved = tab ? resolveModuleAndTab(module, tab) : { module, tab };
+      const targetMod = resolved?.module || module || '';
+      const targetTab = resolved?.tab || tab || '';
+      const isOpening = targetMod === 'opening_balances' || String(targetTab).startsWith('ob_');
+
+      if (targetTab && onSelectModule) {
+        const deepHash = buildRecordDeepUrl({
+          tab: targetTab,
+          module: targetMod,
+          recordId: docId || '',
+          commentThreadId: threadId || '',
+        });
+        onSelectModule(targetMod, targetTab, deepHash);
       }
 
-      // Allow DOM to settle before highlighting and scrolling
+      if (isOpening) {
+        // Dispatch event so `useOpeningDeepLinkTarget` handles async loading, filter reveal, and popover opening
+        setTimeout(() => {
+          highlightTargetRow(docId || threadId || '', { commentThreadId: threadId || '', fieldKey: fieldKey || '' });
+        }, 80);
+        return;
+      }
+
+      // Allow DOM to settle before highlighting and scrolling for non-OB tabs
       setTimeout(() => {
         const escapedDocId = String(docId || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
         const targetEl = docId ? document.querySelector(`[data-comment-doc="${escapedDocId}"]`) : null;
@@ -362,8 +385,8 @@ export function CommentProvider({
             {
               docId,
               fieldKey,
-              module,
-              tab,
+              module: targetMod,
+              tab: targetTab,
               threadId,
             },
             rect
@@ -374,14 +397,14 @@ export function CommentProvider({
             {
               docId,
               fieldKey,
-              module,
-              tab,
+              module: targetMod,
+              tab: targetTab,
               threadId,
             },
             null
           );
         }
-      }, 400);
+      }, 450);
     },
     [onSelectModule, openCommentPopover]
   );

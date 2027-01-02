@@ -38,9 +38,11 @@ import {
   Search,
   Check,
   AlertTriangle,
-  Building2
+  Building2,
+  ExternalLink
 } from 'lucide-react';
 import { getRecordDepartmentIds } from '../../utils/personnelDirectory';
+import { buildRecordDeepUrl } from '../../utils/urlRouting';
 import PeacockLoader from '../PeacockLoader';
 import { useNotification } from '../../context/NotificationContext';
 
@@ -1103,6 +1105,25 @@ export default function CommentThreadPopover() {
               </span>
             ) : null}
 
+            {target?.tab && target?.docId && (
+              <a
+                href={buildRecordDeepUrl({
+                  tab: target.tab,
+                  module: target.module || '',
+                  recordId: target.docId,
+                  commentThreadId: thread?.id || target.threadId || '',
+                  absolute: true,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="p-1 text-slate-400 hover:text-brand-700 hover:bg-brand-50 rounded-lg transition inline-flex items-center"
+                title={isAr ? 'فتح السجل في تبويب جديد' : 'Open record in new tab'}
+                aria-label={isAr ? 'فتح السجل في تبويب جديد' : 'Open record in new tab'}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
             <button
               type="button"
               onClick={closeCommentPopover}

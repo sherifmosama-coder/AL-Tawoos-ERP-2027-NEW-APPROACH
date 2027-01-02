@@ -80,6 +80,7 @@ import {
   isManuallyCompletableAction,
 } from '../utils/notificationEngine';
 import { OPENING_BALANCE_TABS, toOpeningRouteTabId } from '../utils/openingBalancesSchema';
+import { buildRecordDeepUrl } from '../utils/urlRouting';
 import { syncFcmUserDevice, requestFcmPushPermission } from '../utils/fcmPushEngine';
 import { useNotification } from '../context/NotificationContext';
 
@@ -233,13 +234,22 @@ export default function TopNavbar({
     }
 
     const { module, tab } = resolveModuleAndTab(targetMod, targetTab);
+    const hlId = act.highlightId || act.docId || '';
+    const threadId = act.commentThreadId || (act.actionType === 'comment_task' ? act.docId : '');
+    const deepHash = buildRecordDeepUrl({
+      tab,
+      module,
+      recordId: hlId,
+      commentThreadId: threadId,
+      subTab: act.subTab || '',
+    });
     if (onSelectModule) {
-      onSelectModule(module, tab);
+      onSelectModule(module, tab, deepHash);
     }
-    if (act.highlightId || act.docId) {
-      highlightTargetRow(act.highlightId || act.docId, {
-        commentThreadId: act.commentThreadId || (act.actionType === 'comment_task' ? act.docId : ''),
-      });
+    if (hlId || threadId) {
+      setTimeout(() => {
+        highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
+      }, 80);
     }
   };
 
@@ -250,13 +260,22 @@ export default function TopNavbar({
     closeAllMenus();
     if (notif.targetTab) {
       const { module, tab } = resolveModuleAndTab(notif.targetModule, notif.targetTab);
-      if (onSelectModule) {
-        onSelectModule(module, tab);
-      }
       const hlId = notif.highlightId || notif.metadata?.targetDocId || '';
       const threadId = notif.commentThreadId || notif.metadata?.threadId || '';
+      const deepHash = buildRecordDeepUrl({
+        tab,
+        module,
+        recordId: hlId,
+        commentThreadId: threadId,
+        subTab: notif.subTab || '',
+      });
+      if (onSelectModule) {
+        onSelectModule(module, tab, deepHash);
+      }
       if (hlId || threadId) {
-        highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
+        setTimeout(() => {
+          highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
+        }, 80);
       }
     }
   };
@@ -851,9 +870,38 @@ export default function TopNavbar({
                                 <span>
                                   {isAr ? `بطلب من: ${act.createdByName || 'النظام'}` : `By: ${act.createdByName || 'System'}`}
                                 </span>
-                                <span className="text-amber-600 font-bold group-hover:underline">
-                                  {isAr ? 'انتقال للإجراء ←' : 'Go to action →'}
-                                </span>
+                                <div className="inline-flex items-center gap-1.5">
+                                  {act.targetTab && (() => {
+                                    const dest = resolveModuleAndTab(
+                                      act.actionType === 'fg_inward_verification' ? 'production' : act.targetModule,
+                                      act.actionType === 'fg_inward_verification' ? 'fg_inward' : act.targetTab
+                                    );
+                                    const href = buildRecordDeepUrl({
+                                      tab: dest.tab,
+                                      module: dest.module,
+                                      recordId: act.highlightId || act.docId || '',
+                                      commentThreadId: act.commentThreadId || (act.actionType === 'comment_task' ? act.docId : ''),
+                                      subTab: act.subTab || '',
+                                      absolute: true,
+                                    });
+                                    return (
+                                      <a
+                                        href={href}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        title={isAr ? 'فتح في تبويب جديد' : 'Open in new tab'}
+                                        aria-label={isAr ? 'فتح في تبويب جديد' : 'Open in new tab'}
+                                        className="p-1 rounded-md text-slate-400 hover:text-amber-700 hover:bg-amber-100/80 transition inline-flex items-center"
+                                      >
+                                        <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                    );
+                                  })()}
+                                  <span className="text-amber-600 font-bold group-hover:underline">
+                                    {isAr ? 'انتقال للإجراء ←' : 'Go to action →'}
+                                  </span>
+                                </div>
                               </div>
                             </div>
                           </div>
@@ -1162,7 +1210,32 @@ export default function TopNavbar({
                                 </p>
                               )}
                             </div>
-                            <button
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {notif.targetTab && (() => {
+                                const dest = resolveModuleAndTab(notif.targetModule, notif.targetTab);
+                                const href = buildRecordDeepUrl({
+                                  tab: dest.tab,
+                                  module: dest.module,
+                                  recordId: notif.highlightId || notif.metadata?.targetDocId || '',
+                                  commentThreadId: notif.commentThreadId || notif.metadata?.threadId || '',
+                                  subTab: notif.subTab || '',
+                                  absolute: true,
+                                });
+                                return (
+                                  <a
+                                    href={href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    title={isAr ? 'فتح في تبويب جديد' : 'Open in new tab'}
+                                    aria-label={isAr ? 'فتح في تبويب جديد' : 'Open in new tab'}
+                                    className="p-1 rounded-md text-slate-300 hover:text-brand-700 hover:bg-brand-50 transition inline-flex items-center opacity-70 group-hover:opacity-100"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                );
+                              })()}
+                              <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1174,6 +1247,7 @@ export default function TopNavbar({
                             >
                               <X className="h-3.5 w-3.5" />
                             </button>
+                            </div>
                           </div>
                         );
                       });

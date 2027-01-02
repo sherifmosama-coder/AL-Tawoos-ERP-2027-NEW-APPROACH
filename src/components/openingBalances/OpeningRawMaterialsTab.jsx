@@ -36,6 +36,8 @@ import SearchableSelect from '../SearchableSelect';
 import MultiplierCountInput from '../shared/MultiplierCountInput';
 import CountBreakdownAuditBadge from '../shared/CountBreakdownAuditBadge';
 import { RowCommentButton } from '../comments';
+import OpenRecordInNewTabButton from './OpenRecordInNewTabButton';
+import { useOpeningDeepLinkTarget } from '../../hooks/useOpeningDeepLinkTarget';
 import { useNotification } from '../../context/NotificationContext';
 import { formatBreakdownSummary } from '../../utils/multiplierCountHelpers';
 import {
@@ -394,6 +396,32 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
     return keys;
   }, [groupedData]);
 
+  const { highlightedRecordId } = useOpeningDeepLinkTarget({
+    routeTabId: tab?.routeTabId || 'ob_raw_materials',
+    loading,
+    hasRecord: (id) => rows.some((r) => r.id === id),
+    onRevealRecord: (id) => {
+      if (!filteredRows.some((r) => r.id === id)) {
+        setSearchTerm('');
+        setCategoryFilter('all');
+        setWarehouseFilter('all');
+        setMaterialFilter('');
+        setFlagFilter('all');
+        setMissingCostOnly(false);
+        setDuplicateLotOnly(false);
+      }
+      if (collapsedGroups.size > 0) {
+        setCollapsedGroups(new Set());
+      }
+    },
+    onNotFound: (id) => {
+      showToast(
+        isAr ? `السجل (${id}) غير موجود في الأرصدة الافتتاحية للخامات` : `Record (${id}) was not found in Raw Materials`,
+        'warning'
+      );
+    },
+  });
+
   const toggleGroupCollapsed = (key) => {
     setCollapsedGroups((prev) => {
       const next = new Set(prev);
@@ -692,12 +720,19 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
     return (
       <tr
         key={r.id}
+        id={`row-${r.id}`}
+        data-comment-doc={r.id}
+        data-highlight-id={r.id}
+        data-comment-tab={tab?.routeTabId || 'ob_raw_materials'}
+        data-comment-module="opening_balances"
         style={{
           borderInlineStartColor: whColor,
-          backgroundColor: missingCost ? undefined : `${whColor}14`,
+          backgroundColor: highlightedRecordId === r.id ? undefined : missingCost ? undefined : `${whColor}14`,
         }}
-        className={`border-s-[6px] transition-colors ${
-          missingCost
+        className={`border-s-[6px] scroll-mt-56 transition-colors ${
+          highlightedRecordId === r.id
+            ? 'ring-2 ring-inset ring-amber-400 bg-amber-100/80'
+            : missingCost
             ? 'bg-rose-50/75 hover:bg-rose-100/70'
             : 'hover:brightness-[0.97]'
         }`}
@@ -950,6 +985,12 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
               docNumber={`RAW • ${r.variantCode}`}
               tab={tab?.routeTabId || 'ob_raw_materials'}
               module="opening_balances"
+            />
+            <OpenRecordInNewTabButton
+              tab={tab?.routeTabId || 'ob_raw_materials'}
+              module="opening_balances"
+              recordId={r.id}
+              isAr={isAr}
             />
             {!isLocked && r.isExtraLot && (
               <button

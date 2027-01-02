@@ -6,6 +6,9 @@ import { Save, Search, Send, Info, CalendarClock, Lock, Unlock } from 'lucide-re
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import HrNumberInput from '../hr/HrNumberInput';
+import { RowCommentButton } from '../comments';
+import OpenRecordInNewTabButton from './OpenRecordInNewTabButton';
+import { useOpeningDeepLinkTarget } from '../../hooks/useOpeningDeepLinkTarget';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_SESSIONS_COLLECTION,
@@ -141,6 +144,23 @@ export default function OpeningStaffLeavesTab({
       return hay.includes(q);
     });
   }, [employees, departmentsMap, searchTerm]);
+
+  const { highlightedRecordId } = useOpeningDeepLinkTarget({
+    routeTabId: tab?.routeTabId || 'ob_staff_leaves',
+    loading,
+    hasRecord: (id) => employees.some((e) => `staff_leave_${e.id}` === id || e.id === id),
+    onRevealRecord: (id) => {
+      if (!filteredEmployees.some((e) => `staff_leave_${e.id}` === id || e.id === id)) {
+        setSearchTerm('');
+      }
+    },
+    onNotFound: (id) => {
+      showToast(
+        isAr ? `السجل (${id}) غير موجود في الإجازات المرحّلة` : `Record (${id}) was not found in Leave Carryover`,
+        'warning'
+      );
+    },
+  });
 
   const totals = useMemo(() => {
     let empWithDays = 0;
@@ -402,6 +422,7 @@ export default function OpeningStaffLeavesTab({
               <th className="py-2.5 px-3 text-start">{isAr ? 'أيام سنوية مرحّلة' : 'Annual Carryover (d)'}</th>
               <th className="py-2.5 px-3 text-start">{isAr ? 'القيمة التقديرية (EGP)' : 'Est. Value (EGP)'}</th>
               <th className="py-2.5 px-3 text-start">{isAr ? 'ملاحظات' : 'Notes'}</th>
+              <th className="py-2.5 px-2 text-center w-20" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -410,8 +431,21 @@ export default function OpeningStaffLeavesTab({
               const dept = departmentsMap[emp.departmentId] || {};
               const baseSalary = normalizeSalaryStructure(emp?.hrProfile?.salaryStructure).baseSalary;
               const est = computeLeaveEncashmentAmount(baseSalary, Number(row.days || 0));
+              const recId = `staff_leave_${emp.id}`;
               return (
-                <tr key={emp.id} className="hover:bg-slate-50/70">
+                <tr
+                  key={emp.id}
+                  id={`row-${recId}`}
+                  data-comment-doc={recId}
+                  data-highlight-id={recId}
+                  data-comment-tab={tab?.routeTabId || 'ob_staff_leaves'}
+                  data-comment-module="opening_balances"
+                  className={`scroll-mt-44 transition-colors ${
+                    highlightedRecordId === recId || highlightedRecordId === emp.id
+                      ? 'ring-2 ring-inset ring-amber-400 bg-amber-100/80'
+                      : 'hover:bg-slate-50/70'
+                  }`}
+                >
                   <td className="py-2 px-3">
                     <div className="font-bold text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
                     <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
@@ -460,6 +494,22 @@ export default function OpeningStaffLeavesTab({
                       onChange={(e) => setField(emp.id, 'note', e.target.value)}
                       className="w-48 px-2 py-1 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
                     />
+                  </td>
+                  <td className="py-2 px-2 text-center">
+                    <div className="inline-flex items-center gap-1">
+                      <RowCommentButton
+                        docId={recId}
+                        docNumber={emp.nameAr || emp.nameEn || emp.id}
+                        tab={tab?.routeTabId || 'ob_staff_leaves'}
+                        module="opening_balances"
+                      />
+                      <OpenRecordInNewTabButton
+                        tab={tab?.routeTabId || 'ob_staff_leaves'}
+                        module="opening_balances"
+                        recordId={recId}
+                        isAr={isAr}
+                      />
+                    </div>
                   </td>
                 </tr>
               );

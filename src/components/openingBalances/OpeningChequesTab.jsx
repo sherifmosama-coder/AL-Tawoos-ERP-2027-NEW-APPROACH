@@ -15,6 +15,8 @@ import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
+import OpenRecordInNewTabButton from './OpenRecordInNewTabButton';
+import { useOpeningDeepLinkTarget } from '../../hooks/useOpeningDeepLinkTarget';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_RECORDS_COLLECTION,
@@ -90,6 +92,18 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
   }, [dirty]);
 
   const summary = useMemo(() => summarizeChequesRecords(rows), [rows]);
+
+  const { highlightedRecordId } = useOpeningDeepLinkTarget({
+    routeTabId: tab?.routeTabId || 'ob_cheques',
+    loading,
+    hasRecord: (id) => rows.some((r) => r.id === id),
+    onNotFound: (id) => {
+      showToast(
+        isAr ? `السجل (${id}) غير موجود في شيكات الأرصدة الافتتاحية` : `Record (${id}) was not found in Opening Cheques`,
+        'warning'
+      );
+    },
+  });
 
   const addRow = (direction) => {
     if (isLocked) return;
@@ -391,7 +405,19 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
                 const parties = isOut ? suppliers : clients;
 
                 return (
-                  <tr key={r.id || idx} className="hover:bg-slate-50/60">
+                  <tr
+                    key={r.id || idx}
+                    id={r.id ? `row-${r.id}` : undefined}
+                    data-comment-doc={r.id || undefined}
+                    data-highlight-id={r.id || undefined}
+                    data-comment-tab={tab?.routeTabId || 'ob_cheques'}
+                    data-comment-module="opening_balances"
+                    className={`scroll-mt-44 transition-colors ${
+                      highlightedRecordId === r.id
+                        ? 'ring-2 ring-inset ring-amber-400 bg-amber-100/80'
+                        : 'hover:bg-slate-50/60'
+                    }`}
+                  >
                     <td className="py-1.5 px-2 text-center">
                       <div className="flex flex-col items-center gap-0.5">
                         <span
@@ -501,6 +527,12 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
                           docNumber={`PDC • ${r.chequeSerial || idx + 1}`}
                           tab={tab?.routeTabId || 'ob_cheques'}
                           module="opening_balances"
+                        />
+                        <OpenRecordInNewTabButton
+                          tab={tab?.routeTabId || 'ob_cheques'}
+                          module="opening_balances"
+                          recordId={r.id}
+                          isAr={isAr}
                         />
                         {!isLocked && (
                           <button

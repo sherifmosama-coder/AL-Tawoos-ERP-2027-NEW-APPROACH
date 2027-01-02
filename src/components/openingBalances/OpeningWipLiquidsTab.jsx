@@ -15,6 +15,8 @@ import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
+import OpenRecordInNewTabButton from './OpenRecordInNewTabButton';
+import { useOpeningDeepLinkTarget } from '../../hooks/useOpeningDeepLinkTarget';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_RECORDS_COLLECTION,
@@ -133,6 +135,18 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
       ),
     [rows]
   );
+
+  const { highlightedRecordId } = useOpeningDeepLinkTarget({
+    routeTabId: tab?.routeTabId || 'ob_wip_liquids',
+    loading,
+    hasRecord: (id) => rows.some((r) => r.id === id),
+    onNotFound: (id) => {
+      showToast(
+        isAr ? `السجل (${id}) غير موجود في سوائل تحت التشغيل` : `Record (${id}) was not found in WIP Liquids`,
+        'warning'
+      );
+    },
+  });
 
   const addRow = (entryType) => {
     if (isLocked) return;
@@ -451,7 +465,19 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
                   ? (r.materialNameAr || matObj?.nameAr || r.tankNumber || typeLabel)
                   : (matObj?.nameEn || r.materialNameAr || r.tankNumber || typeLabel);
                 return (
-                  <tr key={r.id || idx} className="hover:bg-slate-50/60">
+                  <tr
+                    key={r.id || idx}
+                    id={r.id ? `row-${r.id}` : undefined}
+                    data-comment-doc={r.id || undefined}
+                    data-highlight-id={r.id || undefined}
+                    data-comment-tab={tab?.routeTabId || 'ob_wip_liquids'}
+                    data-comment-module="opening_balances"
+                    className={`scroll-mt-44 transition-colors ${
+                      highlightedRecordId === r.id
+                        ? 'ring-2 ring-inset ring-amber-400 bg-amber-100/80'
+                        : 'hover:bg-slate-50/60'
+                    }`}
+                  >
                     <td className="py-2 px-3">
                       <div className="font-black text-slate-900 truncate max-w-[190px]">
                         {displayName}
@@ -568,6 +594,12 @@ export default function OpeningWipLiquidsTab({ tab, currentUser, isAr = true, is
                           docNumber={`WIP • ${r.tankNumber || idx + 1}`}
                           tab={tab?.routeTabId || 'ob_wip_liquids'}
                           module="opening_balances"
+                        />
+                        <OpenRecordInNewTabButton
+                          tab={tab?.routeTabId || 'ob_wip_liquids'}
+                          module="opening_balances"
+                          recordId={r.id}
+                          isAr={isAr}
                         />
                         {!isLocked && (
                           <button

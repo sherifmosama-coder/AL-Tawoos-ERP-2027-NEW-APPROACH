@@ -140,7 +140,7 @@ import { useHeaderAlerts } from './hooks/useHeaderAlerts';
 import { useUserPresence } from './hooks/useUserPresence';
 import InAppAlertToast from './components/InAppAlertToast';
 import { highlightTargetRow, resolveModuleAndTab } from './utils/notificationEngine';
-import { parseHashLocation, buildCanonicalHash } from './utils/urlRouting';
+import { parseHashLocation, buildCanonicalHash, buildRecordDeepUrl } from './utils/urlRouting';
 import {
   buildRecentTabEntry,
   resolveRecentTabDeepLabels,
@@ -398,6 +398,7 @@ export default function App() {
   const [cloudDeptPermissions, setCloudDeptPermissions] = useState({});
   const [departmentsList, setDepartmentsList] = useState([]);
   const [openingBalancesConfig, setOpeningBalancesConfig] = useState(null);
+  const [openingConfigLoaded, setOpeningConfigLoaded] = useState(false);
   const [openingSessionsStatusMap, setOpeningSessionsStatusMap] = useState({});
   const [isBooting, setIsBooting] = useState(true);
 
@@ -671,7 +672,7 @@ export default function App() {
       }
 
       // Universal push/deep-link row highlight & comment thread opener
-      const highlightParam = getParam('highlight');
+      const highlightParam = getParam('recordId') || getParam('highlight');
       const commentThreadParam = getParam('commentThread');
       if (highlightParam || commentThreadParam) {
         highlightTargetRow(highlightParam || commentThreadParam, {
@@ -740,6 +741,7 @@ export default function App() {
       clearFirestoreSubscriptionPool();
       setUsersList([]);
       setUsersLoaded(false);
+      setOpeningConfigLoaded(false);
       return undefined;
     }
 
@@ -794,9 +796,11 @@ export default function App() {
       doc(db, obConfigCol, obConfigDoc),
       (snap) => {
         setOpeningBalancesConfig(snap.exists() ? snap.data() : null);
+        setOpeningConfigLoaded(true);
       },
       () => {
         setOpeningBalancesConfig(null);
+        setOpeningConfigLoaded(true);
       }
     );
 
@@ -855,11 +859,14 @@ export default function App() {
       const threadId = d.commentThreadId || '';
       if (targetTab) {
         const resolved = resolveModuleAndTab(targetModule, targetTab);
-        const p = new URLSearchParams();
-        if (d.subTab) p.set('subTab', String(d.subTab));
-        if (hlId) p.set('highlight', String(hlId));
-        if (threadId) p.set('commentThread', String(threadId));
-        window.location.hash = buildCanonicalHash(resolved.tab, resolved.module, p);
+        const deepHash = buildRecordDeepUrl({
+          tab: resolved.tab,
+          module: resolved.module,
+          recordId: hlId,
+          commentThreadId: threadId,
+          subTab: d.subTab || '',
+        });
+        window.location.hash = deepHash.slice(1);
       }
       if (hlId || threadId) {
         setTimeout(() => {
@@ -985,8 +992,10 @@ export default function App() {
   }, [activeModule, currentUser?.isGeneralAdmin, currentUser?.role, assignedOpeningDomainIds.join(',')]);
 
   // Auto-redirect if active tab is restricted for the current user
+  // Guarded so cold-boot deep links (`#ob_*?module=opening_balances&recordId=...`) never bounce to #landing!
   useEffect(() => {
     if (activeTab === 'landing') return;
+    if (authState.status !== 'authenticated' || isBooting || !usersLoaded) return;
 
     if (activeTab === 'admin_panel') {
       if (!currentUser?.isGeneralAdmin && currentUser?.role !== 'general_admin') {
@@ -996,6 +1005,7 @@ export default function App() {
     }
 
     if (isOpeningRouteTab(activeTab) || activeModule === 'opening_balances') {
+      if (!openingConfigLoaded) return;
       if (!canSeeOpeningBalances || assignedOpeningRouteTabIds.length === 0) {
         setActiveModule('landing');
         setActiveTab('landing');
@@ -1029,7 +1039,7 @@ export default function App() {
     if (!isTabPermitted) {
       handleSelectModule(activeModule);
     }
-  }, [currentUser, effectivePermissions, activeTab, activeModule, canSeeOpeningBalances]);
+  }, [currentUser, effectivePermissions, activeTab, activeModule, canSeeOpeningBalances, authState.status, isBooting, usersLoaded, openingConfigLoaded]);
 
   const isAr = i18n.language === 'ar';
 
@@ -1554,7 +1564,14 @@ export default function App() {
           const threadId = alertItem.commentThreadId || alertItem.metadata?.threadId || '';
           if (alertItem.targetTab) {
             const resolved = resolveModuleAndTab(alertItem.targetModule || activeModule, alertItem.targetTab);
-            handleSelectModule(resolved.module, resolved.tab);
+            const deepHash = buildRecordDeepUrl({
+              tab: resolved.tab,
+              module: resolved.module,
+              recordId: hlId,
+              commentThreadId: threadId,
+              subTab: alertItem.subTab || '',
+            });
+            handleSelectModule(resolved.module, resolved.tab, deepHash);
             if (hlId || threadId) {
               highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
             }

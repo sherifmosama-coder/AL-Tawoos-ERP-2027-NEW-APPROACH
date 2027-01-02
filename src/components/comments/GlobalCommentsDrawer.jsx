@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRecordComments } from '../../context/CommentContext';
 import { isUserAuthorizedForTab, isCommentMessageUnreadForUser } from '../../utils/commentEngine';
+import { buildRecordDeepUrl } from '../../utils/urlRouting';
 import {
   X,
   Search,
@@ -301,10 +302,30 @@ export default function GlobalCommentsDrawer() {
                       {t.updatedAt ? new Date(t.updatedAt).toLocaleDateString() : ''}
                     </span>
 
-                    <span className="flex items-center gap-1 text-emerald-600 group-hover:text-emerald-700 font-bold group-hover:translate-x-[-2px] rtl:group-hover:translate-x-[2px] transition-transform">
-                      <span>{isAr ? 'انتقال للسجل' : 'Jump to Record'}</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {t.targetTab && (
+                        <a
+                          href={buildRecordDeepUrl({
+                            tab: t.targetTab,
+                            module: t.targetModule || '',
+                            recordId: t.targetDocId || '',
+                            commentThreadId: t.id || '',
+                            absolute: true,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          title={isAr ? 'فتح السجل في تبويب جديد' : 'Open record in new tab'}
+                          aria-label={isAr ? 'فتح السجل في تبويب جديد' : 'Open record in new tab'}
+                          className="p-1 rounded-md text-slate-400 hover:text-brand-700 hover:bg-brand-50 transition inline-flex items-center"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                      <span className="flex items-center gap-1 text-emerald-600 group-hover:text-emerald-700 font-bold group-hover:translate-x-[-2px] rtl:group-hover:translate-x-[2px] transition-transform">
+                        <span>{isAr ? 'انتقال للسجل' : 'Jump to Record'}</span>
+                      </span>
+                    </div>
                   </div>
                 </div>
               );

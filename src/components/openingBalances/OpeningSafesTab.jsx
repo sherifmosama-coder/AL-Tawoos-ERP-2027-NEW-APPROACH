@@ -14,6 +14,8 @@ import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
+import OpenRecordInNewTabButton from './OpenRecordInNewTabButton';
+import { useOpeningDeepLinkTarget } from '../../hooks/useOpeningDeepLinkTarget';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_RECORDS_COLLECTION,
@@ -150,6 +152,18 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
     () => summarizeSafesRecords(safes, effectiveRecordsById),
     [safes, effectiveRecordsById]
   );
+
+  const { highlightedRecordId } = useOpeningDeepLinkTarget({
+    routeTabId: tab?.routeTabId || 'ob_safes',
+    loading,
+    hasRecord: (id) => safes.some((s) => `OBREC-safes-${s.id}` === id || s.id === id || `safe_${s.id}` === id),
+    onNotFound: (id) => {
+      showToast(
+        isAr ? `الخزينة (${id}) غير موجودة في الأرصدة الافتتاحية` : `Safe (${id}) was not found in Opening Safes`,
+        'warning'
+      );
+    },
+  });
 
   const handleDenomChange = (safeId, denomKey, rawVal) => {
     if (isLocked) return;
@@ -430,7 +444,18 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
                 return (
                   <tr
                     key={safe.id}
-                    className={`transition ${isDirty ? 'bg-amber-50/40' : 'hover:bg-slate-50/60'}`}
+                    id={`row-${recId}`}
+                    data-comment-doc={recId}
+                    data-highlight-id={recId}
+                    data-comment-tab={tab?.routeTabId || 'ob_safes'}
+                    data-comment-module="opening_balances"
+                    className={`scroll-mt-44 transition ${
+                      highlightedRecordId === recId || highlightedRecordId === safe.id || highlightedRecordId === `safe_${safe.id}`
+                        ? 'ring-2 ring-inset ring-amber-400 bg-amber-100/80'
+                        : isDirty
+                        ? 'bg-amber-50/40'
+                        : 'hover:bg-slate-50/60'
+                    }`}
                   >
                     <td className="py-2 px-3 sticky start-0 bg-white z-10 border-e border-slate-100">
                       <div className="font-black text-slate-900 truncate max-w-[165px]">
@@ -494,12 +519,20 @@ export default function OpeningSafesTab({ tab, currentUser, isAr = true, isLocke
                     </td>
 
                     <td className="py-1.5 px-2 text-center">
-                      <RowCommentButton
-                        docId={recId}
-                        docNumber={`${isAr ? 'خزنة' : 'Safe'} • ${safe.nameAr || safe.id}`}
-                        tab={tab?.routeTabId || 'ob_safes'}
-                        module="opening_balances"
-                      />
+                      <div className="inline-flex items-center gap-1">
+                        <RowCommentButton
+                          docId={recId}
+                          docNumber={`${isAr ? 'خزنة' : 'Safe'} • ${safe.nameAr || safe.id}`}
+                          tab={tab?.routeTabId || 'ob_safes'}
+                          module="opening_balances"
+                        />
+                        <OpenRecordInNewTabButton
+                          tab={tab?.routeTabId || 'ob_safes'}
+                          module="opening_balances"
+                          recordId={recId}
+                          isAr={isAr}
+                        />
+                      </div>
                     </td>
                   </tr>
                 );

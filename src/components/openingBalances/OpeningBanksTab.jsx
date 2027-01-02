@@ -14,6 +14,8 @@ import HairlineEmptyState from '../HairlineEmptyState';
 import PeacockLoader from '../PeacockLoader';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
+import OpenRecordInNewTabButton from './OpenRecordInNewTabButton';
+import { useOpeningDeepLinkTarget } from '../../hooks/useOpeningDeepLinkTarget';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_RECORDS_COLLECTION,
@@ -151,6 +153,18 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
       return next;
     });
   }, [banks, savedRecordsById, dirtyIds]);
+
+  const { highlightedRecordId } = useOpeningDeepLinkTarget({
+    routeTabId: tab?.routeTabId || 'ob_banks',
+    loading,
+    hasRecord: (id) => banks.some((b) => `OBREC-banks-${b.id}` === id || b.id === id),
+    onNotFound: (id) => {
+      showToast(
+        isAr ? `الحساب البنكي (${id}) غير موجود في الأرصدة الافتتاحية` : `Bank account (${id}) was not found in Opening Banks`,
+        'warning'
+      );
+    },
+  });
 
   const effectiveRecordsById = useMemo(() => {
     const out = {};
@@ -471,7 +485,21 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
                       const recId = `OBREC-banks-${b.id}`;
 
                       return (
-                        <tr key={b.id} className={isDirty ? 'bg-amber-50/40' : 'hover:bg-slate-50/50'}>
+                        <tr
+                          key={b.id}
+                          id={`row-${recId}`}
+                          data-comment-doc={recId}
+                          data-highlight-id={recId}
+                          data-comment-tab={tab?.routeTabId || 'ob_banks'}
+                          data-comment-module="opening_balances"
+                          className={`scroll-mt-44 transition-colors ${
+                            highlightedRecordId === recId || highlightedRecordId === b.id
+                              ? 'ring-2 ring-inset ring-amber-400 bg-amber-100/80'
+                              : isDirty
+                              ? 'bg-amber-50/40'
+                              : 'hover:bg-slate-50/50'
+                          }`}
+                        >
                           <td className="py-2 px-3">
                             <div className="font-black text-slate-900">
                               {b.bankNameAr || b.accountLabel || b.bankNameEn || b.id}
@@ -589,12 +617,20 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
                           </td>
 
                           <td className="py-1.5 px-2 text-center">
-                            <RowCommentButton
-                              docId={recId}
-                              docNumber={`${isAr ? 'بنك' : 'Bank'} • ${b.bankNameAr || b.id}`}
-                              tab={tab?.routeTabId || 'ob_banks'}
-                              module="opening_balances"
-                            />
+                            <div className="inline-flex items-center gap-1">
+                              <RowCommentButton
+                                docId={recId}
+                                docNumber={`${isAr ? 'بنك' : 'Bank'} • ${b.bankNameAr || b.id}`}
+                                tab={tab?.routeTabId || 'ob_banks'}
+                                module="opening_balances"
+                              />
+                              <OpenRecordInNewTabButton
+                                tab={tab?.routeTabId || 'ob_banks'}
+                                module="opening_balances"
+                                recordId={recId}
+                                isAr={isAr}
+                              />
+                            </div>
                           </td>
                         </tr>
                       );

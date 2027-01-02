@@ -15,6 +15,8 @@ import PeacockLoader from '../PeacockLoader';
 import HairlineEmptyState from '../HairlineEmptyState';
 import CopyableCode from '../CopyableCode';
 import { RowCommentButton } from '../comments';
+import OpenRecordInNewTabButton from './OpenRecordInNewTabButton';
+import { useOpeningDeepLinkTarget } from '../../hooks/useOpeningDeepLinkTarget';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_RECORDS_COLLECTION,
@@ -136,6 +138,24 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
         return hay.includes(q);
       });
   }, [rows, kindFilter, searchTerm]);
+
+  const { highlightedRecordId } = useOpeningDeepLinkTarget({
+    routeTabId: tab?.routeTabId || 'ob_suppliers',
+    loading,
+    hasRecord: (id) => rows.some((r) => r.id === id),
+    onRevealRecord: (id) => {
+      if (!filteredRows.some(({ row }) => row.id === id)) {
+        setSearchTerm('');
+        setKindFilter('all');
+      }
+    },
+    onNotFound: (id) => {
+      showToast(
+        isAr ? `السجل (${id}) غير موجود في أرصدة الموردين الافتتاحية` : `Record (${id}) was not found in Opening Suppliers`,
+        'warning'
+      );
+    },
+  });
 
   const addRow = (recordKind) => {
     if (isLocked) return;
@@ -613,7 +633,19 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
                 const supplierCode = selectedSupplier?.code || row.supplierCode || row.supplierId || '';
                 const docCode = isAdv ? row.referenceNo : row.billNumber;
                 return (
-                  <tr key={row.id || idx} className="hover:bg-slate-50/70">
+                  <tr
+                    key={row.id || idx}
+                    id={row.id ? `row-${row.id}` : undefined}
+                    data-comment-doc={row.id || undefined}
+                    data-highlight-id={row.id || undefined}
+                    data-comment-tab={tab?.routeTabId || 'ob_suppliers'}
+                    data-comment-module="opening_balances"
+                    className={`scroll-mt-44 transition-colors ${
+                      highlightedRecordId === row.id
+                        ? 'ring-2 ring-inset ring-amber-400 bg-amber-100/80'
+                        : 'hover:bg-slate-50/70'
+                    }`}
+                  >
                     <td className="py-2 px-2.5 min-w-[200px]">
                       {isLocked ? (
                         <div className="text-xs font-bold text-slate-900 truncate">
@@ -793,13 +825,21 @@ export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr =
                     </td>
                     <td className="py-2 px-2">
                       <div className="flex items-center justify-center gap-1">
-                        {savedIds.has(row.id) && (
-                          <RowCommentButton
-                            collectionName={OPENING_RECORDS_COLLECTION}
-                            recordId={row.id}
-                            recordTitle={row.supplierName || row.billNumber || row.id}
-                            currentUser={currentUser}
-                          />
+                        {row.id && (
+                          <>
+                            <RowCommentButton
+                              docId={row.id}
+                              docNumber={row.supplierName || row.billNumber || row.id}
+                              tab={tab?.routeTabId || 'ob_suppliers'}
+                              module="opening_balances"
+                            />
+                            <OpenRecordInNewTabButton
+                              tab={tab?.routeTabId || 'ob_suppliers'}
+                              module="opening_balances"
+                              recordId={row.id}
+                              isAr={isAr}
+                            />
+                          </>
                         )}
                         {!isLocked && (
                           <button

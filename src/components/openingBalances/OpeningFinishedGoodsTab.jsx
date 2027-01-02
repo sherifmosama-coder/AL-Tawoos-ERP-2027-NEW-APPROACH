@@ -17,6 +17,8 @@ import CopyableCode from '../CopyableCode';
 import MultiplierCountInput from '../shared/MultiplierCountInput';
 import CountBreakdownAuditBadge from '../shared/CountBreakdownAuditBadge';
 import { RowCommentButton } from '../comments';
+import OpenRecordInNewTabButton from './OpenRecordInNewTabButton';
+import { useOpeningDeepLinkTarget } from '../../hooks/useOpeningDeepLinkTarget';
 import { useNotification } from '../../context/NotificationContext';
 import { resolveDisplayPackingOptionLabel } from '../../utils/packingOptionUtils';
 import { formatBreakdownSummary } from '../../utils/multiplierCountHelpers';
@@ -201,6 +203,27 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
       return true;
     });
   }, [flattenedOpts, effectiveByKey, searchTerm, missingCostOnly, duplicateLotOnly, duplicateLotSet]);
+
+  const makeFgRecId = (optKey) => `OBREC-finished_goods-${String(optKey || '').replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+
+  const { highlightedRecordId } = useOpeningDeepLinkTarget({
+    routeTabId: tab?.routeTabId || 'ob_finished_goods',
+    loading,
+    hasRecord: (id) => flattenedOpts.some((o) => makeFgRecId(o.optionKey) === id || o.optionKey === id),
+    onRevealRecord: (id) => {
+      if (!filteredOpts.some((o) => makeFgRecId(o.optionKey) === id || o.optionKey === id)) {
+        setSearchTerm('');
+        setMissingCostOnly(false);
+        setDuplicateLotOnly(false);
+      }
+    },
+    onNotFound: (id) => {
+      showToast(
+        isAr ? `السجل (${id}) غير موجود في الأرصدة الافتتاحية للمنتج التام` : `Record (${id}) was not found in Finished Goods`,
+        'warning'
+      );
+    },
+  });
 
   const handleGenerateLotForOpt = (opt) => {
     if (isLocked) return;
@@ -582,9 +605,16 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
                 return (
                   <tr
                     key={opt.optionKey}
+                    id={`row-${recId}`}
+                    data-comment-doc={recId}
+                    data-highlight-id={recId}
+                    data-comment-tab={tab?.routeTabId || 'ob_finished_goods'}
+                    data-comment-module="opening_balances"
                     style={{ borderInlineStartColor: whColor }}
-                    className={`border-s-[4px] ${
-                      missingCost
+                    className={`border-s-[4px] scroll-mt-44 transition-colors ${
+                      highlightedRecordId === recId
+                        ? 'ring-2 ring-inset ring-amber-400 bg-amber-100/80'
+                        : missingCost
                         ? 'bg-rose-50/35 hover:bg-rose-50/60'
                         : dirtyKeys.has(opt.optionKey)
                         ? 'bg-amber-50/40'
@@ -786,12 +816,20 @@ export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true,
                     </td>
 
                     <td className="py-1.5 px-2 text-center">
-                      <RowCommentButton
-                        docId={recId}
-                        docNumber={`FG • ${opt.optionCode}`}
-                        tab={tab?.routeTabId || 'ob_finished_goods'}
-                        module="opening_balances"
-                      />
+                      <div className="inline-flex items-center gap-1">
+                        <RowCommentButton
+                          docId={recId}
+                          docNumber={`FG • ${opt.optionCode}`}
+                          tab={tab?.routeTabId || 'ob_finished_goods'}
+                          module="opening_balances"
+                        />
+                        <OpenRecordInNewTabButton
+                          tab={tab?.routeTabId || 'ob_finished_goods'}
+                          module="opening_balances"
+                          recordId={recId}
+                          isAr={isAr}
+                        />
+                      </div>
                     </td>
                   </tr>
                 );

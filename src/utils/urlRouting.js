@@ -155,7 +155,8 @@ export const TAB_ALLOWED_PARAMS = {
   ob_clients: ['recordId', 'highlight', 'mobileCount'],
   ob_suppliers: ['recordId', 'highlight', 'mobileCount'],
   ob_staff_custodies: ['recordId', 'highlight', 'mobileCount'],
-  ob_balance_sheet: ['recordId', 'highlight', 'mobileCount'],
+  ob_staff_leaves: ['recordId', 'highlight', 'commentThread', 'mobileCount'],
+  ob_balance_sheet: ['subTab', 'recordId', 'highlight', 'mobileCount'],
   mobile_upload: ['sessionId'],
 };
 
@@ -276,4 +277,53 @@ export function syncTabHashParams(expectedTabs = [], expectedModule = '', update
       );
     }
   }
+}
+
+/**
+ * Builds a canonical deep-link URL for a specific ERP record (and optional comment thread / subTab).
+ * Opening Balances tabs (`ob_*`, `opening_balances`) use `recordId`; other tabs use `highlight`.
+ */
+export function buildRecordDeepUrl({
+  tab,
+  module = '',
+  recordId = '',
+  highlightId = '',
+  commentThreadId = '',
+  subTab = '',
+  absolute = false,
+} = {}) {
+  const cleanTab = String(tab || '').trim();
+  if (!cleanTab) return absolute && typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}#landing` : '#landing';
+
+  const params = new URLSearchParams();
+  const targetId = String(recordId || highlightId || '').trim();
+  const isOpening = cleanTab === 'opening_balances' || cleanTab.startsWith('ob_');
+  const effModule = module || (isOpening ? 'opening_balances' : '');
+
+  if (subTab) params.set('subTab', String(subTab).trim());
+  if (targetId) {
+    params.set(isOpening ? 'recordId' : 'highlight', targetId);
+  }
+  if (commentThreadId) {
+    params.set('commentThread', String(commentThreadId).trim());
+  }
+
+  const hash = buildCanonicalHash(cleanTab, effModule, params);
+  if (absolute && typeof window !== 'undefined') {
+    return `${window.location.origin}${window.location.pathname}${hash}`;
+  }
+  return hash;
+}
+
+/**
+ * Reads scoped deep-link parameters (`recordId` / `highlight`, `commentThread`, `subTab`)
+ * ONLY when the current hash matches one of `expectedTabs`.
+ */
+export function readRecordDeepLinkParams(expectedTabs = []) {
+  const params = getScopedHashParams(expectedTabs);
+  return {
+    recordId: params.get('recordId') || params.get('highlight') || '',
+    commentThreadId: params.get('commentThread') || '',
+    subTab: params.get('subTab') || '',
+  };
 }
