@@ -62,6 +62,7 @@ import PeacockLoader from './PeacockLoader';
 import RowActionMenu from './RowActionMenu';
 import SplitUploadQrButton from './SplitUploadQrButton';
 import { RowCommentButton, useRecordComments } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import { useNotification } from '../context/NotificationContext';
 import { sortBankAccountsCurrentNonCpsFirst } from '../utils/bankEngine';
 import { round2 } from '../utils/numberUtils';
@@ -94,7 +95,7 @@ const computeDueDate = (sourceDateStr, baseDateType, graceDays) => {
 export default function DuesTrackingMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
-  const { toast, showAlert } = useNotification();
+  const { toast, showAlert, showToast } = useNotification();
   const { registerRowActions } = useRecordComments();
 
   const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
@@ -190,6 +191,42 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
   const [searchTerm, setSearchTerm] = useState('');
   const [showFiltersDrawer, setShowFiltersDrawer] = useState(false);
   const [showPreparedDrawer, setShowPreparedDrawer] = useState(false);
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'dues_tracking',
+    extraIdParams: ['id'],
+    loading,
+    hasRecord: (id) => allDuesRecords.some((r) => r.id === id),
+    onSubTabChange: (sub) => {
+      if (sub === 'clients' || sub === 'suppliers') setActiveSubTab(sub);
+    },
+    onRevealRecord: (id) => {
+      setActiveSubTab('suppliers');
+      setSupplierViewMode('tranches');
+      const hadFilters = Boolean(
+        searchTerm.trim() ||
+          selectedSupplierFilter ||
+          docTypeFilter !== 'all' ||
+          statusFilter !== 'all' ||
+          taxFilter !== 'all' ||
+          dueDateFrom ||
+          dueDateTo
+      );
+      setSearchTerm('');
+      setSelectedSupplierFilter('');
+      setDocTypeFilter('all');
+      setStatusFilter('all');
+      setTaxFilter('all');
+      setDueDateFrom('');
+      setDueDateTo('');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار سجل الاستحقاق' : 'Filters cleared to show the target due record', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `سجل الاستحقاق (${id}) غير موجود` : `Due record (${id}) was not found`, 'warning');
+    },
+  });
 
   // Table Row Multi-Select Checkboxes
   const [checkedRowIds, setCheckedRowIds] = useState([]);
@@ -2449,6 +2486,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           key={rec.id}
                           id={`row-${rec.id}`}
                           data-comment-doc={rec.id}
+                          data-highlight-id={rec.id}
                           data-comment-number={rec.id}
                           data-comment-tab="dues_tracking"
                           data-comment-module="finance"
@@ -2776,6 +2814,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                 docNumber={rec.id}
                                 tab="dues_tracking"
                                 module="finance"
+                                subTab={activeSubTab}
                               />
 
                               <RowActionMenu

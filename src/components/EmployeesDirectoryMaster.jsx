@@ -1,5 +1,6 @@
 import RowActionMenu from './RowActionMenu';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -103,6 +104,32 @@ export default function EmployeesDirectoryMaster({
   const [tagFilter, setTagFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('active'); // 'active' | 'inactive' | 'all'
   const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'basic' | 'pro'
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'employees',
+    extraIdParams: ['empId'],
+    loading: employees.length === 0,
+    hasRecord: (id) => employees.some((e) => e.id === id),
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchTerm.trim() ||
+          deptFilter !== 'all' ||
+          accessFilter !== 'all' ||
+          tagFilter !== 'all' ||
+          statusFilter !== 'all' ||
+          categoryFilter !== 'all'
+      );
+      setSearchTerm('');
+      setDeptFilter('all');
+      setAccessFilter('all');
+      setTagFilter('all');
+      setStatusFilter('all');
+      setCategoryFilter('all');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار الموظف' : 'Filters cleared to show the target employee', 'info');
+      }
+    },
+  });
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   useEffect(() => {
@@ -1047,6 +1074,11 @@ export default function EmployeesDirectoryMaster({
                 return (
                   <tr
                     key={emp.id}
+                    id={`row-${emp.id}`}
+                    data-comment-doc={emp.id}
+                    data-highlight-id={emp.id}
+                    data-comment-tab="employees"
+                    data-comment-module="hr"
                     onClick={() => setSelectedProfileEmpId(emp.id)}
                     className={`cursor-pointer transition ${
                       emp.isRentalPlaceholder

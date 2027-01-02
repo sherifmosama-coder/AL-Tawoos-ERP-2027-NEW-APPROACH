@@ -16,10 +16,19 @@ export const TAB_ALLOWED_PARAMS = {
   accounts: ['subTab', 'subSubTab', 'view', 'highlight'],
   party_statements: ['subTab', 'subSubTab', 'view', 'partyId', 'id', 'highlight'],
   financial_statements: ['subTab', 'subSubTab', 'view', 'highlight'],
-  gl_routing: ['subTab', 'sourceType', 'status', 'highlight'],
-  stock: ['subTab', 'highlight', 'filterItem'],
-  tolling: ['subTab', 'supplierId', 'dispatchId', 'modal', 'highlight'],
-  transfers: ['prefillDestWh', 'prefillItem', 'prefillQty', 'highlight'],
+  gl_routing: ['subTab', 'sourceType', 'status', 'recordId', 'highlight'],
+  stock: ['subTab', 'recordId', 'highlight', 'filterItem'],
+  stock_count: ['subTab', 'recordId', 'highlight'],
+  spare_parts: ['subTab', 'recordId', 'highlight'],
+  orders: ['subTab', 'recordId', 'highlight', 'status', 'supplierId'],
+  receipts: ['subTab', 'recordId', 'highlight', 'status', 'supplierId'],
+  items: ['subTab', 'recordId', 'highlight', 'category'],
+  clients: ['subTab', 'recordId', 'highlight', 'segment'],
+  suppliers: ['subTab', 'recordId', 'highlight'],
+  finished_products: ['subTab', 'recordId', 'highlight'],
+  price_lists: ['subTab', 'recordId', 'highlight'],
+  tolling: ['subTab', 'supplierId', 'dispatchId', 'modal', 'recordId', 'highlight'],
+  transfers: ['prefillDestWh', 'prefillItem', 'prefillQty', 'recordId', 'highlight'],
   work_orders: [
     'subTab',
     'subSubTab',
@@ -121,7 +130,7 @@ export const TAB_ALLOWED_PARAMS = {
     'tableFilters',
     'highlight',
   ],
-  client_contracts: ['subTab', 'highlight'],
+  client_contracts: ['subTab', 'recordId', 'highlight'],
   admin_panel: ['subTab'],
   sales_orders: [
     'orderId',
@@ -135,11 +144,11 @@ export const TAB_ALLOWED_PARAMS = {
     'recordId',
     'highlight',
   ],
-  loading_plan: ['orderId', 'date', 'highlight'],
+  loading_plan: ['orderId', 'date', 'recordId', 'highlight'],
   truck_dispatch: ['tripId', 'docVersion', 'docNumber', 'openLatestDoc', 'openReturn', 'recordId', 'highlight'],
-  sales_invoicing: ['subTab', 'subSubTab', 'highlight', 'orderId'],
+  sales_invoicing: ['subTab', 'subSubTab', 'recordId', 'highlight', 'orderId'],
   opening_balances: ['subTab', 'recordId', 'highlight', 'mobileCount'],
-  employees: ['empId', 'view', 'filter', 'highlight'],
+  employees: ['empId', 'view', 'filter', 'recordId', 'highlight'],
   hr_org: ['subTab', 'view', 'highlight'],
   hr_insurance: ['subTab', 'month', 'empId', 'highlight'],
   hr_attendance: ['subTab', 'view', 'month', 'year', 'emp', 'empId', 'highlight'],
@@ -160,7 +169,7 @@ export const TAB_ALLOWED_PARAMS = {
   mobile_upload: ['sessionId'],
 };
 
-const DEFAULT_ALLOWED_PARAMS = ['highlight', 'commentThread'];
+const DEFAULT_ALLOWED_PARAMS = ['subTab', 'recordId', 'highlight', 'commentThread'];
 
 /**
  * Parses `window.location.hash` cleanly, including legacy `#tab=<id>&...` strings.
@@ -222,7 +231,7 @@ export function buildCanonicalHash(tabId, moduleId, sourceParams = null) {
 
   if (sourceParams) {
     const allowed = Array.from(
-      new Set([...(TAB_ALLOWED_PARAMS[tabId] || DEFAULT_ALLOWED_PARAMS), 'highlight', 'commentThread'])
+      new Set([...(TAB_ALLOWED_PARAMS[tabId] || DEFAULT_ALLOWED_PARAMS), 'subTab', 'recordId', 'highlight', 'commentThread'])
     );
     allowed.forEach((key) => {
       let val = sourceParams.get(key);
@@ -281,7 +290,7 @@ export function syncTabHashParams(expectedTabs = [], expectedModule = '', update
 
 /**
  * Builds a canonical deep-link URL for a specific ERP record (and optional comment thread / subTab).
- * Opening Balances tabs (`ob_*`, `opening_balances`) use `recordId`; other tabs use `highlight`.
+ * Uses canonical `recordId` across all tabs (while `readRecordDeepLinkParams` continues accepting legacy `highlight` & tab IDs).
  */
 export function buildRecordDeepUrl({
   tab,
@@ -302,7 +311,7 @@ export function buildRecordDeepUrl({
 
   if (subTab) params.set('subTab', String(subTab).trim());
   if (targetId) {
-    params.set(isOpening ? 'recordId' : 'highlight', targetId);
+    params.set('recordId', targetId);
   }
   if (commentThreadId) {
     params.set('commentThread', String(commentThreadId).trim());
@@ -316,13 +325,23 @@ export function buildRecordDeepUrl({
 }
 
 /**
- * Reads scoped deep-link parameters (`recordId` / `highlight`, `commentThread`, `subTab`)
+ * Reads scoped deep-link parameters (`recordId` / `highlight` / extra legacy ID keys, `commentThread`, `subTab`)
  * ONLY when the current hash matches one of `expectedTabs`.
  */
-export function readRecordDeepLinkParams(expectedTabs = []) {
+export function readRecordDeepLinkParams(expectedTabs = [], extraIdParams = []) {
   const params = getScopedHashParams(expectedTabs);
+  let recordId = params.get('recordId') || params.get('highlight') || '';
+  if (!recordId && Array.isArray(extraIdParams)) {
+    for (const key of extraIdParams) {
+      const val = key ? params.get(key) : '';
+      if (val) {
+        recordId = val;
+        break;
+      }
+    }
+  }
   return {
-    recordId: params.get('recordId') || params.get('highlight') || '',
+    recordId,
     commentThreadId: params.get('commentThread') || '',
     subTab: params.get('subTab') || '',
   };

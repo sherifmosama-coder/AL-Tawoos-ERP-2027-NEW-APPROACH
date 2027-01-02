@@ -47,6 +47,8 @@ import {
   Sparkles
 } from 'lucide-react';
 import { RowCommentButton, useRecordComments } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
+import { useNotification } from '../context/NotificationContext';
 import PeacockLoader from './PeacockLoader';
 import VariantIdentifierChip from './VariantIdentifierChip';
 import CopyableCode from './CopyableCode';
@@ -134,6 +136,33 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [stockStatusFilter, setStockStatusFilter] = useState('all'); // 'all' | 'in_stock' | 'low_stock' | 'out_of_stock'
+  const { showToast } = useNotification();
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'stock',
+    acceptedTabs: ['stock_balances'],
+    loading,
+    onSubTabChange: (sub) => {
+      if (['consolidated', 'warehouse', 'lots', 'lifecycle', 'thresholds'].includes(sub)) {
+        setViewMode(sub);
+      }
+    },
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchQuery.trim() ||
+          selectedWarehouseFilter !== 'all' ||
+          categoryFilter !== 'all' ||
+          stockStatusFilter !== 'all'
+      );
+      setSearchQuery('');
+      setSelectedWarehouseFilter('all');
+      setCategoryFilter('all');
+      setStockStatusFilter('all');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار الصنف' : 'Filters cleared to show the target item', 'info');
+      }
+    },
+  });
 
   // Kardex Modal State, Tabs & Multi-Dimensional Filters
   const [kardexTarget, setKardexTarget] = useState(null); // { itemId, variantCode, lotNumber, nameAr, nameEn, specs, smallUnit }
@@ -1222,9 +1251,10 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                             key={v.resolvedCode}
                             id={`stock-row-${item.code}-${v.resolvedCode}`}
                             data-comment-doc={targetDocId}
+                            data-highlight-id={targetDocId}
                             data-comment-number={v.resolvedCode}
-                            data-comment-tab="stock_balances"
-                            data-comment-module="inventory"
+                            data-comment-tab="stock"
+                            data-comment-module="purchases"
                             data-comment-type="table_row"
                             className="hover:bg-slate-50/70 transition"
                           >
@@ -1319,8 +1349,8 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                                 <RowCommentButton
                                   docId={targetDocId}
                                   docNumber={v.resolvedCode}
-                                  tab="stock_balances"
-                                  module="inventory"
+                                  tab="stock"
+                                  module="purchases"
                                 />
 
                                 <button

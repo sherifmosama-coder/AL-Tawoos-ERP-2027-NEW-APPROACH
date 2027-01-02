@@ -82,6 +82,7 @@ import CopyableCode from './CopyableCode';
 import ClientProfileModal from './ClientProfileModal';
 import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import { PricingStrategyBadge } from './PricingStrategiesModal';
 import { DEFAULT_PRICING_STRATEGIES } from '../utils/pricingEngine';
 import { normalizeLocationUrl, extractCoordinates } from '../utils/locationUtils';
@@ -408,7 +409,7 @@ const parseRfcCsv = (rawText) => {
 };
 
 export default function ClientMaster({ currentUser = {}, permissions = null }) {
-  const { showAlert } = useNotification();
+  const { showAlert, showToast } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -462,6 +463,32 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
   const [selectedStrategyFilter, setSelectedStrategyFilter] = useState('all');
   const [selectedSettlementFilter, setSelectedSettlementFilter] = useState('all');
   const [selectedRegionFilter, setSelectedRegionFilter] = useState('all');
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'clients',
+    loading,
+    hasRecord: (id) => clients.some((c) => c.id === id),
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchQuery.trim() ||
+          selectedSegmentFilter !== 'all' ||
+          selectedStrategyFilter !== 'all' ||
+          selectedSettlementFilter !== 'all' ||
+          selectedRegionFilter !== 'all'
+      );
+      setSearchQuery('');
+      setSelectedSegmentFilter('all');
+      setSelectedStrategyFilter('all');
+      setSelectedSettlementFilter('all');
+      setSelectedRegionFilter('all');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار العميل' : 'Filters cleared to show the target client', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `العميل (${id}) غير موجود` : `Client (${id}) was not found`, 'warning');
+    },
+  });
   const [isFilterBarOpen, setIsFilterBarOpen] = useState(false);
   const [expandedClientId, setExpandedClientId] = useState(null);
 
@@ -3204,7 +3231,14 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
                           return (
                             <React.Fragment key={client.id}>
-                      <tr className={`hover:bg-slate-50/70 transition group ${isSelected ? 'bg-blue-50/40' : ''}`}>
+                      <tr
+                        id={`row-${client.id}`}
+                        data-comment-doc={client.id}
+                        data-highlight-id={client.id}
+                        data-comment-tab="clients"
+                        data-comment-module="master_data"
+                        className={`hover:bg-slate-50/70 transition group ${isSelected ? 'bg-blue-50/40' : ''}`}
+                      >
                         {/* Checkbox */}
                         <td className="py-3 px-2 text-center" onClick={(e) => e.stopPropagation()}>
                           <input

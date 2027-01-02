@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import PeacockLoader from './PeacockLoader';
@@ -138,7 +139,7 @@ const generateNextPeriodSerial = (allPriceLists = []) => {
 };
 
 export default function PriceListsMaster({ currentUser = {}, permissions = null }) {
-  const { showAlert, showConfirm } = useNotification();
+  const { showAlert, showConfirm, showToast } = useNotification();
   const { t, i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
@@ -172,6 +173,32 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
   const [strategyFilter, setStrategyFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'price_lists',
+    loading,
+    hasRecord: (id) => priceLists.some((p) => p.id === id),
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchQuery.trim() ||
+          clientFilter !== 'all' ||
+          strategyFilter !== 'all' ||
+          typeFilter !== 'all' ||
+          statusFilter !== 'all'
+      );
+      setSearchQuery('');
+      setClientFilter('all');
+      setStrategyFilter('all');
+      setTypeFilter('all');
+      setStatusFilter('all');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار قائمة الأسعار' : 'Filters cleared to show the target price list', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `قائمة الأسعار (${id}) غير موجودة` : `Price list (${id}) was not found`, 'warning');
+    },
+  });
 
   // Modals State
   const [isStratModalOpen, setIsStratModalOpen] = useState(false);
@@ -1166,7 +1193,15 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                   const isPricedPopoverOpen = activePricedItemsPopover?.periodId === period.id;
 
                   return (
-                    <tr key={period.id} className="hover:bg-slate-50/70 transition">
+                    <tr
+                      key={period.id}
+                      id={`row-${period.id}`}
+                      data-comment-doc={period.id}
+                      data-highlight-id={period.id}
+                      data-comment-tab="price_lists"
+                      data-comment-module="sales"
+                      className="hover:bg-slate-50/70 transition"
+                    >
                       {/* Strategy & Period Serial */}
                       <td className="py-3.5 px-4">
                         <div className="flex flex-col gap-1.5 items-start">

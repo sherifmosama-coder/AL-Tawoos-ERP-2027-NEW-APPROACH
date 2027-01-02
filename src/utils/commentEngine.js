@@ -16,8 +16,13 @@ import {
 } from 'firebase/firestore';
 import { APP_ARCHITECTURE, DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions } from '../config/appArchitecture';
 import { getRecordDepartmentIds } from './personnelDirectory';
-import { createActionRequired, completeActionRequired, cancelActionRequired, createNotification } from './notificationEngine';
+import { createActionRequired, completeActionRequired, cancelActionRequired, createNotification, resolveModuleAndTab } from './notificationEngine';
 import { sendFcmPushViaServer } from './fcmPushEngine';
+import {
+  getAssignedOpeningTabs,
+  canAccessOpeningBalancesModule,
+  fromOpeningRouteTabId,
+} from './openingBalancesSchema';
 
 // =========================================================================
 // 1. ACCESS & PERMISSION RESOLVER
@@ -26,26 +31,81 @@ import { sendFcmPushViaServer } from './fcmPushEngine';
 // Mapping of tab IDs to permissions module keys
 const TAB_TO_PERMISSION_KEY_MAP = {
   orders: 'purchase_orders',
+  po_creation: 'purchase_orders',
   receipts: 'goods_receipts',
+  grn: 'goods_receipts',
   transfers: 'transfers',
   stock: 'stock',
+  stock_balances: 'stock',
   stock_count: 'stock_count',
   spare_parts: 'spare_parts_issue',
-  cash_safes_hub: 'cash_safes',
-  custodies_advances: 'cash_safes',
+  spare_parts_issue: 'spare_parts_issue',
+  cash_safes: 'cash_safes',
+  cash_safes_hub: 'cash_safes_hub',
+  custodies_advances: 'custodies_advances',
+  banks: 'banks',
+  dues_tracking: 'dues_tracking',
+  gl_routing: 'gl_routing',
+  client_contracts: 'client_contracts',
   sales_orders: 'sales_orders',
   loading_plan: 'loading_plan',
   truck_dispatch: 'truck_dispatch',
   sales_invoicing: 'sales_invoicing',
+  price_lists: 'price_lists',
+  work_orders: 'work_orders',
+  liquid_tanks: 'liquid_tanks',
   fg_inward: 'fg_inward',
   fg_balances: 'fg_balances',
+  faulty_fg: 'faulty_fg',
+  items: 'items',
+  clients: 'clients',
+  suppliers: 'suppliers',
   departments: 'departments',
-  employees: 'employees'
+  employees: 'employees',
 };
+
+function hasSensitiveFieldPermission({
+  user,
+  targetTab,
+  targetFieldKey = null,
+  cloudPermissions = {},
+  departmentOverrides = {},
+  departments = [],
+}) {
+  if (!user || !user.id) return false;
+  if (user.isGeneralAdmin || user.role === 'general_admin') return true;
+  if (user.canViewSensitiveCosts) return true;
+  const userDeptIds = getRecordDepartmentIds(user, departments);
+  const effectiveUserOverrides =
+    cloudPermissions && Object.keys(cloudPermissions).length > 0
+      ? cloudPermissions
+      : user.permissions
+      ? { [user.id]: user.permissions }
+      : {};
+  const eff = resolveEffectivePermissions({
+    user,
+    departmentIds: userDeptIds,
+    departmentOverrides,
+    userOverrides: effectiveUserOverrides,
+    defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
+  });
+  const permKey = TAB_TO_PERMISSION_KEY_MAP[targetTab] || targetTab;
+  const fieldPermKey = targetFieldKey ? `${permKey}.${targetFieldKey}` : '';
+  return Boolean(
+    eff.sensitive?.canViewPrices === true ||
+      eff.sensitive?.canViewTotals === true ||
+      (fieldPermKey && eff.fields?.[fieldPermKey] === true) ||
+      (targetFieldKey && cloudPermissions[user.id]?.sensitive?.[targetFieldKey] === true) ||
+      cloudPermissions[user.id]?.sensitive?.all === true ||
+      (targetFieldKey && user.permissions?.sensitive?.[targetFieldKey] === true) ||
+      user.permissions?.sensitive?.all === true
+  );
+}
 
 /**
  * Checks whether a user is authorized to access a given tab/module.
- * Evaluates full 3-layer permissions (Role Defaults -> Multi-Department Union -> User Override).
+ * Evaluates full 3-layer permissions (Role Defaults -> Multi-Department Union -> User Override)
+ * plus Opening Balances delegated domain access. Fails closed on missing/inactive/unauthorized.
  */
 export function isUserAuthorizedForTab({
   user,
@@ -54,6 +114,7 @@ export function isUserAuthorizedForTab({
   cloudPermissions = {},
   departmentOverrides = {},
   departments = [],
+  openingBalancesConfig = null,
 }) {
   if (!user || !user.id) return false;
   if (user.status === 'inactive' || user.isActive === false) return false;
@@ -63,7 +124,28 @@ export function isUserAuthorizedForTab({
     return true;
   }
 
-  const permKey = TAB_TO_PERMISSION_KEY_MAP[targetTab] || targetTab;
+  if (!targetTab) return false;
+  if (targetTab === 'landing') return true;
+  if (targetTab === 'admin_panel') return false;
+
+  // 2. Opening Balances delegated access (fails closed when config missing or domain unassigned)
+  if (
+    targetModule === 'opening_balances' ||
+    targetTab === 'opening_balances' ||
+    String(targetTab).startsWith('ob_')
+  ) {
+    if (!openingBalancesConfig || !canAccessOpeningBalancesModule(openingBalancesConfig, user)) {
+      return false;
+    }
+    if (targetTab === 'opening_balances') return true;
+    const domId = fromOpeningRouteTabId(targetTab) || String(targetTab).replace(/^ob_/, '');
+    return getAssignedOpeningTabs(openingBalancesConfig, user).includes(domId);
+  }
+
+  const resolved = resolveModuleAndTab(targetModule, targetTab);
+  const resolvedTab = resolved?.tab || targetTab;
+  const resolvedModule = resolved?.module || targetModule;
+  const permKey = TAB_TO_PERMISSION_KEY_MAP[targetTab] || TAB_TO_PERMISSION_KEY_MAP[resolvedTab] || targetTab;
   const userDeptIds = getRecordDepartmentIds(user, departments);
   const effectiveUserOverrides =
     cloudPermissions && Object.keys(cloudPermissions).length > 0
@@ -80,10 +162,20 @@ export function isUserAuthorizedForTab({
     defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
   });
 
-  if (eff.modules?.[permKey] === false || eff.modules?.[targetTab] === false) {
+  if (
+    eff.modules?.[permKey] === false ||
+    eff.modules?.[targetTab] === false ||
+    (resolvedTab && eff.modules?.[resolvedTab] === false)
+  ) {
     return false;
   }
-  if (targetModule && eff.modules?.[targetModule] === false) {
+  if (
+    (targetTab === 'custodies_advances' || targetTab === 'cash_safes_hub') &&
+    eff.modules?.cash_safes === false
+  ) {
+    return false;
+  }
+  if (resolvedModule && eff.modules?.[resolvedModule] === false) {
     return false;
   }
   return true;
@@ -91,25 +183,69 @@ export function isUserAuthorizedForTab({
 
 /**
  * Checks whether a user has write/action authority on a given tab (NOT view-only).
- * Used to guard comment task assignments: view-only users can receive notifications ONLY,
- * never Action Required tasks.
+ * Used to guard comment task assignments: view-only or unauthorized users can NEVER receive tasks.
  */
 export function canUserWriteOnTab({
   user,
   targetModule,
   targetTab,
+  isSensitive = false,
+  targetFieldKey = null,
   cloudPermissions = {},
   departmentOverrides = {},
   departments = [],
+  openingBalancesConfig = null,
 }) {
-  if (!isUserAuthorizedForTab({ user, targetModule, targetTab, cloudPermissions, departmentOverrides, departments })) {
+  if (
+    !isUserAuthorizedForTab({
+      user,
+      targetModule,
+      targetTab,
+      cloudPermissions,
+      departmentOverrides,
+      departments,
+      openingBalancesConfig,
+    })
+  ) {
     return false;
   }
   if (user.isGeneralAdmin || user.role === 'general_admin') {
     return true;
   }
 
-  const permKey = TAB_TO_PERMISSION_KEY_MAP[targetTab] || targetTab;
+  if (isSensitive) {
+    const canSeeSensitive = hasSensitiveFieldPermission({
+      user,
+      targetTab,
+      targetFieldKey,
+      cloudPermissions,
+      departmentOverrides,
+      departments,
+    });
+    if (!canSeeSensitive) return false;
+  }
+
+  // Opening Balances delegated domains: check readOnlyTabs if present, otherwise assigned users can edit
+  // Final closing sheet (`ob_balance_sheet`) is General Admin-only for posting/closing
+  if (
+    targetModule === 'opening_balances' ||
+    targetTab === 'opening_balances' ||
+    String(targetTab).startsWith('ob_')
+  ) {
+    const domId = fromOpeningRouteTabId(targetTab) || String(targetTab).replace(/^ob_/, '');
+    if (domId === 'balance_sheet' || targetTab === 'ob_balance_sheet') {
+      return false;
+    }
+    if (openingBalancesConfig?.readOnlyTabs?.[domId] === true || openingBalancesConfig?.readOnlyTabs?.[targetTab] === true) {
+      return false;
+    }
+    return true;
+  }
+
+  const resolved = resolveModuleAndTab(targetModule, targetTab);
+  const resolvedTab = resolved?.tab || targetTab;
+  const resolvedModule = resolved?.module || targetModule;
+  const permKey = TAB_TO_PERMISSION_KEY_MAP[targetTab] || TAB_TO_PERMISSION_KEY_MAP[resolvedTab] || targetTab;
   const userDeptIds = getRecordDepartmentIds(user, departments);
   const effectiveUserOverrides =
     cloudPermissions && Object.keys(cloudPermissions).length > 0
@@ -126,13 +262,29 @@ export function canUserWriteOnTab({
     defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
   });
 
-  if (eff.readOnlyTabs?.[permKey] === true || eff.readOnlyTabs?.[targetTab] === true) {
+  if (
+    eff.readOnlyTabs?.[permKey] === true ||
+    eff.readOnlyTabs?.[targetTab] === true ||
+    (resolvedTab && eff.readOnlyTabs?.[resolvedTab] === true)
+  ) {
     return false;
   }
 
-  // If the tab declares specific action permissions in APP_ARCHITECTURE and every single one is false, treat as view-only
-  const modDef = APP_ARCHITECTURE?.modules?.[targetModule];
-  const tabDef = modDef?.tabs?.[permKey] || modDef?.tabs?.[targetTab] || null;
+  // Look up tab definition in target module first, then scan all modules so aliases never bypass action guards
+  let tabDef =
+    APP_ARCHITECTURE?.modules?.[resolvedModule]?.tabs?.[permKey] ||
+    APP_ARCHITECTURE?.modules?.[resolvedModule]?.tabs?.[targetTab] ||
+    APP_ARCHITECTURE?.modules?.[resolvedModule]?.tabs?.[resolvedTab] ||
+    null;
+  if (!tabDef && APP_ARCHITECTURE?.modules) {
+    for (const modDef of Object.values(APP_ARCHITECTURE.modules)) {
+      const candidate = modDef?.tabs?.[permKey] || modDef?.tabs?.[targetTab] || modDef?.tabs?.[resolvedTab];
+      if (candidate) {
+        tabDef = candidate;
+        break;
+      }
+    }
+  }
   const declaredActionKeys = tabDef?.actions ? Object.keys(tabDef.actions) : [];
   if (declaredActionKeys.length > 0) {
     const anyAllowed = declaredActionKeys.some((ak) => {
@@ -184,6 +336,7 @@ export function resolveAuthorizedUserIdsForComment({
   cloudPermissions = {},
   departmentOverrides = {},
   departments = [],
+  openingBalancesConfig = null,
   excludeUserId = null
 }) {
   if (!Array.isArray(allUsers) || allUsers.length === 0) return [];
@@ -194,35 +347,14 @@ export function resolveAuthorizedUserIdsForComment({
     if (!user || !user.id) return;
     if (excludeUserId && user.id === excludeUserId) return; // Author suppression
 
-    // 1. Tab & Module 3-Layer RBAC check
-    if (!isUserAuthorizedForTab({ user, targetModule, targetTab, cloudPermissions, departmentOverrides, departments })) {
+    // 1. Tab & Module 3-Layer RBAC check (plus Opening Balances delegated access)
+    if (!isUserAuthorizedForTab({ user, targetModule, targetTab, cloudPermissions, departmentOverrides, departments, openingBalancesConfig })) {
       return;
     }
 
-    // 2. Sensitive field check: if field is sensitive, user must have sensitive view permission
-    if (isSensitive) {
-      const userDeptIds = getRecordDepartmentIds(user, departments);
-      const eff = resolveEffectivePermissions({
-        user,
-        departmentIds: userDeptIds,
-        departmentOverrides,
-        userOverrides: cloudPermissions || {},
-        defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
-      });
-      const fieldPermKey = targetFieldKey ? `${TAB_TO_PERMISSION_KEY_MAP[targetTab] || targetTab}.${targetFieldKey}` : '';
-      const hasSensitiveAccess =
-        user.isGeneralAdmin ||
-        user.role === 'general_admin' ||
-        user.canViewSensitiveCosts ||
-        eff.sensitive?.canViewPrices === true ||
-        eff.sensitive?.canViewTotals === true ||
-        (fieldPermKey && eff.fields?.[fieldPermKey] === true) ||
-        cloudPermissions[user.id]?.sensitive?.[targetFieldKey] === true ||
-        cloudPermissions[user.id]?.sensitive?.all === true;
-
-      if (!hasSensitiveAccess) {
-        return; // Denied access to sensitive field comments
-      }
+    // 2. Sensitive field check
+    if (isSensitive && !hasSensitiveFieldPermission({ user, targetTab, targetFieldKey, cloudPermissions, departmentOverrides, departments })) {
+      return;
     }
 
     authorizedIds.add(user.id);
@@ -241,6 +373,7 @@ export function resolveAuthorizedUserIdsForComment({
 export async function createCommentThread({
   targetModule,
   targetTab,
+  subTab = null,
   targetDocId,
   targetDocNumber = '',
   targetFieldKey = null,
@@ -257,7 +390,8 @@ export async function createCommentThread({
   allUsers = [],
   cloudPermissions = {},
   departmentOverrides = {},
-  departments = []
+  departments = [],
+  openingBalancesConfig = null,
 }) {
   if (!targetDocId || !text?.trim() || !currentUser?.id) {
     throw new Error('Missing required comment parameters');
@@ -280,7 +414,17 @@ export async function createCommentThread({
   const canAssignCheck = (uid) => {
     const userObj = allUsers.find((usr) => usr.id === uid) || (Array.isArray(assignedUsers) ? assignedUsers.find((u) => u?.id === uid) : null);
     if (!userObj) return false;
-    return canUserWriteOnTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments });
+    return canUserWriteOnTab({
+      user: userObj,
+      targetModule,
+      targetTab,
+      isSensitive,
+      targetFieldKey,
+      cloudPermissions,
+      departmentOverrides,
+      departments,
+      openingBalancesConfig,
+    });
   };
 
   assignedUserIds = Array.from(new Set(candidateActionIds.filter((uid) => uid && uid !== currentUser.id && canAssignCheck(uid))));
@@ -290,7 +434,21 @@ export async function createCommentThread({
       candidateActionIds.filter((uid) => {
         if (!uid || uid === currentUser.id || assignedUserIds.includes(uid)) return false;
         const userObj = allUsers.find((usr) => usr.id === uid);
-        return userObj ? isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments }) : false;
+        if (!userObj) return false;
+        if (
+          !isUserAuthorizedForTab({
+            user: userObj,
+            targetModule,
+            targetTab,
+            cloudPermissions,
+            departmentOverrides,
+            departments,
+            openingBalancesConfig,
+          })
+        ) {
+          return false;
+        }
+        return !isSensitive || hasSensitiveFieldPermission({ user: userObj, targetTab, targetFieldKey, cloudPermissions, departmentOverrides, departments });
       })
     )
   );
@@ -311,27 +469,22 @@ export async function createCommentThread({
       rawNotifyIds.filter((uid) => {
         if (!uid || uid === currentUser.id || assignedUserIds.includes(uid)) return false;
         const userObj = allUsers.find((usr) => usr.id === uid);
-        if (!userObj || !isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments })) return false;
-        if (isSensitive) {
-          const userDeptIds = getRecordDepartmentIds(userObj, departments);
-          const eff = resolveEffectivePermissions({
+        if (
+          !userObj ||
+          !isUserAuthorizedForTab({
             user: userObj,
-            departmentIds: userDeptIds,
+            targetModule,
+            targetTab,
+            cloudPermissions,
             departmentOverrides,
-            userOverrides: cloudPermissions || {},
-            defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
-          });
-          const fieldPermKey = targetFieldKey ? `${TAB_TO_PERMISSION_KEY_MAP[targetTab] || targetTab}.${targetFieldKey}` : '';
-          const hasSensitiveAccess =
-            userObj.isGeneralAdmin ||
-            userObj.role === 'general_admin' ||
-            userObj.canViewSensitiveCosts ||
-            eff.sensitive?.canViewPrices === true ||
-            eff.sensitive?.canViewTotals === true ||
-            (fieldPermKey && eff.fields?.[fieldPermKey] === true) ||
-            cloudPermissions[userObj.id]?.sensitive?.[targetFieldKey] === true ||
-            cloudPermissions[userObj.id]?.sensitive?.all === true;
-          if (!hasSensitiveAccess) return false;
+            departments,
+            openingBalancesConfig,
+          })
+        ) {
+          return false;
+        }
+        if (isSensitive && !hasSensitiveFieldPermission({ user: userObj, targetTab, targetFieldKey, cloudPermissions, departmentOverrides, departments })) {
+          return false;
         }
         return true;
       })
@@ -382,10 +535,12 @@ export async function createCommentThread({
 
   const threadDocRef = doc(db, 'record_comments', threadId);
 
+  const cleanSubTab = subTab ? String(subTab).trim() : null;
   const payload = {
     id: threadId,
     targetModule: targetModule || 'purchases',
     targetTab: targetTab || '',
+    subTab: cleanSubTab,
     targetDocId: String(targetDocId),
     targetDocNumber: targetDocNumber || String(targetDocId),
     targetFieldKey: targetFieldKey || null,
@@ -431,6 +586,7 @@ export async function createCommentThread({
       messageEn: `${currentUser.name || 'User'}: ${text.trim().slice(0, 150)}`,
       targetTab: targetTab || '',
       targetModule: targetModule || '',
+      subTab: cleanSubTab || '',
       highlightId: targetDocId,
       commentThreadId: threadId,
       createdBy: currentUser.id,
@@ -440,6 +596,7 @@ export async function createCommentThread({
       includeGeneralAdmins: false,
       metadata: {
         threadId,
+        subTab: cleanSubTab || '',
         targetFieldKey,
         targetFieldLabel,
         targetDocId,
@@ -461,6 +618,7 @@ export async function createCommentThread({
       body: `${currentUser.name || 'User'}: ${text.trim().slice(0, 120)}`,
       targetModule: targetModule || '',
       targetTab: targetTab || '',
+      subTab: cleanSubTab || '',
       highlightId: String(targetDocId),
       commentThreadId: threadId,
       actionType: 'comment_added',
@@ -488,7 +646,8 @@ export async function addThreadReply({
   allUsers = [],
   cloudPermissions = {},
   departmentOverrides = {},
-  departments = []
+  departments = [],
+  openingBalancesConfig = null,
 }) {
   if (!threadId || !text?.trim() || !currentUser?.id) {
     throw new Error('Missing reply parameters');
@@ -516,9 +675,12 @@ export async function addThreadReply({
       user: userObj,
       targetModule: threadData.targetModule,
       targetTab: threadData.targetTab,
+      isSensitive: Boolean(threadData.isSensitive),
+      targetFieldKey: threadData.targetFieldKey || null,
       cloudPermissions,
       departmentOverrides,
-      departments
+      departments,
+      openingBalancesConfig,
     });
   };
 
@@ -528,16 +690,21 @@ export async function addThreadReply({
       candidateActionIds.filter((uid) => {
         if (!uid || uid === currentUser.id || newlyAssignedIds.includes(uid)) return false;
         const userObj = allUsers.find((usr) => usr.id === uid);
-        return userObj
-          ? isUserAuthorizedForTab({
-              user: userObj,
-              targetModule: threadData.targetModule,
-              targetTab: threadData.targetTab,
-              cloudPermissions,
-              departmentOverrides,
-              departments
-            })
-          : false;
+        if (!userObj) return false;
+        if (
+          !isUserAuthorizedForTab({
+            user: userObj,
+            targetModule: threadData.targetModule,
+            targetTab: threadData.targetTab,
+            cloudPermissions,
+            departmentOverrides,
+            departments,
+            openingBalancesConfig,
+          })
+        ) {
+          return false;
+        }
+        return !threadData.isSensitive || hasSensitiveFieldPermission({ user: userObj, targetTab: threadData.targetTab, targetFieldKey: threadData.targetFieldKey, cloudPermissions, departmentOverrides, departments });
       })
     )
   );
@@ -564,27 +731,22 @@ export async function addThreadReply({
       rawNotifyIds.filter((uid) => {
         if (!uid || uid === currentUser.id || newlyAssignedIds.includes(uid)) return false;
         const userObj = allUsers.find((usr) => usr.id === uid);
-        if (!userObj || !isUserAuthorizedForTab({ user: userObj, targetModule: threadData.targetModule, targetTab: threadData.targetTab, cloudPermissions, departmentOverrides, departments })) return false;
-        if (threadData.isSensitive) {
-          const userDeptIds = getRecordDepartmentIds(userObj, departments);
-          const eff = resolveEffectivePermissions({
+        if (
+          !userObj ||
+          !isUserAuthorizedForTab({
             user: userObj,
-            departmentIds: userDeptIds,
+            targetModule: threadData.targetModule,
+            targetTab: threadData.targetTab,
+            cloudPermissions,
             departmentOverrides,
-            userOverrides: cloudPermissions || {},
-            defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
-          });
-          const fieldPermKey = threadData.targetFieldKey ? `${TAB_TO_PERMISSION_KEY_MAP[threadData.targetTab] || threadData.targetTab}.${threadData.targetFieldKey}` : '';
-          const hasSensitiveAccess =
-            userObj.isGeneralAdmin ||
-            userObj.role === 'general_admin' ||
-            userObj.canViewSensitiveCosts ||
-            eff.sensitive?.canViewPrices === true ||
-            eff.sensitive?.canViewTotals === true ||
-            (fieldPermKey && eff.fields?.[fieldPermKey] === true) ||
-            cloudPermissions[userObj.id]?.sensitive?.[threadData.targetFieldKey] === true ||
-            cloudPermissions[userObj.id]?.sensitive?.all === true;
-          if (!hasSensitiveAccess) return false;
+            departments,
+            openingBalancesConfig,
+          })
+        ) {
+          return false;
+        }
+        if (threadData.isSensitive && !hasSensitiveFieldPermission({ user: userObj, targetTab: threadData.targetTab, targetFieldKey: threadData.targetFieldKey, cloudPermissions, departmentOverrides, departments })) {
+          return false;
         }
         return true;
       })
@@ -678,6 +840,7 @@ export async function addThreadReply({
       messageEn: `${currentUser.name || 'User'}: ${text.trim().slice(0, 150)}`,
       targetTab: threadData.targetTab || '',
       targetModule: threadData.targetModule || '',
+      subTab: threadData.subTab || '',
       highlightId: threadData.targetDocId,
       commentThreadId: threadId,
       createdBy: currentUser.id,
@@ -688,6 +851,7 @@ export async function addThreadReply({
       includeGeneralAdmins: false,
       metadata: {
         threadId,
+        subTab: threadData.subTab || '',
         targetFieldKey: threadData.targetFieldKey,
         targetFieldLabel: threadData.targetFieldLabel,
         targetDocId: threadData.targetDocId
@@ -707,6 +871,7 @@ export async function addThreadReply({
       body: `${currentUser.name || 'User'}: ${text.trim().slice(0, 120)}`,
       targetModule: threadData.targetModule || '',
       targetTab: threadData.targetTab || '',
+      subTab: threadData.subTab || '',
       highlightId: String(threadData.targetDocId),
       commentThreadId: threadId,
       actionType: 'comment_reply',

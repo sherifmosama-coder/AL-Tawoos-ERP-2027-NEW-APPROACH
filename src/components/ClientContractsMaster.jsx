@@ -34,6 +34,7 @@ import FolderTabs from './FolderTabs';
 import FilterToggleButton from './FilterToggleButton';
 import CopyableCode from './CopyableCode';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import PeacockLoader from './PeacockLoader';
 import HairlineEmptyState from './HairlineEmptyState';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
@@ -65,7 +66,7 @@ import {
 import { useNotification } from '../context/NotificationContext';
 
 export default function ClientContractsMaster({ currentUser = {}, permissions = null }) {
-  const { showAlert, showConfirm } = useNotification();
+  const { showAlert, showConfirm, showToast } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -132,6 +133,64 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
   const [expandedContractClients, setExpandedContractClients] = useState(() => new Set());
   const [collapsedDiscountClients, setCollapsedDiscountClients] = useState(() => new Set());
   const [expandedHistoryKeys, setExpandedHistoryKeys] = useState(new Set());
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'client_contracts',
+    loading,
+    hasRecord: (id) =>
+      contracts.some((c) => c.id === id) ||
+      invoiceDiscountSchedules.some((s) => s.id === id) ||
+      allVouchers.some((v) => v.id === id || v.voucherCode === id),
+    onSubTabChange: (sub) => {
+      if (VALID_CONTRACT_SUBTABS.includes(sub)) setSubTab(sub);
+    },
+    onRevealRecord: (id) => {
+      const c = contracts.find((x) => x.id === id);
+      const s = invoiceDiscountSchedules.find((x) => x.id === id);
+      const v = allVouchers.find((x) => x.id === id || x.voucherCode === id);
+      if (c) {
+        setSubTab('contracts');
+        if (c.clientId) {
+          setExpandedContractClients((prev) => {
+            const next = new Set(prev);
+            next.add(c.clientId);
+            return next;
+          });
+        }
+      } else if (s) {
+        setSubTab('invoice_discounts');
+        if (s.clientId) {
+          setCollapsedDiscountClients((prev) => {
+            const next = new Set(prev);
+            next.delete(s.clientId);
+            return next;
+          });
+        }
+      } else if (v) {
+        setSubTab('deductions');
+      }
+      const hadFilters = Boolean(
+        searchQuery.trim() ||
+          clientFilter !== 'all' ||
+          brandFilter !== 'all' ||
+          statusFilter !== 'all' ||
+          sourceFilter !== 'all' ||
+          etaFilter !== 'all'
+      );
+      setSearchQuery('');
+      setClientFilter('all');
+      setBrandFilter('all');
+      setStatusFilter('all');
+      setSourceFilter('all');
+      setEtaFilter('all');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار السجل' : 'Filters cleared to show the target record', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `السجل (${id}) غير موجود في عقود العملاء` : `Record (${id}) was not found in Client Contracts`, 'warning');
+    },
+  });
 
   // Modal States
   const [contractModalOpen, setContractModalOpen] = useState(false);
@@ -890,6 +949,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
               docNumber={c.contractNumber || c.id}
               tab="client_contracts"
               module="sales"
+              subTab="contracts"
             />
             <ContractActionMenu
               isAr={isAr}
@@ -1011,6 +1071,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
               docNumber={s.code || s.id}
               tab="client_contracts"
               module="sales"
+              subTab="invoice_discounts"
             />
             <ContractActionMenu
               isAr={isAr}
@@ -1764,6 +1825,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                               docNumber={v.voucherCode}
                               tab="client_contracts"
                               module="sales"
+                              subTab="deductions"
                             />
                             <ContractActionMenu
                               isAr={isAr}

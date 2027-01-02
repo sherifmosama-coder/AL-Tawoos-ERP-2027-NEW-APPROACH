@@ -119,6 +119,7 @@ import { normalizeLocationUrl } from '../utils/locationUtils';
 import { resolveDisplayPackingOptionLabel } from '../utils/packingOptionUtils';
 import { SEGMENT_ICON_MAP, PRESET_DEFAULT_SEGMENTS } from './ClientSegmentsMaster';
 import { RowCommentButton, useRecordComments } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import {
   DEFAULT_PRICING_STRATEGIES,
   formatDateKey,
@@ -154,7 +155,7 @@ export { SalesOrderEditorModal };
 
 
 export default function SalesOrdersMaster({ currentUser = {}, permissions = null }) {
-  const { showAlert } = useNotification();
+  const { showAlert, showToast } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin' || currentUser?.role === 'admin';
@@ -198,6 +199,45 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
   const [groupBy, setGroupBy] = useState('none'); // 'none' | 'fulfillmentStatus' | 'confirmationStatus' | 'client' | 'region' | 'vatMode' | 'orderType'
   const [revisedOnlyFilter, setRevisedOnlyFilter] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'sales_orders',
+    extraIdParams: ['orderId'],
+    loading,
+    hasRecord: (id) => orders.some((o) => o.id === id),
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchTerm.trim() ||
+          clientFilter !== 'all' ||
+          orderTypeFilter !== 'all' ||
+          confirmationFilter !== 'all' ||
+          fulfillmentFilter !== 'all' ||
+          assignmentFilter !== 'all' ||
+          vatModeFilter !== 'all' ||
+          internalTaxFilter !== 'all' ||
+          startDateFilter ||
+          endDateFilter ||
+          revisedOnlyFilter
+      );
+      setSearchTerm('');
+      setClientFilter('all');
+      setOrderTypeFilter('all');
+      setConfirmationFilter('all');
+      setFulfillmentFilter('all');
+      setAssignmentFilter('all');
+      setVatModeFilter('all');
+      setInternalTaxFilter('all');
+      setStartDateFilter('');
+      setEndDateFilter('');
+      setRevisedOnlyFilter(false);
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار أمر البيع' : 'Filters cleared to show the target sales order', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `أمر البيع (${id}) غير موجود` : `Sales order (${id}) was not found`, 'warning');
+    },
+  });
   const [clientProfileTarget, setClientProfileTarget] = useState(null);
   const [quickDocPreview, setQuickDocPreview] = useState(null);
 

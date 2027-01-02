@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
@@ -111,7 +112,7 @@ const sortStockCountLines = (lines = []) => {
 };
 
 export default function StockCount({ currentUser = {}, permissions = null }) {
-  const { showAlert, showConfirm } = useNotification();
+  const { showAlert, showConfirm, showToast } = useNotification();
   const { companyProfile } = useCompanyProfile();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -134,6 +135,15 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   const [categories, setCategories] = useState([]);
   const [suppliersList, setSuppliersList] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'stock_count',
+    loading,
+    hasRecord: (id) => sessions.some((s) => s.id === id),
+    onNotFound: (id) => {
+      showToast?.(isAr ? `جلسة الجرد (${id}) غير موجودة` : `Stock count session (${id}) was not found`, 'warning');
+    },
+  });
 
   // Active UI & Modals State
   const [activeSession, setActiveSession] = useState(null);
@@ -1443,7 +1453,16 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               ) : (
                 sessions.map((sess) => {
                   return (
-                    <tr key={sess.id} data-row-id={sess.id} className="hover:bg-slate-50/70 transition">
+                    <tr
+                      key={sess.id}
+                      id={`row-${sess.id}`}
+                      data-row-id={sess.id}
+                      data-comment-doc={sess.id}
+                      data-highlight-id={sess.id}
+                      data-comment-tab="stock_count"
+                      data-comment-module="purchases"
+                      className="hover:bg-slate-50/70 transition"
+                    >
                       <td className="p-3 align-top">
                         <div className="flex flex-col items-start gap-0.5">
                           <span className="font-bold text-slate-900 text-xs tabular-nums">{sess.sessionDate}</span>

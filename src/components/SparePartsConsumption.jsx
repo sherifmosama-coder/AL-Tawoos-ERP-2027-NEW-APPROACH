@@ -39,10 +39,11 @@ import {
 } from 'lucide-react';
 import { useNotification } from '../context/NotificationContext';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import HairlineEmptyState from './HairlineEmptyState';
 
 export default function SparePartsConsumption({ currentUser = {}, permissions = null }) {
-  const { showAlert, showConfirm } = useNotification();
+  const { showAlert, showConfirm, showToast } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -72,6 +73,22 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
   // Filter State
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'spare_parts',
+    acceptedTabs: ['spare_parts_issue'],
+    loading,
+    hasRecord: (id) => issuesList.some((x) => x.id === id),
+    onRevealRecord: () => {
+      if (searchTerm.trim()) {
+        setSearchTerm('');
+        showToast?.(isAr ? 'تم مسح البحث لإظهار إذن الصرف' : 'Search cleared to show the target spare parts issue', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `إذن الصرف (${id}) غير موجود` : `Spare parts issue (${id}) was not found`, 'warning');
+    },
+  });
   const [expandedIssues, setExpandedIssues] = useState({});
 
   // Modal State
@@ -535,7 +552,15 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
 
                 return (
                   <React.Fragment key={issue.id}>
-                    <tr data-row-id={issue.id} className={`transition ${isExpanded ? 'bg-slate-50/90' : 'hover:bg-slate-50/60'} ${isCancelled ? 'opacity-60 bg-slate-50' : ''}`}>
+                    <tr
+                      id={`row-${issue.id}`}
+                      data-row-id={issue.id}
+                      data-comment-doc={issue.id}
+                      data-highlight-id={issue.id}
+                      data-comment-tab="spare_parts"
+                      data-comment-module="purchases"
+                      className={`transition ${isExpanded ? 'bg-slate-50/90' : 'hover:bg-slate-50/60'} ${isCancelled ? 'opacity-60 bg-slate-50' : ''}`}
+                    >
                       <td className="p-3 text-center">
                         <button
                           type="button"

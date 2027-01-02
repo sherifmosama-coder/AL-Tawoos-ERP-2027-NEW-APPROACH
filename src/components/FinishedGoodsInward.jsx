@@ -61,6 +61,7 @@ import {
   createNotification
 } from '../utils/notificationEngine';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import {
   resolveDisplayPackingOptionLabel,
   isBannedDefaultPackingLabel,
@@ -144,6 +145,29 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
   const [selectedProductFilter, setSelectedProductFilter] = useState(initialDeepRef.current.product);
   const [dateFromFilter, setDateFromFilter] = useState(initialDeepRef.current.from);
   const [dateToFilter, setDateToFilter] = useState(initialDeepRef.current.to);
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'fg_inward',
+    extraIdParams: ['palletId'],
+    loading: false,
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchQuery.trim() ||
+          selectedWarehouseFilter !== 'all' ||
+          selectedProductFilter !== 'all' ||
+          dateFromFilter ||
+          dateToFilter
+      );
+      setSearchQuery('');
+      setSelectedWarehouseFilter('all');
+      setSelectedProductFilter('all');
+      setDateFromFilter('');
+      setDateToFilter('');
+      if (hadFilters) {
+        toast?.(isAr ? 'تم مسح الفلاتر لإظهار البالتة' : 'Filters cleared to show the target pallet', 'info');
+      }
+    },
+  });
 
   // Modals State
   const [selectedPalletPassport, setSelectedPalletPassport] = useState(null);

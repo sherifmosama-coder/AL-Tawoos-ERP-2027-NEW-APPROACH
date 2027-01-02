@@ -53,6 +53,8 @@ import FilterToggleButton from './FilterToggleButton';
 import FolderTabs from './FolderTabs';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
+import { useNotification } from '../context/NotificationContext';
 import { canAccessAction } from '../config/appArchitecture';
 import { formatDateKey } from '../utils/pricingEngine';
 import { compareOrdersBySerialAsc } from '../utils/salesOrderUtils';
@@ -250,6 +252,53 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [pendingStatusFilter, setPendingStatusFilter] = useState(() => {
     const ss = getScopedHashParams(['sales_invoicing']).get('subSubTab');
     return ss && VALID_PENDING_SUBSUBTABS.includes(ss) ? ss : 'ready_to_invoice';
+  });
+
+  const { showToast: invoicingShowToast } = useNotification();
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'sales_invoicing',
+    extraIdParams: ['orderId'],
+    loading,
+    hasRecord: (id) =>
+      orders.some((o) => o.id === id) ||
+      orders.some((o) =>
+        (Array.isArray(o.issuedDocuments) ? o.issuedDocuments : []).some(
+          (d) => d?.docId === id || d?.id === id
+        )
+      ),
+    onSubTabChange: (sub) => {
+      if (VALID_SUBTABS.includes(sub)) setActiveSubTab(sub);
+    },
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchTerm.trim() ||
+          !globalSearch ||
+          periodPreset !== 'all' ||
+          taxBrandFilter !== 'all' ||
+          issuedTaxClassFilter !== 'all' ||
+          issuedFulfillmentFilter !== 'all' ||
+          issuedPrintFilter !== 'all' ||
+          needsRevOnlyIssued
+      );
+      setSearchTerm('');
+      setGlobalSearch(true);
+      setPendingStatusFilter('all');
+      setPeriodPreset('all');
+      setIssuedDateFrom('');
+      setIssuedDateTo('');
+      setTaxBrandFilter('all');
+      setIssuedTaxClassFilter('all');
+      setIssuedFulfillmentFilter('all');
+      setIssuedPrintFilter('all');
+      setNeedsRevOnlyIssued(false);
+      if (hadFilters) {
+        invoicingShowToast?.(isAr ? 'تم مسح الفلاتر لإظهار الفاتورة/الأمر' : 'Filters cleared to show the target invoice/order', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      invoicingShowToast?.(isAr ? `السجل (${id}) غير موجود في الفواتير` : `Record (${id}) was not found in Sales Invoicing`, 'warning');
+    },
   });
 
   useEffect(() => {
@@ -1594,6 +1643,10 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       return (
                         <tr
                           key={docItem.docId || docItem.id}
+                          data-comment-doc={docItem.orderId || docItem.id}
+                          data-highlight-id={docItem.orderId || docItem.id}
+                          data-comment-tab="sales_invoicing"
+                          data-comment-module="sales"
                           ref={(el) => {
                             if (el && docItem.orderId && !cardRefs.current[docItem.orderId]) {
                               cardRefs.current[docItem.orderId] = el;
@@ -1941,8 +1994,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                               <RowCommentButton
                                 docId={docItem.orderId || docItem.id}
                                 docNumber={`SO-${docItem.orderNo || docItem.orderId}`}
-                                tab="sales_orders"
+                                tab="sales_invoicing"
                                 module="sales"
+                                subTab={activeSubTab}
                               />
                               <div className="relative inline-block" onMouseDown={(e) => e.stopPropagation()}>
                               {(() => {
@@ -2731,6 +2785,10 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                   <div
                     key={order.id}
                     id={`inv-order-card-${order.id}`}
+                    data-comment-doc={order.id}
+                    data-highlight-id={order.id}
+                    data-comment-tab="sales_invoicing"
+                    data-comment-module="sales"
                     ref={(el) => {
                       if (el) cardRefs.current[order.id] = el;
                     }}
@@ -2823,8 +2881,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                           <RowCommentButton
                             docId={order.id}
                             docNumber={`SO-${orderSerial}`}
-                            tab="sales_orders"
+                            tab="sales_invoicing"
                             module="sales"
+                            subTab={activeSubTab}
                           />
                         </div>
                         <InvoiceLogisticsChip

@@ -36,6 +36,8 @@ import {
   setOrDeleteParam,
 } from '../utils/productionDeepLinkHelpers';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
+import { useNotification } from '../context/NotificationContext';
 import { buildFgStockMatrix } from '../utils/fgStockEngine';
 import { canAccessAction, canAccessField } from '../config/appArchitecture';
 import HairlineEmptyState from './HairlineEmptyState';
@@ -200,6 +202,33 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   const [brandFilter, setBrandFilter] = useState(initialDeep.brand);
   const [healthFilter, setHealthFilter] = useState(initialDeep.health);
   const [showInactive, setShowInactive] = useState(initialDeep.inactive);
+  const { showToast } = useNotification();
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'fg_balances',
+    extraIdParams: ['sku'],
+    loading,
+    onSubTabChange: (sub) => {
+      if (sub) setActiveSubTab(sub);
+    },
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchTerm.trim() ||
+          lineFilter !== 'all' ||
+          brandFilter !== 'all' ||
+          healthFilter !== 'all' ||
+          !showInactive
+      );
+      setSearchTerm('');
+      setLineFilter('all');
+      setBrandFilter('all');
+      setHealthFilter('all');
+      setShowInactive(true);
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار المنتج التام' : 'Filters cleared to show the target SKU', 'info');
+      }
+    },
+  });
   const [periodStartDate, setPeriodStartDate] = useState(initialDeep.from);
   const [periodEndDate, setPeriodEndDate] = useState(initialDeep.to);
 
@@ -1081,6 +1110,11 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                   return (
                     <React.Fragment key={sku.code}>
                       <tr
+                        id={`row-${sku.code}`}
+                        data-comment-doc={sku.code}
+                        data-highlight-id={sku.code}
+                        data-comment-tab="fg_balances"
+                        data-comment-module="production"
                         onClick={() => toggleExpandSku(sku.code)}
                         className={`cursor-pointer transition-colors ${
                           sku.healthStatus === 'negative'

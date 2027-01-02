@@ -30,6 +30,7 @@ import SearchableSelect from '../SearchableSelect';
 import CopyableCode from '../CopyableCode';
 import { isTabReadOnly } from '../../config/appArchitecture';
 import { RowCommentButton } from '../comments';
+import { useRecordDeepLinkTarget } from '../../hooks/useRecordDeepLinkTarget';
 import { PRECONFIGURED_COA } from '../../utils/preconfiguredChartOfAccounts';
 import {
   SUSPENSE_GL_CODE,
@@ -520,6 +521,42 @@ export default function GlRoutingHub({
   }, [cashDocs, bankDocs, custodyDocs, coaByCode, isAr]);
 
   const pendingCount = useMemo(() => normalizedRows.filter((r) => r.isPending).length, [normalizedRows]);
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'gl_routing',
+    loading,
+    hasRecord: (id) => normalizedRows.some((r) => r.rowKey === id),
+    onSubTabChange: (sub) => {
+      if (sub === 'pending' || sub === 'all') setSubView(sub);
+    },
+    onRevealRecord: (id) => {
+      const target = normalizedRows.find((r) => r.rowKey === id);
+      const hadFilters = Boolean(
+        searchQuery.trim() ||
+          sourceFilter !== 'all' ||
+          physicalMonthFilter ||
+          accountingMonthFilter ||
+          glFilter ||
+          costCenterFilter ||
+          overrideOnly ||
+          (target && !target.isPending && subView === 'pending')
+      );
+      if (target && !target.isPending) setSubView('all');
+      setSourceFilter('all');
+      setPhysicalMonthFilter('');
+      setAccountingMonthFilter('');
+      setGlFilter('');
+      setCostCenterFilter('');
+      setOverrideOnly(false);
+      setSearchQuery('');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار القيد' : 'Filters cleared to show the target entry', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `السجل (${id}) غير موجود في التوجيه المحاسبي` : `Record (${id}) was not found in GL Routing`, 'warning');
+    },
+  });
   const overrideCount = useMemo(
     () => normalizedRows.filter((r) => hasPeriodOverride(r.physicalDate, r.accountingMonth)).length,
     [normalizedRows]
@@ -1134,6 +1171,7 @@ export default function GlRoutingHub({
                             docNumber={row.reference}
                             tab="gl_routing"
                             module="finance"
+                            subTab={subView}
                           />
                           <button
                             type="button"

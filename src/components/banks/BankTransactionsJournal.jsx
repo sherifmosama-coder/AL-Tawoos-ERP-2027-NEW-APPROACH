@@ -57,6 +57,8 @@ import FilterToggleButton from '../FilterToggleButton';
 import SupplierPaymentPrintSlip from '../SupplierPaymentPrintSlip';
 import { canAccessAction } from '../../config/appArchitecture';
 import { RowCommentButton } from '../comments';
+import { useRecordDeepLinkTarget } from '../../hooks/useRecordDeepLinkTarget';
+import { useNotification } from '../../context/NotificationContext';
 
 export default function BankTransactionsJournal({
   banksList = [],
@@ -77,6 +79,7 @@ export default function BankTransactionsJournal({
   reconciliationContext = null, // { bankAccountId, periodStart, periodEnd, addTriggerSeq }
   isAr = true,
 }) {
+  const { showToast } = useNotification();
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
   const canCreateBankTx = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canCreateBankTx', currentUser);
   const canEditBankTx = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canEditBankTx', currentUser);
@@ -140,6 +143,43 @@ export default function BankTransactionsJournal({
 
   const rowRefs = useRef({});
   const menuRef = useRef(null);
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'banks',
+    extraIdParams: ['id'],
+    loading: false,
+    hasRecord: (id) => bankTransactions.some((t) => t.id === id),
+    onRevealRecord: (id) => {
+      const hadFilters = Boolean(
+        accountFilter !== 'all' ||
+          groupFilter !== 'all' ||
+          statusFilter !== 'all' ||
+          typeFilter !== 'all' ||
+          revisedFilter !== 'all' ||
+          startDate ||
+          endDate ||
+          searchTerm.trim()
+      );
+      setAccountFilter('all');
+      setGroupFilter('all');
+      setStatusFilter('all');
+      setTypeFilter('all');
+      setRevisedFilter('all');
+      setStartDate('');
+      setEndDate('');
+      setSearchTerm('');
+      setHighlightedTxId(id);
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار الحركة البنكية' : 'Filters cleared to show the target bank transaction', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(
+        isAr ? `الحركة البنكية (${id}) غير موجودة` : `Bank transaction (${id}) was not found`,
+        'warning'
+      );
+    },
+  });
 
   useEffect(() => {
     const focusTx = (targetId) => {
@@ -855,6 +895,12 @@ export default function BankTransactionsJournal({
                   return (
                     <tr
                       key={tx.id}
+                      id={`row-${tx.id}`}
+                      data-row-id={tx.id}
+                      data-comment-doc={tx.id}
+                      data-highlight-id={tx.id}
+                      data-comment-tab="banks"
+                      data-comment-module="finance"
                       ref={(el) => {
                         if (el) rowRefs.current[tx.id] = el;
                       }}
@@ -1083,6 +1129,7 @@ export default function BankTransactionsJournal({
                             docId={tx.id}
                             docNumber={tx.id}
                             tab="banks"
+                            subTab="journal"
                             module="finance"
                           />
 

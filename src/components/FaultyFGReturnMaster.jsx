@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import RowActionMenu from './RowActionMenu';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import { useTranslation } from 'react-i18next';
 import {
   collection,
@@ -111,7 +112,7 @@ const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.75) =>
 };
 
 export default function FaultyFGReturnMaster({ currentUser = {}, permissions = null }) {
-  const { showAlert } = useNotification();
+  const { showAlert, showToast } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -161,6 +162,32 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
   const [sourceFilter, setSourceFilter] = useState(initialDeepRef.current.source); // 'all' | 'fg_warehouse' | 'sales_return'
   const [tagFilter, setTagFilter] = useState(initialDeepRef.current.tag);
   const [printFilter, setPrintFilter] = useState(initialDeepRef.current.print); // 'all' | 'unprinted' | 'printed'
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'faulty_fg',
+    loading: isLoading,
+    hasRecord: (id) => returnsList.some((v) => v.id === id),
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchTerm.trim() ||
+          statusFilter !== 'all' ||
+          sourceFilter !== 'all' ||
+          tagFilter !== 'all' ||
+          printFilter !== 'all'
+      );
+      setSearchTerm('');
+      setStatusFilter('all');
+      setSourceFilter('all');
+      setTagFilter('all');
+      setPrintFilter('all');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار إذن المرتجع' : 'Filters cleared to show the target return voucher', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `إذن المرتجع (${id}) غير موجود` : `Return voucher (${id}) was not found`, 'warning');
+    },
+  });
 
   // Modals State
   const [showCreateModal, setShowCreateModal] = useState(false);

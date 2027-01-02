@@ -271,12 +271,27 @@ export function playNotificationSound() {
  * Dispatches an event and locates the DOM element by ID or data-row-id,
  * smoothly scrolls it into view, and pulses an amber highlight ring.
  */
-export function highlightTargetRow(highlightId, { commentThreadId = '', fieldKey = '' } = {}) {
-  if (!highlightId || typeof window === 'undefined') return;
+export function highlightTargetRow(
+  highlightId,
+  { commentThreadId = '', fieldKey = '', subTab = '', targetTab = '' } = {}
+) {
+  if (!highlightId && !commentThreadId) return;
+  if (typeof window === 'undefined') return;
 
   window.dispatchEvent(
-    new CustomEvent('app_highlight_row', { detail: { highlightId, commentThreadId, fieldKey } })
+    new CustomEvent('app_highlight_row', {
+      detail: {
+        recordId: String(highlightId || ''),
+        highlightId: String(highlightId || ''),
+        commentThreadId: String(commentThreadId || ''),
+        fieldKey: String(fieldKey || ''),
+        subTab: String(subTab || ''),
+        targetTab: String(targetTab || ''),
+      },
+    })
   );
+
+  if (!highlightId) return;
 
   const findElement = () => {
     const raw = String(highlightId);
@@ -457,6 +472,10 @@ export function resolveModuleAndTab(targetModule, targetTab) {
 
   // Always infer the canonical module for unambiguous tabs, even if a stale/wrong targetModule was passed
   if (tab === 'spare_parts_issue') tab = 'spare_parts';
+  if (tab === 'stock_balances') tab = 'stock';
+  if (tab === 'po_creation' || tab === 'purchase_orders') tab = 'orders';
+  if (tab === 'grn' || tab === 'goods_receipts') tab = 'receipts';
+  if (tab === 'eta_sync') tab = 'sales_invoicing';
   const purchasesTabs = ['orders', 'receipts', 'transfers', 'stock', 'stock_count', 'spare_parts'];
   const productionTabs = ['work_orders', 'liquid_tanks', 'liquid_storage', 'faulty_fg', 'fg_inward', 'fg_balances', 'production_reports'];
   const masterTabs = ['items', 'suppliers', 'clients', 'client_segments', 'categories', 'finished_products', 'finished_product_categories', 'bom', 'intermediate_bom', 'production_processes', 'warehouses', 'safes', 'bank_accounts', 'vehicles', 'departments', 'production_workers', 'users', 'system_config'];

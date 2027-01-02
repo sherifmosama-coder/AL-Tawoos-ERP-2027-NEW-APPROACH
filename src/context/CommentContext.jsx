@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import { collection, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
 import { markThreadAsRead, isUserAuthorizedForTab, isCommentMessageUnreadForUser } from '../utils/commentEngine';
 import { resolveModuleAndTab, highlightTargetRow } from '../utils/notificationEngine';
 import { buildRecordDeepUrl } from '../utils/urlRouting';
+import { useNotification } from './NotificationContext';
 
 const CommentContext = createContext(null);
 
@@ -14,21 +16,28 @@ export function CommentProvider({
   cloudPermissions = {},
   cloudDeptPermissions = {},
   departmentsList = [],
+  openingBalancesConfig = null,
   onSelectModule,
   onIncomingCommentAlert = null,
 }) {
+  const { i18n } = useTranslation();
+  const isAr = i18n.language === 'ar';
+  let showToast = null;
+  try {
+    showToast = useNotification()?.showToast || null;
+  } catch (_) {}
   const [threads, setThreads] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const seenMsgIdsRef = useRef(null);
   const currentUserRef = useRef(currentUser);
   const onIncomingAlertRef = useRef(onIncomingCommentAlert);
-  const accessDepsRef = useRef({ cloudPermissions, cloudDeptPermissions, departmentsList });
+  const accessDepsRef = useRef({ cloudPermissions, cloudDeptPermissions, departmentsList, openingBalancesConfig });
 
   useEffect(() => {
     currentUserRef.current = currentUser;
     onIncomingAlertRef.current = onIncomingCommentAlert;
-    accessDepsRef.current = { cloudPermissions, cloudDeptPermissions, departmentsList };
-  }, [currentUser, onIncomingCommentAlert, cloudPermissions, cloudDeptPermissions, departmentsList]);
+    accessDepsRef.current = { cloudPermissions, cloudDeptPermissions, departmentsList, openingBalancesConfig };
+  }, [currentUser, onIncomingCommentAlert, cloudPermissions, cloudDeptPermissions, departmentsList, openingBalancesConfig]);
 
   // Floating in-place Popover state
   const [popoverState, setPopoverState] = useState({
@@ -90,6 +99,7 @@ export function CommentProvider({
                 cloudPermissions: access.cloudPermissions,
                 departmentOverrides: access.cloudDeptPermissions,
                 departments: access.departmentsList,
+                openingBalancesConfig: access.openingBalancesConfig,
               });
               // Only show Comment Toast for non-task recipients (task assignees already get Action Toast)
               if (isAuthorized && isUnreadForMe && !isTaskForMe) {
@@ -103,6 +113,7 @@ export function CommentProvider({
                     messageEn: `${m.authorName || 'User'}: ${String(m.text || '').slice(0, 120)}`,
                     targetTab: t.targetTab || '',
                     targetModule: t.targetModule || '',
+                    subTab: t.subTab || '',
                     highlightId: t.targetDocId || '',
                     commentThreadId: t.id,
                     type: 'comment_reply',
@@ -176,6 +187,7 @@ export function CommentProvider({
         cloudPermissions,
         departmentOverrides: cloudDeptPermissions,
         departments: departmentsList,
+        openingBalancesConfig,
       })) {
         return null;
       }
@@ -245,6 +257,7 @@ export function CommentProvider({
         cloudPermissions,
         departmentOverrides: cloudDeptPermissions,
         departments: departmentsList,
+        openingBalancesConfig,
       })) {
         return;
       }
@@ -339,16 +352,55 @@ export function CommentProvider({
   }, []);
 
   // 5. Jump-to-Target Navigation Coordinator
-  // Builds canonical deep URL (`recordId` for Opening Balances, `highlight` for other tabs)
-  // so URL bar always mirrors the target and async Opening Balances tabs handle reveal + scroll cleanly.
+  // Builds canonical deep URL (`recordId` + optional `subTab` + `commentThread`) for ALL tabs,
+  // enforces strict RBAC before navigating or opening any popover, and delegates async loading/reveal
+  // to each screen's `useRecordDeepLinkTarget` hook via `app_highlight_row`.
   const jumpToTarget = useCallback(
-    ({ module, tab, docId, fieldKey, threadId = null }) => {
+    ({ module, tab, subTab = '', docId, fieldKey, threadId = null }) => {
       setIsDrawerOpen(false);
 
+      const matchedThread =
+        (threadId ? threads.find((t) => t.id === threadId) : null) ||
+        (docId ? getThread(docId) : null);
       const resolved = tab ? resolveModuleAndTab(module, tab) : { module, tab };
-      const targetMod = resolved?.module || module || '';
-      const targetTab = resolved?.tab || tab || '';
-      const isOpening = targetMod === 'opening_balances' || String(targetTab).startsWith('ob_');
+      const targetMod = resolved?.module || module || matchedThread?.targetModule || '';
+      const targetTab = resolved?.tab || tab || matchedThread?.targetTab || '';
+      const effSubTab = subTab || matchedThread?.subTab || '';
+
+      // Strict RBAC guard: user can NEVER jump to a row/tab they cannot access
+      const authorized = isUserAuthorizedForTab({
+        user: currentUser,
+        targetModule: targetMod,
+        targetTab,
+        cloudPermissions,
+        departmentOverrides: cloudDeptPermissions,
+        departments: departmentsList,
+        openingBalancesConfig,
+      });
+      if (!authorized) {
+        showToast?.(
+          isAr ? 'ليس لديك صلاحية للوصول إلى هذا السجل' : 'You do not have permission to access this record',
+          'warning'
+        );
+        return;
+      }
+      if (matchedThread?.isSensitive) {
+        const hasSensitiveAccess =
+          currentUser?.isGeneralAdmin ||
+          currentUser?.role === 'general_admin' ||
+          currentUser?.canViewSensitiveCosts ||
+          cloudPermissions[currentUser?.id]?.sensitive?.[matchedThread.targetFieldKey] === true ||
+          cloudPermissions[currentUser?.id]?.sensitive?.all === true ||
+          currentUser?.permissions?.sensitive?.[matchedThread.targetFieldKey] === true ||
+          currentUser?.permissions?.sensitive?.all === true;
+        if (!hasSensitiveAccess) {
+          showToast?.(
+            isAr ? 'ليس لديك صلاحية لعرض هذا التعليق الحساس' : 'You do not have permission to view this sensitive comment',
+            'warning'
+          );
+          return;
+        }
+      }
 
       if (targetTab && onSelectModule) {
         const deepHash = buildRecordDeepUrl({
@@ -356,57 +408,34 @@ export function CommentProvider({
           module: targetMod,
           recordId: docId || '',
           commentThreadId: threadId || '',
+          subTab: effSubTab,
         });
         onSelectModule(targetMod, targetTab, deepHash);
       }
 
-      if (isOpening) {
-        // Dispatch event so `useOpeningDeepLinkTarget` handles async loading, filter reveal, and popover opening
-        setTimeout(() => {
-          highlightTargetRow(docId || threadId || '', { commentThreadId: threadId || '', fieldKey: fieldKey || '' });
-        }, 80);
-        return;
-      }
-
-      // Allow DOM to settle before highlighting and scrolling for non-OB tabs
+      // Dispatch unified event so `useRecordDeepLinkTarget` / `useOpeningDeepLinkTarget` handles
+      // async loading, subTab switching, filter clearing, scroll, highlight, and anchored popover
       setTimeout(() => {
-        const escapedDocId = String(docId || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-        const targetEl = docId ? document.querySelector(`[data-comment-doc="${escapedDocId}"]`) : null;
-
-        if (targetEl) {
-          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          targetEl.classList.add('ring-2', 'ring-amber-500', 'ring-offset-2', 'animate-pulse');
-          setTimeout(() => {
-            targetEl.classList.remove('ring-2', 'ring-amber-500', 'ring-offset-2', 'animate-pulse');
-          }, 3500);
-
-          const rect = targetEl.getBoundingClientRect();
-          openCommentPopover(
-            {
-              docId,
-              fieldKey,
-              module: targetMod,
-              tab: targetTab,
-              threadId,
-            },
-            rect
-          );
-        } else {
-          // Fallback: open centered popover so users can still read/mark-read filtered or paginated records
-          openCommentPopover(
-            {
-              docId,
-              fieldKey,
-              module: targetMod,
-              tab: targetTab,
-              threadId,
-            },
-            null
-          );
-        }
-      }, 450);
+        highlightTargetRow(docId || threadId || '', {
+          commentThreadId: threadId || '',
+          fieldKey: fieldKey || '',
+          subTab: effSubTab,
+          targetTab,
+        });
+      }, 80);
     },
-    [onSelectModule, openCommentPopover]
+    [
+      threads,
+      getThread,
+      currentUser,
+      cloudPermissions,
+      cloudDeptPermissions,
+      departmentsList,
+      openingBalancesConfig,
+      onSelectModule,
+      showToast,
+      isAr,
+    ]
   );
 
   // Row Actions Registry (Map: docId -> array of action objects)
@@ -510,9 +539,27 @@ export function CommentProvider({
           cloudPermissions,
           departmentOverrides: cloudDeptPermissions,
           departments: departmentsList,
+          openingBalancesConfig,
         })
       ) {
+        showToast?.(
+          isAr ? 'ليس لديك صلاحية للوصول إلى هذا السجل' : 'You do not have permission to access this record',
+          'warning'
+        );
         return;
+      }
+      if (matchedThread?.isSensitive) {
+        const hasSensitiveAccess =
+          currentUser?.isGeneralAdmin ||
+          currentUser?.role === 'general_admin' ||
+          currentUser?.canViewSensitiveCosts ||
+          cloudPermissions[currentUser?.id]?.sensitive?.[matchedThread.targetFieldKey] === true ||
+          cloudPermissions[currentUser?.id]?.sensitive?.all === true ||
+          currentUser?.permissions?.sensitive?.[matchedThread.targetFieldKey] === true ||
+          currentUser?.permissions?.sensitive?.all === true;
+        if (!hasSensitiveAccess) {
+          return;
+        }
       }
 
       const resolvedDocId = docId || matchedThread?.targetDocId || '';
@@ -530,6 +577,7 @@ export function CommentProvider({
           fieldLabel: matchedThread?.targetFieldLabel || null,
           module: matchedThread?.targetModule || '',
           tab: matchedThread?.targetTab || '',
+          subTab: matchedThread?.subTab || '',
           isSensitive: Boolean(matchedThread?.isSensitive),
           threadId: threadId || matchedThread?.id || null,
         },
@@ -541,7 +589,7 @@ export function CommentProvider({
     return () => {
       window.removeEventListener('app_open_comment_thread', handleOpenCommentThread);
     };
-  }, [threads, getThread, currentUser, cloudPermissions, cloudDeptPermissions, departmentsList, openCommentPopover]);
+  }, [threads, getThread, currentUser, cloudPermissions, cloudDeptPermissions, departmentsList, openingBalancesConfig, openCommentPopover, showToast, isAr]);
 
   const value = {
     threads,
@@ -565,6 +613,7 @@ export function CommentProvider({
     cloudPermissions,
     cloudDeptPermissions,
     departmentsList,
+    openingBalancesConfig,
     markThreadAsRead
   };
 

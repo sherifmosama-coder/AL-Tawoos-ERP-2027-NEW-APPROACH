@@ -1363,6 +1363,10 @@ export default function EtaSyncSubtab({
                     return (
                       <React.Fragment key={docId}>
                         <tr
+                          data-comment-doc={docItem.orderId || docItem.id}
+                          data-highlight-id={docItem.orderId || docItem.id}
+                          data-comment-tab="sales_invoicing"
+                          data-comment-module="sales"
                           className={`transition align-top ${
                             docNeedsRevision
                               ? 'bg-amber-50/40 hover:bg-amber-50/70'
@@ -1678,8 +1682,9 @@ export default function EtaSyncSubtab({
                               <RowCommentButton
                                 docId={docItem.orderId || docItem.id}
                                 docNumber={`SO-${docItem.orderNo || docItem.orderId}`}
-                                tab="sales_orders"
+                                tab="sales_invoicing"
                                 module="sales"
+                                subTab="eta_sync"
                               />
 
                               <div className="relative inline-flex">

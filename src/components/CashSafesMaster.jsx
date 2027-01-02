@@ -47,6 +47,7 @@ import {
   where,
   orderBy,
   doc,
+  getDoc,
   updateDoc
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
@@ -87,6 +88,7 @@ import {
 import { getCairoTodayDateKey } from '../utils/cairoTime.js';
 import { PRINTED_RECEIPT_KIND } from '../utils/printedReceiptArchiveHelpers.js';
 import { highlightTargetRow } from '../utils/notificationEngine.js';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import {
   isClientCashReceipt,
   isSupplierCashPayment,
@@ -227,7 +229,7 @@ export default function CashSafesMaster({
   activeTab = 'cash_safes_hub',
   onSelectTab = () => {}
 }) {
-  const { showAlert } = useNotification();
+  const { showAlert, showToast } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
@@ -379,6 +381,60 @@ export default function CashSafesMaster({
       setCopiedTxId((curr) => (curr === txId ? null : curr));
     }, 2000);
   };
+
+  // Universal async-aware deep-link target for safes & cash vouchers
+  const { highlightedRecordId } = useRecordDeepLinkTarget({
+    routeTabId: 'cash_safes',
+    acceptedTabs: ['cash_safes_hub', 'custodies_advances'],
+    extraIdParams: ['voucherId', 'id'],
+    loading: false,
+    enabled: activeMainTab === 'safes',
+    onSubTabChange: (sub) => {
+      if (sub === 'custodies' || sub === 'custodies_advances') {
+        setActiveMainTab('custodies');
+      } else if (sub === 'safes' || sub === 'safes_hub') {
+        setActiveMainTab('safes');
+      } else if (sub && safesList.some((s) => s.id === sub)) {
+        setActiveMainTab('safes');
+        setSelectedSafeId(sub);
+      }
+    },
+    onRevealRecord: async (recId) => {
+      if (safesList.some((s) => s.id === recId)) {
+        setActiveMainTab('safes');
+        setSelectedSafeId(recId);
+        return;
+      }
+      const inCurrent = transactionsList.some((t) => t.id === recId);
+      if (inCurrent) {
+        const hadFilters = Boolean(searchQuery || filterType !== 'all' || filterAccount !== 'all' || filterStatus !== 'all');
+        setSearchQuery('');
+        setFilterType('all');
+        setFilterAccount('all');
+        setFilterStatus('all');
+        if (hadFilters) {
+          showToast?.(isAr ? 'تم مسح الفلاتر لإظهار السند المطلوب' : 'Filters cleared to show the target voucher', 'info');
+        }
+        return;
+      }
+      // Cross-safe lookup: fetch voucher doc to switch to its owning safe automatically
+      try {
+        const snap = await getDoc(doc(db, 'cash_transactions', recId));
+        if (snap.exists()) {
+          const data = snap.data() || {};
+          const ownerSafe = data.safeId || data.targetSafeId || '';
+          if (ownerSafe) {
+            setActiveMainTab('safes');
+            setSelectedSafeId(ownerSafe);
+            setSearchQuery('');
+            setFilterType('all');
+            setFilterAccount('all');
+            setFilterStatus('all');
+          }
+        }
+      } catch (_) {}
+    },
+  });
 
   // Table filters
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
@@ -939,6 +995,7 @@ export default function CashSafesMaster({
                     docNumber={isAr ? activeSafe.nameAr : (activeSafe.nameEn || activeSafe.nameAr)}
                     tab="cash_safes"
                     module="finance"
+                    subTab={selectedSafeId || 'safes'}
                   />
                 </div>
 
@@ -2031,6 +2088,7 @@ export default function CashSafesMaster({
                                     docNumber={tx.voucherNumber || tx.id}
                                     tab="cash_safes"
                                     module="finance"
+                                    subTab={selectedSafeId || 'safes'}
                                   />
 
                                   <div className="relative inline-block actions-menu-container">

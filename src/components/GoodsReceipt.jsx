@@ -61,6 +61,7 @@ import {
 import RowActionMenu from './RowActionMenu';
 import SplitUploadQrButton from './SplitUploadQrButton';
 import { RowCommentButton, useRecordComments } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
 import VariantComboBox from './VariantComboBox';
@@ -88,7 +89,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const { companyProfile } = useCompanyProfile();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
-  const { toast, showAlert, showConfirm } = useNotification();
+  const { toast, showAlert, showConfirm, showToast } = useNotification();
   const { registerRowActions } = useRecordComments();
 
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -130,6 +131,41 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const [materialFilter, setMaterialFilter] = useState('all');
   const [printFilter, setPrintFilter] = useState('all'); // 'all' | 'printed' | 'not_printed'
   const [taxFilter, setTaxFilter] = useState('all'); // 'all' | 'tax_verified' | 'tax_incomplete' | 'non_taxable'
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'receipts',
+    acceptedTabs: ['grn', 'goods_receipts'],
+    loading,
+    hasRecord: (id) => receipts.some((g) => g.id === id),
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchTerm.trim() ||
+          docTypeFilter !== 'all' ||
+          statusFilter !== 'all' ||
+          typeFilter !== 'all' ||
+          supplierFilter !== 'all' ||
+          warehouseFilter !== 'all' ||
+          materialFilter !== 'all' ||
+          printFilter !== 'all' ||
+          taxFilter !== 'all'
+      );
+      setSearchTerm('');
+      setDocTypeFilter('all');
+      setStatusFilter('all');
+      setTypeFilter('all');
+      setSupplierFilter('all');
+      setWarehouseFilter('all');
+      setMaterialFilter('all');
+      setPrintFilter('all');
+      setTaxFilter('all');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار إذن الاستلام' : 'Filters cleared to show the target GRN', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `إذن الاستلام (${id}) غير موجود` : `GRN (${id}) was not found`, 'warning');
+    },
+  });
 
   // Modal & Print States
   const [showModal, setShowModal] = useState(false);

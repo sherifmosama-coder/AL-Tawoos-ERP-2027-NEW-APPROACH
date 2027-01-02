@@ -50,14 +50,14 @@ test('buildRecordDeepUrl produces canonical recordId deep links for all 11 Openi
     }
   }
 
-  // Non-OB tabs use `highlight` instead of `recordId`
+  // Non-OB tabs now also use canonical `recordId`
   const poUrl = buildRecordDeepUrl({
     tab: 'orders',
     module: 'purchases',
     recordId: 'PO-0099',
     commentThreadId: 'th_orders_PO-0099',
   });
-  assert.ok(poUrl.includes('highlight=PO-0099'), `Expected highlight param in ${poUrl}`);
+  assert.ok(poUrl.includes('recordId=PO-0099'), `Expected recordId param in ${poUrl}`);
   assert.ok(poUrl.includes('commentThread=th_orders_PO-0099'), `Expected commentThread in ${poUrl}`);
 });
 

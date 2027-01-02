@@ -8,6 +8,7 @@ export default function RowCommentButton({
   docNumber,
   tab = '',
   module = '',
+  subTab = '',
   hideIfEmpty = false,
   className = ''
 }) {
@@ -40,6 +41,7 @@ export default function RowCommentButton({
             docNumber: docNumber || String(docId),
             tab,
             module,
+            subTab: subTab || '',
             contextType: 'table_row',
             fieldKey: null,
             fieldLabel: null,

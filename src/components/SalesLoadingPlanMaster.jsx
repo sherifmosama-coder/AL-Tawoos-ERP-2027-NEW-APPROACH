@@ -68,6 +68,7 @@ import FilterToggleButton from './FilterToggleButton.jsx';
 import CopyableCode from './CopyableCode';
 import { canAccessAction } from '../config/appArchitecture.js';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import { resolveLocationInfo, normalizeLocationUrl } from '../utils/locationUtils.js';
 import {
   compareOrdersBySerialAsc,
@@ -2223,6 +2224,23 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
   // Conflict Resolution LO # Filter (temporary state — clears on unmount/refresh/date change)
   const [loFilter, setLoFilter] = useState(null); // { loNumber, loadingDate, vehicleId, vehicleCode }
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'loading_plan',
+    extraIdParams: ['orderId'],
+    loading,
+    hasRecord: (id) => orders.some((o) => o.id === id) || String(id).includes('::') || String(id).startsWith('trip_'),
+    onRevealRecord: () => {
+      const hadFilters = Boolean(searchTerm.trim() || !confirmedOnly || fulfillmentFilter !== 'all' || loFilter);
+      setSearchTerm('');
+      setConfirmedOnly(false);
+      setFulfillmentFilter('all');
+      setLoFilter(null);
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار السجل في خطة التحميل' : 'Filters cleared to show the target record in Loading Plan', 'info');
+      }
+    },
+  });
   const ordersListRef = useRef(null);
 
   // Truck Batch Fulfillment Status Transition Modal State: { isOpen, truck, targetStep, affectedOrders, loadingOrderNumber, isExecuting }

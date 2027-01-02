@@ -103,10 +103,11 @@ export default function TopNavbar({
   headerAlerts = null,
   canSeeOpeningBalances = false,
   assignedOpeningDomainIds = [],
+  canJumpToTab = null,
   recentTabs = [],
 }) {
   const { i18n } = useTranslation();
-  const { showAlert } = useNotification();
+  const { showAlert, showToast } = useNotification();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
 
@@ -234,21 +235,29 @@ export default function TopNavbar({
     }
 
     const { module, tab } = resolveModuleAndTab(targetMod, targetTab);
+    if (typeof canJumpToTab === 'function' && !canJumpToTab(tab, module)) {
+      showToast?.(
+        isAr ? 'ليس لديك صلاحية للوصول إلى هذا السجل' : 'You do not have permission to access this record',
+        'warning'
+      );
+      return;
+    }
     const hlId = act.highlightId || act.docId || '';
     const threadId = act.commentThreadId || (act.actionType === 'comment_task' ? act.docId : '');
+    const subTab = act.subTab || act.metadata?.subTab || '';
     const deepHash = buildRecordDeepUrl({
       tab,
       module,
       recordId: hlId,
       commentThreadId: threadId,
-      subTab: act.subTab || '',
+      subTab,
     });
     if (onSelectModule) {
       onSelectModule(module, tab, deepHash);
     }
     if (hlId || threadId) {
       setTimeout(() => {
-        highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
+        highlightTargetRow(hlId || threadId, { commentThreadId: threadId, subTab, targetTab: tab });
       }, 80);
     }
   };
@@ -260,21 +269,29 @@ export default function TopNavbar({
     closeAllMenus();
     if (notif.targetTab) {
       const { module, tab } = resolveModuleAndTab(notif.targetModule, notif.targetTab);
+      if (typeof canJumpToTab === 'function' && !canJumpToTab(tab, module)) {
+        showToast?.(
+          isAr ? 'ليس لديك صلاحية للوصول إلى هذا السجل' : 'You do not have permission to access this record',
+          'warning'
+        );
+        return;
+      }
       const hlId = notif.highlightId || notif.metadata?.targetDocId || '';
       const threadId = notif.commentThreadId || notif.metadata?.threadId || '';
+      const subTab = notif.subTab || notif.metadata?.subTab || '';
       const deepHash = buildRecordDeepUrl({
         tab,
         module,
         recordId: hlId,
         commentThreadId: threadId,
-        subTab: notif.subTab || '',
+        subTab,
       });
       if (onSelectModule) {
         onSelectModule(module, tab, deepHash);
       }
       if (hlId || threadId) {
         setTimeout(() => {
-          highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
+          highlightTargetRow(hlId || threadId, { commentThreadId: threadId, subTab, targetTab: tab });
         }, 80);
       }
     }
@@ -876,12 +893,15 @@ export default function TopNavbar({
                                       act.actionType === 'fg_inward_verification' ? 'production' : act.targetModule,
                                       act.actionType === 'fg_inward_verification' ? 'fg_inward' : act.targetTab
                                     );
+                                    if (typeof canJumpToTab === 'function' && !canJumpToTab(dest.tab, dest.module)) {
+                                      return null;
+                                    }
                                     const href = buildRecordDeepUrl({
                                       tab: dest.tab,
                                       module: dest.module,
                                       recordId: act.highlightId || act.docId || '',
                                       commentThreadId: act.commentThreadId || (act.actionType === 'comment_task' ? act.docId : ''),
-                                      subTab: act.subTab || '',
+                                      subTab: act.subTab || act.metadata?.subTab || '',
                                       absolute: true,
                                     });
                                     return (
@@ -1213,12 +1233,15 @@ export default function TopNavbar({
                             <div className="flex items-center gap-0.5 shrink-0">
                               {notif.targetTab && (() => {
                                 const dest = resolveModuleAndTab(notif.targetModule, notif.targetTab);
+                                if (typeof canJumpToTab === 'function' && !canJumpToTab(dest.tab, dest.module)) {
+                                  return null;
+                                }
                                 const href = buildRecordDeepUrl({
                                   tab: dest.tab,
                                   module: dest.module,
                                   recordId: notif.highlightId || notif.metadata?.targetDocId || '',
                                   commentThreadId: notif.commentThreadId || notif.metadata?.threadId || '',
-                                  subTab: notif.subTab || '',
+                                  subTab: notif.subTab || notif.metadata?.subTab || '',
                                   absolute: true,
                                 });
                                 return (

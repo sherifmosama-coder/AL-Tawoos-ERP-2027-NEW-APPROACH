@@ -73,13 +73,14 @@ import {
   createNotification
 } from '../utils/notificationEngine';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import HairlineEmptyState from './HairlineEmptyState';
 
 export default function StockTransfers({ currentUser = {}, permissions = null }) {
   const { companyProfile } = useCompanyProfile();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
-  const { toast, showAlert, showConfirm } = useNotification();
+  const { toast, showAlert, showConfirm, showToast } = useNotification();
 
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
   const currentUserId = currentUser?.id || currentUser?.uid || '';
@@ -106,6 +107,24 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'transfers',
+    acceptedTabs: ['stock_transfers'],
+    loading,
+    hasRecord: (id) => transfers.some((t) => t.id === id),
+    onRevealRecord: () => {
+      const hadFilters = Boolean(searchQuery.trim() || statusFilter !== 'all');
+      setSearchQuery('');
+      setStatusFilter('all');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار إذن التحويل' : 'Filters cleared to show the target transfer', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `إذن التحويل (${id}) غير موجود` : `Transfer (${id}) was not found`, 'warning');
+    },
+  });
   const [sourceWhFilter, setSourceWhFilter] = useState('all');
   const [targetWhFilter, setTargetWhFilter] = useState('all');
 
@@ -1607,7 +1626,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                           docId={trn.id}
                           docNumber={trn.id}
                           tab="transfers"
-                          module="materials"
+                          module="purchases"
                         />
 
                         <RowActionMenu
@@ -2352,7 +2371,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   docId={viewingTransfer.id}
                   docNumber={viewingTransfer.id}
                   tab="transfers"
-                  module="materials"
+                  module="purchases"
                 />
                 <button
                   onClick={() => setViewingTransfer(null)}

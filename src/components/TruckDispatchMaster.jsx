@@ -39,6 +39,7 @@ import FolderTabs from './FolderTabs.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
 import SalesOrderAuditModal from './SalesOrderAuditModal.jsx';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import { canAccessAction } from '../config/appArchitecture.js';
 import { buildFgStockMatrix, formatDateStr, roundQty } from '../utils/fgStockEngine.js';
 import {
@@ -1104,20 +1105,33 @@ export default function TruckDispatchMaster({
     }
   }, [scannedDocAlert, allTrips, loading]);
 
-  // URL Deep-Link Highlight Auto-Focus (switches to 'all' if highlighted trip isn't today)
-  useEffect(() => {
-    const hash = window.location.hash || '';
-    const qIdx = hash.indexOf('?');
-    if (qIdx === -1) return;
-    const params = new URLSearchParams(hash.slice(qIdx + 1));
-    const hId = params.get('highlight');
-    if (hId) {
-      const targetTrip = allTrips.find((t) => t.id === hId);
-      if (targetTrip && targetTrip.loadingDate !== todayStr) {
+  // Universal async-aware deep-link target for trips (switches to 'all' and clears filters if hidden)
+  useRecordDeepLinkTarget({
+    routeTabId: 'truck_dispatch',
+    extraIdParams: ['tripId'],
+    loading,
+    hasRecord: (id) => allTrips.some((t) => t.id === id),
+    onRevealRecord: (id) => {
+      const targetTrip = allTrips.find((t) => t.id === id);
+      const hadFilters = Boolean(
+        searchTerm.trim() ||
+          statusFilter !== 'all' ||
+          (targetTrip && dateFilter === 'today' && targetTrip.loadingDate !== todayStr) ||
+          (targetTrip && dateFilter === 'custom' && targetTrip.loadingDate !== customDate)
+      );
+      if (targetTrip && ((dateFilter === 'today' && targetTrip.loadingDate !== todayStr) || (dateFilter === 'custom' && targetTrip.loadingDate !== customDate))) {
         setDateFilter('all');
       }
-    }
-  }, [allTrips.length, todayStr]);
+      setStatusFilter('all');
+      setSearchTerm('');
+      if (hadFilters) {
+        showToast(isAr ? 'تم مسح الفلاتر لإظهار الرحلة المطلوبة' : 'Filters cleared to show the target trip', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast(isAr ? `الرحلة (${id}) غير موجودة` : `Trip (${id}) was not found`, 'warning');
+    },
+  });
 
   const filteredTrips = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -1446,7 +1460,10 @@ export default function TruckDispatchMaster({
               <div
                 key={trip.id}
                 id={`row-${trip.id}`}
+                data-comment-doc={trip.id}
                 data-highlight-id={trip.id}
+                data-comment-tab="truck_dispatch"
+                data-comment-module="sales"
                 className={`rounded-3xl border p-4 transition-all shadow-2xs ${
                   hasRetDisc
                     ? 'bg-rose-50/55 border-rose-400 ring-2 ring-rose-300/60'
@@ -2047,10 +2064,10 @@ export default function TruckDispatchMaster({
                   {/* Right Action Buttons */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <RowCommentButton
+                      docId={trip.id}
+                      docNumber={`${isAr ? 'رحلة' : 'Trip'} #${trip.loadingOrderNumber} (${trip.loadingDate})`}
                       tab="truck_dispatch"
-                      recordId={trip.id}
-                      recordTitle={`${isAr ? 'رحلة' : 'Trip'} #${trip.loadingOrderNumber} (${trip.loadingDate})`}
-                      currentUser={currentUser}
+                      module="sales"
                     />
 
                     {/* Smart Print Dispatch Document Button + Direct Legacy Docs Button */}

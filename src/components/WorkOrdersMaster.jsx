@@ -114,6 +114,7 @@ import {
 } from 'lucide-react';
 import { useRecordComments } from '../context/CommentContext';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import FilterToggleButton from './FilterToggleButton';
 import { 
   getStoredPalletThermalConfig, 
@@ -433,6 +434,38 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [filterDateFrom, setFilterDateFrom] = useState('');
   const [filterDateTo, setFilterDateTo] = useState('');
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'work_orders',
+    extraIdParams: ['orderId'],
+    loading,
+    hasRecord: (id) => workOrders.some((o) => o.id === id),
+    onSubTabChange: (sub) => {
+      if (sub) setActiveSubTab(sub);
+    },
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchTerm.trim() ||
+          statusFilter !== 'all' ||
+          productFilter !== 'all' ||
+          priorityFilter !== 'all' ||
+          filterDateFrom ||
+          filterDateTo
+      );
+      setSearchTerm('');
+      setStatusFilter('all');
+      setProductFilter('all');
+      setPriorityFilter('all');
+      setFilterDateFrom('');
+      setFilterDateTo('');
+      if (hadFilters) {
+        toast?.(isAr ? 'تم مسح الفلاتر لإظهار أمر الإنتاج' : 'Filters cleared to show the target work order', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      toast?.(isAr ? `أمر الإنتاج (${id}) غير موجود` : `Work order (${id}) was not found`, 'warning');
+    },
+  });
 
   // Sub-Tab 1: Plan Assignment & Edit Modal State
   const [showPlanModal, setShowPlanModal] = useState(false);

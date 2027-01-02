@@ -26,6 +26,7 @@ export default function GlobalCommentsDrawer() {
     cloudPermissions = {},
     cloudDeptPermissions = {},
     departmentsList = [],
+    openingBalancesConfig = null,
     stats
   } = useRecordComments();
 
@@ -40,14 +41,15 @@ export default function GlobalCommentsDrawer() {
   // Filter and search threads with strict RBAC record access
   const filteredThreads = useMemo(() => {
     return threads.filter((t) => {
-      // 0. Strict RBAC: User must have access to the target record's tab/module
+      // 0. Strict RBAC: User must have access to the target record's tab/module (incl. Opening Balances domains)
       const isAuthorized = isUserAuthorizedForTab({
         user: currentUser,
         targetModule: t.targetModule,
         targetTab: t.targetTab,
         cloudPermissions,
         departmentOverrides: cloudDeptPermissions,
-        departments: departmentsList
+        departments: departmentsList,
+        openingBalancesConfig,
       });
       if (!isAuthorized) return false;
 
@@ -95,7 +97,7 @@ export default function GlobalCommentsDrawer() {
 
       return true;
     });
-  }, [threads, activeFilter, searchQuery, currentUser, cloudPermissions, cloudDeptPermissions, departmentsList]);
+  }, [threads, activeFilter, searchQuery, currentUser, cloudPermissions, cloudDeptPermissions, departmentsList, openingBalancesConfig]);
 
   if (!isDrawerOpen) return null;
 
@@ -217,6 +219,7 @@ export default function GlobalCommentsDrawer() {
                     jumpToTarget({
                       module: t.targetModule,
                       tab: t.targetTab,
+                      subTab: t.subTab || '',
                       docId: t.targetDocId,
                       fieldKey: t.targetFieldKey,
                       threadId: t.id,
@@ -310,6 +313,7 @@ export default function GlobalCommentsDrawer() {
                             module: t.targetModule || '',
                             recordId: t.targetDocId || '',
                             commentThreadId: t.id || '',
+                            subTab: t.subTab || '',
                             absolute: true,
                           })}
                           target="_blank"

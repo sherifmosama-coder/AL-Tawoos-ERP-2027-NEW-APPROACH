@@ -56,12 +56,13 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { RowCommentButton, useRecordComments } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import FilterToggleButton from './FilterToggleButton';
 import CopyableCode from './CopyableCode';
 import { useNotification } from '../context/NotificationContext';
 
 export default function ItemMaster({ currentUser = {}, permissions = null }) {
-  const { showAlert, showConfirm } = useNotification();
+  const { showAlert, showConfirm, showToast } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -153,6 +154,23 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'active' | 'inactive'
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'items',
+    loading,
+    hasRecord: (id) => items.some((i) => i.code === id || i.id === id),
+    onRevealRecord: () => {
+      const hadFilters = Boolean(searchTerm.trim() || statusFilter !== 'all');
+      setSearchTerm('');
+      setStatusFilter('all');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار الصنف' : 'Filters cleared to show the target item', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `الصنف (${id}) غير موجود` : `Item (${id}) was not found`, 'warning');
+    },
+  });
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [expandedItems, setExpandedItems] = useState({}); // { 'F-101': true }
   

@@ -87,6 +87,7 @@ import EditCustodyModal from './EditCustodyModal.jsx';
 import SearchableSelect from './SearchableSelect.jsx';
 import CopyableCode from './CopyableCode';
 import { highlightTargetRow } from '../utils/notificationEngine.js';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import { useNotification } from '../context/NotificationContext';
 
 // Expense Categories for Itemized Custody Liquidation
@@ -136,7 +137,7 @@ export default function CustodiesAdvancesMaster({
   allSafes = [],
   currentUser
 }) {
-  const { showAlert, showConfirm, toast } = useNotification();
+  const { showAlert, showConfirm, toast, showToast } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -1159,6 +1160,29 @@ export default function CustodiesAdvancesMaster({
 
     return list;
   }, [allHistoricalAndActiveRecords, masterRegisterTypeFilter, masterRegisterStatusFilter, searchQuery]);
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'custodies_advances',
+    acceptedTabs: ['cash_safes'],
+    extraIdParams: ['id'],
+    loading: false,
+    hasRecord: (id) => allHistoricalAndActiveRecords.some((r) => r.id === id),
+    onSubTabChange: (sub) => {
+      if (['all_records', 'roster', 'custodies_registry', 'installments_schedule', 'drafts'].includes(sub)) {
+        setActiveHubTab(sub);
+      }
+    },
+    onRevealRecord: () => {
+      const hadFilters = Boolean(searchQuery.trim() || masterRegisterTypeFilter !== 'all' || masterRegisterStatusFilter !== 'all');
+      setActiveHubTab('all_records');
+      setSearchQuery('');
+      setMasterRegisterTypeFilter('all');
+      setMasterRegisterStatusFilter('all');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار العهدة/السلفة' : 'Filters cleared to show the target custody/advance', 'info');
+      }
+    },
+  });
 
   // ---------------------------------------------------------------------------
   // AUTO-FILL HELPERS
@@ -2506,6 +2530,10 @@ export default function CustodiesAdvancesMaster({
                           <tr
                             id={r.id}
                             data-row-id={r.id}
+                            data-comment-doc={r.id}
+                            data-highlight-id={r.id}
+                            data-comment-tab="custodies_advances"
+                            data-comment-module="finance"
                             onClick={() => toggleRowExpanded(r.id)}
                             className={`hover:bg-slate-50/80 transition group cursor-pointer ${isReversed ? 'opacity-60' : ''}`}
                           >
@@ -2655,6 +2683,7 @@ export default function CustodiesAdvancesMaster({
                                   docNumber={r.id}
                                   tab="custodies_advances"
                                   module="finance"
+                                  subTab="custodies"
                                 />
 
                                 <div className="relative inline-block text-start">

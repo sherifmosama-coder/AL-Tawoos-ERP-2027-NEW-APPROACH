@@ -6,6 +6,7 @@ import {
 } from '../utils/productionDeepLinkHelpers';
 import RowActionMenu from './RowActionMenu';
 import { RowCommentButton } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import CopyableCode from './CopyableCode';
 import { useTranslation } from 'react-i18next';
 import { db, functions } from '../firebase';
@@ -285,6 +286,24 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
   const [toDate, setToDate] = useState(initialDeepRef.current.to || getTodayIso());
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState(initialDeepRef.current.status);
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'liquid_tanks',
+    extraIdParams: ['tankId'],
+    loading,
+    hasRecord: (id) => tanks.some((t) => t.id === id),
+    onRevealRecord: () => {
+      const hadFilters = Boolean(searchTerm.trim() || statusFilter !== 'all');
+      setSearchTerm('');
+      setStatusFilter('all');
+      if (hadFilters) {
+        toast?.(isAr ? 'تم مسح الفلاتر لإظهار الخزان' : 'Filters cleared to show the target tank', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      toast?.(isAr ? `الخزان (${id}) غير موجود` : `Tank (${id}) was not found`, 'warning');
+    },
+  });
 
   // Bidirectional URL hash sync (filters + every modal)
   useEffect(() => {

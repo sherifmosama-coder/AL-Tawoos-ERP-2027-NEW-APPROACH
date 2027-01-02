@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import RowActionMenu from './RowActionMenu';
 import { RowCommentButton, useRecordComments } from './comments';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
 import VariantComboBox from './VariantComboBox';
@@ -62,7 +63,7 @@ import { canAccessAction, isTabReadOnly } from '../config/appArchitecture';
 
 export default function POCreation({ currentUser = {}, permissions = null }) {
   const { companyProfile } = useCompanyProfile();
-  const { toast, showAlert, showConfirm } = useNotification();
+  const { toast, showAlert, showConfirm, showToast } = useNotification();
   const { registerRowActions } = useRecordComments();
   const canViewPrices = permissions ? permissions.sensitive?.canViewPrices !== false : true;
   const canViewTotals = permissions ? permissions.sensitive?.canViewTotals !== false : true;
@@ -88,6 +89,24 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'orders',
+    acceptedTabs: ['po_creation', 'purchase_orders'],
+    loading,
+    hasRecord: (id) => orders.some((o) => o.id === id),
+    onRevealRecord: () => {
+      const hadFilters = Boolean(searchTerm.trim() || statusFilter !== 'all');
+      setSearchTerm('');
+      setStatusFilter('all');
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار أمر الشراء' : 'Filters cleared to show the target PO', 'info');
+      }
+    },
+    onNotFound: (id) => {
+      showToast?.(isAr ? `أمر الشراء (${id}) غير موجود` : `Purchase order (${id}) was not found`, 'warning');
+    },
+  });
   const [showModal, setShowModal] = useState(false);
   const [modalMode, setModalMode] = useState('create'); // 'create' | 'edit_major' | 'adjust_minor' | 'review_readonly'
   const [editingPo, setEditingPo] = useState(null);

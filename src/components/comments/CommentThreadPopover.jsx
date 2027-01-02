@@ -134,7 +134,8 @@ export default function CommentThreadPopover() {
     usersList = [],
     cloudPermissions = {},
     cloudDeptPermissions = {},
-    departmentsList = []
+    departmentsList = [],
+    openingBalancesConfig = null,
   } = useRecordComments();
 
   const { i18n } = useTranslation();
@@ -185,51 +186,59 @@ export default function CommentThreadPopover() {
   }, [target, getThread]);
 
   // Filter users permitted on active tab & record (Strict RBAC & Sensitive Access)
-  // Attach `canAssignTask` so view-only users can receive notifications ONLY, never tasks (Q2).
+  // Fails closed (`[]`) if target tab is unknown.
+  // Attach `canAssignTask` so view-only or unauthorized users can NEVER be assigned tasks.
+  const effTab = target?.tab || thread?.targetTab || '';
+  const effModule = target?.module || thread?.targetModule || '';
+  const effSubTab = target?.subTab || thread?.subTab || '';
+  const effSensitive = Boolean(target?.isSensitive || thread?.isSensitive);
+  const effFieldKey = target?.fieldKey || thread?.targetFieldKey || null;
+
   const permittedUsers = useMemo(() => {
-    const baseList = !target?.tab
-      ? usersList
-      : usersList.filter((u) => {
-          if (!isUserAuthorizedForTab({
-            user: u,
-            targetModule: target.module,
-            targetTab: target.tab,
-            cloudPermissions,
-            departmentOverrides: cloudDeptPermissions,
-            departments: departmentsList,
-          })) {
-            return false;
-          }
+    if (!effTab) return [];
+    const baseList = usersList.filter((u) => {
+      if (!isUserAuthorizedForTab({
+        user: u,
+        targetModule: effModule,
+        targetTab: effTab,
+        cloudPermissions,
+        departmentOverrides: cloudDeptPermissions,
+        departments: departmentsList,
+        openingBalancesConfig,
+      })) {
+        return false;
+      }
 
-          if (target.isSensitive) {
-            const hasSensitiveAccess =
-              u.isGeneralAdmin ||
-              u.role === 'general_admin' ||
-              u.canViewSensitiveCosts ||
-              cloudPermissions[u.id]?.sensitive?.[target.fieldKey] === true ||
-              cloudPermissions[u.id]?.sensitive?.all === true ||
-              u.permissions?.sensitive?.[target.fieldKey] === true ||
-              u.permissions?.sensitive?.all === true;
-            if (!hasSensitiveAccess) return false;
-          }
+      if (effSensitive) {
+        const hasSensitiveAccess =
+          u.isGeneralAdmin ||
+          u.role === 'general_admin' ||
+          u.canViewSensitiveCosts ||
+          cloudPermissions[u.id]?.sensitive?.[effFieldKey] === true ||
+          cloudPermissions[u.id]?.sensitive?.all === true ||
+          u.permissions?.sensitive?.[effFieldKey] === true ||
+          u.permissions?.sensitive?.all === true;
+        if (!hasSensitiveAccess) return false;
+      }
 
-          return true;
-        });
+      return true;
+    });
 
     return baseList.map((u) => ({
       ...u,
-      canAssignTask: !target?.tab
-        ? true
-        : canUserWriteOnTab({
-            user: u,
-            targetModule: target.module,
-            targetTab: target.tab,
-            cloudPermissions,
-            departmentOverrides: cloudDeptPermissions,
-            departments: departmentsList,
-          }),
+      canAssignTask: canUserWriteOnTab({
+        user: u,
+        targetModule: effModule,
+        targetTab: effTab,
+        isSensitive: effSensitive,
+        targetFieldKey: effFieldKey,
+        cloudPermissions,
+        departmentOverrides: cloudDeptPermissions,
+        departments: departmentsList,
+        openingBalancesConfig,
+      }),
     }));
-  }, [usersList, target?.module, target?.tab, target?.isSensitive, target?.fieldKey, cloudPermissions, cloudDeptPermissions, departmentsList]);
+  }, [usersList, effModule, effTab, effSensitive, effFieldKey, cloudPermissions, cloudDeptPermissions, departmentsList, openingBalancesConfig]);
 
   // Track visualViewport on mobile so the soft keyboard never covers the audience button or footer
   const [viewportMetrics, setViewportMetrics] = useState(() => ({
@@ -723,9 +732,26 @@ export default function CommentThreadPopover() {
     setErrorMsg('');
 
     try {
-      const effectiveActionRequired = Boolean(
-        isActionRequired || customAudience.actionUserIds.length > 0
-      );
+      // Final UI-side sanitization: strictly strip any unauthorized or view-only users from tasks
+      const permittedMap = new Map(permittedUsers.map((u) => [u.id, u]));
+      const sanitizedAudience = {
+        notifyUserIds: customAudience.notifyUserIds.filter((uid) => permittedMap.has(uid)),
+        actionUserIds: customAudience.actionUserIds.filter(
+          (uid) => permittedMap.get(uid)?.canAssignTask === true
+        ),
+      };
+      if (sanitizedAudience.notifyUserIds.length + sanitizedAudience.actionUserIds.length === 0) {
+        setErrorMsg(
+          isAr
+            ? 'لا يوجد مستلمون مصرح لهم بهذه الصلاحية'
+            : 'No permitted recipients selected for this record'
+        );
+        setIsAudienceOpen(true);
+        setIsSubmitting(false);
+        return;
+      }
+
+      const effectiveActionRequired = Boolean(sanitizedAudience.actionUserIds.length > 0);
 
       if (thread) {
         // Append reply
@@ -735,36 +761,39 @@ export default function CommentThreadPopover() {
           mentions: selectedMentions,
           attachments: pendingAttachments,
           isActionRequired: effectiveActionRequired,
-          assignedUsers: isActionRequired ? selectedMentions : [],
-          customAudience,
+          assignedUsers: effectiveActionRequired ? selectedMentions : [],
+          customAudience: sanitizedAudience,
           currentUser,
           allUsers: usersList,
           cloudPermissions,
           departmentOverrides: cloudDeptPermissions,
           departments: departmentsList,
+          openingBalancesConfig,
         });
       } else {
         // Create new thread at row/record level
         await createCommentThread({
-          targetModule: target.module,
-          targetTab: target.tab,
+          targetModule: effModule,
+          targetTab: effTab,
+          subTab: effSubTab || null,
           targetDocId: target.docId,
           targetDocNumber: target.docNumber,
           targetFieldKey: null,
           targetFieldLabel: null,
           targetContextType: 'table_row',
-          isSensitive: target.isSensitive,
+          isSensitive: effSensitive,
           text: messageText || (pendingAttachments.length > 0 ? (isAr ? 'مرفق' : 'Attachment') : ''),
           mentions: selectedMentions,
           isActionRequired: effectiveActionRequired,
-          assignedUsers: isActionRequired ? selectedMentions : [],
+          assignedUsers: effectiveActionRequired ? selectedMentions : [],
           attachments: pendingAttachments,
-          customAudience,
+          customAudience: sanitizedAudience,
           currentUser,
           allUsers: usersList,
           cloudPermissions,
           departmentOverrides: cloudDeptPermissions,
           departments: departmentsList,
+          openingBalancesConfig,
         });
       }
 
@@ -1105,13 +1134,14 @@ export default function CommentThreadPopover() {
               </span>
             ) : null}
 
-            {target?.tab && target?.docId && (
+            {effTab && target?.docId && (
               <a
                 href={buildRecordDeepUrl({
-                  tab: target.tab,
-                  module: target.module || '',
+                  tab: effTab,
+                  module: effModule || '',
                   recordId: target.docId,
                   commentThreadId: thread?.id || target.threadId || '',
+                  subTab: effSubTab || '',
                   absolute: true,
                 })}
                 target="_blank"

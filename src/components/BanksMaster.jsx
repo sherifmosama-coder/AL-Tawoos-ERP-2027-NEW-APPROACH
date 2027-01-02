@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import { useRecordDeepLinkTarget } from '../hooks/useRecordDeepLinkTarget';
 import { canAccessAction } from '../config/appArchitecture';
 import HairlineEmptyState from './HairlineEmptyState';
 import {
@@ -105,6 +106,17 @@ export default function BanksMaster({
     }
     return 'journal';
   }); // 'journal' | 'overview' | 'facilities' | 'statements' | 'cheques' | 'configuration'
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'banks',
+    extraIdParams: ['id'],
+    loading: false,
+    onSubTabChange: (sub) => {
+      if (['journal', 'overview', 'facilities', 'statements', 'cheques', 'configuration'].includes(sub)) {
+        setActiveSubTab(sub);
+      }
+    },
+  });
 
   const VALID_STATEMENTS_VIEWS = new Set(['DONE', 'UPCOMING', 'ALL', 'FORECAST']);
   const VALID_CHEQUES_VIEWS = new Set(['register', 'books', 'studio']);

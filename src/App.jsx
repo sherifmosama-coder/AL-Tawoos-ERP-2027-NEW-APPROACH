@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { 
   LayoutDashboard, 
@@ -155,6 +155,8 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from './firebase';
 import { CommentProvider } from './context/CommentContext';
+import { useNotification } from './context/NotificationContext';
+import { isUserAuthorizedForTab } from './utils/commentEngine';
 import CommentContextMenu from './components/comments/CommentContextMenu';
 import CommentThreadPopover from './components/comments/CommentThreadPopover';
 import GlobalCommentsDrawer from './components/comments/GlobalCommentsDrawer';
@@ -395,6 +397,7 @@ export default function App() {
     }
   };
   const [cloudPermissions, setCloudPermissions] = useState({});
+  const { showToast } = useNotification();
   const [cloudDeptPermissions, setCloudDeptPermissions] = useState({});
   const [departmentsList, setDepartmentsList] = useState([]);
   const [openingBalancesConfig, setOpeningBalancesConfig] = useState(null);
@@ -671,13 +674,13 @@ export default function App() {
         }
       }
 
-      // Universal push/deep-link row highlight & comment thread opener
+      // Universal push/deep-link row highlight & comment thread opener (deferred until RBAC guard passes in auth effect)
       const highlightParam = getParam('recordId') || getParam('highlight');
       const commentThreadParam = getParam('commentThread');
       if (highlightParam || commentThreadParam) {
-        highlightTargetRow(highlightParam || commentThreadParam, {
-          commentThreadId: commentThreadParam || '',
-        });
+        if (typeof window !== 'undefined') {
+          window.__pendingDeepLinkCheck = true;
+        }
       }
     };
 
@@ -859,6 +862,18 @@ export default function App() {
       const threadId = d.commentThreadId || '';
       if (targetTab) {
         const resolved = resolveModuleAndTab(targetModule, targetTab);
+        const permitted = isTabPermittedForUserRef.current
+          ? isTabPermittedForUserRef.current(resolved.tab, resolved.module)
+          : true;
+        if (!permitted) {
+          showToast?.(
+            i18n.language === 'ar'
+              ? 'ليس لديك صلاحية للوصول إلى هذا السجل'
+              : 'You do not have permission to access this record',
+            'warning'
+          );
+          return;
+        }
         const deepHash = buildRecordDeepUrl({
           tab: resolved.tab,
           module: resolved.module,
@@ -867,11 +882,15 @@ export default function App() {
           subTab: d.subTab || '',
         });
         window.location.hash = deepHash.slice(1);
-      }
-      if (hlId || threadId) {
-        setTimeout(() => {
-          highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
-        }, 250);
+        if (hlId || threadId) {
+          setTimeout(() => {
+            highlightTargetRow(hlId || threadId, {
+              commentThreadId: threadId,
+              subTab: d.subTab || '',
+              targetTab: resolved.tab,
+            });
+          }, 250);
+        }
       }
     };
     navigator.serviceWorker.addEventListener('message', onSwMessage);
@@ -958,6 +977,29 @@ export default function App() {
     [openingBalancesConfig, currentUser]
   );
 
+  const isTabPermittedForUser = useCallback(
+    (tabId, moduleId = '') => {
+      if (!tabId) return false;
+      if (tabId === 'landing') return true;
+      if (!currentUser?.id) return false;
+      return isUserAuthorizedForTab({
+        user: currentUser,
+        targetModule: moduleId,
+        targetTab: tabId,
+        cloudPermissions,
+        departmentOverrides: cloudDeptPermissions,
+        departments: departmentsList,
+        openingBalancesConfig,
+      });
+    },
+    [currentUser, cloudPermissions, cloudDeptPermissions, departmentsList, openingBalancesConfig]
+  );
+
+  const isTabPermittedForUserRef = useRef(isTabPermittedForUser);
+  useEffect(() => {
+    isTabPermittedForUserRef.current = isTabPermittedForUser;
+  }, [isTabPermittedForUser]);
+
   // Subscribe to opening_balance_sessions status map only while inside Opening Balances module
   useEffect(() => {
     if (activeModule !== 'opening_balances') return undefined;
@@ -999,7 +1041,17 @@ export default function App() {
 
     if (activeTab === 'admin_panel') {
       if (!currentUser?.isGeneralAdmin && currentUser?.role !== 'general_admin') {
-        handleSelectModule(activeModule === 'landing' ? 'purchases' : activeModule);
+        if (typeof window !== 'undefined' && window.location.hash.includes('admin_panel')) {
+          window.history.replaceState(null, '', '#landing');
+        }
+        setActiveModule('landing');
+        setActiveTab('landing');
+        showToast?.(
+          i18n.language === 'ar'
+            ? 'ليس لديك صلاحية للوصول إلى لوحة الإدارة'
+            : 'You do not have permission to access Admin Panel',
+          'warning'
+        );
       }
       return;
     }
@@ -1007,8 +1059,15 @@ export default function App() {
     if (isOpeningRouteTab(activeTab) || activeModule === 'opening_balances') {
       if (!openingConfigLoaded) return;
       if (!canSeeOpeningBalances || assignedOpeningRouteTabIds.length === 0) {
+        if (typeof window !== 'undefined') window.history.replaceState(null, '', '#landing');
         setActiveModule('landing');
         setActiveTab('landing');
+        showToast?.(
+          i18n.language === 'ar'
+            ? 'ليس لديك صلاحية للوصول إلى الأرصدة الافتتاحية'
+            : 'You do not have permission to access Opening Balances',
+          'warning'
+        );
         return;
       }
       if (activeTab === 'opening_balances') {
@@ -1023,23 +1082,60 @@ export default function App() {
         return;
       }
       if (!assignedOpeningRouteTabIds.includes(activeTab)) {
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', `#${assignedOpeningRouteTabIds[0]}?module=opening_balances`);
+        }
         setActiveModule('opening_balances');
         setActiveTab(assignedOpeningRouteTabIds[0]);
+        showToast?.(
+          i18n.language === 'ar'
+            ? 'ليس لديك صلاحية للوصول إلى هذا التبويب'
+            : 'You do not have permission to access that tab',
+          'warning'
+        );
+        return;
       }
-      return;
+    } else {
+      // Verify if activeTab is in current user's permitted tabs (blocks unauthorized cold-boot deep links!)
+      const currentModuleNav = MODULE_NAV_DEFINITIONS[activeModule] || MODULE_NAV_DEFINITIONS.purchases;
+      const isTabPermitted =
+        isTabPermittedForUser(activeTab, activeModule) &&
+        (currentUser?.isGeneralAdmin ||
+          currentUser?.role === 'general_admin' ||
+          currentModuleNav.some((item) => item.id === activeTab && effectivePermissions.modules[item.moduleKey] !== false));
+
+      if (!isTabPermitted) {
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', '#landing');
+        }
+        setActiveModule('landing');
+        setActiveTab('landing');
+        showToast?.(
+          i18n.language === 'ar'
+            ? 'ليس لديك صلاحية للوصول إلى هذا السجل أو التبويب'
+            : 'You do not have permission to access this record or tab',
+          'warning'
+        );
+        return;
+      }
     }
 
-    // Verify if activeTab is in current user's permitted tabs
-    const currentModuleNav = MODULE_NAV_DEFINITIONS[activeModule] || MODULE_NAV_DEFINITIONS.purchases;
-    const isTabPermitted =
-      currentUser?.isGeneralAdmin ||
-      currentUser?.role === 'general_admin' ||
-      currentModuleNav.some((item) => item.id === activeTab && effectivePermissions.modules[item.moduleKey] !== false);
-
-    if (!isTabPermitted) {
-      handleSelectModule(activeModule);
+    // Safe to dispatch pending cold-boot deep-link highlight ONLY after RBAC verification succeeded
+    if (typeof window !== 'undefined' && window.__pendingDeepLinkCheck) {
+      window.__pendingDeepLinkCheck = false;
+      const parsed = parseHashLocation();
+      const hl = parsed.params.get('recordId') || parsed.params.get('highlight') || '';
+      const ct = parsed.params.get('commentThread') || '';
+      const st = parsed.params.get('subTab') || '';
+      if (hl || ct) {
+        highlightTargetRow(hl || ct, {
+          commentThreadId: ct,
+          subTab: st,
+          targetTab: activeTab,
+        });
+      }
     }
-  }, [currentUser, effectivePermissions, activeTab, activeModule, canSeeOpeningBalances, authState.status, isBooting, usersLoaded, openingConfigLoaded]);
+  }, [currentUser, effectivePermissions, activeTab, activeModule, canSeeOpeningBalances, authState.status, isBooting, usersLoaded, openingConfigLoaded, isTabPermittedForUser]);
 
   const isAr = i18n.language === 'ar';
 
@@ -1167,6 +1263,21 @@ export default function App() {
     const resolved = targetTab ? resolveModuleAndTab(moduleId, targetTab) : { module: moduleId, tab: '' };
     const resolvedModule = resolved.module || moduleId;
     const resolvedTargetTab = resolved.tab || targetTab || '';
+
+    // Strict RBAC guard BEFORE touching URL hash or activeTab when jumping to an explicit target tab
+    if (
+      resolvedTargetTab &&
+      resolvedTargetTab !== 'landing' &&
+      !isTabPermittedForUser(resolvedTargetTab, resolvedModule)
+    ) {
+      showToast?.(
+        isAr
+          ? 'ليس لديك صلاحية للوصول إلى هذا التبويب أو السجل'
+          : 'You do not have permission to access that tab or record',
+        'warning'
+      );
+      return;
+    }
 
     if (deepHash && typeof window !== 'undefined') {
       const nextRaw = String(deepHash).startsWith('#') ? String(deepHash) : `#${deepHash}`;
@@ -1504,6 +1615,7 @@ export default function App() {
       cloudPermissions={cloudPermissions}
       cloudDeptPermissions={cloudDeptPermissions}
       departmentsList={departmentsList}
+      openingBalancesConfig={openingBalancesConfig}
       onSelectModule={handleSelectModule}
       onIncomingCommentAlert={headerAlerts.pushLocalAlert}
     >
@@ -1528,6 +1640,7 @@ export default function App() {
         headerAlerts={headerAlerts}
         canSeeOpeningBalances={canSeeOpeningBalances}
         assignedOpeningDomainIds={assignedOpeningDomainIds}
+        canJumpToTab={isTabPermittedForUser}
         recentTabs={enrichedRecentTabs}
       />
 
@@ -1562,18 +1675,30 @@ export default function App() {
           }
           const hlId = alertItem.highlightId || alertItem.docId || alertItem.metadata?.targetDocId || '';
           const threadId = alertItem.commentThreadId || alertItem.metadata?.threadId || '';
+          const subTab = alertItem.subTab || alertItem.metadata?.subTab || '';
           if (alertItem.targetTab) {
             const resolved = resolveModuleAndTab(alertItem.targetModule || activeModule, alertItem.targetTab);
+            if (!isTabPermittedForUser(resolved.tab, resolved.module)) {
+              showToast?.(
+                isAr ? 'ليس لديك صلاحية للوصول إلى هذا السجل' : 'You do not have permission to access this record',
+                'warning'
+              );
+              return;
+            }
             const deepHash = buildRecordDeepUrl({
               tab: resolved.tab,
               module: resolved.module,
               recordId: hlId,
               commentThreadId: threadId,
-              subTab: alertItem.subTab || '',
+              subTab,
             });
             handleSelectModule(resolved.module, resolved.tab, deepHash);
             if (hlId || threadId) {
-              highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
+              highlightTargetRow(hlId || threadId, {
+                commentThreadId: threadId,
+                subTab,
+                targetTab: resolved.tab,
+              });
             }
           } else if (threadId) {
             window.dispatchEvent(
