@@ -27,7 +27,12 @@ export function isOpeningDataRecord(rec) {
  * Includes human-readable `specsLabel`, `packingLabel`, and `supplierName` so variations
  * are clearly labeled by specs, packing, and supplier instead of cryptic codes.
  */
-export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01', suppliersMap = {}) {
+export function flattenItemVariations(
+  items = [],
+  defaultWarehouse = 'WH-01',
+  suppliersMap = {},
+  categoriesMap = {}
+) {
   const out = [];
   const sorted = (items || [])
     .filter((it) => it && !it.isDeleted && !it.isStocklessUtility)
@@ -92,11 +97,19 @@ export function flattenItemVariations(items = [], defaultWarehouse = 'WH-01', su
         ? 'In-House'
         : String(supObj?.nameEn || supObj?.name || v?.supplierName || '').trim();
 
+      const categoryId = it.categoryId != null ? String(it.categoryId) : '';
+      const catObj = categoryId && categoriesMap ? categoriesMap[categoryId] : null;
+      const categoryNameAr = String(catObj?.nameAr || catObj?.name || it.categoryNameAr || 'غير مصنف').trim();
+      const categoryNameEn = String(catObj?.nameEn || catObj?.name || it.categoryNameEn || 'Uncategorized').trim();
+
       out.push({
         variantKey,
         itemCode,
         suffix,
         variantCode,
+        categoryId,
+        categoryNameAr,
+        categoryNameEn,
         nameAr: it.nameAr || itemCode,
         nameEn: it.nameEn || it.nameAr || itemCode,
         shortName: String(it.shortName || '').trim(),
@@ -434,4 +447,225 @@ export function getWarehouseColor(warehouses = [], whValue = '') {
   const match = (warehouses || []).find((w) => w && (w.code === key || w.id === key));
   const c = String(match?.color || match?.colorCode || '').trim();
   return /^#[0-9a-fA-F]{3,8}$/.test(c) ? c : '#64748b';
+}
+
+/**
+ * Builds the canonical remote row list from `flattenedVars` + `remoteSavedRecords`,
+ * then smart-merges local unsaved edits (`dirtyRowIds`) and soft-deletes (`removedIds`).
+ * Untouched rows always pick up colleagues' latest saved changes; dirty local rows
+ * (including newly added extra lots) are preserved untouched.
+ */
+export function mergeRemoteOpeningRawRecords({
+  localRows = [],
+  remoteSavedRecords = [],
+  flattenedVars = [],
+  dirtyRowIds = new Set(),
+  removedIds = [],
+  defaultWh = 'WH-01',
+} = {}) {
+  const dirtySet = dirtyRowIds instanceof Set ? dirtyRowIds : new Set(dirtyRowIds || []);
+  const removedSet = new Set(removedIds || []);
+
+  const byVariantKey = {};
+  (remoteSavedRecords || []).forEach((r) => {
+    if (!isOpeningDataRecord(r)) return;
+    const k = r.variantKey || `${r.itemCode}::${r.suffix || 'A'}`;
+    (byVariantKey[k] ||= []).push(r);
+  });
+
+  const localById = new Map();
+  (localRows || []).forEach((r) => {
+    if (r?.id) localById.set(r.id, r);
+  });
+
+  const remoteRows = [];
+  (flattenedVars || []).forEach((v) => {
+    const existingLots = byVariantKey[v.variantKey];
+    if (existingLots && existingLots.length > 0) {
+      existingLots.forEach((lot) => {
+        remoteRows.push({
+          ...v,
+          ...lot,
+          qtySmall: Number(lot.qtySmall) > 0 ? String(lot.qtySmall) : '',
+          unitCost: Number(lot.unitCost) > 0 ? String(lot.unitCost) : '',
+        });
+      });
+    } else {
+      const safeKey = v.variantKey.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const entityId = `${safeKey}_base`;
+      remoteRows.push({
+        id: `OBREC-raw_materials-${entityId}`,
+        entityId,
+        ...v,
+        warehouse: v.defaultWarehouse || defaultWh,
+        batchNo: '',
+        expiryDate: '',
+        qtySmall: '',
+        unitCost: v.defaultUnitCost > 0 ? String(v.defaultUnitCost) : '',
+        countBreakdown: null,
+        notes: '',
+        isExtraLot: false,
+      });
+    }
+  });
+
+  const mergedRows = [];
+  const placedIds = new Set();
+  let remoteChangedCount = 0;
+
+  for (const r of remoteRows) {
+    if (removedSet.has(r.id)) continue;
+    if (dirtySet.has(r.id) && localById.has(r.id)) {
+      mergedRows.push(localById.get(r.id));
+    } else {
+      const prev = localById.get(r.id);
+      if (
+        prev &&
+        (String(prev.qtySmall ?? '') !== String(r.qtySmall ?? '') ||
+          String(prev.unitCost ?? '') !== String(r.unitCost ?? '') ||
+          String(prev.batchNo ?? '') !== String(r.batchNo ?? '') ||
+          String(prev.warehouse ?? '') !== String(r.warehouse ?? '') ||
+          String(prev.notes ?? '') !== String(r.notes ?? ''))
+      ) {
+        remoteChangedCount += 1;
+      } else if (!prev && localById.size > 0) {
+        remoteChangedCount += 1;
+      }
+      mergedRows.push(r);
+    }
+    placedIds.add(r.id);
+  }
+
+  // Keep newly added dirty local extra lots right after their parent variant if possible
+  for (const lr of localRows || []) {
+    if (!lr?.id || placedIds.has(lr.id) || removedSet.has(lr.id)) continue;
+    if (!dirtySet.has(lr.id)) continue;
+    const insertAfterIdx = mergedRows.reduce(
+      (lastIdx, mr, idx) => (mr.variantKey === lr.variantKey ? idx : lastIdx),
+      -1
+    );
+    if (insertAfterIdx >= 0) {
+      mergedRows.splice(insertAfterIdx + 1, 0, lr);
+    } else {
+      mergedRows.push(lr);
+    }
+    placedIds.add(lr.id);
+  }
+
+  return { mergedRows, remoteChangedCount };
+}
+
+/**
+ * Groups filtered opening raw material rows by Warehouse, Material Category,
+ * or nested Warehouse -> Material Category.
+ * Returns `null` when `groupMode === 'none'`.
+ */
+export function buildGroupedRawRows(
+  filteredRows = [],
+  {
+    groupMode = 'none',
+    warehouses = [],
+    categoriesMap = {},
+    isAr = true,
+    defaultWh = 'WH-01',
+  } = {}
+) {
+  if (!groupMode || groupMode === 'none') return null;
+
+  const resolveWhLabel = (whCode) => {
+    const match = (warehouses || []).find((w) => w && (w.code === whCode || w.id === whCode));
+    if (match) {
+      return isAr ? match.nameAr || match.code || match.id : match.nameEn || match.code || match.id;
+    }
+    return whCode;
+  };
+
+  const resolveCatLabel = (catId, fallbackRow) => {
+    if (!catId || catId === '__uncat__') {
+      return isAr ? 'غير مصنف' : 'Uncategorized';
+    }
+    const cat = categoriesMap?.[catId];
+    if (cat) return isAr ? cat.nameAr || cat.name || catId : cat.nameEn || cat.name || catId;
+    return isAr
+      ? fallbackRow?.categoryNameAr || 'غير مصنف'
+      : fallbackRow?.categoryNameEn || 'Uncategorized';
+  };
+
+  const sumRows = (list) =>
+    round2(list.reduce((acc, r) => acc + computeRawLotValue(r.qtySmall, r.unitCost), 0));
+
+  if (groupMode === 'warehouse') {
+    const map = new Map();
+    for (const r of filteredRows) {
+      const code = r.warehouse || defaultWh;
+      if (!map.has(code)) map.set(code, []);
+      map.get(code).push(r);
+    }
+    return Array.from(map.entries()).map(([code, rows]) => ({
+      key: `wh:${code}`,
+      type: 'warehouse',
+      code,
+      label: resolveWhLabel(code),
+      color: getWarehouseColor(warehouses, code),
+      count: rows.length,
+      subtotalEgp: sumRows(rows),
+      rows,
+    }));
+  }
+
+  if (groupMode === 'category') {
+    const map = new Map();
+    for (const r of filteredRows) {
+      const catId = r.categoryId || '__uncat__';
+      if (!map.has(catId)) map.set(catId, []);
+      map.get(catId).push(r);
+    }
+    return Array.from(map.entries()).map(([catId, rows]) => ({
+      key: `cat:${catId}`,
+      type: 'category',
+      code: catId === '__uncat__' ? '' : catId,
+      label: resolveCatLabel(catId, rows[0]),
+      color: '#4f46e5',
+      count: rows.length,
+      subtotalEgp: sumRows(rows),
+      rows,
+    }));
+  }
+
+  if (groupMode === 'warehouse_category') {
+    const whMap = new Map();
+    for (const r of filteredRows) {
+      const code = r.warehouse || defaultWh;
+      const catId = r.categoryId || '__uncat__';
+      if (!whMap.has(code)) whMap.set(code, new Map());
+      const catMap = whMap.get(code);
+      if (!catMap.has(catId)) catMap.set(catId, []);
+      catMap.get(catId).push(r);
+    }
+    return Array.from(whMap.entries()).map(([code, catMap]) => {
+      const subgroups = Array.from(catMap.entries()).map(([catId, rows]) => ({
+        key: `wh:${code}|cat:${catId}`,
+        type: 'category',
+        code: catId === '__uncat__' ? '' : catId,
+        label: resolveCatLabel(catId, rows[0]),
+        color: '#4f46e5',
+        count: rows.length,
+        subtotalEgp: sumRows(rows),
+        rows,
+      }));
+      const allRows = subgroups.flatMap((sg) => sg.rows);
+      return {
+        key: `wh:${code}`,
+        type: 'warehouse',
+        code,
+        label: resolveWhLabel(code),
+        color: getWarehouseColor(warehouses, code),
+        count: allRows.length,
+        subtotalEgp: sumRows(allRows),
+        subgroups,
+      };
+    });
+  }
+
+  return null;
 }

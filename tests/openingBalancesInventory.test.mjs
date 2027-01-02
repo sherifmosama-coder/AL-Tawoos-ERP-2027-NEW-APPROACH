@@ -17,6 +17,8 @@ import {
   generateUniqueOpeningLotCode,
   findDuplicateLotCodes,
   getWarehouseColor,
+  mergeRemoteOpeningRawRecords,
+  buildGroupedRawRows,
 } from '../src/utils/openingBalancesInventoryHelpers.js';
 
 test('flattenItemVariations skips utility/deleted items and falls back to suffix A', () => {
@@ -189,4 +191,99 @@ test('isMissingOpeningCost and getWarehouseColor behave accurately', () => {
   assert.equal(getWarehouseColor(whs, 'WH-01'), '#059669');
   assert.equal(getWarehouseColor(whs, 'WH-02'), '#0d6cba');
   assert.equal(getWarehouseColor(whs, 'WH-99'), '#64748b');
+});
+
+test('flattenItemVariations attaches categoryId and bilingual category names', () => {
+  const vars = flattenItemVariations(
+    [{ code: 'RM-01', nameAr: 'سكر', categoryId: 2 }],
+    'WH-01',
+    {},
+    { '2': { nameAr: 'مواد خام', nameEn: 'Raw Materials' } }
+  );
+  assert.equal(vars[0].categoryId, '2');
+  assert.equal(vars[0].categoryNameAr, 'مواد خام');
+  assert.equal(vars[0].categoryNameEn, 'Raw Materials');
+
+  const uncat = flattenItemVariations([{ code: 'RM-02', nameAr: 'أخرى' }], 'WH-01', {}, {});
+  assert.equal(uncat[0].categoryId, '');
+  assert.equal(uncat[0].categoryNameAr, 'غير مصنف');
+  assert.equal(uncat[0].categoryNameEn, 'Uncategorized');
+});
+
+test('mergeRemoteOpeningRawRecords preserves dirty local rows/extra lots and removed IDs while merging colleagues edits', () => {
+  const flattenedVars = [
+    { variantKey: 'RM-01::A', itemCode: 'RM-01', suffix: 'A', variantCode: 'RM-01-A', defaultWarehouse: 'WH-01', defaultUnitCost: 0 },
+    { variantKey: 'RM-02::A', itemCode: 'RM-02', suffix: 'A', variantCode: 'RM-02-A', defaultWarehouse: 'WH-01', defaultUnitCost: 0 },
+  ];
+  const localRows = [
+    { id: 'OBREC-raw_materials-RM-01__A_base', entityId: 'RM-01__A_base', variantKey: 'RM-01::A', qtySmall: '55', unitCost: '10', warehouse: 'WH-01', batchNo: '', notes: 'my edit' },
+    { id: 'OBREC-raw_materials-RM-02__A_base', entityId: 'RM-02__A_base', variantKey: 'RM-02::A', qtySmall: '10', unitCost: '2', warehouse: 'WH-01', batchNo: '', notes: '' },
+    { id: 'OBREC-raw_materials-RM-01__A_local_extra', entityId: 'RM-01__A_local_extra', variantKey: 'RM-01::A', qtySmall: '5', unitCost: '10', warehouse: 'WH-02', batchNo: 'LOCAL-1', isExtraLot: true },
+  ];
+  const remoteSavedRecords = [
+    { id: 'OBREC-raw_materials-RM-01__A_base', entityId: 'RM-01__A_base', variantKey: 'RM-01::A', qtySmall: 99, unitCost: 12, warehouse: 'WH-01' },
+    { id: 'OBREC-raw_materials-RM-02__A_base', entityId: 'RM-02__A_base', variantKey: 'RM-02::A', qtySmall: 40, unitCost: 3, warehouse: 'WH-02' },
+    { id: 'OBREC-raw_materials-RM-02__A_colleague_extra', entityId: 'RM-02__A_colleague_extra', variantKey: 'RM-02::A', qtySmall: 7, unitCost: 3, warehouse: 'WH-02', isExtraLot: true },
+    { id: 'OBREC-raw_materials-RM-02__A_deleted', entityId: 'RM-02__A_deleted', variantKey: 'RM-02::A', qtySmall: 1, unitCost: 1, warehouse: 'WH-01', isExtraLot: true },
+  ];
+
+  const { mergedRows, remoteChangedCount } = mergeRemoteOpeningRawRecords({
+    localRows,
+    remoteSavedRecords,
+    flattenedVars,
+    dirtyRowIds: new Set(['OBREC-raw_materials-RM-01__A_base', 'OBREC-raw_materials-RM-01__A_local_extra']),
+    removedIds: ['OBREC-raw_materials-RM-02__A_deleted'],
+  });
+
+  // Dirty local edit kept
+  assert.equal(mergedRows.find((r) => r.id === 'OBREC-raw_materials-RM-01__A_base').qtySmall, '55');
+  // Dirty local extra lot kept
+  assert.ok(mergedRows.some((r) => r.id === 'OBREC-raw_materials-RM-01__A_local_extra'));
+  // Colleague update merged into untouched row
+  assert.equal(mergedRows.find((r) => r.id === 'OBREC-raw_materials-RM-02__A_base').qtySmall, '40');
+  // Colleague extra lot pulled in
+  assert.ok(mergedRows.some((r) => r.id === 'OBREC-raw_materials-RM-02__A_colleague_extra'));
+  // Locally removed row stays hidden
+  assert.ok(!mergedRows.some((r) => r.id === 'OBREC-raw_materials-RM-02__A_deleted'));
+  assert.ok(remoteChangedCount >= 2);
+});
+
+test('buildGroupedRawRows supports warehouse, category, and nested warehouse_category grouping with subtotals', () => {
+  const rows = [
+    { id: '1', warehouse: 'WH-01', categoryId: '10', qtySmall: '10', unitCost: '5' }, // 50
+    { id: '2', warehouse: 'WH-01', categoryId: '20', qtySmall: '4', unitCost: '10' }, // 40
+    { id: '3', warehouse: 'WH-02', categoryId: '10', qtySmall: '2', unitCost: '100' }, // 200
+  ];
+  const warehouses = [
+    { id: 'WH-01', code: 'WH-01', nameAr: 'رئيسي', nameEn: 'Main', color: '#059669' },
+    { id: 'WH-02', code: 'WH-02', nameAr: 'فرعي', nameEn: 'Sub', color: '#2563eb' },
+  ];
+  const categoriesMap = {
+    '10': { nameAr: 'زجاجات', nameEn: 'Bottles' },
+    '20': { nameAr: 'أغطية', nameEn: 'Caps' },
+  };
+
+  assert.equal(buildGroupedRawRows(rows, { groupMode: 'none' }), null);
+
+  const byWh = buildGroupedRawRows(rows, { groupMode: 'warehouse', warehouses, categoriesMap, isAr: false });
+  assert.equal(byWh.length, 2);
+  assert.equal(byWh[0].label, 'Main');
+  assert.equal(byWh[0].color, '#059669');
+  assert.equal(byWh[0].count, 2);
+  assert.equal(byWh[0].subtotalEgp, 90);
+  assert.equal(byWh[1].subtotalEgp, 200);
+
+  const byCat = buildGroupedRawRows(rows, { groupMode: 'category', warehouses, categoriesMap, isAr: false });
+  assert.equal(byCat.length, 2);
+  assert.equal(byCat[0].label, 'Bottles');
+  assert.equal(byCat[0].subtotalEgp, 250);
+  assert.equal(byCat[1].label, 'Caps');
+  assert.equal(byCat[1].subtotalEgp, 40);
+
+  const nested = buildGroupedRawRows(rows, { groupMode: 'warehouse_category', warehouses, categoriesMap, isAr: false });
+  assert.equal(nested.length, 2);
+  assert.equal(nested[0].subgroups.length, 2);
+  assert.equal(nested[0].subtotalEgp, 90);
+  assert.equal(nested[0].subgroups[0].subtotalEgp, 50);
+  assert.equal(nested[0].subgroups[1].subtotalEgp, 40);
 });
