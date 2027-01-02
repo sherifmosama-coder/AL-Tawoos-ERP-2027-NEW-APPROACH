@@ -203,32 +203,6 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   const [healthFilter, setHealthFilter] = useState(initialDeep.health);
   const [showInactive, setShowInactive] = useState(initialDeep.inactive);
   const { showToast } = useNotification();
-
-  useRecordDeepLinkTarget({
-    routeTabId: 'fg_balances',
-    extraIdParams: ['sku'],
-    loading,
-    onSubTabChange: (sub) => {
-      if (sub) setActiveSubTab(sub);
-    },
-    onRevealRecord: () => {
-      const hadFilters = Boolean(
-        searchTerm.trim() ||
-          lineFilter !== 'all' ||
-          brandFilter !== 'all' ||
-          healthFilter !== 'all' ||
-          !showInactive
-      );
-      setSearchTerm('');
-      setLineFilter('all');
-      setBrandFilter('all');
-      setHealthFilter('all');
-      setShowInactive(true);
-      if (hadFilters) {
-        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار المنتج التام' : 'Filters cleared to show the target SKU', 'info');
-      }
-    },
-  });
   const [periodStartDate, setPeriodStartDate] = useState(initialDeep.from);
   const [periodEndDate, setPeriodEndDate] = useState(initialDeep.to);
 
@@ -320,6 +294,32 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   const [fgStocktakes, setFgStocktakes] = useState([]);
   const [companyProfile, setCompanyProfile] = useState({});
   const [loading, setLoading] = useState(true);
+
+  useRecordDeepLinkTarget({
+    routeTabId: 'fg_balances',
+    extraIdParams: ['sku'],
+    loading,
+    onSubTabChange: (sub) => {
+      if (sub) setActiveSubTab(sub);
+    },
+    onRevealRecord: () => {
+      const hadFilters = Boolean(
+        searchTerm.trim() ||
+          lineFilter !== 'all' ||
+          brandFilter !== 'all' ||
+          healthFilter !== 'all' ||
+          !showInactive
+      );
+      setSearchTerm('');
+      setLineFilter('all');
+      setBrandFilter('all');
+      setHealthFilter('all');
+      setShowInactive(true);
+      if (hadFilters) {
+        showToast?.(isAr ? 'تم مسح الفلاتر لإظهار المنتج التام' : 'Filters cleared to show the target SKU', 'info');
+      }
+    },
+  });
 
   // Subscribe to all SSOT Firestore Streams
   useEffect(() => {

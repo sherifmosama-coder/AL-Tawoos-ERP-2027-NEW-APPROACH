@@ -203,4 +203,27 @@ test('Static audit: all RowCommentButton consumers wire anchors and deep-link ho
   assert.ok(sb.includes('tab="stock"') && sb.includes('module="purchases"'), 'StockBalances must use tab="stock" module="purchases"');
   const st = readFileSync(join(ROOT_DIR, 'src/components/StockTransfers.jsx'), 'utf8');
   assert.ok(!st.includes('module="materials"'), 'StockTransfers must not use stale module="materials"');
+
+  // TDZ regression guard: ensure `loading` / `enabled` vars passed to useRecordDeepLinkTarget are declared BEFORE the hook call
+  for (const file of files) {
+    const rel = relative(ROOT_DIR, file).replace(/\\/g, '/');
+    const src = readFileSync(file, 'utf8');
+    const hookIdx = src.indexOf('useRecordDeepLinkTarget({');
+    if (hookIdx === -1) continue;
+    const header = src.slice(hookIdx, hookIdx + 450).split(/onSubTabChange|onRevealRecord|onNotFound|hasRecord/)[0];
+    const varsToCheck = [];
+    const lm = header.match(/\bloading(?:\s*:\s*([a-zA-Z0-9_]+))?/);
+    if (lm) {
+      const v = lm[1] || 'loading';
+      if (!['true', 'false'].includes(v)) varsToCheck.push(v);
+    }
+    const em = header.match(/\benabled\s*:\s*([a-zA-Z0-9_]+)/);
+    if (em && !['true', 'false'].includes(em[1])) varsToCheck.push(em[1]);
+    for (const v of varsToCheck) {
+      const m = src.match(new RegExp(`\\b(?:const|let|var)\\s+(?:\\[\\s*)?${v}\\b`));
+      if (m && m.index > hookIdx) {
+        assert.fail(`TDZ bug in ${rel}: '${v}' passed to useRecordDeepLinkTarget before it is declared`);
+      }
+    }
+  }
 });
