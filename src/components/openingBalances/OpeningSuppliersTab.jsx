@@ -45,7 +45,7 @@ function makeLocalId() {
  * Opening Balances — Suppliers & Open Pre-ERP Bills (`ob_suppliers`).
  * Auto-routes Raw (`2020101`) vs Service (`2020102`) payable GL + Supplier Advances (`1020407`).
  */
-export default function OpeningSuppliersTab({ openingConfig, currentUser, isAr = true, isLocked = false }) {
+export default function OpeningSuppliersTab({ tab, openingConfig, currentUser, isAr = true, isLocked = false }) {
   const { showAlert, showToast } = useNotification();
   const fileInputRef = useRef(null);
 

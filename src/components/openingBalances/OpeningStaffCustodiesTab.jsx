@@ -42,7 +42,7 @@ function makeLocalId() {
  * Opening Balances — Staff Custodies & Loans (`ob_staff_custodies`).
  * Open employee custodies (`1020401`) & personal staff loans (`1020402`).
  */
-export default function OpeningStaffCustodiesTab({ openingConfig, currentUser, isAr = true, isLocked = false }) {
+export default function OpeningStaffCustodiesTab({ tab, openingConfig, currentUser, isAr = true, isLocked = false }) {
   const { showAlert, showToast } = useNotification();
   const fileInputRef = useRef(null);
 

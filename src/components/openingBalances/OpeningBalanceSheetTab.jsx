@@ -79,6 +79,7 @@ const SERIAL_SHORT_LABELS = {
  * Opening Balances — Phase 5 Closing, Balance Sheet, Equity, Serial Counters & Sign-Off (`ob_balance_sheet`).
  */
 export default function OpeningBalanceSheetTab({
+  tab,
   openingConfig,
   sessionsMap = {},
   currentUser,

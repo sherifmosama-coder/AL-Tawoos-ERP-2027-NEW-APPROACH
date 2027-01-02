@@ -44,7 +44,7 @@ function makeLocalId() {
  * Supports individual unpaid invoices/DNs (`1020301`) preserving aging dates
  * and customer advances (`2020205`).
  */
-export default function OpeningClientsTab({ openingConfig, currentUser, isAr = true, isLocked = false }) {
+export default function OpeningClientsTab({ tab, openingConfig, currentUser, isAr = true, isLocked = false }) {
   const { showAlert, showToast } = useNotification();
   const fileInputRef = useRef(null);
 

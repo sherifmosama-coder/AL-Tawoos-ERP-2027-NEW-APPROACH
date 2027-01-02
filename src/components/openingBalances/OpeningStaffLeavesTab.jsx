@@ -36,6 +36,7 @@ function fmtMoney(n) {
  * - Future Payroll encashments clear 2020306 proportionally and expense ONLY salary raise variance.
  */
 export default function OpeningStaffLeavesTab({
+  tab,
   session,
   openingConfig,
   currentUser,
