@@ -112,6 +112,28 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [stickyTopPx, setStickyTopPx] = useState(68);
+
+  // Measure sticky top navbar height dynamically so the bar floats cleanly right below it
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const headerEl = document.querySelector('header');
+    const measure = () => {
+      const h = headerEl ? Math.ceil(headerEl.getBoundingClientRect().height) : 60;
+      setStickyTopPx(h + 8);
+    };
+    measure();
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined' && headerEl) {
+      ro = new ResizeObserver(measure);
+      ro.observe(headerEl);
+    }
+    window.addEventListener('resize', measure);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
 
   const actorId = currentUser?.uid || currentUser?.id || 'unknown';
   const actorName = isAr
@@ -1004,7 +1026,11 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
       </div>
 
       {/* Floating Sticky Action & Quick-Filter Bar */}
-      <div className="sticky top-[58px] sm:top-[64px] z-30 bg-white/95 backdrop-blur-md border border-slate-200 shadow-md rounded-2xl px-3 py-2 space-y-2">
+      <div
+        data-sticky-materials-bar="true"
+        style={{ top: `${stickyTopPx}px` }}
+        className="sticky z-40 bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-lg ring-1 ring-slate-900/5 rounded-2xl px-3 py-2 space-y-2"
+      >
         <div className="flex flex-wrap items-center gap-2">
           {/* Search Input */}
           <div className="relative flex-1 min-w-[180px]">

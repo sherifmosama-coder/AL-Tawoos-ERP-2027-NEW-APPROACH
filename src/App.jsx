@@ -2243,7 +2243,7 @@ export default function App() {
         {/* Viewport */}
         <main ref={mainContentRef} className="flex-1 p-0 pb-20 md:pb-0 overflow-x-clip min-w-0">
           <div
-            className="rounded-none border-0 p-2 sm:p-3 md:p-3.5 min-h-[calc(100vh-4rem)] flex flex-col justify-start relative overflow-hidden transition-colors duration-300"
+            className="rounded-none border-0 p-2 sm:p-3 md:p-3.5 min-h-[calc(100vh-4rem)] flex flex-col justify-start relative overflow-x-clip transition-colors duration-300"
             style={{ backgroundColor: workspaceBgColor }}
           >
             {isBooting ? (
