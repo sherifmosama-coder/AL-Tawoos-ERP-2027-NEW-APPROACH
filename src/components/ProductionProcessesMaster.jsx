@@ -6,6 +6,7 @@ import { db, functions } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
 import { getNextSequentialId } from '../utils/sequentialId';
 import { canAccessAction, isTabReadOnly } from '../config/appArchitecture';
+import { buildProductionWorkerPool } from '../utils/personnelDirectory';
 import {
   collection,
   onSnapshot,
@@ -271,7 +272,6 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
   const [processes, setProcesses] = useState([]);
   const [finishedProducts, setFinishedProducts] = useState([]);
   const [manualWorkers, setManualWorkers] = useState([]);
-  const [systemUsers, setSystemUsers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
@@ -280,9 +280,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
   // Modals
   const [editingProcess, setEditingProcess] = useState(null); // Process builder modal
   const [mappingProcess, setMappingProcess] = useState(null); // Product compatibility modal
-  const [showWorkerDrawer, setShowWorkerDrawer] = useState(false); // Workers roster drawer
-  const [newWorkerName, setNewWorkerName] = useState('');
-  const [newWorkerRole, setNewWorkerRole] = useState('تشغيل وتعبئة');
+  const [showWorkerDrawer, setShowWorkerDrawer] = useState(false); // Workers roster drawer (HR read-only)
   const [toastMessage, setToastMessage] = useState(null);
 
   const tabConfig = useMemo(() => getTabConfig('production_processes'), []);
@@ -323,21 +321,15 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       setFinishedProducts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
-    // 3. Subscribe to Manual Workers Pool
+    // 3. Subscribe to HR Employees (SSOT for Production Workers Roster)
     const unsubWorkers = onSnapshot(collection(db, 'employees'), (snap) => {
       setManualWorkers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
-
-    // 4. Subscribe to System Users (for worker assignment)
-    const unsubUsers = onSnapshot(collection(db, 'users'), (snap) => {
-      setSystemUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
     return () => {
       unsubProcesses();
       unsubProducts();
       unsubWorkers();
-      unsubUsers();
     };
   }, []);
 
@@ -364,22 +356,11 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
     });
   }, [processes, selectedCategory, searchQuery]);
 
-  // Combined Worker Pool
-  const combinedWorkerPool = useMemo(() => {
-    const fromUsers = systemUsers.map((u) => ({
-      id: u.id,
-      name: isAr ? (u.nameAr || u.name) : (u.name || u.nameAr),
-      role: u.role || 'موظف نظام',
-      isManual: false
-    }));
-    const fromManual = manualWorkers.map((w) => ({
-      id: w.id,
-      name: w.name,
-      role: w.role || 'عامل تشغيل',
-      isManual: true
-    }));
-    return [...fromUsers, ...fromManual];
-  }, [systemUsers, manualWorkers, isAr]);
+  // Unified Production Worker Pool strictly from HR `employees` (SSOT)
+  const combinedWorkerPool = useMemo(
+    () => buildProductionWorkerPool({ employees: manualWorkers, isAr }),
+    [manualWorkers, isAr]
+  );
 
   // Helper to generate next sequential process code (e.g. Proc.115)
   const getNextProcessCode = () => {
@@ -581,59 +562,6 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       showToast(isAr ? 'تم تحديث مصفوفة توافق الأصناف بنجاح' : 'Product compatibility saved');
     } catch (err) {
       console.error('Failed to save compatibility:', err);
-    }
-  };
-
-  // Handle Add Manual Worker
-  const handleAddManualWorker = async (e) => {
-    e.preventDefault();
-    if (isReadOnlyProcesses) return;
-    if (!newWorkerName.trim()) return;
-    try {
-      const workerId = getNextSequentialId(manualWorkers, { prefix: 'EMP-', field: ['employeeCode', 'id'], minNumber: 0 });
-      const upsertEmpFn = httpsCallable(functions, 'hrUpsertEmployeeAndUser');
-      await upsertEmpFn({
-        empId: workerId,
-        isNew: true,
-        empPayload: {
-          id: workerId,
-          employeeCode: workerId,
-          name: newWorkerName.trim(),
-          nameAr: newWorkerName.trim(),
-          nameEn: newWorkerName.trim(),
-          jobTitle: newWorkerRole.trim(),
-          role: 'standard',
-          departmentId: 'DEPT-PROD',
-          departmentIds: ['DEPT-PROD'],
-          departmentNameAr: 'إدارة الإنتاج والتصنيع',
-          operationalTags: ['operator'],
-          isSystemUser: false,
-          linkedUserId: null,
-          status: 'active',
-          isActive: true,
-          createdBy: currentUser?.id || 'admin'
-        },
-        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
-      });
-      setNewWorkerName('');
-      showToast(isAr ? 'تمت إضافة العامل إلى طاقم الإنتاج' : 'Worker added to production roster');
-    } catch (err) {
-      console.error('Failed to add worker:', err);
-    }
-  };
-
-  // Handle Delete Manual Worker
-  const handleDeleteWorker = async (wId) => {
-    if (isReadOnlyProcesses || !canDeleteProcess) return;
-    try {
-      const deleteEmpFn = httpsCallable(functions, 'hrDeleteEmployee');
-      await deleteEmpFn({
-        empId: wId,
-        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
-      });
-      showToast(isAr ? 'تم حذف العامل من القائمة' : 'Worker removed from roster');
-    } catch (err) {
-      console.error('Failed to remove worker:', err);
     }
   };
 
@@ -1441,7 +1369,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       )}
 
       {/* ========================================================================= */}
-      {/* 3. WORKERS ROSTER DRAWER (HR FORWARD-COMPATIBLE) */}
+      {/* 3. WORKERS ROSTER DRAWER (READ-ONLY SYNC FROM HR EMPLOYEES SSOT) */}
       {/* ========================================================================= */}
       {showWorkerDrawer && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
@@ -1455,10 +1383,15 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                 <div>
                   <h4
                     className="text-sm font-extrabold text-slate-900"
-                    title={isAr ? 'سجل طاقم وعمالة خطوط الإنتاج — مهيأ للربط مستقبلاً مع وحدة الموارد البشرية (HR)' : 'Production floor workers roster — ready for upcoming HR module linking'}
+                    title={isAr ? 'متزامن تلقائياً من سجل الموظفين (HR) لأقسام الإنتاج والجودة والصيانة' : 'Synced live from HR Employees for Production, QC & Maintenance'}
                   >
-                    {isAr ? 'طاقم الإنتاج' : 'Workers Roster'}
+                    {isAr ? 'طاقم الإنتاج (HR)' : 'Production Crew (HR)'}
                   </h4>
+                  <p className="text-[11px] text-slate-500">
+                    {isAr
+                      ? `${combinedWorkerPool.length} موظف مؤهل من الموارد البشرية`
+                      : `${combinedWorkerPool.length} eligible staff synced from HR`}
+                  </p>
                 </div>
               </div>
 
@@ -1471,52 +1404,27 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
               </button>
             </div>
 
-            {/* Add New Worker Form */}
-            <form onSubmit={handleAddManualWorker} className="p-4 border-b border-slate-100 bg-indigo-50/40 space-y-3">
-              <span
-                className="text-xs font-bold text-indigo-950 flex items-center gap-1.5"
-                title={isAr ? 'إضافة عامل ميداني جديد إلى طاقم الإنتاج' : 'Add a new floor worker to the production roster'}
-              >
-                <UserPlus className="h-3.5 w-3.5 text-indigo-600" />
-                <span>{isAr ? 'إضافة عامل' : 'Add Worker'}</span>
+            {/* HR SSOT Banner + Quick Link to HR Employees */}
+            <div className="p-3.5 border-b border-slate-100 bg-indigo-50/50 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-indigo-950 leading-snug">
+                {isAr
+                  ? 'تُدار بيانات العمال وإضافتهم وتعديلهم من شاشة الموظفين بالموارد البشرية.'
+                  : 'Staff are added, edited, and managed centrally in HR Employees.'}
               </span>
-
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  required
-                  value={newWorkerName}
-                  onChange={(e) => setNewWorkerName(e.target.value)}
-                  placeholder={isAr ? 'اسم العامل' : 'Worker name'}
-                  className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
-                />
-                <select
-                  value={newWorkerRole}
-                  onChange={(e) => setNewWorkerRole(e.target.value)}
-                  className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 font-bold"
-                >
-                  <option value="تشغيل وتعبئة">{isAr ? 'تشغيل وتعبئة' : 'Packaging & Filling'}</option>
-                  <option value="تلقيم وتغذية">{isAr ? 'تلقيم وتغذية' : 'Line Feeding'}</option>
-                  <option value="مراقبة ومتابعة">{isAr ? 'مراقبة ومتابعة' : 'Monitoring'}</option>
-                  <option value="رص بالتات">{isAr ? 'رص بالتات' : 'Pallet Stacking'}</option>
-                  <option value="فحص جودة">{isAr ? 'فحص جودة' : 'QC Inspection'}</option>
-                  <option value="إشراف خط">{isAr ? 'إشراف خط' : 'Line Supervision'}</option>
-                </select>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5"
+              <a
+                href="#employees?module=hr"
+                onClick={() => setShowWorkerDrawer(false)}
+                className="shrink-0 px-3 py-1.5 text-[11px] font-extrabold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-2xs transition inline-flex items-center gap-1"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{isAr ? 'إضافة للطاقم' : 'Add Worker'}</span>
-              </button>
-            </form>
+                <span>{isAr ? 'إدارة في HR' : 'Manage in HR'}</span>
+                <ArrowRight className={`h-3 w-3 ${isAr ? 'rotate-180' : ''}`} />
+              </a>
+            </div>
 
-            {/* Workers List */}
+            {/* Workers List (Read-Only) */}
             <div className="p-4 flex-1 overflow-y-auto space-y-2">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                {isAr ? 'العمال المتاحون' : 'Available Workers'}
+                {isAr ? 'الطاقم المتاح للتشغيل' : 'Eligible Production Staff'}
               </span>
 
               {combinedWorkerPool.map((worker) => (
@@ -1524,32 +1432,25 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                   key={worker.id}
                   className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white hover:border-indigo-300 transition shadow-2xs"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs ${
-                      worker.isManual ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
+                      worker.isQuality
+                        ? 'bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200'
+                        : worker.isSystemUser
+                        ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                        : 'bg-amber-50 text-amber-700 border border-amber-200'
                     }`}>
                       {worker.name?.charAt(0) || 'W'}
                     </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-900">{worker.name}</div>
-                      <div className="text-[10px] text-slate-400 flex items-center gap-1.5">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 truncate">{worker.name}</div>
+                      <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-1.5">
                         <span>{worker.role}</span>
                         <span>•</span>
-                        <span className="font-mono">{worker.isManual ? (isAr ? 'عامل إنتاج' : 'Floor Worker') : (isAr ? 'مستخدم مسجل' : 'System User')}</span>
+                        <span className="font-mono text-slate-400">{worker.employeeCode}</span>
                       </div>
                     </div>
                   </div>
-
-                  {worker.isManual && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteWorker(worker.id)}
-                      className="p-1 text-slate-400 hover:text-rose-600 rounded transition cursor-pointer"
-                      title={isAr ? 'حذف العامل' : 'Remove worker'}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
                 </div>
               ))}
             </div>

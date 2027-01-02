@@ -334,6 +334,89 @@ export function buildUnifiedPersonnelPool({
   return result;
 }
 
+export const PRODUCTION_ELIGIBLE_DEPT_IDS = ['DEPT-PROD', 'DEPT-QC', 'DEPT-MAINT'];
+export const PRODUCTION_ELIGIBLE_TAGS = ['operator', 'supervisor', 'quality', 'maintenance'];
+
+/**
+ * Checks whether an HR employee record is eligible for the Production / Work Orders worker pool.
+ * Eligible iff active, non-placeholder, and either in Production/QC/Maintenance departments
+ * or tagged with operator/supervisor/quality/maintenance.
+ */
+export function isEmployeeEligibleForProduction(emp) {
+  if (!emp || !emp.id) return false;
+  if (emp.status === 'inactive' || emp.isActive === false) return false;
+  if (emp.isRentalPlaceholder === true || emp.id === 'RENTAL-DRIVER-DEFAULT') return false;
+
+  const deptIds = getRecordDepartmentIds(emp);
+  if (deptIds.some((d) => PRODUCTION_ELIGIBLE_DEPT_IDS.includes(d))) return true;
+
+  const tags = Array.isArray(emp.operationalTags) ? emp.operationalTags : [];
+  return tags.some((t) => PRODUCTION_ELIGIBLE_TAGS.includes(t));
+}
+
+/**
+ * Checks whether an HR employee belongs to Quality Control (by tag or DEPT-QC).
+ */
+export function isEmployeeQualityEligible(emp) {
+  if (!emp) return false;
+  const deptIds = getRecordDepartmentIds(emp);
+  const tags = Array.isArray(emp.operationalTags) ? emp.operationalTags : [];
+  return tags.includes('quality') || deptIds.includes('DEPT-QC');
+}
+
+/**
+ * Builds the deduplicated Production & Work Orders worker pool strictly from HR `employees` (SSOT).
+ * Never duplicates `users`, never labels HR staff as temp/manual, and excludes drivers/sales/partners/placeholders.
+ */
+export function buildProductionWorkerPool({ employees = [], isAr = true } = {}) {
+  const seen = new Set();
+  const list = [];
+
+  (employees || []).forEach((emp) => {
+    if (!isEmployeeEligibleForProduction(emp)) return;
+    if (seen.has(emp.id)) return;
+    seen.add(emp.id);
+
+    const nameAr = emp.nameAr || emp.name || emp.nameEn || emp.id;
+    const nameEn = emp.nameEn || emp.name || emp.nameAr || emp.id;
+    const subtitle = formatOperationalTagsSubtitle(emp, isAr);
+    const deptIds = getRecordDepartmentIds(emp);
+    const tags = Array.isArray(emp.operationalTags) ? emp.operationalTags : [];
+
+    list.push({
+      id: emp.id,
+      employeeCode: emp.employeeCode || emp.id,
+      linkedUserId: emp.linkedUserId || null,
+      name: isAr ? nameAr : nameEn,
+      nameAr,
+      nameEn,
+      role: subtitle,
+      jobTitle: emp.jobTitle || '',
+      department: emp.departmentNameAr || (isAr ? 'الإنتاج' : 'Production'),
+      departmentIds: deptIds,
+      operationalTags: tags,
+      isQuality: isEmployeeQualityEligible(emp),
+      isSystemUser: Boolean(emp.isSystemUser),
+      source: 'employees',
+    });
+  });
+
+  list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), isAr ? 'ar' : 'en'));
+  return list;
+}
+
+/**
+ * Resolves a worker ID (including legacy `USR-*` IDs) to its canonical HR `EMP-*` pool entry.
+ */
+export function resolveProductionWorkerFromPool(rawId, pool = []) {
+  if (!rawId || !Array.isArray(pool)) return null;
+  const clean = String(rawId).trim();
+  return (
+    pool.find((w) => w.id === clean || w.employeeCode === clean || (w.linkedUserId && w.linkedUserId === clean)) ||
+    null
+  );
+}
+
 export {
   normalizeUserEmails,
   findUserByLoginEmail,

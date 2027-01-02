@@ -150,6 +150,10 @@ import { calculatePalletBatchRange, buildBatchCode, translateBatchToPallets } fr
 import { useNotification } from '../context/NotificationContext';
 import { createActionRequired } from '../utils/notificationEngine';
 import {
+  buildProductionWorkerPool,
+  resolveProductionWorkerFromPool,
+} from '../utils/personnelDirectory';
+import {
   compressImage,
   timeToMins,
   minsToTime,
@@ -340,11 +344,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Quick Worker Modal State
-  const [showQuickWorkerModal, setShowQuickWorkerModal] = useState(false);
-  const [quickWorkerName, setQuickWorkerName] = useState('');
-  const [quickWorkerRole, setQuickWorkerRole] = useState('عامل تشغيل');
-  const [quickWorkerTargetContext, setQuickWorkerTargetContext] = useState(null); // { type: 'plan' | 'pallet', stepNum: 1 }
   const [copiedStepCrew, setCopiedStepCrew] = useState(null); // Clipboard for copying workers across steps
   const [lastCopiedStepNum, setLastCopiedStepNum] = useState(null); // Visual feedback indicator for copied step
 
@@ -749,7 +748,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         setShowStagedScrapModal(false);
         setShowLogFloorScrapModal(false);
         setShowEndShiftModal(false);
-        setShowQuickWorkerModal(false);
         setShowPalletModal(false);
         setInspectPalletModal(null);
         setPalletThermalModal(null);
@@ -793,11 +791,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     }
     if (pending.modal === 'staged_scrap') {
       setShowStagedScrapModal(true);
-      pendingModalRestoreRef.current = null;
-      return;
-    }
-    if (pending.modal === 'quick_worker') {
-      setShowQuickWorkerModal(true);
       pendingModalRestoreRef.current = null;
       return;
     }
@@ -987,8 +980,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         modal = 'staged_scrap';
       } else if (showEndShiftModal) {
         modal = 'end_shift';
-      } else if (showQuickWorkerModal) {
-        modal = 'quick_worker';
       } else if (showBreakModal) {
         modal = 'break';
       }
@@ -1025,7 +1016,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     showLogFloorScrapModal,
     scrapLogOrder,
     showEndShiftModal,
-    showQuickWorkerModal,
     showPalletModal,
     palletTargetOrder,
     editingPalletIndex,
@@ -4131,34 +4121,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     setShowPlanModal(true);
   };
 
-  // Unified Workers Pool (Users from usersList + Manual Workers from production_workers)
-  const combinedWorkerPool = useMemo(() => {
-    const systemWorkers = (usersList || [])
-      .filter((u) => u.isActive !== false && u.status !== 'inactive')
-      .map((u) => ({
-        id: u.id,
-        name: isAr ? (u.nameAr || u.name) : (u.name || u.nameAr),
-        nameAr: u.nameAr || u.name || '',
-        nameEn: u.nameEn || u.name || '',
-        role: u.role || 'عامل تشغيل',
-        department: u.department || 'الإنتاج',
-        isManual: false,
-      }));
-
-    const manualList = (manualWorkers || [])
-      .filter((w) => w.isActive !== false)
-      .map((w) => ({
-        id: w.id,
-        name: isAr ? (w.nameAr || w.name) : (w.name || w.nameAr),
-        nameAr: w.nameAr || w.name || '',
-        nameEn: w.nameEn || w.name || '',
-        role: w.role || 'عامل تشغيل',
-        department: w.department || 'الإنتاج',
-        isManual: true,
-      }));
-
-    return [...systemWorkers, ...manualList];
-  }, [usersList, manualWorkers, isAr]);
+  // Unified Production Workers Pool strictly from HR `employees` (SSOT: DEPT-PROD/QC/MAINT or operator/supervisor/quality/maintenance)
+  const combinedWorkerPool = useMemo(
+    () => buildProductionWorkerPool({ employees: manualWorkers, isAr }),
+    [manualWorkers, isAr]
+  );
 
   // Production Process Compatibility Resolver
   const getCompatibleProcesses = (prodCode) => {
@@ -4342,56 +4309,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     }
   };
 
-  // Quick Manual Worker Creation on the Fly
-  const handleQuickAddManualWorker = async (e) => {
-    e.preventDefault();
-    if (!quickWorkerName.trim()) return;
-    const newWorkerId = `EMP-${Date.now()}`;
-    const workerObj = {
-      id: newWorkerId,
-      employeeCode: newWorkerId,
-      name: quickWorkerName.trim(),
-      nameAr: quickWorkerName.trim(),
-      nameEn: quickWorkerName.trim(),
-      jobTitle: quickWorkerRole.trim() || 'عامل تشغيل',
-      role: 'standard',
-      departmentId: 'DEPT-PROD',
-      departmentIds: ['DEPT-PROD'],
-      departmentNameAr: 'إدارة الإنتاج والتصنيع',
-      operationalTags: ['operator'],
-      isSystemUser: false,
-      linkedUserId: null,
-      status: 'active',
-      isActive: true,
-      createdAt: new Date().toISOString(),
-      createdBy: currentUserName,
-    };
-
-    try {
-      const upsertEmpFn = httpsCallable(functions, 'hrUpsertEmployeeAndUser');
-      await upsertEmpFn({
-        empId: newWorkerId,
-        isNew: true,
-        empPayload: workerObj,
-        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
-      });
-      // Auto-assign to triggered context if available
-      if (quickWorkerTargetContext) {
-        if (quickWorkerTargetContext.type === 'plan') {
-          handleToggleWorkerInPlanStep(quickWorkerTargetContext.stepNum, workerObj);
-        } else if (quickWorkerTargetContext.type === 'pallet') {
-          handleToggleWorkerInPalletStep(quickWorkerTargetContext.stepNum, workerObj);
-        }
-      }
-      setQuickWorkerName('');
-      setShowQuickWorkerModal(false);
-      setQuickWorkerTargetContext(null);
-    } catch (err) {
-      console.error('Error saving manual worker:', err);
-      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ العامل.' : 'Error saving worker.', variant: 'error' });
-    }
-  };
-
   // Universal Crew Clipboard Handlers
   const handleCopyStepCrew = (step) => {
     if (!step?.workers || step.workers.length === 0) return;
@@ -4452,26 +4369,29 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const getWorkerOptionsForStep = (assignedWorkers = [], processId, stepNum) => {
     const assignedIds = new Set((assignedWorkers || []).map((w) => w.workerId));
 
-    // Resolve recent worker IDs for this process step (max 5)
+    // Resolve recent worker IDs for this process step (max 5) & detect QC steps
     const proc = productionProcesses.find(
       (p) => p.id === processId || p.processCode === processId
     );
-    const recentIds = (proc?.stepWorkerMemory && Array.isArray(proc.stepWorkerMemory[stepNum]))
+    const stepDef = Array.isArray(proc?.steps)
+      ? proc.steps.find((s) => Number(s.stepNum) === Number(stepNum))
+      : null;
+    const isQualityStep = Boolean(stepDef?.isQualityInspector);
+    const rawRecentIds = (proc?.stepWorkerMemory && Array.isArray(proc.stepWorkerMemory[stepNum]))
       ? proc.stepWorkerMemory[stepNum]
       : [];
 
-    const recentIdSet = new Set(recentIds);
-
-    // 1. Recent workers (ordered by MRU sequence)
+    const recentSeen = new Set();
     const recentOpts = [];
-    recentIds.forEach((rId) => {
-      const w = combinedWorkerPool.find((worker) => worker.id === rId);
-      if (w) {
-        const isAlreadyAssigned = assignedIds.has(w.id);
+    rawRecentIds.forEach((rId) => {
+      const w = resolveProductionWorkerFromPool(rId, combinedWorkerPool);
+      if (w && !recentSeen.has(w.id)) {
+        recentSeen.add(w.id);
+        const isAlreadyAssigned = assignedIds.has(w.id) || (w.linkedUserId && assignedIds.has(w.linkedUserId));
         recentOpts.push({
           value: w.id,
           label: w.name,
-          sublabel: w.isManual ? (isAr ? 'عامل مؤقت' : 'Manual') : (w.role || w.department || ''),
+          sublabel: w.role || w.department || w.employeeCode || '',
           group: isAr ? 'المعينون مؤخراً' : 'Recent Crew',
           disabled: isAlreadyAssigned,
           badgeText: isAlreadyAssigned ? (isAr ? 'مُسند' : 'Assigned') : (isAr ? 'مؤخراً' : 'Recent'),
@@ -4479,27 +4399,33 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       }
     });
 
-    // 2. Remaining workers from combinedWorkerPool
+    // 2. Remaining HR production workers (prioritizing QC-eligible staff on QC steps)
+    const qcOpts = [];
     const remainingOpts = [];
-    const otherGroupLabel = recentOpts.length > 0
-      ? (isAr ? 'باقي العمال' : 'Other Workers')
-      : (isAr ? 'كافة العمال' : 'All Workers');
+    const otherGroupLabel = recentOpts.length > 0 || isQualityStep
+      ? (isAr ? 'باقي طاقم الإنتاج' : 'Other Production Crew')
+      : (isAr ? 'طاقم الإنتاج (HR)' : 'Production Crew (HR)');
 
     combinedWorkerPool.forEach((w) => {
-      if (!recentIdSet.has(w.id)) {
-        const isAlreadyAssigned = assignedIds.has(w.id);
-        remainingOpts.push({
+      if (!recentSeen.has(w.id)) {
+        const isAlreadyAssigned = assignedIds.has(w.id) || (w.linkedUserId && assignedIds.has(w.linkedUserId));
+        const opt = {
           value: w.id,
           label: w.name,
-          sublabel: w.isManual ? (isAr ? 'عامل مؤقت' : 'Manual') : (w.role || w.department || ''),
-          group: otherGroupLabel,
+          sublabel: w.role || w.department || w.employeeCode || '',
+          group: isQualityStep && w.isQuality ? (isAr ? 'طاقم الجودة' : 'Quality Control') : otherGroupLabel,
           disabled: isAlreadyAssigned,
           badgeText: isAlreadyAssigned ? (isAr ? 'مُسند' : 'Assigned') : undefined,
-        });
+        };
+        if (isQualityStep && w.isQuality) {
+          qcOpts.push(opt);
+        } else {
+          remainingOpts.push(opt);
+        }
       }
     });
 
-    return [...recentOpts, ...remainingOpts];
+    return [...recentOpts, ...qcOpts, ...remainingOpts];
   };
 
   // Candidate orders for SOP staff inheritance (same-day primary, fallback to most recent date)
@@ -13262,7 +13188,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               </div>
                             </div>
 
-                            {/* Card Bottom: SearchableSelect to add worker + Quick Add */}
+                            {/* Card Bottom: SearchableSelect to add HR worker */}
                             <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
                               <div className="flex-1 min-w-0">
                                 <SearchableSelect
@@ -13278,19 +13204,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                   emptyText={isAr ? 'لا يوجد عمال مطابقين' : 'No workers found'}
                                 />
                               </div>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setQuickWorkerTargetContext({ type: 'pallet', stepNum: step.stepNum });
-                                  setShowQuickWorkerModal(true);
-                                }}
-                                className="p-2 text-indigo-600 hover:bg-indigo-50 border border-indigo-200 rounded-xl text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer shadow-2xs"
-                                title={isAr ? 'إضافة عامل مؤقت جديد' : 'Quick add worker'}
-                              >
-                                <UserPlus className="h-3.5 w-3.5" />
-                                <span>{isAr ? 'جديد' : 'New'}</span>
-                              </button>
                             </div>
                           </div>
                         );
@@ -13422,7 +13335,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               </div>
                             </div>
 
-                            {/* Card Bottom: SearchableSelect to add worker + Quick Add */}
+                            {/* Card Bottom: SearchableSelect to add HR worker */}
                             <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
                               <div className="flex-1 min-w-0">
                                 <SearchableSelect
@@ -13438,19 +13351,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                   emptyText={isAr ? 'لا يوجد عمال مطابقين' : 'No workers found'}
                                 />
                               </div>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setQuickWorkerTargetContext({ type: 'pallet', stepNum: step.stepNum });
-                                  setShowQuickWorkerModal(true);
-                                }}
-                                className="p-2 text-indigo-600 hover:bg-indigo-50 border border-indigo-200 rounded-xl text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer shadow-2xs"
-                                title={isAr ? 'إضافة عامل مؤقت جديد' : 'Quick add worker'}
-                              >
-                                <UserPlus className="h-3.5 w-3.5" />
-                                <span>{isAr ? 'جديد' : 'New'}</span>
-                              </button>
                             </div>
                           </div>
                         );
@@ -14469,7 +14369,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               </div>
                             </div>
 
-                            {/* Card Bottom: SearchableSelect to add worker + Quick Add */}
+                            {/* Card Bottom: SearchableSelect to add HR worker */}
                             <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
                               <div className="flex-1 min-w-0">
                                 <SearchableSelect
@@ -14485,19 +14385,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                   emptyText={isAr ? 'لا يوجد عمال مطابقين' : 'No workers found'}
                                 />
                               </div>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setQuickWorkerTargetContext({ type: 'plan', stepNum: step.stepNum });
-                                  setShowQuickWorkerModal(true);
-                                }}
-                                className="p-2 text-cyan-700 hover:bg-cyan-50 border border-cyan-300 rounded-xl text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer shadow-2xs"
-                                title={isAr ? 'إضافة عامل مؤقت جديد' : 'Quick add worker'}
-                              >
-                                <UserPlus className="h-3.5 w-3.5" />
-                                <span>{isAr ? 'جديد' : 'New'}</span>
-                              </button>
                             </div>
                           </div>
                         );
@@ -14627,7 +14514,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               </div>
                             </div>
 
-                            {/* Card Bottom: SearchableSelect to add worker + Quick Add */}
+                            {/* Card Bottom: SearchableSelect to add HR worker */}
                             <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
                               <div className="flex-1 min-w-0">
                                 <SearchableSelect
@@ -14643,19 +14530,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                   emptyText={isAr ? 'لا يوجد عمال مطابقين' : 'No workers found'}
                                 />
                               </div>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setQuickWorkerTargetContext({ type: 'plan', stepNum: step.stepNum });
-                                  setShowQuickWorkerModal(true);
-                                }}
-                                className="p-2 text-cyan-700 hover:bg-cyan-50 border border-cyan-300 rounded-xl text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer shadow-2xs"
-                                title={isAr ? 'إضافة عامل مؤقت جديد' : 'Quick add worker'}
-                              >
-                                <UserPlus className="h-3.5 w-3.5" />
-                                <span>{isAr ? 'جديد' : 'New'}</span>
-                              </button>
                             </div>
                           </div>
                         );
@@ -15411,94 +15285,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   <span>{isAr ? 'حفظ الراحة' : 'Log Break'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* QUICK ADD MANUAL WORKER MODAL */}
-      {showQuickWorkerModal && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="p-2 bg-indigo-50 text-indigo-700 rounded-xl">
-                  <UserPlus className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">{isAr ? 'إضافة عامل مؤقت جديد' : 'Quick Add Manual Worker'}</h3>
-                  <span className="text-[11px] text-slate-500">
-                    {isAr ? 'سيتم حفظ العامل وإسناده للخطوة الجارية مباشرة' : 'Saved to worker roster and assigned immediately'}
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowQuickWorkerModal(false);
-                  setQuickWorkerTargetContext(null);
-                }}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleQuickAddManualWorker} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'اسم العامل الكامل *' : 'Worker Name *'}</label>
-                <input
-                  type="text"
-                  required
-                  placeholder={isAr ? 'مثال: عبد الرحمن حسن' : 'e.g. John Doe'}
-                  value={quickWorkerName}
-                  onChange={(e) => setQuickWorkerName(e.target.value)}
-                  className="w-full p-2.5 border border-slate-300 rounded-xl font-bold bg-white text-slate-900 text-xs focus:ring-2 focus:ring-indigo-500"
-                  autoFocus
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المسمى / الدور التشغيلي' : 'Job Title / Role'}</label>
-                <input
-                  type="text"
-                  placeholder={isAr ? 'مثال: عامل تغليف وتعبئة' : 'e.g. Packing Operator'}
-                  value={quickWorkerRole}
-                  onChange={(e) => setQuickWorkerRole(e.target.value)}
-                  className="w-full p-2.5 border border-slate-300 rounded-xl bg-white text-xs"
-                />
-              </div>
-
-              <div className="p-2.5 bg-amber-50/70 border border-amber-200/80 rounded-xl flex items-start gap-2 text-amber-900 text-[11px]">
-                <ShieldCheck className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
-                <span>
-                  {isAr
-                    ? 'يتم تخزين العامل بقائمة عمال الإنتاج مع تمييزه كعامل يدوي لتسهيل دمجه برقم وظيفي لاحقاً عند تفعيل وحدة الموارد البشرية (HR).'
-                    : 'Stored as manual worker and easily linkable to HR module later.'}
-                </span>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowQuickWorkerModal(false);
-                    setQuickWorkerTargetContext(null);
-                  }}
-                  className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 font-bold cursor-pointer"
-                >
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={!quickWorkerName.trim()}
-                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>{isAr ? 'حفظ وإسناد للخطوة' : 'Save & Assign'}</span>
                 </button>
               </div>
             </form>
