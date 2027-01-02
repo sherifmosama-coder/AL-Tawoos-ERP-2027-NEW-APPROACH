@@ -256,6 +256,9 @@ import { systemSoftDeleteDocument } from "./shared/softDeleteEngine.js";
 import { systemGetFirebaseQuota } from "./system/quotaMonitoringEngine.js";
 import {
   systemSendPushNotification,
+  systemRegisterFcmToken,
+  systemUnregisterFcmToken,
+  systemReconcilePendingActions,
   scheduledCleanupNotificationsAndActions,
   systemRunNotificationCleanupNow,
   systemResolveUserAction,
@@ -467,6 +470,9 @@ export {
   systemSoftDeleteDocument,
   systemGetFirebaseQuota,
   systemSendPushNotification,
+  systemRegisterFcmToken,
+  systemUnregisterFcmToken,
+  systemReconcilePendingActions,
   scheduledCleanupNotificationsAndActions,
   systemRunNotificationCleanupNow,
   systemResolveUserAction,

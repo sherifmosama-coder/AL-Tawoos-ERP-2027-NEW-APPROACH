@@ -159,7 +159,7 @@ export const TAB_ALLOWED_PARAMS = {
   mobile_upload: ['sessionId'],
 };
 
-const DEFAULT_ALLOWED_PARAMS = ['highlight'];
+const DEFAULT_ALLOWED_PARAMS = ['highlight', 'commentThread'];
 
 /**
  * Parses `window.location.hash` cleanly, including legacy `#tab=<id>&...` strings.
@@ -220,7 +220,9 @@ export function buildCanonicalHash(tabId, moduleId, sourceParams = null) {
   }
 
   if (sourceParams) {
-    const allowed = TAB_ALLOWED_PARAMS[tabId] || DEFAULT_ALLOWED_PARAMS;
+    const allowed = Array.from(
+      new Set([...(TAB_ALLOWED_PARAMS[tabId] || DEFAULT_ALLOWED_PARAMS), 'highlight', 'commentThread'])
+    );
     allowed.forEach((key) => {
       let val = sourceParams.get(key);
       if (!val && key === 'subTab') val = sourceParams.get('subtab');

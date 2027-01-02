@@ -3,7 +3,7 @@
  * Replaces legacy OneSignal client-side REST API engine (zero exposed secrets).
  */
 import { getToken, onMessage, deleteToken } from 'firebase/messaging';
-import { doc, getDoc, updateDoc, arrayUnion } from 'firebase/firestore';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions, getFirebaseMessaging } from '../firebase';
 
@@ -128,8 +128,8 @@ export async function getCurrentFcmToken() {
   }
 }
 
-export async function syncFcmUserDevice(currentUser) {
-  if (!currentUser?.id || typeof window === 'undefined') return { synced: false, reason: 'no_user' };
+export async function syncFcmUserDevice(authenticatedErpUser) {
+  if (!authenticatedErpUser?.id || typeof window === 'undefined') return { synced: false, reason: 'no_user' };
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
     return { synced: false, reason: 'permission_not_granted' };
   }
@@ -140,37 +140,18 @@ export async function syncFcmUserDevice(currentUser) {
 
     const deviceType = detectClientDeviceType();
     const browser = detectBrowserName();
-    const nowIso = new Date().toISOString();
-    const userRef = doc(db, 'users', currentUser.id);
-
-    let existingDevices = [];
-    try {
-      const snap = await getDoc(userRef);
-      if (snap.exists()) {
-        existingDevices = Array.isArray(snap.data()?.fcmDevices) ? snap.data().fcmDevices : [];
-      }
-    } catch (_) {}
-
-    const filtered = existingDevices.filter((d) => d && d.token && d.token !== token);
-    const updatedDevices = [
-      { token, deviceType, browser, lastActive: nowIso },
-      ...filtered,
-    ].slice(0, MAX_DEVICES_PER_USER);
-
-    const updatedTokens = Array.from(
-      new Set(updatedDevices.map((d) => d.token).filter(Boolean))
-    ).slice(0, MAX_DEVICES_PER_USER);
-
-    await updateDoc(userRef, {
-      fcmTokens: updatedTokens.length > 0 ? updatedTokens : arrayUnion(token),
-      fcmDevices: updatedDevices,
-      pushEnabled: true,
-      deviceType,
-      deviceLastActive: nowIso,
-      lastPushTokenRefresh: nowIso,
-    });
-
-    return { synced: true, token, deviceType, browser, devicesCount: updatedDevices.length };
+    // Server enforces 1-token = 1-user and binds STRICTLY to caller.erpUserId (never dev persona).
+    const fn = httpsCallable(functions, 'systemRegisterFcmToken');
+    const res = await fn({ token, deviceType, browser });
+    const data = res?.data || {};
+    return {
+      synced: data.synced !== false,
+      token,
+      deviceType: data.deviceType || deviceType,
+      browser: data.browser || browser,
+      devicesCount: Number(data.devicesCount || 1),
+      ownerUserId: data.ownerUserId || authenticatedErpUser.id,
+    };
   } catch (err) {
     console.warn('[FCM] syncFcmUserDevice error:', err?.message || err);
     return { synced: false, reason: err?.message || 'sync_error' };
@@ -326,9 +307,10 @@ export async function revokeUserFcmToken(userId, tokenToRemove) {
 }
 
 /**
- * Unlinks the current browser/device: deletes the FCM token and removes it from Firestore.
+ * Unlinks the current browser/device: calls server `systemUnregisterFcmToken`
+ * (before signOut while auth is still valid) and deletes the local FCM token.
  */
-export async function unlinkCurrentFcmDevice(currentUser) {
+export async function unlinkCurrentFcmDevice() {
   let token = currentFcmTokenCache;
   if (!token) {
     try {
@@ -338,12 +320,16 @@ export async function unlinkCurrentFcmDevice(currentUser) {
     }
   }
 
-  await unregisterCurrentFcmDevice();
-
-  if (currentUser?.id && token) {
-    await revokeUserFcmToken(currentUser.id, token);
+  if (token) {
+    try {
+      const fn = httpsCallable(functions, 'systemUnregisterFcmToken');
+      await fn({ token });
+    } catch (err) {
+      console.debug('[FCM] systemUnregisterFcmToken note:', err?.message || err);
+    }
   }
 
+  await unregisterCurrentFcmDevice();
   return { unlinked: true, token };
 }
 

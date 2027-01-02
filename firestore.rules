@@ -612,6 +612,7 @@ service cloud.firestore {
         (!('status' in data) || data.status in ['open', 'resolved']) &&
         isValidOptionalList(data, 'assignedUserIds', 100) &&
         isValidOptionalList(data, 'assignedUserNames', 100) &&
+        isValidOptionalList(data, 'participantIds', 200) &&
         isValidOptionalList(data, 'actionQueueIds', 50) &&
         isValidOptionalList(data, 'messages', 500) &&
         isValidOptionalStringOrNull(data, 'createdBy', 1, 128) &&
@@ -649,6 +650,9 @@ service cloud.firestore {
         isValidOptionalList(data, 'targetDepartmentIds', 50) &&
         isValidOptionalList(data, 'targetRoles', 50) &&
         isValidOptionalBool(data, 'includeGeneralAdmins') &&
+        isValidOptionalBool(data, 'allowCreatorAction') &&
+        isValidOptionalBool(data, 'isOverdue') &&
+        isValidOptionalNumber(data, 'overdueThresholdHours') &&
         (!('status' in data) || data.status in ['pending', 'completed', 'cancelled']) &&
         isValidOptionalStringOrNull(data, 'completedBy', 0, 128) &&
         isValidOptionalStringOrNull(data, 'completedByName', 0, 200) &&
@@ -657,7 +661,8 @@ service cloud.firestore {
         isValidOptionalMap(data, 'metadata', 50) &&
         isValidOptionalTimestampOrIso(data, 'createdAt') &&
         isValidOptionalTimestampOrIso(data, 'completedAt') &&
-        isValidOptionalTimestampOrIso(data, 'cancelledAt');
+        isValidOptionalTimestampOrIso(data, 'cancelledAt') &&
+        isValidOptionalTimestampOrIso(data, 'overdueAt');
     }
 
     function isActionPending(data) {
@@ -765,6 +770,7 @@ service cloud.firestore {
         data.keys().size() <= 50 &&
         isValidOptionalStringOrNull(data, 'id', 1, 250) &&
         isValidOptionalStringOrNull(data, 'type', 1, 100) &&
+        isValidOptionalStringOrNull(data, 'docNumber', 0, 200) &&
         isValidOptionalStringOrNull(data, 'title', 0, 500) &&
         isValidOptionalStringOrNull(data, 'titleEn', 0, 500) &&
         isValidOptionalStringOrNull(data, 'message', 0, 5000) &&
@@ -783,25 +789,38 @@ service cloud.firestore {
         isValidOptionalStringOrNull(data, 'createdBy', 0, 128) &&
         isValidOptionalStringOrNull(data, 'createdByName', 0, 200) &&
         isValidOptionalList(data, 'readBy', 500) &&
+        isValidOptionalList(data, 'dismissedBy', 500) &&
         isValidOptionalMap(data, 'metadata', 50) &&
         isValidOptionalTimestampOrIso(data, 'createdAt');
     }
 
-    function isValidSelfReadByUpdate() {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']) &&
-        request.resource.data.readBy is list &&
+    function isValidSelfListAppend(field) {
+      let diffKeys = request.resource.data.diff(resource.data).affectedKeys();
+      return !diffKeys.hasAny([field]) || (
+        field in request.resource.data &&
+        request.resource.data[field] is list &&
         (
           (
-            (!('readBy' in resource.data) || resource.data.readBy == null) &&
-            request.resource.data.readBy.toSet().hasOnly([erpUserId()])
+            (!(field in resource.data) || resource.data[field] == null) &&
+            request.resource.data[field].toSet().hasOnly([erpUserId()])
           ) ||
           (
-            'readBy' in resource.data &&
-            resource.data.readBy is list &&
-            request.resource.data.readBy.hasAll(resource.data.readBy) &&
-            request.resource.data.readBy.toSet().difference(resource.data.readBy.toSet()).hasOnly([erpUserId()])
+            field in resource.data &&
+            resource.data[field] is list &&
+            request.resource.data[field].hasAll(resource.data[field]) &&
+            request.resource.data[field].toSet().difference(resource.data[field].toSet()).hasOnly([erpUserId()])
           )
-        );
+        )
+      );
+    }
+
+    function isValidSelfReadByUpdate() {
+      let diffKeys = request.resource.data.diff(resource.data).affectedKeys();
+      return erpUserId() is string &&
+        erpUserId().size() > 0 &&
+        diffKeys.hasOnly(['readBy', 'dismissedBy']) &&
+        isValidSelfListAppend('readBy') &&
+        isValidSelfListAppend('dismissedBy');
     }
 
     function isValidErpRecord(data) {

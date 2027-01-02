@@ -76,7 +76,8 @@ import {
   resolveModuleAndTab,
   formatStaticTriggerTime,
   reconcilePendingActions,
-  playNotificationSound
+  playNotificationSound,
+  isManuallyCompletableAction,
 } from '../utils/notificationEngine';
 import { OPENING_BALANCE_TABS, toOpeningRouteTabId } from '../utils/openingBalancesSchema';
 import { syncFcmUserDevice, requestFcmPushPermission } from '../utils/fcmPushEngine';
@@ -109,6 +110,7 @@ export default function TopNavbar({
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
 
   const [openDropdown, setOpenDropdown] = useState(null);
+  const [notifFilterTab, setNotifFilterTab] = useState('unread'); // 'unread' | 'all'
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
   const [expandedModuleId, setExpandedModuleId] = useState(null);
   const [tabConfigs, setTabConfigs] = useState(() => getStoredTabConfigs());
@@ -800,31 +802,34 @@ export default function TopNavbar({
                                 <span className="text-[10px] text-slate-400 font-medium">
                                   {formatStaticTriggerTime(act.createdAt, isAr)}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={async (e) => {
-                                    e.stopPropagation();
-                                    const res = await headerAlerts?.completeAction?.(
-                                      act.actionType,
-                                      act.docId,
-                                      isAr ? 'تم الإتمام يدوياً بواسطة المستخدم' : 'Manually resolved by user',
-                                      act.id
-                                    );
-                                    if (res && res.ok === false) {
-                                      showAlert({
-                                        variant: 'error',
-                                        message: isAr
-                                          ? `تعذر إغلاق الإجراء: ${res.error || 'خطأ غير معروف'}`
-                                          : `Could not complete action: ${res.error || 'Unknown error'}`,
-                                      });
-                                    }
-                                  }}
-                                  className="p-1 rounded-md bg-amber-100 hover:bg-emerald-600 hover:text-white text-amber-800 transition cursor-pointer flex items-center gap-0.5 text-[10px] font-bold shadow-2xs"
-                                  title={isAr ? 'تحديد كمكتمل / إزالة من المعلق' : 'Mark as done / Unpin'}
-                                >
-                                  <Check className="h-3 w-3" />
-                                  <span>{isAr ? 'تم' : 'Done'}</span>
-                                </button>
+                                {isManuallyCompletableAction(act.actionType) && (
+                                  <button
+                                    type="button"
+                                    onClick={async (e) => {
+                                      e.stopPropagation();
+                                      const res = await headerAlerts?.completeAction?.(
+                                        act.actionType,
+                                        act.docId,
+                                        isAr ? 'تم الإتمام يدوياً بواسطة المستخدم' : 'Manually resolved by user',
+                                        act.id,
+                                        'manual_header'
+                                      );
+                                      if (res && res.ok === false) {
+                                        showAlert({
+                                          variant: 'error',
+                                          message: isAr
+                                            ? `تعذر إغلاق الإجراء: ${res.error || 'خطأ غير معروف'}`
+                                            : `Could not complete action: ${res.error || 'Unknown error'}`,
+                                        });
+                                      }
+                                    }}
+                                    className="p-1 rounded-md bg-amber-100 hover:bg-emerald-600 hover:text-white text-amber-800 transition cursor-pointer flex items-center gap-0.5 text-[10px] font-bold shadow-2xs"
+                                    title={isAr ? 'تحديد كمكتمل / إزالة من المعلق' : 'Mark as done / Unpin'}
+                                  >
+                                    <Check className="h-3 w-3" />
+                                    <span>{isAr ? 'تم' : 'Done'}</span>
+                                  </button>
+                                )}
                               </div>
                             </div>
                             <div
@@ -925,6 +930,22 @@ export default function TopNavbar({
                           <span className="hidden xs:inline">{isAr ? 'تحديد الكل كمقروء' : 'Mark all read'}</span>
                         </button>
                       )}
+                      {notifFilterTab === 'all' &&
+                        (headerAlerts?.notifications || []).some(
+                          (n) => Array.isArray(n.readBy) && n.readBy.includes(currentUser?.id)
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              headerAlerts?.clearReadNotifications?.();
+                            }}
+                            className="text-[11px] font-bold text-white/90 hover:text-white underline decoration-white/60 cursor-pointer"
+                            title={isAr ? 'إخفاء كافة الإشعارات المقروءة' : 'Dismiss all read notifications'}
+                          >
+                            {isAr ? 'مسح المقروء' : 'Clear read'}
+                          </button>
+                        )}
                       <button
                         type="button"
                         onClick={() => setOpenDropdown(null)}
@@ -934,6 +955,42 @@ export default function TopNavbar({
                         <X className="h-4 w-4" />
                       </button>
                     </div>
+                  </div>
+
+                  {/* Segmented Unread / All Tabs (Q5) */}
+                  <div className="px-2.5 pt-2 pb-1.5 bg-slate-50 border-b border-slate-100 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setNotifFilterTab('unread');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                        notifFilterTab === 'unread'
+                          ? 'bg-brand-600 text-white shadow-2xs'
+                          : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {isAr
+                        ? `غير مقروء (${headerAlerts?.notificationsBadgeCount || 0})`
+                        : `Unread (${headerAlerts?.notificationsBadgeCount || 0})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setNotifFilterTab('all');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                        notifFilterTab === 'all'
+                          ? 'bg-brand-600 text-white shadow-2xs'
+                          : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {isAr
+                        ? `الكل (${(headerAlerts?.notifications || []).length})`
+                        : `All (${(headerAlerts?.notifications || []).length})`}
+                    </button>
                   </div>
 
                   {/* Enable Mobile Alerts Banner if not granted */}
@@ -1045,71 +1102,89 @@ export default function TopNavbar({
 
                   {/* List */}
                   <div className="max-h-[60vh] overflow-y-auto divide-y divide-slate-100 p-1.5 space-y-1">
-                    {(!headerAlerts?.notifications || headerAlerts.notifications.length === 0) ? (
-                      <div className="py-8 px-4 text-center">
-                        <div className="w-10 h-10 mx-auto rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mb-2">
-                          <Bell className="h-5 w-5" />
-                        </div>
-                        <p className="text-xs font-bold text-slate-700">
-                          {isAr ? 'لا توجد إشعارات حالياً' : 'No notifications right now'}
-                        </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          {isAr ? 'ستظهر هنا كافة المستجدات والتحديثات' : 'System updates and alerts will appear here'}
-                        </p>
-                      </div>
-                    ) : (
-                      headerAlerts.notifications.map((notif) => {
+                    {(() => {
+                      const visibleNotifs =
+                        notifFilterTab === 'unread'
+                          ? (headerAlerts?.unreadNotifications || [])
+                          : (headerAlerts?.notifications || []);
+                      if (visibleNotifs.length === 0) {
+                        return (
+                          <div className="py-8 px-4 text-center">
+                            <div className="w-10 h-10 mx-auto rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mb-2">
+                              <Bell className="h-5 w-5" />
+                            </div>
+                            <p className="text-xs font-bold text-slate-700">
+                              {notifFilterTab === 'unread'
+                                ? (isAr ? 'لا توجد إشعارات غير مقروءة' : 'No unread notifications')
+                                : (isAr ? 'لا توجد إشعارات حالياً' : 'No notifications right now')}
+                            </p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              {isAr ? 'ستظهر هنا كافة المستجدات والتحديثات' : 'System updates and alerts will appear here'}
+                            </p>
+                          </div>
+                        );
+                      }
+                      return visibleNotifs.map((notif) => {
                         const isUnread = !notif.readBy || !notif.readBy.includes(currentUser?.id);
                         const title = isAr ? (notif.title || notif.titleEn) : (notif.titleEn || notif.title);
                         const message = isAr ? (notif.message || notif.messageEn) : (notif.messageEn || notif.message);
                         return (
-                          <button
+                          <div
                             key={notif.id}
-                            type="button"
                             onMouseDown={(e) => e.stopPropagation()}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleNavigateToNotification(notif);
                             }}
-                            className={`w-full p-2.5 rounded-xl transition cursor-pointer text-start block ${
+                            className={`w-full p-2.5 rounded-xl transition cursor-pointer text-start flex items-start gap-2 group ${
                               isUnread
                                 ? 'bg-brand-50/50 hover:bg-brand-50 border border-brand-100 font-semibold'
                                 : 'hover:bg-slate-50 border border-transparent text-slate-600'
                             }`}
                           >
-                            <div className="flex items-start gap-2">
-                              <span
-                                className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
-                                  isUnread ? 'bg-brand-500 ring-2 ring-brand-200' : 'bg-transparent'
-                                }`}
-                              />
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center justify-between gap-2 mb-0.5">
-                                  <span className="text-xs font-black text-slate-900 truncate">
-                                    {title}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400 shrink-0 font-medium">
-                                    {formatStaticTriggerTime(notif.createdAt, isAr)}
-                                  </span>
-                                </div>
-                                {message && (
-                                  <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
-                                    {message}
-                                  </p>
-                                )}
+                            <span
+                              className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                                isUnread ? 'bg-brand-500 ring-2 ring-brand-200' : 'bg-transparent'
+                              }`}
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2 mb-0.5">
+                                <span className="text-xs font-black text-slate-900 truncate">
+                                  {title}
+                                </span>
+                                <span className="text-[10px] text-slate-400 shrink-0 font-medium">
+                                  {formatStaticTriggerTime(notif.createdAt, isAr)}
+                                </span>
                               </div>
+                              {message && (
+                                <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
+                                  {message}
+                                </p>
+                              )}
                             </div>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                headerAlerts?.dismissNotification?.(notif.id);
+                              }}
+                              className="p-1 rounded-md text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0 opacity-70 group-hover:opacity-100"
+                              title={isAr ? 'إخفاء الإشعار' : 'Dismiss notification'}
+                              aria-label={isAr ? 'إخفاء الإشعار' : 'Dismiss notification'}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         );
-                      })
-                    )}
+                      });
+                    })()}
                   </div>
                 </div>
               </>
             )}
           </div>
 
-          {/* 2.5 Global Collaborative Comments & Tasks Drawer Button */}
+          {/* 2.5 Global Collaborative Comments & Tasks Drawer Button (badge = UNREAD messages ONLY — Q1!) */}
           {setIsCommentsDrawerOpen && (
             <button
               type="button"
@@ -1118,19 +1193,9 @@ export default function TopNavbar({
               title={isAr ? 'مركز المحادثات والمهام التعاونية (التعليقات)' : 'Collaborative Comments & Tasks'}
             >
               <MessageSquare className="h-4.5 w-4.5 text-slate-500 hover:text-brand-600" />
-              {((commentStats?.openCount || 0) > 0 || (commentStats?.actionRequiredForMe || 0) > 0) && (
-                <span
-                  className={`absolute -top-1.5 -end-1.5 min-w-[19px] h-[19px] px-1 text-white text-[10px] font-black rounded-full flex items-center justify-center shadow-md animate-in zoom-in-75 ${
-                    (commentStats?.actionRequiredForMe || 0) > 0
-                      ? 'bg-gradient-to-r from-amber-500 to-rose-500 ring-1 ring-amber-300'
-                      : 'bg-brand-600'
-                  }`}
-                >
-                  {(commentStats?.actionRequiredForMe || 0) > 0
-                    ? commentStats.actionRequiredForMe
-                    : commentStats?.openCount > 99
-                    ? '99+'
-                    : commentStats?.openCount}
+              {(commentStats?.unreadMessagesCount || 0) > 0 && (
+                <span className="absolute -top-1.5 -end-1.5 min-w-[19px] h-[19px] px-1 bg-[#014EA8] text-white text-[10px] font-black rounded-full flex items-center justify-center shadow-md animate-in zoom-in-75">
+                  {commentStats.unreadMessagesCount > 99 ? '99+' : commentStats.unreadMessagesCount}
                 </span>
               )}
             </button>
@@ -1150,7 +1215,7 @@ export default function TopNavbar({
             <div className="hidden sm:flex items-center gap-1.5 bg-slate-100/90 hover:bg-slate-200/80 px-2 py-1.5 rounded-xl border border-slate-200/80 shadow-2xs transition">
               <ShieldCheck className="h-3.5 w-3.5 text-brand-600 shrink-0" />
               <select
-                value={currentUser.id}
+                value={currentUser?.id || ''}
                 onChange={(e) => onSelectUser(e.target.value)}
                 className="bg-transparent text-xs text-slate-800 font-bold focus:outline-none cursor-pointer max-w-[130px] md:max-w-[160px] truncate"
                 title={isAr ? 'تبديل المستخدم النشط' : 'Switch active user persona'}
@@ -1173,7 +1238,7 @@ export default function TopNavbar({
           ) : (
             <div className="hidden lg:flex items-center gap-1.5 bg-slate-100/90 px-2.5 py-1.5 rounded-xl border border-slate-200/80 text-xs font-bold text-slate-800 max-w-[160px]">
               <ShieldCheck className="h-3.5 w-3.5 text-brand-600 shrink-0" />
-              <span className="truncate">{isAr ? (currentUser.nameAr || currentUser.name) : (currentUser.name || currentUser.nameAr)}</span>
+              <span className="truncate">{isAr ? (currentUser?.nameAr || currentUser?.name) : (currentUser?.name || currentUser?.nameAr)}</span>
             </div>
           )}
 

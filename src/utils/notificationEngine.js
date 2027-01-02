@@ -37,66 +37,162 @@ if (typeof window !== 'undefined') {
   });
 }
 
+export const MANUALLY_COMPLETABLE_ACTION_TYPES = new Set([
+  'comment_task',
+  'stock_level_reorder',
+  'stock_level_critical',
+  'stock_level_out_of_stock',
+  'warehouse_replenishment_needed',
+]);
+
+/**
+ * Returns true ONLY for tasks/alerts that may be cleared via the header's manual "Done" button.
+ * Business document approvals (PO, GRN, Transfer, FG Inward, Cash Voucher, Payroll, etc.)
+ * MUST be acted on inside their source document.
+ */
+export function isManuallyCompletableAction(actionType) {
+  const key = String(actionType || '').trim();
+  if (!key) return false;
+  if (MANUALLY_COMPLETABLE_ACTION_TYPES.has(key)) return true;
+  if (key.startsWith('custom_') || key === 'record_activity') return true;
+  return false;
+}
+
+let _lastServerReconcileMs = 0;
+const RECONCILE_DEBOUNCE_MS = 60_000;
+
+async function ensureSsotCacheLoaded() {
+  const now = Date.now();
+  if (!_ssotCache.cfg || now - _ssotCache.fetchedAt > SSOT_CACHE_TTL_MS) {
+    const [notifCfgSnap, permsSnap, usersSnap, empsSnap, deptsSnap] = await Promise.all([
+      getDoc(doc(db, 'system_config', 'notifications_config')),
+      getDoc(doc(db, 'system_config', 'permissions')),
+      getDocs(collection(db, 'users')),
+      getDocs(collection(db, 'employees')),
+      getDocs(collection(db, 'departments')),
+    ]);
+    _ssotCache = {
+      fetchedAt: now,
+      cfg: notifCfgSnap.exists() ? (notifCfgSnap.data() || {}) : {},
+      perms: permsSnap.exists() ? (permsSnap.data() || {}) : {},
+      users: usersSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      employees: empsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      departments: deptsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+    };
+  }
+  return _ssotCache;
+}
+
+function expandAudienceToConcreteUserIds({
+  users = [],
+  explicitUserIds = [],
+  targetDepartmentIds = [],
+  targetRoles = [],
+  includeGeneralAdmins = false,
+  excludeActorId = '',
+}) {
+  const out = new Set((Array.isArray(explicitUserIds) ? explicitUserIds : []).map((v) => String(v || '').trim()).filter(Boolean));
+  const cleanDepts = (Array.isArray(targetDepartmentIds) ? targetDepartmentIds : []).map((v) => String(v || '').trim()).filter(Boolean);
+  const cleanRoles = (Array.isArray(targetRoles) ? targetRoles : []).map((v) => String(v || '').trim()).filter(Boolean);
+  const hasAll = cleanRoles.includes('all');
+  const excl = String(excludeActorId || '').trim();
+
+  users.forEach((u) => {
+    if (!u?.id) return;
+    if (u.status === 'inactive' || u.isActive === false) return;
+    if (cleanDepts.length > 0) {
+      const uDepts = new Set([u.departmentId, ...(Array.isArray(u.departmentIds) ? u.departmentIds : [])].filter(Boolean));
+      if (cleanDepts.some((d) => uDepts.has(d))) out.add(u.id);
+    }
+    if (includeGeneralAdmins && (u.isGeneralAdmin === true || u.role === 'general_admin')) {
+      out.add(u.id);
+    }
+    if (hasAll || (cleanRoles.length > 0 && explicitUserIds.length === 0 && cleanDepts.length === 0)) {
+      if (hasAll || cleanRoles.includes(u.role) || (u.isPurchasingAdmin && cleanRoles.includes('purchasing_manager'))) {
+        out.add(u.id);
+      }
+    }
+  });
+
+  let allowCreatorAction = false;
+  if (excl && excl !== 'system' && out.has(excl)) {
+    const withoutCreator = Array.from(out).filter((id) => id !== excl);
+    if (withoutCreator.length === 0) {
+      // Sole eligible approver created the action — keep visible so workflow is never orphaned
+      allowCreatorAction = true;
+    } else {
+      out.delete(excl);
+    }
+  }
+  return { userIds: Array.from(out), allowCreatorAction };
+}
+
 async function resolveClientSsotOverride(rawEventKey, { excludeActorId = '', fallbackTargetUserIds = [], fallbackTargetDepartmentIds = [], fallbackTargetRoles = [], fallbackIncludeGeneralAdmins = true } = {}) {
   const canonicalKey = canonicalizeEventKey(rawEventKey);
   if (!canonicalKey) {
     return { applied: false, enabled: true };
   }
   try {
-    const now = Date.now();
-    if (!_ssotCache.cfg || now - _ssotCache.fetchedAt > SSOT_CACHE_TTL_MS) {
-      const [notifCfgSnap, permsSnap, usersSnap, empsSnap, deptsSnap] = await Promise.all([
-        getDoc(doc(db, 'system_config', 'notifications_config')),
-        getDoc(doc(db, 'system_config', 'permissions')),
-        getDocs(collection(db, 'users')),
-        getDocs(collection(db, 'employees')),
-        getDocs(collection(db, 'departments')),
-      ]);
-      _ssotCache = {
-        fetchedAt: now,
-        cfg: notifCfgSnap.exists() ? (notifCfgSnap.data() || {}) : {},
-        perms: permsSnap.exists() ? (permsSnap.data() || {}) : {},
-        users: usersSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-        employees: empsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-        departments: deptsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-      };
-    }
-
-    const overrides = _ssotCache.cfg?.eventRoutingOverrides || {};
+    const cache = await ensureSsotCacheLoaded();
+    const overrides = cache.cfg?.eventRoutingOverrides || {};
     const rule = overrides[canonicalKey] || overrides[String(rawEventKey || '').trim()] || null;
-    if (!rule) {
+    const isCatalogEvent = Boolean(WORKFLOW_EVENTS_BY_KEY[canonicalKey]);
+    if (!rule && !isCatalogEvent) {
       return { applied: false, enabled: true };
     }
 
-    if (rule.enabled === false) {
-      return { applied: true, enabled: false, targetUserIds: [], targetDepartmentIds: [], targetRoles: [], includeGeneralAdmins: false };
+    if (rule?.enabled === false) {
+      return { applied: true, enabled: false, targetUserIds: [], targetDepartmentIds: [], targetRoles: [], includeGeneralAdmins: false, allowCreatorAction: false };
     }
 
     const resolved = resolveTargetUsers({
       eventKey: canonicalKey,
       explicitUserIds: fallbackTargetUserIds,
       excludeActorId: excludeActorId && excludeActorId !== 'system' ? excludeActorId : null,
-      users: _ssotCache.users || [],
-      employees: _ssotCache.employees || [],
-      departments: _ssotCache.departments || [],
-      departmentOverrides: _ssotCache.perms?.departmentOverrides || {},
-      userOverrides: _ssotCache.perms?.userOverrides || {},
+      users: cache.users || [],
+      employees: cache.employees || [],
+      departments: cache.departments || [],
+      departmentOverrides: cache.perms?.departmentOverrides || {},
+      userOverrides: cache.perms?.userOverrides || {},
       eventRoutingOverrides: overrides,
-      customEvents: Array.isArray(_ssotCache.cfg?.customEvents) ? _ssotCache.cfg.customEvents : [],
+      customEvents: Array.isArray(cache.cfg?.customEvents) ? cache.cfg.customEvents : [],
     });
 
-    const isCustomMode = rule.mode === 'custom';
-    const hasExcludedUsers = Array.isArray(rule.excludedUserIds) && rule.excludedUserIds.length > 0;
+    // Sole-approver safety: if excluding the actor leaves 0 recipients, re-run without exclusion
+    let finalUserIds = Array.isArray(resolved.targetUserIds) ? resolved.targetUserIds : [];
+    let allowCreatorAction = false;
+    if (finalUserIds.length === 0 && excludeActorId && excludeActorId !== 'system') {
+      const preExcl = resolveTargetUsers({
+        eventKey: canonicalKey,
+        explicitUserIds: fallbackTargetUserIds,
+        excludeActorId: null,
+        users: cache.users || [],
+        employees: cache.employees || [],
+        departments: cache.departments || [],
+        departmentOverrides: cache.perms?.departmentOverrides || {},
+        userOverrides: cache.perms?.userOverrides || {},
+        eventRoutingOverrides: overrides,
+        customEvents: Array.isArray(cache.cfg?.customEvents) ? cache.cfg.customEvents : [],
+      });
+      if ((preExcl.targetUserIds || []).includes(excludeActorId)) {
+        finalUserIds = preExcl.targetUserIds;
+        allowCreatorAction = true;
+      }
+    }
+
+    const isCustomMode = rule?.mode === 'custom';
+    const hasExcludedUsers = Array.isArray(rule?.excludedUserIds) && rule.excludedUserIds.length > 0;
     const strictUserList = isCustomMode || hasExcludedUsers;
     const kindOverride =
-      rule.kindOverride === 'action_required' || rule.kindOverride === 'notification'
+      rule?.kindOverride === 'action_required' || rule?.kindOverride === 'notification'
         ? rule.kindOverride
         : null;
     return {
       applied: true,
       enabled: resolved.enabled,
       kindOverride,
-      targetUserIds: resolved.targetUserIds,
+      allowCreatorAction,
+      targetUserIds: finalUserIds,
       targetDepartmentIds: hasExcludedUsers
         ? []
         : resolved.targetDepartmentIds.length > 0
@@ -104,7 +200,7 @@ async function resolveClientSsotOverride(rawEventKey, { excludeActorId = '', fal
         : isCustomMode
         ? []
         : fallbackTargetDepartmentIds,
-      targetRoles: strictUserList ? [] : fallbackTargetRoles,
+      targetRoles: strictUserList ? [] : (isCatalogEvent ? [] : fallbackTargetRoles),
       includeGeneralAdmins: hasExcludedUsers
         ? false
         : resolved.includeGeneralAdmins !== undefined
@@ -512,14 +608,12 @@ export async function showDesktopNotification({
 
   if (Notification.permission !== 'granted') return;
 
-  const effectiveTitle = title;
-  const targetUrl = targetTab
-    ? buildCanonicalHash({
-        tab: targetTab,
-        module: targetModule,
-        highlight: highlightId,
-      })
-    : '/';
+  const resolvedDest = targetTab ? resolveModuleAndTab(targetModule, targetTab) : null;
+  const targetParams = new URLSearchParams();
+  if (highlightId) targetParams.set('highlight', String(highlightId));
+  const targetUrl = resolvedDest?.tab
+    ? buildCanonicalHash(resolvedDest.tab, resolvedDest.module, targetParams)
+    : '#landing';
 
   const options = {
     body: body || '',
@@ -549,8 +643,10 @@ export async function showDesktopNotification({
       if (navigator.serviceWorker.controller) {
         navigator.serviceWorker.controller.postMessage({
           type: 'SHOW_NOTIFICATION',
-          title: title || 'Al-Tawoos ERP',
-          options
+          payload: {
+            title: title || 'Al-Tawoos ERP',
+            options
+          }
         });
         return;
       }
@@ -663,6 +759,8 @@ export async function createActionRequired({
   includeGeneralAdmins = true,
   createdAt = null,
   reopen = false,
+  replaceTargetUserIds = false,
+  allowCreatorAction = false,
   metadata = {}
 }) {
   if (!actionType || !docId) {
@@ -678,8 +776,9 @@ export async function createActionRequired({
   let effTargetDepartmentIds = Array.isArray(targetDepartmentIds) ? targetDepartmentIds : [];
   let effTargetRoles = Array.isArray(targetRoles) ? targetRoles : [];
   let effIncludeGeneralAdmins = includeGeneralAdmins !== false;
+  let effAllowCreatorAction = Boolean(allowCreatorAction);
 
-  // Enforce General Admin SSOT overrides (unless caller already resolved via dispatchWorkflowEvent)
+  // Enforce General Admin SSOT & 3-layer permission resolution (unless caller already resolved via dispatchWorkflowEvent)
   if (!metadata?.routingMode && actionType !== 'comment_task') {
     const ssot = await resolveClientSsotOverride(metadata?.eventKey || actionType, {
       excludeActorId: createdBy || '',
@@ -697,6 +796,7 @@ export async function createActionRequired({
       effTargetDepartmentIds = ssot.targetDepartmentIds;
       effTargetRoles = ssot.targetRoles;
       effIncludeGeneralAdmins = ssot.includeGeneralAdmins;
+      if (ssot.allowCreatorAction) effAllowCreatorAction = true;
       // Admin switched this Action event to Notification-only in SSOT
       if (ssot.kindOverride === 'notification') {
         return createNotification({
@@ -725,6 +825,26 @@ export async function createActionRequired({
       }
     }
   }
+
+  // Always materialize concrete targetUserIds so dead legacy roles never orphan actions
+  if (actionType !== 'comment_task' && resolvedIncomingUserIds.length === 0) {
+    try {
+      const cache = await ensureSsotCacheLoaded();
+      const expanded = expandAudienceToConcreteUserIds({
+        users: cache.users || [],
+        explicitUserIds: resolvedIncomingUserIds,
+        targetDepartmentIds: effTargetDepartmentIds,
+        targetRoles: effTargetRoles,
+        includeGeneralAdmins: effIncludeGeneralAdmins,
+        excludeActorId: createdBy || '',
+      });
+      if (expanded.userIds.length > 0) {
+        resolvedIncomingUserIds = expanded.userIds;
+        effTargetRoles = [];
+      }
+      if (expanded.allowCreatorAction) effAllowCreatorAction = true;
+    } catch (_) {}
+  }
   const shouldReopen = Boolean(reopen || actionType === 'comment_task');
   const pushUrl = targetTab
     ? `/#${targetTab}?${new URLSearchParams({
@@ -746,9 +866,11 @@ export async function createActionRequired({
       }
 
       const prevUserIds = Array.isArray(existingData.targetUserIds) ? existingData.targetUserIds : [];
-      const mergedUserIds = Array.from(new Set([...prevUserIds, ...resolvedIncomingUserIds]));
-      const newlyAddedUserIds = wasClosed
+      const mergedUserIds = replaceTargetUserIds
         ? resolvedIncomingUserIds
+        : Array.from(new Set([...prevUserIds, ...resolvedIncomingUserIds]));
+      const newlyAddedUserIds = wasClosed || replaceTargetUserIds
+        ? resolvedIncomingUserIds.filter((id) => wasClosed || !prevUserIds.includes(id))
         : resolvedIncomingUserIds.filter((id) => !prevUserIds.includes(id));
 
       await setDoc(
@@ -762,8 +884,12 @@ export async function createActionRequired({
           targetTab: targetTab || existingData.targetTab,
           targetModule: targetModule || existingData.targetModule,
           ...(subTab ? { subTab } : {}),
-          targetUserId: targetUserId !== undefined ? targetUserId : existingData.targetUserId,
-          targetUserIds: mergedUserIds.length > 0 ? mergedUserIds : prevUserIds,
+          targetUserId: replaceTargetUserIds
+            ? (resolvedIncomingUserIds[0] || null)
+            : (targetUserId !== undefined ? targetUserId : existingData.targetUserId),
+          targetUserIds: replaceTargetUserIds
+            ? mergedUserIds
+            : (mergedUserIds.length > 0 ? mergedUserIds : prevUserIds),
           targetDepartmentIds: Array.isArray(targetDepartmentIds) && targetDepartmentIds.length > 0
             ? targetDepartmentIds
             : (existingData.targetDepartmentIds || []),
@@ -773,6 +899,7 @@ export async function createActionRequired({
           includeGeneralAdmins: includeGeneralAdmins !== undefined
             ? Boolean(includeGeneralAdmins)
             : (existingData.includeGeneralAdmins !== false),
+          ...(effAllowCreatorAction ? { allowCreatorAction: true } : {}),
           metadata: { ...(existingData.metadata || {}), ...(metadata || {}) }
         },
         { merge: true }
@@ -821,6 +948,7 @@ export async function createActionRequired({
       targetDepartmentIds: effTargetDepartmentIds,
       targetRoles: effTargetRoles,
       includeGeneralAdmins: effIncludeGeneralAdmins,
+      ...(effAllowCreatorAction ? { allowCreatorAction: true } : {}),
       status: 'pending',
       createdAt: createdAt || serverTimestamp(),
       completedBy: null,
@@ -870,7 +998,8 @@ export async function completeActionRequired({
   docId = '',
   completedBy = '',
   completedByName = '',
-  resolutionNote = ''
+  resolutionNote = '',
+  source = 'workflow',
 }) {
   if (!actionId && !docId) {
     return { ok: false, updatedCount: 0, error: 'Missing actionId and docId' };
@@ -886,6 +1015,7 @@ export async function completeActionRequired({
       completedBy: String(completedBy || ''),
       completedByName: String(completedByName || ''),
       resolutionNote: String(resolutionNote || ''),
+      source: String(source || 'workflow'),
     });
     const data = result?.data || {};
     console.debug(`[ActionQueue] Completed ${data.updatedCount ?? 0} action(s) for docId: ${docId || actionId}`);
@@ -1009,6 +1139,22 @@ export async function createNotification({
     }
   }
 
+  // Materialize concrete targetUserIds so per-user `array-contains` listener finds every notification
+  try {
+    const cache = await ensureSsotCacheLoaded();
+    const expanded = expandAudienceToConcreteUserIds({
+      users: cache.users || [],
+      explicitUserIds: resolvedUserIds,
+      targetDepartmentIds: effNotifDeptIds,
+      targetRoles: effNotifRoles,
+      includeGeneralAdmins: effNotifIncludeGM,
+      excludeActorId: createdBy || '',
+    });
+    if (expanded.userIds.length > 0) {
+      resolvedUserIds = expanded.userIds;
+    }
+  } catch (_) {}
+
   const payload = {
     id: notifId,
     type: effectiveType,
@@ -1030,6 +1176,7 @@ export async function createNotification({
     createdBy: createdBy || 'system',
     createdByName: createdByName || 'System',
     readBy: [],
+    dismissedBy: [],
     createdAt: serverTimestamp(),
     metadata: {
       ...(metadata || {}),
@@ -1068,6 +1215,7 @@ export async function createNotification({
       commentThreadId: String(effectiveThreadId),
       actionType: effectiveType,
       priority: 'normal',
+      tag: effectiveThreadId || notifId,
     }).catch(() => {});
 
     return notifId;
@@ -1111,17 +1259,68 @@ export async function markAllNotificationsAsRead(notificationIds, userId) {
   }
 }
 
+/**
+ * Dismisses a single notification for the specified user (marks read + adds to dismissedBy).
+ */
+export async function dismissNotification(notificationId, userId) {
+  if (!notificationId || !userId) return;
+  try {
+    await updateDoc(doc(db, 'system_notifications', notificationId), {
+      readBy: arrayUnion(userId),
+      dismissedBy: arrayUnion(userId),
+    });
+  } catch (error) {
+    console.error(`[Notifications] Error dismissing notification ${notificationId}:`, error);
+  }
+}
+
+/**
+ * Bulk-dismisses multiple notifications for the specified user (e.g., "Clear read").
+ */
+export async function dismissMultipleNotifications(notificationIds, userId) {
+  if (!Array.isArray(notificationIds) || notificationIds.length === 0 || !userId) return;
+  try {
+    await Promise.all(
+      notificationIds.map((id) =>
+        updateDoc(doc(db, 'system_notifications', id), {
+          readBy: arrayUnion(userId),
+          dismissedBy: arrayUnion(userId),
+        }).catch((e) => console.error(`Error dismissing ${id}:`, e))
+      )
+    );
+  } catch (error) {
+    console.error('[Notifications] Error in dismissMultipleNotifications:', error);
+  }
+}
+
 // =========================================================================
 // 5. RECONCILIATION & BOOT BACKFILL HELPERS
 // =========================================================================
 
 /**
- * Scans `user_actions_queue` where `status == 'pending'` and reconciles against the source business collections.
- * - If the source record is already completed, accepted, verified, closed, or cancelled, marks the action completed.
- * - If the source record no longer exists, marks the action cancelled.
- * - If an action for finished goods was mistakenly created with targetTab: 'transfers', heals the routing to 'fg_inward'.
+ * Calls server-side `systemReconcilePendingActions` (Admin SDK) with a 60s client debounce
+ * so opening the Actions dropdown stays fast and never performs full client collection scans.
  */
-export async function reconcilePendingActions() {
+export async function reconcilePendingActions({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && _lastServerReconcileMs > 0 && now - _lastServerReconcileMs < RECONCILE_DEBOUNCE_MS) {
+    return { skipped: true };
+  }
+  _lastServerReconcileMs = now;
+  try {
+    const fn = httpsCallable(functions, 'systemReconcilePendingActions');
+    const res = await fn({});
+    return res?.data || { checked: 0, completed: 0, cancelled: 0, healed: 0 };
+  } catch (error) {
+    console.debug('[Reconcile] Server reconcile note:', error?.message || error);
+    return { error: error?.message || String(error) };
+  }
+}
+
+/**
+ * Legacy client-side reconciler kept unused for reference only — removed body.
+ */
+async function _unusedClientReconcileStub() {
   try {
     const q = query(
       collection(db, 'user_actions_queue'),

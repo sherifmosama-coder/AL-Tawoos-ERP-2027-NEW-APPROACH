@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRecordComments } from '../../context/CommentContext';
-import { isUserAuthorizedForTab } from '../../utils/commentEngine';
+import { isUserAuthorizedForTab, isCommentMessageUnreadForUser } from '../../utils/commentEngine';
 import {
   X,
   Search,
@@ -31,7 +31,9 @@ export default function GlobalCommentsDrawer() {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
-  const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'open' | 'action_required' | 'assigned_to_me' | 'resolved'
+  const [activeFilter, setActiveFilter] = useState(() =>
+    (stats?.unreadThreadsCount || 0) > 0 ? 'unread' : 'all'
+  ); // 'all' | 'unread' | 'open' | 'action_required' | 'assigned_to_me' | 'resolved'
   const [searchQuery, setSearchQuery] = useState('');
 
   // Filter and search threads with strict RBAC record access
@@ -49,11 +51,15 @@ export default function GlobalCommentsDrawer() {
       if (!isAuthorized) return false;
 
       // 1. Status Filter
+      const msgs = Array.isArray(t.messages) ? t.messages : [];
+      const unreadCount = currentUser?.id
+        ? msgs.filter((m) => isCommentMessageUnreadForUser(m, t, currentUser.id)).length
+        : 0;
+      if (activeFilter === 'unread' && unreadCount === 0) return false;
       if (activeFilter === 'open' && t.status !== 'open') return false;
       if (activeFilter === 'resolved' && t.status !== 'resolved') return false;
       if (activeFilter === 'action_required' && (!t.isActionRequired || t.status === 'resolved')) return false;
       if (activeFilter === 'assigned_to_me') {
-        const msgs = Array.isArray(t.messages) ? t.messages : [];
         const actionMsgsForMe = msgs.filter(
           (m) => m && m.isActionRequired && Array.isArray(m.assignedUserIds) && m.assignedUserIds.includes(currentUser?.id)
         );
@@ -154,6 +160,12 @@ export default function GlobalCommentsDrawer() {
           <div className="flex items-center gap-1.5 mt-2.5 overflow-x-auto pb-1 scrollbar-none">
             {[
               { id: 'all', label: isAr ? 'الكل' : 'All' },
+              {
+                id: 'unread',
+                label: (stats?.unreadThreadsCount || 0) > 0
+                  ? (isAr ? `غير مقروء (${stats.unreadThreadsCount})` : `Unread (${stats.unreadThreadsCount})`)
+                  : (isAr ? 'غير مقروء' : 'Unread')
+              },
               { id: 'open', label: isAr ? 'مفتوحة' : 'Open' },
               { id: 'action_required', label: isAr ? 'إجراءات مطلوبة' : 'Action Required' },
               { id: 'assigned_to_me', label: isAr ? 'معينة لي' : 'Assigned to Me' },
@@ -193,6 +205,10 @@ export default function GlobalCommentsDrawer() {
                   : (t.isActionRequired && Array.isArray(t.assignedUserIds) && currentUser?.id && t.assignedUserIds.includes(currentUser.id))
               );
 
+              const unreadCount = currentUser?.id
+                ? msgs.filter((m) => isCommentMessageUnreadForUser(m, t, currentUser.id)).length
+                : 0;
+
               return (
                 <div
                   key={t.id}
@@ -201,7 +217,8 @@ export default function GlobalCommentsDrawer() {
                       module: t.targetModule,
                       tab: t.targetTab,
                       docId: t.targetDocId,
-                      fieldKey: t.targetFieldKey
+                      fieldKey: t.targetFieldKey,
+                      threadId: t.id,
                     })
                   }
                   className={`
@@ -234,7 +251,12 @@ export default function GlobalCommentsDrawer() {
                       )}
                     </div>
 
-                    <div className="shrink-0">
+                    <div className="shrink-0 flex items-center gap-1">
+                      {unreadCount > 0 && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-black font-mono bg-[#014EA8] text-white">
+                          {unreadCount}
+                        </span>
+                      )}
                       {t.status === 'resolved' ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
                           <CheckCircle className="h-2.5 w-2.5 text-slate-400" />

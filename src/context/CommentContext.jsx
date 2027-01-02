@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { db } from '../firebase';
 import { collection, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
-import { markThreadAsRead, isUserAuthorizedForTab } from '../utils/commentEngine';
+import { markThreadAsRead, isUserAuthorizedForTab, isCommentMessageUnreadForUser } from '../utils/commentEngine';
 
 const CommentContext = createContext(null);
 
@@ -12,10 +12,21 @@ export function CommentProvider({
   cloudPermissions = {},
   cloudDeptPermissions = {},
   departmentsList = [],
-  onSelectModule
+  onSelectModule,
+  onIncomingCommentAlert = null,
 }) {
   const [threads, setThreads] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const seenMsgIdsRef = useRef(null);
+  const currentUserRef = useRef(currentUser);
+  const onIncomingAlertRef = useRef(onIncomingCommentAlert);
+  const accessDepsRef = useRef({ cloudPermissions, cloudDeptPermissions, departmentsList });
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+    onIncomingAlertRef.current = onIncomingCommentAlert;
+    accessDepsRef.current = { cloudPermissions, cloudDeptPermissions, departmentsList };
+  }, [currentUser, onIncomingCommentAlert, cloudPermissions, cloudDeptPermissions, departmentsList]);
 
   // Floating in-place Popover state
   const [popoverState, setPopoverState] = useState({
@@ -36,7 +47,16 @@ export function CommentProvider({
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
   // 1. Subscribe to Live Firestore `record_comments` Collection (bounded to latest 200 threads)
+  // Reset `seenMsgIdsRef` whenever the active user changes so incoming toast detection stays clean.
+  const activeUserId = currentUser?.id || '';
   useEffect(() => {
+    seenMsgIdsRef.current = null;
+    if (!activeUserId) {
+      setThreads([]);
+      setIsLoading(false);
+      return undefined;
+    }
+
     const q = query(collection(db, 'record_comments'), orderBy('updatedAt', 'desc'), limit(200));
 
     const unsubscribe = onSnapshot(
@@ -46,6 +66,54 @@ export function CommentProvider({
           ...docSnap.data(),
           id: docSnap.id
         }));
+
+        const isFirstLoad = seenMsgIdsRef.current === null;
+        const prevSeen = seenMsgIdsRef.current || new Set();
+        const nextSeen = new Set(prevSeen);
+        const user = currentUserRef.current;
+        const access = accessDepsRef.current;
+        const notifyFn = onIncomingAlertRef.current;
+
+        loaded.forEach((t) => {
+          const msgs = Array.isArray(t.messages) ? t.messages : [];
+          msgs.forEach((m) => {
+            if (!m?.id) return;
+            if (!isFirstLoad && !prevSeen.has(m.id) && typeof notifyFn === 'function' && user?.id) {
+              const isTaskForMe = Array.isArray(m.assignedUserIds) && m.assignedUserIds.includes(user.id);
+              const isUnreadForMe = isCommentMessageUnreadForUser(m, t, user.id);
+              const isAuthorized = isUserAuthorizedForTab({
+                user,
+                targetModule: t.targetModule,
+                targetTab: t.targetTab,
+                cloudPermissions: access.cloudPermissions,
+                departmentOverrides: access.cloudDeptPermissions,
+                departments: access.departmentsList,
+              });
+              // Only show Comment Toast for non-task recipients (task assignees already get Action Toast)
+              if (isAuthorized && isUnreadForMe && !isTaskForMe) {
+                const refLabel = t.targetDocNumber || t.targetDocId;
+                notifyFn(
+                  {
+                    id: m.id,
+                    title: `تعليق جديد: ${refLabel}`,
+                    titleEn: `New Comment: ${refLabel}`,
+                    message: `${m.authorNameAr || m.authorName || 'User'}: ${String(m.text || '').slice(0, 120)}`,
+                    messageEn: `${m.authorName || 'User'}: ${String(m.text || '').slice(0, 120)}`,
+                    targetTab: t.targetTab || '',
+                    targetModule: t.targetModule || '',
+                    highlightId: t.targetDocId || '',
+                    commentThreadId: t.id,
+                    type: 'comment_reply',
+                  },
+                  'comment'
+                );
+              }
+            }
+            nextSeen.add(m.id);
+          });
+        });
+
+        seenMsgIdsRef.current = nextSeen;
         setThreads(loaded);
         setIsLoading(false);
       },
@@ -55,8 +123,11 @@ export function CommentProvider({
       }
     );
 
-    return () => unsubscribe();
-  }, []);
+    return () => {
+      seenMsgIdsRef.current = null;
+      unsubscribe();
+    };
+  }, [activeUserId]);
 
   // 2. Index threads by target document ID (Row/Record Level)
   const threadsByDocId = useMemo(() => {
@@ -122,11 +193,9 @@ export function CommentProvider({
       const messages = Array.isArray(thread.messages) ? thread.messages : [];
       const currentUserId = currentUser?.id;
 
-      // Calculate unread count specifically for currentUser
+      // Calculate unread count strictly for targeted messages (bystanders see 0)
       const unreadCount = currentUserId
-        ? messages.filter(
-            (m) => m && m.authorId !== currentUserId && (!Array.isArray(m.readBy) || !m.readBy.includes(currentUserId))
-          ).length
+        ? messages.filter((m) => isCommentMessageUnreadForUser(m, thread, currentUserId)).length
         : 0;
 
       // Calculate active task assignment specifically for currentUser (respects message-level resolution)
@@ -158,10 +227,12 @@ export function CommentProvider({
     [getThread, currentUser, cloudPermissions, cloudDeptPermissions, departmentsList]
   );
 
-  // 3. User Filtered Counts (for header badge - strictly filtered by authorized tabs)
+  // 3. User Filtered Counts (header badge uses ONLY `unreadMessagesCount` — Q1!)
   const stats = useMemo(() => {
     let openCount = 0;
     let actionRequiredForMe = 0;
+    let unreadMessagesCount = 0;
+    let unreadThreadsCount = 0;
 
     threads.forEach((t) => {
       // Strict RBAC: Only count threads for tabs/modules the user has access to
@@ -189,9 +260,17 @@ export function CommentProvider({
         if (!hasSensitiveAccess) return;
       }
 
+      const msgs = Array.isArray(t.messages) ? t.messages : [];
+      const threadUnread = currentUser?.id
+        ? msgs.filter((m) => isCommentMessageUnreadForUser(m, t, currentUser.id)).length
+        : 0;
+      if (threadUnread > 0) {
+        unreadMessagesCount += threadUnread;
+        unreadThreadsCount += 1;
+      }
+
       if (t?.status === 'open') {
         openCount += 1;
-        const msgs = Array.isArray(t.messages) ? t.messages : [];
         const actionMsgsForMe = msgs.filter(
           (m) => m && m.isActionRequired && Array.isArray(m.assignedUserIds) && m.assignedUserIds.includes(currentUser?.id)
         );
@@ -205,7 +284,13 @@ export function CommentProvider({
       }
     });
 
-    return { openCount, actionRequiredForMe, total: threads.length };
+    return {
+      openCount,
+      actionRequiredForMe,
+      unreadMessagesCount,
+      unreadThreadsCount,
+      total: threads.length,
+    };
   }, [threads, currentUser, cloudPermissions, cloudDeptPermissions, departmentsList]);
 
   // 4. Popover & Context Menu Actions
@@ -251,9 +336,9 @@ export function CommentProvider({
     setContextMenuState((prev) => ({ ...prev, isOpen: false }));
   }, []);
 
-  // 5. Jump-to-Target Navigation Coordinator
+  // 5. Jump-to-Target Navigation Coordinator (always opens popover even if row is filtered out)
   const jumpToTarget = useCallback(
-    ({ module, tab, docId, fieldKey }) => {
+    ({ module, tab, docId, fieldKey, threadId = null }) => {
       setIsDrawerOpen(false);
 
       if (module && tab && onSelectModule) {
@@ -262,8 +347,8 @@ export function CommentProvider({
 
       // Allow DOM to settle before highlighting and scrolling
       setTimeout(() => {
-        const docSelector = `[data-comment-doc="${docId}"]`;
-        const targetEl = document.querySelector(docSelector);
+        const escapedDocId = String(docId || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        const targetEl = docId ? document.querySelector(`[data-comment-doc="${escapedDocId}"]`) : null;
 
         if (targetEl) {
           targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -272,16 +357,28 @@ export function CommentProvider({
             targetEl.classList.remove('ring-2', 'ring-amber-500', 'ring-offset-2', 'animate-pulse');
           }, 3500);
 
-          // Automatically open popover for this comment
           const rect = targetEl.getBoundingClientRect();
           openCommentPopover(
             {
               docId,
               fieldKey,
               module,
-              tab
+              tab,
+              threadId,
             },
             rect
+          );
+        } else {
+          // Fallback: open centered popover so users can still read/mark-read filtered or paginated records
+          openCommentPopover(
+            {
+              docId,
+              fieldKey,
+              module,
+              tab,
+              threadId,
+            },
+            null
           );
         }
       }, 400);

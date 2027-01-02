@@ -19,6 +19,28 @@ const SERVER_EVENT_ALIASES = {
   truck_return_accountant_review: "trip_return_variance_accounting",
 };
 
+export const MANUALLY_COMPLETABLE_ACTION_TYPES = new Set([
+  "comment_task",
+  "stock_level_reorder",
+  "stock_level_critical",
+  "stock_level_out_of_stock",
+  "warehouse_replenishment_needed",
+]);
+
+/**
+ * Pure helper: returns true ONLY for alerts/tasks that may be resolved via the
+ * manual "Done" button in the header Actions dropdown. Business document approvals
+ * (PO, GRN, Transfer, FG Inward, Cash Voucher, Payroll, etc.) MUST be acted on
+ * inside their source document.
+ */
+export function isManuallyCompletableActionType(actionType) {
+  const key = String(actionType || "").trim();
+  if (!key) return false;
+  if (MANUALLY_COMPLETABLE_ACTION_TYPES.has(key)) return true;
+  if (key.startsWith("custom_") || key === "record_activity") return true;
+  return false;
+}
+
 export function canonicalizeServerEventKey(rawKey) {
   const clean = String(rawKey || "").trim();
   if (!clean) return "";
@@ -42,16 +64,31 @@ export function applySsotOverrideToServerAudience(
   } = {}
 ) {
   if (!rule || typeof rule !== "object") {
-    const resolved = resolveFcmAudienceUserIds(usersDocs, {
+    let allowCreatorAction = false;
+    let resolved = resolveFcmAudienceUserIds(usersDocs, {
       targetUserIds: fallbackUserIds,
       targetDepartmentIds: fallbackDepartmentIds,
       targetRoles: fallbackRoles,
       includeGeneralAdmins: fallbackIncludeGeneralAdmins,
       excludeUserId,
     });
+    if (resolved.length === 0 && excludeUserId) {
+      const preExclusion = resolveFcmAudienceUserIds(usersDocs, {
+        targetUserIds: fallbackUserIds,
+        targetDepartmentIds: fallbackDepartmentIds,
+        targetRoles: fallbackRoles,
+        includeGeneralAdmins: fallbackIncludeGeneralAdmins,
+        excludeUserId: "",
+      });
+      if (preExclusion.includes(String(excludeUserId).trim())) {
+        resolved = preExclusion;
+        allowCreatorAction = true;
+      }
+    }
     return {
       enabled: true,
       customized: false,
+      allowCreatorAction,
       targetUserIds: resolved,
       targetDepartmentIds: Array.isArray(fallbackDepartmentIds) ? fallbackDepartmentIds : [],
       targetRoles: Array.isArray(fallbackRoles) ? fallbackRoles : [],
@@ -90,16 +127,31 @@ export function applySsotOverrideToServerAudience(
       : Boolean(fallbackIncludeGeneralAdmins);
 
   if (mode === "custom") {
-    const resolved = resolveFcmAudienceUserIds(usersDocs, {
+    let allowCreatorAction = false;
+    let resolved = resolveFcmAudienceUserIds(usersDocs, {
       targetUserIds: ruleUserIds,
       targetDepartmentIds: ruleDeptIds,
       targetRoles: [],
       includeGeneralAdmins: includeGM,
       excludeUserId,
     }).filter((id) => !excludedSet.has(id));
+    if (resolved.length === 0 && excludeUserId) {
+      const preExclusion = resolveFcmAudienceUserIds(usersDocs, {
+        targetUserIds: ruleUserIds,
+        targetDepartmentIds: ruleDeptIds,
+        targetRoles: [],
+        includeGeneralAdmins: includeGM,
+        excludeUserId: "",
+      }).filter((id) => !excludedSet.has(id));
+      if (preExclusion.includes(String(excludeUserId).trim())) {
+        resolved = preExclusion;
+        allowCreatorAction = true;
+      }
+    }
     return {
       enabled: true,
       customized: true,
+      allowCreatorAction,
       kindOverride,
       targetUserIds: resolved,
       targetDepartmentIds: excludedSet.size > 0 ? [] : ruleDeptIds,
@@ -127,9 +179,36 @@ export function applySsotOverrideToServerAudience(
           excludeUserId,
         })
       : [];
-  const resolved = Array.from(new Set([...baselineIds, ...extrasIds]))
+  let allowCreatorAction = false;
+  let resolved = Array.from(new Set([...baselineIds, ...extrasIds]))
     .filter((id) => !excludedSet.has(id))
     .slice(0, 100);
+  if (resolved.length === 0 && excludeUserId) {
+    const preBaseline = resolveFcmAudienceUserIds(usersDocs, {
+      targetUserIds: fallbackUserIds,
+      targetDepartmentIds: fallbackDepartmentIds,
+      targetRoles: fallbackRoles,
+      includeGeneralAdmins: includeGM,
+      excludeUserId: "",
+    });
+    const preExtras =
+      ruleCcUserIds.length > 0 || ruleDeptIds.length > 0
+        ? resolveFcmAudienceUserIds(usersDocs, {
+            targetUserIds: ruleCcUserIds,
+            targetDepartmentIds: ruleDeptIds,
+            targetRoles: [],
+            includeGeneralAdmins: false,
+            excludeUserId: "",
+          })
+        : [];
+    const preCombined = Array.from(new Set([...preBaseline, ...preExtras]))
+      .filter((id) => !excludedSet.has(id))
+      .slice(0, 100);
+    if (preCombined.includes(String(excludeUserId).trim())) {
+      resolved = preCombined;
+      allowCreatorAction = true;
+    }
+  }
   const mergedDepts = Array.from(
     new Set([
       ...(Array.isArray(fallbackDepartmentIds) ? fallbackDepartmentIds : []),
@@ -147,6 +226,7 @@ export function applySsotOverrideToServerAudience(
   return {
     enabled: true,
     customized,
+    allowCreatorAction,
     kindOverride,
     targetUserIds: resolved,
     // When specific users are excluded, lock strictly to the filtered targetUserIds list
@@ -399,20 +479,14 @@ export async function sendFcmPushToUsers(
 
   for (let i = 0; i < allTokens.length; i += 500) {
     const batch = allTokens.slice(i, i + 500);
+    // Data-only payload: `public/firebase-messaging-sw.js` `onBackgroundMessage` is the sole
+    // display owner so Chrome/Android/macOS never emit duplicate OS notification banners.
     const response = await messaging.sendEachForMulticast({
       tokens: batch,
-      notification: {
-        title: cleanTitle,
-        body: cleanBody,
-      },
       data: dataPayload,
       webpush: {
-        notification: {
-          title: cleanTitle,
-          body: cleanBody,
-          icon: "/logo-en.png",
-          badge: "/logo-en.png",
-          requireInteraction: priority === "urgent" || priority === "high",
+        headers: {
+          Urgency: priority === "urgent" || priority === "high" ? "high" : "normal",
         },
         fcmOptions: {
           link: resolvedUrl.startsWith("http")
@@ -550,7 +624,7 @@ export async function runNotificationsAndActionsMaintenance(db) {
   const rawRetention = Number(cfgData.notificationRetentionDays);
   const notificationRetentionDays = Number.isFinite(rawRetention) && rawRetention > 0
     ? Math.min(365, Math.max(7, Math.round(rawRetention)))
-    : 30;
+    : 14;
 
   const rawExpireHours = Number(cfgData.actionAutoExpireHours);
   const actionAutoExpireHours = Number.isFinite(rawExpireHours) && rawExpireHours > 0
@@ -760,6 +834,20 @@ export const systemResolveUserAction = onCall(
       throw new HttpsError("permission-denied", "You are not authorized to resolve this action.");
     }
 
+    // Manual header "Done" button may ONLY resolve comment tasks and dismissible alerts.
+    // ERP document approvals MUST be completed inside their source document workflow.
+    if (payload.source === "manual_header" && status === "completed") {
+      const blocked = authorizedEntries.find(
+        ({ data }) => !isManuallyCompletableActionType(data.actionType)
+      );
+      if (blocked) {
+        throw new HttpsError(
+          "failed-precondition",
+          "ERP workflow approvals must be completed from the source document, not manually dismissed from the header."
+        );
+      }
+    }
+
     const nowIso = new Date().toISOString();
     const actorId = String(
       (status === "cancelled" ? payload.cancelledBy : payload.completedBy) ||
@@ -830,5 +918,362 @@ export const systemResolveUserAction = onCall(
     }
 
     return { ok: true, updatedCount: authorizedEntries.length };
+  }
+);
+
+/**
+ * Server-side 1-Token = 1-User FCM registration callable.
+ * ALWAYS binds the device token to `caller.erpUserId` (the real authenticated Firebase Auth user,
+ * NEVER a dev persona-switched user) and automatically strips the token from any other user doc.
+ */
+export const systemRegisterFcmToken = onCall(
+  { region: "me-central1", cors: true, maxInstances: 20 },
+  async (request) => {
+    const db = getFirestore();
+    const caller = assertErpCaller(request);
+    const ownerUserId = String(caller.erpUserId || "").trim();
+    if (!ownerUserId) {
+      throw new HttpsError("unauthenticated", "Missing authenticated ERP user ID.");
+    }
+
+    const token = String(request.data?.token || "").trim();
+    if (!token || token.length > 500) {
+      throw new HttpsError("invalid-argument", "Valid FCM token (1-500 chars) is required.");
+    }
+
+    const deviceType = String(request.data?.deviceType || "Desktop").trim().slice(0, 80);
+    const browser = String(request.data?.browser || "Browser").trim().slice(0, 80);
+    const nowIso = new Date().toISOString();
+
+    // 1. Remove this token from every OTHER user document (enforces 1-token = 1-user)
+    const holdersSnap = await db
+      .collection("users")
+      .where("fcmTokens", "array-contains", token)
+      .get();
+
+    const batch = db.batch();
+    let detachedCount = 0;
+
+    holdersSnap.forEach((docSnap) => {
+      if (docSnap.id === ownerUserId) return;
+      const d = docSnap.data() || {};
+      const nextTokens = (Array.isArray(d.fcmTokens) ? d.fcmTokens : []).filter(
+        (t) => typeof t === "string" && t.trim() !== token
+      );
+      const nextDevices = (Array.isArray(d.fcmDevices) ? d.fcmDevices : []).filter(
+        (dev) => dev && typeof dev.token === "string" && dev.token.trim() !== token
+      );
+      batch.update(docSnap.ref, {
+        fcmTokens: nextTokens,
+        fcmDevices: nextDevices,
+        pushEnabled: nextTokens.length > 0,
+      });
+      detachedCount += 1;
+    });
+
+    // 2. Upsert into real authenticated owner doc (keep max 5 most-recent devices)
+    const ownerRef = db.collection("users").doc(ownerUserId);
+    const ownerSnap = await ownerRef.get();
+    if (!ownerSnap.exists) {
+      throw new HttpsError("not-found", `Authenticated user ${ownerUserId} not found.`);
+    }
+
+    const ownerData = ownerSnap.data() || {};
+    const existingDevices = Array.isArray(ownerData.fcmDevices) ? ownerData.fcmDevices : [];
+    const filteredDevices = existingDevices.filter(
+      (dev) => dev && typeof dev.token === "string" && dev.token.trim() !== token
+    );
+    const updatedDevices = [
+      { token, deviceType, browser, lastActive: nowIso },
+      ...filteredDevices,
+    ].slice(0, 5);
+    const updatedTokens = Array.from(
+      new Set(updatedDevices.map((dev) => dev.token).filter(Boolean))
+    ).slice(0, 5);
+
+    batch.update(ownerRef, {
+      fcmTokens: updatedTokens,
+      fcmDevices: updatedDevices,
+      pushEnabled: true,
+      deviceType,
+      deviceLastActive: nowIso,
+      lastPushTokenRefresh: nowIso,
+    });
+
+    await batch.commit();
+
+    return {
+      synced: true,
+      ownerUserId,
+      deviceType,
+      browser,
+      devicesCount: updatedDevices.length,
+      detachedCount,
+    };
+  }
+);
+
+/**
+ * Server-side FCM token removal callable (invoked on sign-out).
+ * Removes the device token from the caller's doc AND any other doc holding it.
+ */
+export const systemUnregisterFcmToken = onCall(
+  { region: "me-central1", cors: true, maxInstances: 20 },
+  async (request) => {
+    const db = getFirestore();
+    const caller = assertErpCaller(request);
+    const ownerUserId = String(caller.erpUserId || "").trim();
+    const token = String(request.data?.token || "").trim();
+    if (!token || token.length > 500) {
+      return { unlinked: true, removedCount: 0 };
+    }
+
+    const holdersSnap = await db
+      .collection("users")
+      .where("fcmTokens", "array-contains", token)
+      .get();
+
+    const batch = db.batch();
+    let removedCount = 0;
+
+    holdersSnap.forEach((docSnap) => {
+      // Only remove from caller's own doc, or any stale duplicate if General Admin
+      if (docSnap.id !== ownerUserId && !caller.isGeneralAdmin) return;
+      const d = docSnap.data() || {};
+      const nextTokens = (Array.isArray(d.fcmTokens) ? d.fcmTokens : []).filter(
+        (t) => typeof t === "string" && t.trim() !== token
+      );
+      const nextDevices = (Array.isArray(d.fcmDevices) ? d.fcmDevices : []).filter(
+        (dev) => dev && typeof dev.token === "string" && dev.token.trim() !== token
+      );
+      batch.update(docSnap.ref, {
+        fcmTokens: nextTokens,
+        fcmDevices: nextDevices,
+        pushEnabled: nextTokens.length > 0,
+      });
+      removedCount += 1;
+    });
+
+    if (removedCount > 0) {
+      await batch.commit();
+    }
+
+    return { unlinked: true, removedCount };
+  }
+);
+
+/**
+ * Server-side pending action reconciler (Admin SDK).
+ * Replaces fragile client-side full scans with a single authenticated callable covering:
+ * purchase_orders, stock_transfers, truck_dispatches, faulty_fg_returns, record_comments,
+ * cash_transactions, hr_payroll_runs, hr_leave_requests, and fg_daily_stocktakes.
+ */
+export const systemReconcilePendingActions = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const db = getFirestore();
+    assertErpCaller(request);
+
+    const pendingSnap = await db
+      .collection("user_actions_queue")
+      .where("status", "==", "pending")
+      .limit(200)
+      .get();
+
+    if (pendingSnap.empty) {
+      return { checked: 0, completed: 0, cancelled: 0, healed: 0 };
+    }
+
+    const nowIso = new Date().toISOString();
+    let completed = 0;
+    let cancelled = 0;
+    let healed = 0;
+    const ops = [];
+
+    for (const actionDoc of pendingSnap.docs) {
+      const act = actionDoc.data() || {};
+      const docId = String(act.docId || "").trim();
+      const actionType = String(act.actionType || "").trim();
+      const targetTab = String(act.targetTab || "").trim();
+      if (!docId) continue;
+
+      try {
+        // 1. Stock Transfers / FG Inward
+        if (
+          actionType === "stock_transfer_verification" ||
+          actionType === "stock_transfer_pending_receive" ||
+          actionType === "fg_inward_verification" ||
+          actionType === "fg_inward_pending_receipt" ||
+          targetTab === "transfers" ||
+          targetTab === "fg_inward"
+        ) {
+          if (actionType === "warehouse_replenishment_needed") continue;
+          const trnSnap = await db.collection("stock_transfers").doc(docId).get();
+          if (!trnSnap.exists) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "cancelled", cancelledAt: nowIso, resolutionNote: "Source transfer no longer exists" }, kind: "cancelled" });
+            continue;
+          }
+          const trn = trnSnap.data() || {};
+          if (["completed", "verified", "rejected", "cancelled"].includes(trn.status)) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "completed", completedAt: nowIso, resolutionNote: `Auto-reconciled: transfer is ${trn.status}` }, kind: "completed" });
+            continue;
+          }
+          const isFG =
+            trn.isFinishedGoods ||
+            trn.transferType === "finished_goods" ||
+            trn.transferCategory === "finished_goods" ||
+            trn.targetWarehouse === "wh_fg" ||
+            (typeof trn.targetWarehouse === "string" && trn.targetWarehouse.toLowerCase().includes("fg"));
+          if (isFG && targetTab !== "fg_inward") {
+            ops.push({
+              ref: actionDoc.ref,
+              patch: {
+                targetTab: "fg_inward",
+                targetModule: "production",
+                actionType: "fg_inward_verification",
+                title: `مطلوب فحص واستلام باليتات منتج تام: ${docId}`,
+                titleEn: `Finished Goods Inward Verification Required: ${docId}`,
+              },
+              kind: "healed",
+            });
+          }
+        }
+        // 2. Purchase Orders
+        else if (actionType === "po_approval" || actionType === "po_pending_approval") {
+          const poSnap = await db.collection("purchase_orders").doc(docId).get();
+          if (!poSnap.exists) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "cancelled", cancelledAt: nowIso, resolutionNote: "PO no longer exists" }, kind: "cancelled" });
+            continue;
+          }
+          const po = poSnap.data() || {};
+          if (["approved", "received", "partially_received", "closed", "cancelled", "rejected"].includes(po.status)) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "completed", completedAt: nowIso, resolutionNote: `Auto-reconciled: PO is ${po.status}` }, kind: "completed" });
+          }
+        }
+        // 3. Truck Dispatches
+        else if (
+          actionType.startsWith("truck_return_") ||
+          actionType.startsWith("trip_return_") ||
+          actionType === "truck_dispatch_exception_approval"
+        ) {
+          const tdSnap = await db.collection("truck_dispatches").doc(docId).get();
+          if (!tdSnap.exists) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "cancelled", cancelledAt: nowIso, resolutionNote: "Truck dispatch no longer exists" }, kind: "cancelled" });
+            continue;
+          }
+          const td = tdSnap.data() || {};
+          const isWhTask = actionType === "truck_return_wh_confirm" || actionType === "trip_return_expected_warehouse";
+          const isSettlementTask = actionType === "trip_return_order_settlement_task";
+          const allTasksClosed =
+            Array.isArray(td.returnSettlementTasks) &&
+            td.returnSettlementTasks.length > 0 &&
+            td.returnSettlementTasks.every((t) => t.status === "completed");
+          if (
+            td.returnHandshakeStatus === "reconciled" ||
+            (isWhTask && (Boolean(td.whReturnConfirmedAt) || td.returnHandshakeStatus === "discrepancy_pending_accounting" || td.returnHandshakeStatus === "pending_accounting_confirm")) ||
+            (isSettlementTask && allTasksClosed)
+          ) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "completed", completedAt: nowIso, resolutionNote: "Auto-reconciled: truck dispatch updated" }, kind: "completed" });
+          }
+        }
+        // 4. Faulty FG Returns
+        else if (actionType === "faulty_fg_floor_confirm" || actionType === "faulty_fg_return_logged") {
+          const retSnap = await db.collection("faulty_fg_returns").doc(docId).get();
+          if (!retSnap.exists) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "cancelled", cancelledAt: nowIso, resolutionNote: "Faulty return no longer exists" }, kind: "cancelled" });
+            continue;
+          }
+          const ret = retSnap.data() || {};
+          if (["completed", "accepted", "rejected", "cancelled"].includes(ret.status)) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "completed", completedAt: nowIso, resolutionNote: `Auto-reconciled: return is ${ret.status}` }, kind: "completed" });
+          }
+        }
+        // 5. Comment Tasks
+        else if (actionType === "comment_task") {
+          const cSnap = await db.collection("record_comments").doc(docId).get();
+          if (!cSnap.exists) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "cancelled", cancelledAt: nowIso, resolutionNote: "Comment thread deleted" }, kind: "cancelled" });
+            continue;
+          }
+          const c = cSnap.data() || {};
+          const msgs = Array.isArray(c.messages) ? c.messages : [];
+          const hasUnresolved = msgs.some(
+            (m) => m?.isActionRequired && !m?.isResolved && Array.isArray(m.assignedUserIds) && m.assignedUserIds.length > 0
+          );
+          if (c.status === "resolved" || (!c.isActionRequired && !hasUnresolved)) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "completed", completedAt: nowIso, resolutionNote: "Auto-reconciled: comment task resolved" }, kind: "completed" });
+          }
+        }
+        // 6. Cash Transactions / Vouchers
+        else if (
+          actionType === "approve_cash_voucher" ||
+          actionType === "cash_voucher_pending_approval" ||
+          actionType === "confirm_inter_safe_transfer" ||
+          actionType === "dues_cash_payment_finalize"
+        ) {
+          const txSnap = await db.collection("cash_transactions").doc(docId).get();
+          if (!txSnap.exists) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "cancelled", cancelledAt: nowIso, resolutionNote: "Cash transaction no longer exists" }, kind: "cancelled" });
+            continue;
+          }
+          const txData = txSnap.data() || {};
+          if (["posted", "approved", "completed", "done", "rejected", "cancelled", "reversed"].includes(txData.status)) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "completed", completedAt: nowIso, resolutionNote: `Auto-reconciled: cash tx is ${txData.status}` }, kind: "completed" });
+          }
+        }
+        // 7. HR Payroll Runs
+        else if (actionType === "hr_payroll_pending_approval") {
+          const paySnap = await db.collection("hr_payroll_runs").doc(docId).get();
+          if (!paySnap.exists) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "cancelled", cancelledAt: nowIso, resolutionNote: "Payroll run no longer exists" }, kind: "cancelled" });
+            continue;
+          }
+          const pay = paySnap.data() || {};
+          if (["approved", "posted", "paid", "disbursed", "cancelled", "rejected"].includes(pay.status)) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "completed", completedAt: nowIso, resolutionNote: `Auto-reconciled: payroll is ${pay.status}` }, kind: "completed" });
+          }
+        }
+        // 8. HR Leave Requests
+        else if (actionType === "hr_leave_pending_approval") {
+          const lvSnap = await db.collection("hr_leave_requests").doc(docId).get();
+          if (!lvSnap.exists) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "cancelled", cancelledAt: nowIso, resolutionNote: "Leave request no longer exists" }, kind: "cancelled" });
+            continue;
+          }
+          const lv = lvSnap.data() || {};
+          if (["approved", "rejected", "cancelled"].includes(lv.status)) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "completed", completedAt: nowIso, resolutionNote: `Auto-reconciled: leave is ${lv.status}` }, kind: "completed" });
+          }
+        }
+        // 9. FG Daily Stocktakes
+        else if (actionType === "fg_stocktake_variance") {
+          const stSnap = await db.collection("fg_daily_stocktakes").doc(docId).get();
+          if (!stSnap.exists) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "cancelled", cancelledAt: nowIso, resolutionNote: "FG stocktake no longer exists" }, kind: "cancelled" });
+            continue;
+          }
+          const st = stSnap.data() || {};
+          if (["approved", "matched", "closed", "cancelled"].includes(st.status)) {
+            ops.push({ ref: actionDoc.ref, patch: { status: "completed", completedAt: nowIso, resolutionNote: `Auto-reconciled: stocktake is ${st.status}` }, kind: "completed" });
+          }
+        }
+      } catch (err) {
+        console.debug("[Reconcile] Skip error for action", actionDoc.id, err?.message || err);
+      }
+    }
+
+    for (let i = 0; i < ops.length; i += 400) {
+      const chunk = ops.slice(i, i + 400);
+      const batch = db.batch();
+      chunk.forEach(({ ref, patch, kind }) => {
+        batch.update(ref, patch);
+        if (kind === "completed") completed += 1;
+        else if (kind === "cancelled") cancelled += 1;
+        else if (kind === "healed") healed += 1;
+      });
+      await batch.commit();
+    }
+
+    return { checked: pendingSnap.size, completed, cancelled, healed };
   }
 );

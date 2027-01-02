@@ -145,7 +145,7 @@ import {
   buildRecentTabEntry,
   resolveRecentTabDeepLabels,
 } from './utils/hrDeepLinkHelpers';
-import { syncFcmUserDevice } from './utils/fcmPushEngine';
+import { syncFcmUserDevice, unlinkCurrentFcmDevice } from './utils/fcmPushEngine';
 import PeacockLoader, { ErpWorkspaceContentSkeleton } from './components/PeacockLoader';
 import AuthActionPage from './components/AuthActionPage';
 import { DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions, isTabReadOnly } from './config/appArchitecture';
@@ -379,6 +379,12 @@ export default function App() {
     clearFirestoreSubscriptionPool();
     try {
       await markOfflineRef.current();
+    } catch {
+      // non-blocking
+    }
+    try {
+      // Unlink this device's FCM token from the authenticated user BEFORE signOut
+      await unlinkCurrentFcmDevice();
     } catch {
       // non-blocking
     }
@@ -829,12 +835,41 @@ export default function App() {
     return usersList.find((u) => u.id === currentUserId) || authenticatedErpUser;
   }, [canUsePersonaSwitcher, authenticatedErpUser, usersList, currentUserId]);
 
-  // Sync active user device token with native Firebase Cloud Messaging (FCM)
+  // Sync device token STRICTLY to the real authenticated user (NEVER dev persona-switched `currentUser` — P1!)
   useEffect(() => {
-    if (authState.status === 'authenticated' && currentUser?.id) {
-      syncFcmUserDevice(currentUser).catch(() => {});
+    if (authState.status === 'authenticated' && authenticatedErpUser?.id) {
+      syncFcmUserDevice(authenticatedErpUser).catch(() => {});
     }
-  }, [authState.status, currentUser?.id]);
+  }, [authState.status, authenticatedErpUser?.id]);
+
+  // Listen for Service Worker `NOTIFICATION_CLICK` messages so SPA deep-links cleanly without full reloads (P3)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return undefined;
+    const onSwMessage = (event) => {
+      const msg = event?.data;
+      if (!msg || msg.type !== 'NOTIFICATION_CLICK') return;
+      const d = msg.data || {};
+      const targetTab = d.targetTab || '';
+      const targetModule = d.targetModule || '';
+      const hlId = d.highlightId || '';
+      const threadId = d.commentThreadId || '';
+      if (targetTab) {
+        const resolved = resolveModuleAndTab(targetModule, targetTab);
+        const p = new URLSearchParams();
+        if (d.subTab) p.set('subTab', String(d.subTab));
+        if (hlId) p.set('highlight', String(hlId));
+        if (threadId) p.set('commentThread', String(threadId));
+        window.location.hash = buildCanonicalHash(resolved.tab, resolved.module, p);
+      }
+      if (hlId || threadId) {
+        setTimeout(() => {
+          highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
+        }, 250);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
 
   // Keep zero-cost session attribution tagged with active ERP tab
   useEffect(() => {
@@ -1460,6 +1495,7 @@ export default function App() {
       cloudDeptPermissions={cloudDeptPermissions}
       departmentsList={departmentsList}
       onSelectModule={handleSelectModule}
+      onIncomingCommentAlert={headerAlerts.pushLocalAlert}
     >
       <div 
         style={{ fontFamily: "'Cairo', sans-serif" }} 
@@ -1510,13 +1546,38 @@ export default function App() {
         alerts={headerAlerts.activeToasts}
         onDismiss={headerAlerts.dismissToast}
         onNavigate={(alertItem) => {
+          // Clicking a notification toast immediately marks it read in the bell (N1 + Q5)
+          if (alertItem.kind === 'notification' && alertItem.id) {
+            headerAlerts.markAsRead(alertItem.id);
+          }
+          const hlId = alertItem.highlightId || alertItem.docId || alertItem.metadata?.targetDocId || '';
+          const threadId = alertItem.commentThreadId || alertItem.metadata?.threadId || '';
           if (alertItem.targetTab) {
-            handleSelectModule(alertItem.targetModule || activeModule, alertItem.targetTab);
-            const hlId = alertItem.highlightId || alertItem.docId || alertItem.metadata?.targetDocId || '';
-            const threadId = alertItem.commentThreadId || alertItem.metadata?.threadId || '';
+            const resolved = resolveModuleAndTab(alertItem.targetModule || activeModule, alertItem.targetTab);
+            handleSelectModule(resolved.module, resolved.tab);
             if (hlId || threadId) {
               highlightTargetRow(hlId || threadId, { commentThreadId: threadId });
             }
+          } else if (threadId) {
+            window.dispatchEvent(
+              new CustomEvent('app_open_comment_thread', {
+                detail: { threadId, docId: hlId, rect: null },
+              })
+            );
+          }
+          // Fallback: if this is a comment toast and the row isn't mounted in the DOM, still open the popover
+          if (alertItem.kind === 'comment' && threadId) {
+            setTimeout(() => {
+              const escaped = String(hlId || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+              const exists = hlId ? document.querySelector(`[data-comment-doc="${escaped}"]`) : null;
+              if (!exists) {
+                window.dispatchEvent(
+                  new CustomEvent('app_open_comment_thread', {
+                    detail: { threadId, docId: hlId, rect: null },
+                  })
+                );
+              }
+            }, 650);
           }
         }}
       />

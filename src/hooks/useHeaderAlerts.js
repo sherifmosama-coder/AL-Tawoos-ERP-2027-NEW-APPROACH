@@ -17,12 +17,13 @@ import {
   registerServiceWorker,
   markNotificationAsRead,
   markAllNotificationsAsRead,
+  dismissNotification,
+  dismissMultipleNotifications,
   completeActionRequired,
   resolveModuleAndTab
 } from '../utils/notificationEngine';
 import { buildCanonicalHash } from '../utils/urlRouting';
 import {
-  syncFcmUserDevice,
   requestFcmPushPermission,
   sendFcmPushViaServer,
   evaluateCustomEventAuditViaServer,
@@ -44,6 +45,13 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
   const seenNotifIdsRef = useRef(null);
   const seenAuditIdsRef = useRef(null);
   const policyRef = useRef({ soundEnabled: true, vibrationEnabled: true });
+  const currentUserRef = useRef(currentUser);
+  const departmentsListRef = useRef(departmentsList);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+    departmentsListRef.current = departmentsList;
+  }, [currentUser, departmentsList]);
 
   // Live listener for Notification Policy toggles (sound/vibration/overdue threshold/custom events)
   useEffect(() => {
@@ -132,31 +140,34 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
     return () => document.removeEventListener('visibilitychange', syncPerm);
   }, []);
 
-  // Filter helper: matches current user permissions & excludes self-initiator
+  // Filter helper: matches current user permissions & respects sole-approver self-action flag
   const isActionForUser = useCallback(
     (item) => {
-      if (!currentUser || !currentUser.id) return false;
+      const user = currentUserRef.current;
+      const depts = departmentsListRef.current || [];
+      if (!user || !user.id) return false;
 
-      // 1. Strict Initiator Exclusion: Never assign action to the user who triggered/created it
-      if (
-        item.createdBy === currentUser.id ||
-        item.createdBy === currentUser.name ||
-        item.createdBy === currentUser.nameAr
-      ) {
+      const isSelfCreator =
+        item.createdBy === user.id ||
+        item.createdBy === user.name ||
+        item.createdBy === user.nameAr;
+
+      // 1. Strict Initiator Exclusion UNLESS sole-approver fallback explicitly set `allowCreatorAction: true`
+      if (isSelfCreator && item.allowCreatorAction !== true) {
         return false;
       }
 
       // 2. Direct user targeting (single user or array of authorized custodians)
       const isTargetedDirectly =
-        (item.targetUserId && item.targetUserId === currentUser.id) ||
-        (Array.isArray(item.targetUserIds) && item.targetUserIds.includes(currentUser.id));
+        (item.targetUserId && item.targetUserId === user.id) ||
+        (Array.isArray(item.targetUserIds) && item.targetUserIds.includes(user.id));
 
       if (isTargetedDirectly) {
         return true;
       }
 
       // 2.5 Department targeting (multi-department aware)
-      const userDeptIds = getRecordDepartmentIds(currentUser, departmentsList);
+      const userDeptIds = getRecordDepartmentIds(user, depts);
       const hasDeptTarget = Array.isArray(item.targetDepartmentIds) && item.targetDepartmentIds.length > 0;
       if (hasDeptTarget && userDeptIds.some((dId) => item.targetDepartmentIds.includes(dId))) {
         return true;
@@ -168,7 +179,7 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
       }
 
       // 3. General Admin sees general business workflow approvals UNLESS the event explicitly opted out (`includeGeneralAdmins === false`)
-      const isGeneralAdmin = currentUser.isGeneralAdmin || currentUser.role === 'general_admin';
+      const isGeneralAdmin = user.isGeneralAdmin || user.role === 'general_admin';
       if (isGeneralAdmin) {
         return item.includeGeneralAdmins !== false;
       }
@@ -179,10 +190,10 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
         return false;
       }
 
-      // 4. Role targeting (only applies if no specific custodian was targeted)
+      // 4. Role targeting (legacy fallback only if no concrete targetUserIds were materialized)
       if (Array.isArray(item.targetRoles) && item.targetRoles.length > 0) {
-        if (item.targetRoles.includes(currentUser.role)) return true;
-        if (currentUser.isPurchasingAdmin && item.targetRoles.includes('purchasing_manager')) return true;
+        if (item.targetRoles.includes(user.role)) return true;
+        if (user.isPurchasingAdmin && item.targetRoles.includes('purchasing_manager')) return true;
       }
 
       // 5. Open targeting
@@ -192,46 +203,58 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
 
       return false;
     },
-    [currentUser, departmentsList]
+    []
   );
 
-  // Filter helper: matches notifications for current user
+  // Filter helper: matches notifications for current user (excludes dismissed & legacy comment dupes)
   const isNotificationForUser = useCallback(
     (item) => {
-      if (!currentUser || !currentUser.id) return false;
+      const user = currentUserRef.current;
+      const depts = departmentsListRef.current || [];
+      if (!user || !user.id) return false;
 
-      // 1. Author suppression: never alert the author for their own actions/comments
+      // Comments live strictly in the Comments icon (+ Toast + Push), never duplicated into the bell
+      if (item.type === 'comment_added' || item.type === 'comment_reply') {
+        return false;
+      }
+
+      // Hide per-user dismissed notifications
+      if (Array.isArray(item.dismissedBy) && item.dismissedBy.includes(user.id)) {
+        return false;
+      }
+
+      // 1. Author suppression: never alert the author for their own actions
       if (
-        item.createdBy === currentUser.id ||
-        item.createdBy === currentUser.name ||
-        item.createdBy === currentUser.nameAr
+        item.createdBy === user.id ||
+        item.createdBy === user.name ||
+        item.createdBy === user.nameAr
       ) {
         return false;
       }
 
       // 2. Direct user or department targeting
-      const userDeptIds = getRecordDepartmentIds(currentUser, departmentsList);
+      const userDeptIds = getRecordDepartmentIds(user, depts);
       const hasDeptTarget = Array.isArray(item.targetDepartmentIds) && item.targetDepartmentIds.length > 0;
       const hasSpecificUserTarget = !!item.targetUserId || (Array.isArray(item.targetUserIds) && item.targetUserIds.length > 0) || hasDeptTarget;
       if (hasSpecificUserTarget) {
-        if (item.targetUserId === currentUser.id) return true;
-        if (Array.isArray(item.targetUserIds) && item.targetUserIds.includes(currentUser.id)) return true;
+        if (item.targetUserId === user.id) return true;
+        if (Array.isArray(item.targetUserIds) && item.targetUserIds.includes(user.id)) return true;
         if (hasDeptTarget && userDeptIds.some((dId) => item.targetDepartmentIds.includes(dId))) return true;
         return false;
       }
 
       // 3. General Admin sees non-targeted system announcements unless explicitly opted out
-      const isGeneralAdmin = currentUser.isGeneralAdmin || currentUser.role === 'general_admin';
+      const isGeneralAdmin = user.isGeneralAdmin || user.role === 'general_admin';
       if (isGeneralAdmin) return item.includeGeneralAdmins !== false;
 
       // 4. Role targeting (for non-user-specific alerts)
       if (Array.isArray(item.targetRoles) && item.targetRoles.length > 0) {
-        return item.targetRoles.includes(currentUser.role) || item.targetRoles.includes('all');
+        return item.targetRoles.includes(user.role) || item.targetRoles.includes('all');
       }
 
       return true;
     },
-    [currentUser, departmentsList]
+    []
   );
 
   // Trigger arrival alerts (sound + vibration + mobile notification + in-app toast)
@@ -307,10 +330,12 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
   }, []);
 
   // 1. Live Firestore Listener: user_actions_queue (pending actions)
+  const activeUserId = currentUser?.id || '';
   useEffect(() => {
-    if (!currentUser?.id) {
+    seenActionIdsRef.current = null;
+    if (!activeUserId) {
       setActionsQueue([]);
-      return;
+      return undefined;
     }
 
     const q = query(
@@ -354,20 +379,24 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
       }
     );
 
-    return () => unsubscribe();
-  }, [currentUser?.id, currentUser?.role, isActionForUser, triggerArrivalAlert]);
+    return () => {
+      seenActionIdsRef.current = null;
+      unsubscribe();
+    };
+  }, [activeUserId, isActionForUser, triggerArrivalAlert]);
 
-  // 2. Live Firestore Listener: system_notifications
+  // 2. Live Per-User Firestore Listener: system_notifications (`targetUserIds array-contains activeUserId`)
+  // Single-field auto-indexed query — never evicts a user's unread alerts under a global limit(50).
   useEffect(() => {
-    if (!currentUser?.id) {
+    seenNotifIdsRef.current = null;
+    if (!activeUserId) {
       setNotifications([]);
-      return;
+      return undefined;
     }
 
     const q = query(
       collection(db, 'system_notifications'),
-      orderBy('createdAt', 'desc'),
-      limit(50)
+      where('targetUserIds', 'array-contains', activeUserId)
     );
 
     const unsubscribe = onSnapshot(
@@ -385,8 +414,7 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
 
             // If not initial load and this is a newly arrived notification
             if (!isFirstLoad && !currentSeen.has(data.id)) {
-              // Only alert if unread by this user
-              const isUnread = !data.readBy || !data.readBy.includes(currentUser.id);
+              const isUnread = !Array.isArray(data.readBy) || !data.readBy.includes(activeUserId);
               if (isUnread) {
                 triggerArrivalAlert(data, 'notification');
               }
@@ -410,8 +438,11 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
       }
     );
 
-    return () => unsubscribe();
-  }, [currentUser?.id, currentUser?.role, isNotificationForUser, triggerArrivalAlert]);
+    return () => {
+      seenNotifIdsRef.current = null;
+      unsubscribe();
+    };
+  }, [activeUserId, isNotificationForUser, triggerArrivalAlert]);
 
   // Derived overdue status for pending actions based on actionAutoExpireHours policy
   const enrichedActionsQueue = useMemo(() => {
@@ -463,27 +494,64 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
   // Actions handlers
   const handleMarkAsRead = useCallback(
     async (notificationId) => {
-      if (!currentUser?.id) return;
-      await markNotificationAsRead(notificationId, currentUser.id);
+      if (!activeUserId || !notificationId) return;
+      // Optimistic local update so UI clears instantaneously
+      setNotifications((prev) =>
+        prev.map((n) => {
+          if (n.id !== notificationId) return n;
+          const rb = Array.isArray(n.readBy) ? n.readBy : [];
+          return rb.includes(activeUserId) ? n : { ...n, readBy: [...rb, activeUserId] };
+        })
+      );
+      await markNotificationAsRead(notificationId, activeUserId);
     },
-    [currentUser?.id]
+    [activeUserId]
   );
 
   const handleMarkAllAsRead = useCallback(async () => {
-    if (!currentUser?.id || unreadNotifications.length === 0) return;
+    if (!activeUserId || unreadNotifications.length === 0) return;
     const ids = unreadNotifications.map((n) => n.id);
-    await markAllNotificationsAsRead(ids, currentUser.id);
-  }, [currentUser?.id, unreadNotifications]);
+    const idSet = new Set(ids);
+    setNotifications((prev) =>
+      prev.map((n) => {
+        if (!idSet.has(n.id)) return n;
+        const rb = Array.isArray(n.readBy) ? n.readBy : [];
+        return rb.includes(activeUserId) ? n : { ...n, readBy: [...rb, activeUserId] };
+      })
+    );
+    await markAllNotificationsAsRead(ids, activeUserId);
+  }, [activeUserId, unreadNotifications]);
+
+  const handleDismissNotification = useCallback(
+    async (notificationId) => {
+      if (!activeUserId || !notificationId) return;
+      setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
+      await dismissNotification(notificationId, activeUserId);
+    },
+    [activeUserId]
+  );
+
+  const handleClearReadNotifications = useCallback(async () => {
+    if (!activeUserId) return;
+    const readIds = notifications
+      .filter((n) => Array.isArray(n.readBy) && n.readBy.includes(activeUserId))
+      .map((n) => n.id);
+    if (readIds.length === 0) return;
+    const readSet = new Set(readIds);
+    setNotifications((prev) => prev.filter((n) => !readSet.has(n.id)));
+    await dismissMultipleNotifications(readIds, activeUserId);
+  }, [activeUserId, notifications]);
 
   const handleCompleteAction = useCallback(
-    async (actionType, docId, resolutionNote, actionId = '') => {
+    async (actionType, docId, resolutionNote, actionId = '', source = 'workflow') => {
       return completeActionRequired({
         actionId,
         actionType,
         docId,
         completedBy: currentUser?.id,
         completedByName: currentUser?.nameAr || currentUser?.name || 'User',
-        resolutionNote
+        resolutionNote,
+        source,
       });
     },
     [currentUser]
@@ -493,17 +561,7 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
     setActiveToasts((prev) => prev.filter((t) => t.id !== toastId));
   }, []);
 
-  // Automatically register / sync native FCM push token if permission was already granted
-  useEffect(() => {
-    if (
-      currentUser?.id &&
-      typeof window !== 'undefined' &&
-      'Notification' in window &&
-      Notification.permission === 'granted'
-    ) {
-      syncFcmUserDevice(currentUser).catch(() => {});
-    }
-  }, [currentUser?.id]);
+  // FCM device sync is owned strictly by App.jsx (using `authenticatedErpUser`, never dev persona).
 
   const handleRequestPermission = useCallback(async () => {
     const result = await requestNotificationPermission(currentUser);
@@ -540,8 +598,11 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
     permissionStatus,
     markAsRead: handleMarkAsRead,
     markAllAsRead: handleMarkAllAsRead,
+    dismissNotification: handleDismissNotification,
+    clearReadNotifications: handleClearReadNotifications,
     completeAction: handleCompleteAction,
     dismissToast: handleDismissToast,
+    pushLocalAlert: triggerArrivalAlert,
     requestPermission: handleRequestPermission,
     checkSupport: checkPushNotificationSupport,
     sendTestPush: handleSendTestPush

@@ -808,7 +808,7 @@ export const inventoryReopenFgDailyStocktake = onCall(
           { merge: true }
         );
       } else if (queueSnap.exists) {
-        tx.set(queueRef, { status: "resolved", updatedAt: nowIso }, { merge: true });
+        tx.set(queueRef, { status: "completed", completedAt: nowIso, updatedAt: nowIso }, { merge: true });
       }
 
       writeAuditLogInTx(tx, db, {

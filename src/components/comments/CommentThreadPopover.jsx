@@ -10,6 +10,8 @@ import {
   resolveMessageTask,
   reopenMessageTask,
   isUserAuthorizedForTab,
+  canUserWriteOnTab,
+  isCommentMessageUnreadForUser,
   markThreadAsRead
 } from '../../utils/commentEngine';
 import AttachmentViewerModal from '../AttachmentViewerModal';
@@ -181,34 +183,50 @@ export default function CommentThreadPopover() {
   }, [target, getThread]);
 
   // Filter users permitted on active tab & record (Strict RBAC & Sensitive Access)
+  // Attach `canAssignTask` so view-only users can receive notifications ONLY, never tasks (Q2).
   const permittedUsers = useMemo(() => {
-    if (!target?.tab) return usersList;
-    return usersList.filter((u) => {
-      if (!isUserAuthorizedForTab({
-        user: u,
-        targetModule: target.module,
-        targetTab: target.tab,
-        cloudPermissions,
-        departmentOverrides: cloudDeptPermissions,
-        departments: departmentsList,
-      })) {
-        return false;
-      }
+    const baseList = !target?.tab
+      ? usersList
+      : usersList.filter((u) => {
+          if (!isUserAuthorizedForTab({
+            user: u,
+            targetModule: target.module,
+            targetTab: target.tab,
+            cloudPermissions,
+            departmentOverrides: cloudDeptPermissions,
+            departments: departmentsList,
+          })) {
+            return false;
+          }
 
-      if (target.isSensitive) {
-        const hasSensitiveAccess =
-          u.isGeneralAdmin ||
-          u.role === 'general_admin' ||
-          u.canViewSensitiveCosts ||
-          cloudPermissions[u.id]?.sensitive?.[target.fieldKey] === true ||
-          cloudPermissions[u.id]?.sensitive?.all === true ||
-          u.permissions?.sensitive?.[target.fieldKey] === true ||
-          u.permissions?.sensitive?.all === true;
-        if (!hasSensitiveAccess) return false;
-      }
+          if (target.isSensitive) {
+            const hasSensitiveAccess =
+              u.isGeneralAdmin ||
+              u.role === 'general_admin' ||
+              u.canViewSensitiveCosts ||
+              cloudPermissions[u.id]?.sensitive?.[target.fieldKey] === true ||
+              cloudPermissions[u.id]?.sensitive?.all === true ||
+              u.permissions?.sensitive?.[target.fieldKey] === true ||
+              u.permissions?.sensitive?.all === true;
+            if (!hasSensitiveAccess) return false;
+          }
 
-      return true;
-    });
+          return true;
+        });
+
+    return baseList.map((u) => ({
+      ...u,
+      canAssignTask: !target?.tab
+        ? true
+        : canUserWriteOnTab({
+            user: u,
+            targetModule: target.module,
+            targetTab: target.tab,
+            cloudPermissions,
+            departmentOverrides: cloudDeptPermissions,
+            departments: departmentsList,
+          }),
+    }));
   }, [usersList, target?.module, target?.tab, target?.isSensitive, target?.fieldKey, cloudPermissions, cloudDeptPermissions, departmentsList]);
 
   // Track visualViewport on mobile so the soft keyboard never covers the audience button or footer
@@ -259,10 +277,28 @@ export default function CommentThreadPopover() {
       setAudienceSearch('');
       setIsResolvingTask({});
 
-      // Default audience: all users who have access to the target record get Notify by default
-      const defaultNotify = permittedUsers
-        .map((u) => u.id)
-        .filter((uid) => uid && uid !== currentUser?.id);
+      // Q2 Default audience:
+      // - New thread: quiet by default (`[]` — user must @mention or select >= 1 recipient)
+      // - Existing thread: pre-select ONLY permitted existing participants (notify-only)
+      let defaultNotify = [];
+      if (thread) {
+        const participantSet = new Set();
+        if (thread.createdBy && thread.createdBy !== currentUser?.id) participantSet.add(thread.createdBy);
+        (Array.isArray(thread.participantIds) ? thread.participantIds : []).forEach((uid) => {
+          if (uid && uid !== currentUser?.id) participantSet.add(uid);
+        });
+        (Array.isArray(thread.messages) ? thread.messages : []).forEach((m) => {
+          if (m?.authorId && m.authorId !== currentUser?.id) participantSet.add(m.authorId);
+          (Array.isArray(m?.assignedUserIds) ? m.assignedUserIds : []).forEach((uid) => {
+            if (uid && uid !== currentUser?.id) participantSet.add(uid);
+          });
+          (Array.isArray(m?.notifyUserIds) ? m.notifyUserIds : []).forEach((uid) => {
+            if (uid && uid !== currentUser?.id) participantSet.add(uid);
+          });
+        });
+        const permittedIdSet = new Set(permittedUsers.map((u) => u.id));
+        defaultNotify = Array.from(participantSet).filter((uid) => permittedIdSet.has(uid));
+      }
 
       setCustomAudience({
         notifyUserIds: defaultNotify,
@@ -271,9 +307,9 @@ export default function CommentThreadPopover() {
 
       setTimeout(() => textareaRef.current?.focus(), 100);
     }
-  }, [isOpen, target?.docId, target?.fieldKey, permittedUsers, currentUser?.id]);
+  }, [isOpen, target?.docId, target?.fieldKey, thread?.id, permittedUsers, currentUser?.id]);
 
-  // Accurately detect read/unread state and auto-scroll to first unread or bottom
+  // 1) Scroll-on-open (runs once per opened thread session)
   useEffect(() => {
     if (!isOpen || !thread?.id) {
       if (!isOpen) {
@@ -286,19 +322,13 @@ export default function CommentThreadPopover() {
     const messages = Array.isArray(thread.messages) ? thread.messages : [];
     if (messages.length === 0) return;
 
-    // Only run the initial open scroll once per thread session
     if (scrolledForThreadIdRef.current === thread.id) return;
     scrolledForThreadIdRef.current = thread.id;
 
-    // Accurately identify the first unread message for the current user
-    const unreadMsg = messages.find(
-      (m) => m && m.authorId !== currentUser?.id && (!Array.isArray(m.readBy) || !m.readBy.includes(currentUser?.id))
-    );
-
+    const unreadMsg = messages.find((m) => isCommentMessageUnreadForUser(m, thread, currentUser?.id));
     const targetId = unreadMsg?.id || null;
     setFirstUnreadIdOnOpen(targetId);
 
-    // Auto-scroll to first unread message, or to the bottom if all messages are read
     const timer = setTimeout(() => {
       if (targetId && messageItemRefs.current[targetId]) {
         messageItemRefs.current[targetId].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -309,37 +339,26 @@ export default function CommentThreadPopover() {
       }
     }, 150);
 
-    // Mark thread messages as read in Firestore
-    if (unreadMsg && currentUser?.id) {
-      markThreadAsRead({ threadId: thread.id, userId: currentUser.id });
-    }
-
     return () => clearTimeout(timer);
   }, [isOpen, thread?.id, currentUser?.id]);
 
-  // Synchronize mentions and checkbox with custom audience
+  // 2) Live mark-as-read (runs on open AND whenever new replies arrive while popover stays open — C3 fix!)
+  const unreadMessagesFingerprint = useMemo(() => {
+    if (!isOpen || !thread?.id || !currentUser?.id) return '';
+    const msgs = Array.isArray(thread.messages) ? thread.messages : [];
+    return msgs
+      .filter((m) => isCommentMessageUnreadForUser(m, thread, currentUser.id))
+      .map((m) => m.id)
+      .join(',');
+  }, [isOpen, thread, currentUser?.id]);
+
   useEffect(() => {
-    if (!selectedMentions) return;
-    const mentionedIds = selectedMentions.map((m) => m.id).filter(Boolean);
+    if (!unreadMessagesFingerprint || !thread?.id || !currentUser?.id) return;
+    markThreadAsRead({ threadId: thread.id, userId: currentUser.id });
+  }, [unreadMessagesFingerprint, thread?.id, currentUser?.id]);
 
-    setCustomAudience((prev) => {
-      let nextAction = [...prev.actionUserIds];
-      let nextNotify = [...prev.notifyUserIds];
-
-      mentionedIds.forEach((uid) => {
-        if (uid === currentUser?.id) return;
-        if (isActionRequired) {
-          if (!nextAction.includes(uid)) nextAction.push(uid);
-          nextNotify = nextNotify.filter((id) => id !== uid);
-        } else {
-          if (!nextNotify.includes(uid)) nextNotify.push(uid);
-          nextAction = nextAction.filter((id) => id !== uid);
-        }
-      });
-
-      return { notifyUserIds: nextNotify, actionUserIds: nextAction };
-    });
-  }, [selectedMentions, isActionRequired, currentUser?.id]);
+  // Removed old fighting useEffect that overwrote manual Audience toggles!
+  // `customAudience` is now updated explicitly in mention / department / toggle handlers.
 
   // Close on Escape or Outside Click
   useEffect(() => {
@@ -504,8 +523,9 @@ export default function CommentThreadPopover() {
     setMessageText(newText);
     setMentionQuery(null);
 
-    // Expand @Department to all authorized active members of that department (any one member can resolve)
+    // Expand @Department: write-capable members can get Task if checked, view-only members get Notify ONLY
     if (Array.isArray(members) && members.length > 0) {
+      const hasWritable = members.some((m) => m.canAssignTask !== false);
       setSelectedMentions((prev) => {
         const next = [...prev];
         members.forEach((m) => {
@@ -515,7 +535,25 @@ export default function CommentThreadPopover() {
         });
         return next;
       });
-      setIsActionRequired(true);
+      setCustomAudience((prev) => {
+        const nextNotify = new Set(prev.notifyUserIds);
+        const nextAction = new Set(prev.actionUserIds);
+        members.forEach((m) => {
+          if (!m?.id || m.id === currentUser?.id) return;
+          if (m.canAssignTask !== false) {
+            nextAction.add(m.id);
+            nextNotify.delete(m.id);
+          } else {
+            nextNotify.add(m.id);
+            nextAction.delete(m.id);
+          }
+        });
+        return {
+          notifyUserIds: Array.from(nextNotify),
+          actionUserIds: Array.from(nextAction),
+        };
+      });
+      if (hasWritable) setIsActionRequired(true);
     }
 
     textareaRef.current?.focus();
@@ -532,11 +570,29 @@ export default function CommentThreadPopover() {
     setMessageText(newText);
     setMentionQuery(null);
 
-    // Track selected user for action required assignment
+    // Track selected user: write-capable defaults to task-eligible; view-only goes to Notify ONLY
+    const canTask = user.canAssignTask !== false;
     if (!selectedMentions.some((m) => m.id === user.id)) {
       setSelectedMentions((prev) => [...prev, user]);
-      setIsActionRequired(true);
     }
+    setCustomAudience((prev) => {
+      const nextNotify = new Set(prev.notifyUserIds);
+      const nextAction = new Set(prev.actionUserIds);
+      if (user.id && user.id !== currentUser?.id) {
+        if (canTask) {
+          nextAction.add(user.id);
+          nextNotify.delete(user.id);
+        } else {
+          nextNotify.add(user.id);
+          nextAction.delete(user.id);
+        }
+      }
+      return {
+        notifyUserIds: Array.from(nextNotify),
+        actionUserIds: Array.from(nextAction),
+      };
+    });
+    if (canTask) setIsActionRequired(true);
 
     textareaRef.current?.focus();
   };
@@ -591,6 +647,7 @@ export default function CommentThreadPopover() {
 
   const handleToggleAction = (userId) => {
     const userObj = permittedUsers.find((u) => u.id === userId);
+    if (!userObj || userObj.canAssignTask === false) return; // View-only users cannot be assigned tasks (Q2)
     const mentionName = userObj ? (isAr ? (userObj.nameAr || userObj.name || userObj.id) : (userObj.name || userObj.nameAr || userObj.id)) : userId;
     const mentionTag = `@${mentionName}`;
 
@@ -680,7 +737,9 @@ export default function CommentThreadPopover() {
           customAudience,
           currentUser,
           allUsers: usersList,
-          cloudPermissions
+          cloudPermissions,
+          departmentOverrides: cloudDeptPermissions,
+          departments: departmentsList,
         });
       } else {
         // Create new thread at row/record level
@@ -701,7 +760,9 @@ export default function CommentThreadPopover() {
           customAudience,
           currentUser,
           allUsers: usersList,
-          cloudPermissions
+          cloudPermissions,
+          departmentOverrides: cloudDeptPermissions,
+          departments: departmentsList,
         });
       }
 
@@ -1402,19 +1463,26 @@ export default function CommentThreadPopover() {
                           <span>{isAr ? 'إشعار' : 'Notify'}</span>
                         </button>
 
-                        {/* 2. Action Required / Task Toggle */}
+                        {/* 2. Action Required / Task Toggle (disabled for view-only users) */}
                         <button
                           type="button"
+                          disabled={user.canAssignTask === false}
                           onClick={() => handleToggleAction(user.id)}
                           className={`
-                            px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition cursor-pointer border
+                            px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition border
                             ${
-                              isAction
-                                ? 'bg-amber-100 text-amber-900 border-amber-300 shadow-2xs animate-pulse'
-                                : 'bg-white text-slate-400 border-slate-200 hover:text-slate-600 hover:bg-slate-100'
+                              user.canAssignTask === false
+                                ? 'bg-slate-100 text-slate-300 border-slate-200 cursor-not-allowed opacity-70'
+                                : isAction
+                                ? 'bg-amber-100 text-amber-900 border-amber-300 shadow-2xs animate-pulse cursor-pointer'
+                                : 'bg-white text-slate-400 border-slate-200 hover:text-slate-600 hover:bg-slate-100 cursor-pointer'
                             }
                           `}
-                          title={isAr ? 'تكليف بمهمة مطلوبة (Action Required)' : 'Assign as Action Required task'}
+                          title={
+                            user.canAssignTask === false
+                              ? (isAr ? 'صلاحية عرض فقط — يمكن إرسال إشعار فقط بدون تكليف مهمة' : 'View-only access — can only receive notifications')
+                              : (isAr ? 'تكليف بمهمة مطلوبة (Action Required)' : 'Assign as Action Required task')
+                          }
                         >
                           <AlertCircle
                             className={`h-3 w-3 shrink-0 ${isAction ? 'text-amber-600 fill-amber-200' : ''}`}
@@ -1493,22 +1561,56 @@ export default function CommentThreadPopover() {
             </div>
           )}
 
-          {/* Action Required Checkbox (when user is mentioned) */}
-          {selectedMentions.length > 0 && (
+          {/* Action Required Checkbox (only when at least one write-capable user is mentioned) */}
+          {selectedMentions.some((m) => m.canAssignTask !== false) && (
             <label className="flex items-center gap-2 px-1 text-[11px] font-bold text-amber-900 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={isActionRequired}
-                onChange={(e) => setIsActionRequired(e.target.checked)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setIsActionRequired(checked);
+                  const writableIds = selectedMentions
+                    .filter((m) => m?.id && m.id !== currentUser?.id && m.canAssignTask !== false)
+                    .map((m) => m.id);
+                  setCustomAudience((prev) => {
+                    const nextNotify = new Set(prev.notifyUserIds);
+                    const nextAction = new Set(prev.actionUserIds);
+                    writableIds.forEach((uid) => {
+                      if (checked) {
+                        nextAction.add(uid);
+                        nextNotify.delete(uid);
+                      } else {
+                        nextNotify.add(uid);
+                        nextAction.delete(uid);
+                      }
+                    });
+                    return {
+                      notifyUserIds: Array.from(nextNotify),
+                      actionUserIds: Array.from(nextAction),
+                    };
+                  });
+                }}
                 className="rounded text-amber-600 focus:ring-amber-500 h-3.5 w-3.5"
               />
               <span className="flex items-center gap-1">
                 <UserCheck className="h-3 w-3 text-amber-600" />
                 {isAr
-                  ? `تعيين كإجراء مطلوب (Action Required) إلى: ${selectedMentions.map((m) => m.nameAr || m.name).join(', ')}`
-                  : `Assign as Action Required task to: ${selectedMentions.map((m) => m.name || m.nameAr).join(', ')}`}
+                  ? `تعيين كإجراء مطلوب (Action Required) إلى: ${selectedMentions.filter((m) => m.canAssignTask !== false).map((m) => m.nameAr || m.name).join(', ')}`
+                  : `Assign as Action Required task to: ${selectedMentions.filter((m) => m.canAssignTask !== false).map((m) => m.name || m.nameAr).join(', ')}`}
               </span>
             </label>
+          )}
+          {customAudience.notifyUserIds.length === 0 && customAudience.actionUserIds.length === 0 && (
+            <button
+              type="button"
+              onClick={() => setIsAudienceOpen(true)}
+              className="w-full text-start px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800 hover:bg-amber-100 transition cursor-pointer"
+            >
+              {isAr
+                ? 'اكتب @ للإشارة لمستخدم أو اضغط هنا لاختيار مستلم واحد على الأقل قبل الإرسال'
+                : 'Type @ to mention someone or click here to pick at least 1 recipient'}
+            </button>
           )}
 
           {/* Footer Controls */}

@@ -41,10 +41,10 @@ function buildTargetUrl(data = {}) {
 messaging.onBackgroundMessage((payload) => {
   const data = payload?.data || {};
   const notif = payload?.notification || {};
-  const title = notif.title || data.title || 'Al-Tawoos ERP';
-  const body = notif.body || data.body || '';
+  const title = data.title || notif.title || 'Al-Tawoos ERP';
+  const body = data.body || notif.body || '';
   const targetUrl = buildTargetUrl(data);
-  const tag = data.tag || data.actionId || data.commentThreadId || data.highlightId || `tawoos-${Date.now()}`;
+  const tag = data.tag || data.commentThreadId || data.highlightId || `tawoos-${Date.now()}`;
 
   return self.registration.showNotification(title, {
     body,
@@ -66,7 +66,7 @@ messaging.onBackgroundMessage((payload) => {
 self.addEventListener('message', (event) => {
   const msg = event?.data;
   if (!msg || msg.type !== 'SHOW_NOTIFICATION') return;
-  const payload = msg.payload || {};
+  const payload = msg.payload || msg;
   const title = payload.title || 'Al-Tawoos ERP';
   const options = payload.options || {};
   event.waitUntil(
@@ -94,13 +94,7 @@ self.addEventListener('notificationclick', (event) => {
             url: targetUrl,
             data,
           });
-          if ('navigate' in client) {
-            try {
-              return client.navigate(absoluteUrl);
-            } catch (_) {
-              return undefined;
-            }
-          }
+          // Let the live SPA handle hash + highlight + comment popover without forcing a full reload.
           return undefined;
         }
       }

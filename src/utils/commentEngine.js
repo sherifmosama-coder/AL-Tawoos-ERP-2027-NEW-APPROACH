@@ -17,6 +17,7 @@ import {
 import { APP_ARCHITECTURE, DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions } from '../config/appArchitecture';
 import { getRecordDepartmentIds } from './personnelDirectory';
 import { createActionRequired, completeActionRequired, cancelActionRequired, createNotification } from './notificationEngine';
+import { sendFcmPushViaServer } from './fcmPushEngine';
 
 // =========================================================================
 // 1. ACCESS & PERMISSION RESOLVER
@@ -86,6 +87,88 @@ export function isUserAuthorizedForTab({
     return false;
   }
   return true;
+}
+
+/**
+ * Checks whether a user has write/action authority on a given tab (NOT view-only).
+ * Used to guard comment task assignments: view-only users can receive notifications ONLY,
+ * never Action Required tasks.
+ */
+export function canUserWriteOnTab({
+  user,
+  targetModule,
+  targetTab,
+  cloudPermissions = {},
+  departmentOverrides = {},
+  departments = [],
+}) {
+  if (!isUserAuthorizedForTab({ user, targetModule, targetTab, cloudPermissions, departmentOverrides, departments })) {
+    return false;
+  }
+  if (user.isGeneralAdmin || user.role === 'general_admin') {
+    return true;
+  }
+
+  const permKey = TAB_TO_PERMISSION_KEY_MAP[targetTab] || targetTab;
+  const userDeptIds = getRecordDepartmentIds(user, departments);
+  const effectiveUserOverrides =
+    cloudPermissions && Object.keys(cloudPermissions).length > 0
+      ? cloudPermissions
+      : user.permissions
+      ? { [user.id]: user.permissions }
+      : {};
+
+  const eff = resolveEffectivePermissions({
+    user,
+    departmentIds: userDeptIds,
+    departmentOverrides,
+    userOverrides: effectiveUserOverrides,
+    defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
+  });
+
+  if (eff.readOnlyTabs?.[permKey] === true || eff.readOnlyTabs?.[targetTab] === true) {
+    return false;
+  }
+
+  // If the tab declares specific action permissions in APP_ARCHITECTURE and every single one is false, treat as view-only
+  const modDef = APP_ARCHITECTURE?.modules?.[targetModule];
+  const tabDef = modDef?.tabs?.[permKey] || modDef?.tabs?.[targetTab] || null;
+  const declaredActionKeys = tabDef?.actions ? Object.keys(tabDef.actions) : [];
+  if (declaredActionKeys.length > 0) {
+    const anyAllowed = declaredActionKeys.some((ak) => {
+      const fullKey = ak.includes('.') ? ak : `${tabDef.permissionKey || permKey}.${ak}`;
+      return eff.actions?.[fullKey] === true || eff.actions?.[ak] === true;
+    });
+    if (!anyAllowed) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Pure single-source-of-truth unread evaluator for comment messages.
+ * Ensures bystanders who were neither mentioned, notified, nor assigned NEVER see false unread badges.
+ */
+export function isCommentMessageUnreadForUser(msg, thread, userId) {
+  if (!msg || !userId) return false;
+  if (msg.authorId === userId) return false;
+  if (Array.isArray(msg.readBy) && msg.readBy.includes(userId)) return false;
+
+  const hasExplicitTargeting =
+    Array.isArray(msg.notifyUserIds) || Array.isArray(msg.assignedUserIds);
+  if (hasExplicitTargeting) {
+    const inNotify = Array.isArray(msg.notifyUserIds) && msg.notifyUserIds.includes(userId);
+    const inAssigned = Array.isArray(msg.assignedUserIds) && msg.assignedUserIds.includes(userId);
+    return Boolean(inNotify || inAssigned);
+  }
+
+  // Legacy fallback for older messages written before per-message `notifyUserIds` existed
+  if (!thread) return false;
+  return Boolean(
+    thread.createdBy === userId ||
+      (Array.isArray(thread.assignedUserIds) && thread.assignedUserIds.includes(userId)) ||
+      (Array.isArray(thread.participantIds) && thread.participantIds.includes(userId))
+  );
 }
 
 /**
@@ -185,29 +268,79 @@ export async function createCommentThread({
   const threadId = `th_${targetTab || 'tab'}_${cleanDocId}_${fieldPart}_${Date.now()}`;
   const nowIso = new Date().toISOString();
 
-  // Determine assigned users: customAudience takes priority if provided
+  // Determine assigned users (STRICT: must have write/action permission on this tab)
   let assignedUserIds = [];
   let assignedUserNames = [];
 
-  if (customAudience && Array.isArray(customAudience.actionUserIds)) {
-    assignedUserIds = customAudience.actionUserIds.filter((uid) => {
-      if (!uid || uid === currentUser.id) return false;
-      const userObj = allUsers.find((usr) => usr.id === uid);
-      return userObj ? isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments }) : false;
-    });
-    assignedUserNames = assignedUserIds.map((uid) => {
-      const u = allUsers.find((usr) => usr.id === uid);
-      return u ? (u.name || u.nameAr || u.id) : uid;
-    });
-  } else {
-    // Default: Filter assigned users strictly to permitted users on this tab and exclude the author
-    const permittedAssignedUsers = (Array.isArray(assignedUsers) ? assignedUsers : []).filter((u) => {
-      if (!u || !u.id || u.id === currentUser.id) return false;
-      const userObj = allUsers.find((usr) => usr.id === u.id) || u;
-      return isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments });
-    });
-    assignedUserIds = permittedAssignedUsers.map((u) => u.id);
-    assignedUserNames = permittedAssignedUsers.map((u) => u.name || u.nameAr || u.id);
+  const candidateActionIds =
+    customAudience && Array.isArray(customAudience.actionUserIds)
+      ? customAudience.actionUserIds
+      : (isActionRequired ? (Array.isArray(assignedUsers) ? assignedUsers : []).map((u) => u?.id) : []);
+
+  const canAssignCheck = (uid) => {
+    const userObj = allUsers.find((usr) => usr.id === uid) || (Array.isArray(assignedUsers) ? assignedUsers.find((u) => u?.id === uid) : null);
+    if (!userObj) return false;
+    return canUserWriteOnTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments });
+  };
+
+  assignedUserIds = Array.from(new Set(candidateActionIds.filter((uid) => uid && uid !== currentUser.id && canAssignCheck(uid))));
+  // Any view-only user who was requested as an action assignee gracefully demotes to notify-only
+  const demotedViewOnlyIds = Array.from(
+    new Set(
+      candidateActionIds.filter((uid) => {
+        if (!uid || uid === currentUser.id || assignedUserIds.includes(uid)) return false;
+        const userObj = allUsers.find((usr) => usr.id === uid);
+        return userObj ? isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments }) : false;
+      })
+    )
+  );
+  assignedUserNames = assignedUserIds.map((uid) => {
+    const u = allUsers.find((usr) => usr.id === uid);
+    return u ? (u.name || u.nameAr || u.id) : uid;
+  });
+
+  // Resolve notify-only recipients (STRICT: quiet by default — only explicitly chosen/mentioned users, never whole tab broadcast)
+  const rawNotifyIds = [
+    ...(customAudience && Array.isArray(customAudience.notifyUserIds)
+      ? customAudience.notifyUserIds
+      : (Array.isArray(mentions) ? mentions.map((m) => m?.id) : [])),
+    ...demotedViewOnlyIds,
+  ];
+  const targetNotificationUserIds = Array.from(
+    new Set(
+      rawNotifyIds.filter((uid) => {
+        if (!uid || uid === currentUser.id || assignedUserIds.includes(uid)) return false;
+        const userObj = allUsers.find((usr) => usr.id === uid);
+        if (!userObj || !isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments })) return false;
+        if (isSensitive) {
+          const userDeptIds = getRecordDepartmentIds(userObj, departments);
+          const eff = resolveEffectivePermissions({
+            user: userObj,
+            departmentIds: userDeptIds,
+            departmentOverrides,
+            userOverrides: cloudPermissions || {},
+            defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
+          });
+          const fieldPermKey = targetFieldKey ? `${TAB_TO_PERMISSION_KEY_MAP[targetTab] || targetTab}.${targetFieldKey}` : '';
+          const hasSensitiveAccess =
+            userObj.isGeneralAdmin ||
+            userObj.role === 'general_admin' ||
+            userObj.canViewSensitiveCosts ||
+            eff.sensitive?.canViewPrices === true ||
+            eff.sensitive?.canViewTotals === true ||
+            (fieldPermKey && eff.fields?.[fieldPermKey] === true) ||
+            cloudPermissions[userObj.id]?.sensitive?.[targetFieldKey] === true ||
+            cloudPermissions[userObj.id]?.sensitive?.all === true;
+          if (!hasSensitiveAccess) return false;
+        }
+        return true;
+      })
+    )
+  );
+
+  // Enforce Q2 rule: block sending when zero recipients are notified or assigned
+  if (assignedUserIds.length === 0 && targetNotificationUserIds.length === 0) {
+    throw new Error('يجب تحديد مستخدم واحد على الأقل للإشعار أو تعيين مهمة / At least one recipient must be selected');
   }
 
   const assignedUsersObjects = assignedUserIds.map((uid) => {
@@ -220,6 +353,10 @@ export async function createCommentThread({
     };
   });
 
+  const participantIds = Array.from(
+    new Set([currentUser.id, ...assignedUserIds, ...targetNotificationUserIds])
+  );
+
   const initialMessageId = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   const initialMessage = {
     id: initialMessageId,
@@ -231,6 +368,7 @@ export async function createCommentThread({
     authorNameAr: currentUser.nameAr || null,
     authorRole: currentUser.role || 'user',
     readBy: [currentUser.id],
+    notifyUserIds: targetNotificationUserIds,
     createdAt: nowIso,
     isActionRequired: assignedUserIds.length > 0,
     assignedUserIds,
@@ -255,9 +393,10 @@ export async function createCommentThread({
     targetContextType: targetContextType || 'table_cell',
     isSensitive: Boolean(isSensitive),
     status: 'open',
+    participantIds,
 
     // Task & Action Required
-    isActionRequired: Boolean((isActionRequired || customAudience) && assignedUserIds.length > 0),
+    isActionRequired: Boolean(assignedUserIds.length > 0),
     assignedUserIds,
     assignedUserNames,
     actionQueueIds: [],
@@ -277,7 +416,7 @@ export async function createCommentThread({
     messages: [initialMessage]
   };
 
-  // 1. Task Mentions / Custom Action Takers: Trigger ONLY 'required_action' in user_actions_queue
+  // 1. Task Mentions / Custom Action Takers: Trigger 'comment_task' in user_actions_queue
   if (payload.isActionRequired && assignedUserIds.length > 0) {
     const queueActionId = `comment_task_${threadId}`;
     payload.actionQueueIds = [queueActionId];
@@ -293,9 +432,11 @@ export async function createCommentThread({
       targetTab: targetTab || '',
       targetModule: targetModule || '',
       highlightId: targetDocId,
+      commentThreadId: threadId,
       createdBy: currentUser.id,
       createdByName: currentUser.name || 'User',
       targetUserIds: assignedUserIds,
+      replaceTargetUserIds: true,
       includeGeneralAdmins: false,
       metadata: {
         threadId,
@@ -310,72 +451,22 @@ export async function createCommentThread({
   // Save thread to Firestore
   await setDoc(threadDocRef, payload);
 
-  // 2. Regular Notifications: Sent ONLY to non-assigned permitted users (Excluding author and task assignees)
-  try {
-    let targetNotificationUserIds = [];
-
-    if (customAudience && Array.isArray(customAudience.notifyUserIds)) {
-      targetNotificationUserIds = customAudience.notifyUserIds.filter((uid) => {
-        if (!uid || uid === currentUser.id || assignedUserIds.includes(uid)) return false;
-        const userObj = allUsers.find((usr) => usr.id === uid);
-        if (!userObj || !isUserAuthorizedForTab({ user: userObj, targetModule, targetTab, cloudPermissions, departmentOverrides, departments })) return false;
-        if (isSensitive) {
-          const hasSensitiveAccess =
-            userObj.isGeneralAdmin ||
-            userObj.role === 'general_admin' ||
-            userObj.canViewSensitiveCosts ||
-            cloudPermissions[userObj.id]?.sensitive?.[targetFieldKey] === true ||
-            cloudPermissions[userObj.id]?.sensitive?.all === true ||
-            userObj.permissions?.sensitive?.[targetFieldKey] === true ||
-            userObj.permissions?.sensitive?.all === true;
-          if (!hasSensitiveAccess) return false;
-        }
-        return true;
-      });
-    } else {
-      targetNotificationUserIds = resolveAuthorizedUserIdsForComment({
-        targetModule,
-        targetTab,
-        targetFieldKey,
-        isSensitive,
-        allUsers,
-        cloudPermissions,
-        departmentOverrides,
-        departments,
-        excludeUserId: currentUser.id
-      }).filter((uid) => !assignedUserIds.includes(uid));
-    }
-
-    if (targetNotificationUserIds.length > 0) {
-      await createNotification({
-        type: 'comment_added',
-        notificationType: 'comment_added',
-        docId: threadId,
-        docNumber: targetDocNumber || targetDocId,
-        title: `تعليق جديد: ${targetDocNumber || targetDocId}`,
-        titleEn: `New Comment: ${targetDocNumber || targetDocId}`,
-        message: `${currentUser.name || 'User'}: ${text.trim().slice(0, 120)}`,
-        messageEn: `${currentUser.name || 'User'}: ${text.trim().slice(0, 120)}`,
-        targetTab: targetTab || '',
-        targetModule: targetModule || '',
-        highlightId: targetDocId,
-        commentThreadId: threadId,
-        createdBy: currentUser.id,
-        createdByName: currentUser.name || 'User',
-        targetUserIds: targetNotificationUserIds,
-        includeGeneralAdmins: false,
-        metadata: {
-          threadId,
-          targetDocId,
-          targetTab: targetTab || '',
-          targetModule: targetModule || '',
-          targetFieldKey,
-          targetFieldLabel
-        }
-      });
-    }
-  } catch (notifErr) {
-    console.debug('[CommentEngine] Failed to dispatch notifications:', notifErr);
+  // 2. Non-task recipients receive Push ONLY (no duplicate Notifications Bell document per Q3)
+  if (targetNotificationUserIds.length > 0) {
+    sendFcmPushViaServer({
+      targetUserIds: targetNotificationUserIds,
+      includeGeneralAdmins: false,
+      excludeUserId: currentUser.id,
+      title: `تعليق جديد: ${targetDocNumber || targetDocId}`,
+      body: `${currentUser.name || 'User'}: ${text.trim().slice(0, 120)}`,
+      targetModule: targetModule || '',
+      targetTab: targetTab || '',
+      highlightId: String(targetDocId),
+      commentThreadId: threadId,
+      actionType: 'comment_added',
+      priority: 'normal',
+      tag: threadId,
+    }).catch(() => {});
   }
 
   return threadId;
@@ -412,38 +503,97 @@ export async function addThreadReply({
   const threadData = snap.data();
   const nowIso = new Date().toISOString();
 
-  // Resolve newly assigned permitted users: customAudience takes priority
-  let newlyAssignedIds = [];
+  // Resolve newly assigned permitted users (STRICT: write permission required for tasks)
+  const candidateActionIds =
+    customAudience && Array.isArray(customAudience.actionUserIds)
+      ? customAudience.actionUserIds
+      : (isActionRequired ? (Array.isArray(assignedUsers) ? assignedUsers : []).map((u) => u?.id) : []);
 
-  if (customAudience && Array.isArray(customAudience.actionUserIds)) {
-    newlyAssignedIds = customAudience.actionUserIds.filter((uid) => {
-      if (!uid || uid === currentUser.id) return false;
-      const userObj = allUsers.find((usr) => usr.id === uid);
-      return userObj
-        ? isUserAuthorizedForTab({
-            user: userObj,
-            targetModule: threadData.targetModule,
-            targetTab: threadData.targetTab,
-            cloudPermissions,
-            departmentOverrides,
-            departments
-          })
-        : false;
+  const canAssignCheck = (uid) => {
+    const userObj = allUsers.find((usr) => usr.id === uid) || (Array.isArray(assignedUsers) ? assignedUsers.find((u) => u?.id === uid) : null);
+    if (!userObj) return false;
+    return canUserWriteOnTab({
+      user: userObj,
+      targetModule: threadData.targetModule,
+      targetTab: threadData.targetTab,
+      cloudPermissions,
+      departmentOverrides,
+      departments
     });
+  };
+
+  const newlyAssignedIds = Array.from(new Set(candidateActionIds.filter((uid) => uid && uid !== currentUser.id && canAssignCheck(uid))));
+  const demotedViewOnlyIds = Array.from(
+    new Set(
+      candidateActionIds.filter((uid) => {
+        if (!uid || uid === currentUser.id || newlyAssignedIds.includes(uid)) return false;
+        const userObj = allUsers.find((usr) => usr.id === uid);
+        return userObj
+          ? isUserAuthorizedForTab({
+              user: userObj,
+              targetModule: threadData.targetModule,
+              targetTab: threadData.targetTab,
+              cloudPermissions,
+              departmentOverrides,
+              departments
+            })
+          : false;
+      })
+    )
+  );
+
+  // Resolve notify-only recipients for this reply (strictly explicit / participants, never whole tab)
+  let rawNotifyIds = [];
+  if (customAudience && Array.isArray(customAudience.notifyUserIds)) {
+    rawNotifyIds = [...customAudience.notifyUserIds, ...demotedViewOnlyIds];
   } else {
-    const newlyAssigned = (Array.isArray(assignedUsers) ? assignedUsers : []).filter((u) => {
-      if (!u || !u.id || u.id === currentUser.id) return false;
-      const userObj = allUsers.find((usr) => usr.id === u.id) || u;
-      return isUserAuthorizedForTab({
-        user: userObj,
-        targetModule: threadData.targetModule,
-        targetTab: threadData.targetTab,
-        cloudPermissions,
-        departmentOverrides,
-        departments
-      });
+    const participantSet = new Set();
+    if (threadData.createdBy && threadData.createdBy !== currentUser.id) participantSet.add(threadData.createdBy);
+    (Array.isArray(threadData.participantIds) ? threadData.participantIds : []).forEach((uid) => {
+      if (uid && uid !== currentUser.id) participantSet.add(uid);
     });
-    newlyAssignedIds = newlyAssigned.map((u) => u.id);
+    (mentions || []).forEach((m) => {
+      if (m?.id && m.id !== currentUser.id) participantSet.add(m.id);
+    });
+    demotedViewOnlyIds.forEach((uid) => participantSet.add(uid));
+    rawNotifyIds = Array.from(participantSet);
+  }
+
+  const targetNotificationUserIds = Array.from(
+    new Set(
+      rawNotifyIds.filter((uid) => {
+        if (!uid || uid === currentUser.id || newlyAssignedIds.includes(uid)) return false;
+        const userObj = allUsers.find((usr) => usr.id === uid);
+        if (!userObj || !isUserAuthorizedForTab({ user: userObj, targetModule: threadData.targetModule, targetTab: threadData.targetTab, cloudPermissions, departmentOverrides, departments })) return false;
+        if (threadData.isSensitive) {
+          const userDeptIds = getRecordDepartmentIds(userObj, departments);
+          const eff = resolveEffectivePermissions({
+            user: userObj,
+            departmentIds: userDeptIds,
+            departmentOverrides,
+            userOverrides: cloudPermissions || {},
+            defaultRolePermissions: DEFAULT_ROLE_PERMISSIONS,
+          });
+          const fieldPermKey = threadData.targetFieldKey ? `${TAB_TO_PERMISSION_KEY_MAP[threadData.targetTab] || threadData.targetTab}.${threadData.targetFieldKey}` : '';
+          const hasSensitiveAccess =
+            userObj.isGeneralAdmin ||
+            userObj.role === 'general_admin' ||
+            userObj.canViewSensitiveCosts ||
+            eff.sensitive?.canViewPrices === true ||
+            eff.sensitive?.canViewTotals === true ||
+            (fieldPermKey && eff.fields?.[fieldPermKey] === true) ||
+            cloudPermissions[userObj.id]?.sensitive?.[threadData.targetFieldKey] === true ||
+            cloudPermissions[userObj.id]?.sensitive?.all === true;
+          if (!hasSensitiveAccess) return false;
+        }
+        return true;
+      })
+    )
+  );
+
+  // Enforce Q2 rule: block sending when zero recipients are notified or assigned
+  if (newlyAssignedIds.length === 0 && targetNotificationUserIds.length === 0) {
+    throw new Error('يجب تحديد مستخدم واحد على الأقل للإشعار أو تعيين مهمة / At least one recipient must be selected');
   }
 
   const assignedUsersObjects = newlyAssignedIds.map((uid) => {
@@ -466,6 +616,7 @@ export async function addThreadReply({
     authorNameAr: currentUser.nameAr || null,
     authorRole: currentUser.role || 'user',
     readBy: [currentUser.id],
+    notifyUserIds: targetNotificationUserIds,
     createdAt: nowIso,
     isActionRequired: newlyAssignedIds.length > 0,
     assignedUserIds: newlyAssignedIds,
@@ -479,19 +630,39 @@ export async function addThreadReply({
 
   const updatedMessages = [...(threadData.messages || []), newReply];
 
-  const mergedAssignedUserIds = Array.from(new Set([...(threadData.assignedUserIds || []), ...newlyAssignedIds]));
+  // Recompute unresolved assignees strictly from unresolved action messages (never re-merge completed assignees!)
+  const remainingUnresolvedAssignedIds = Array.from(
+    new Set(
+      updatedMessages
+        .filter((m) => m && m.isActionRequired && !m.isResolved && Array.isArray(m.assignedUserIds))
+        .flatMap((m) => m.assignedUserIds)
+    )
+  );
 
+  const mergedParticipantIds = Array.from(
+    new Set([
+      ...(Array.isArray(threadData.participantIds) ? threadData.participantIds : []),
+      ...(threadData.createdBy ? [threadData.createdBy] : []),
+      currentUser.id,
+      ...newlyAssignedIds,
+      ...targetNotificationUserIds,
+    ])
+  );
+
+  const wasResolved = threadData.status === 'resolved';
   const updatePayload = {
     messages: updatedMessages,
     updatedAt: nowIso,
-    status: 'open' // Any reply re-activates thread conversation
+    participantIds: mergedParticipantIds,
+    isActionRequired: remainingUnresolvedAssignedIds.length > 0,
+    assignedUserIds: remainingUnresolvedAssignedIds,
+    // Q3: replying on a resolved thread automatically reopens it cleanly
+    status: 'open',
+    ...(wasResolved ? { resolvedAt: null, resolvedBy: null, resolvedByName: null, resolutionNote: null } : {}),
   };
 
-  // If new task assigned in reply, trigger action required
-  if ((isActionRequired || (customAudience && newlyAssignedIds.length > 0)) && newlyAssignedIds.length > 0) {
-    updatePayload.isActionRequired = true;
-    updatePayload.assignedUserIds = mergedAssignedUserIds;
-
+  // If new task assigned in reply, trigger/update action required with ONLY unresolved assignees
+  if (newlyAssignedIds.length > 0) {
     const queueActionId = `comment_task_${threadId}`;
     if (!threadData.actionQueueIds?.includes(queueActionId)) {
       updatePayload.actionQueueIds = [...(threadData.actionQueueIds || []), queueActionId];
@@ -508,9 +679,12 @@ export async function addThreadReply({
       targetTab: threadData.targetTab || '',
       targetModule: threadData.targetModule || '',
       highlightId: threadData.targetDocId,
+      commentThreadId: threadId,
       createdBy: currentUser.id,
       createdByName: currentUser.name || 'User',
-      targetUserIds: newlyAssignedIds,
+      targetUserIds: remainingUnresolvedAssignedIds,
+      replaceTargetUserIds: true,
+      reopen: true,
       includeGeneralAdmins: false,
       metadata: {
         threadId,
@@ -523,85 +697,22 @@ export async function addThreadReply({
 
   await updateDoc(threadDocRef, updatePayload);
 
-  // Notify permitted participants (Excluding author and task assignees)
-  try {
-    let targetNotificationUserIds = [];
-
-    if (customAudience && Array.isArray(customAudience.notifyUserIds)) {
-      targetNotificationUserIds = customAudience.notifyUserIds.filter((uid) => {
-        if (!uid || uid === currentUser.id || mergedAssignedUserIds.includes(uid)) return false;
-        const userObj = allUsers.find((usr) => usr.id === uid);
-        if (!userObj || !isUserAuthorizedForTab({ user: userObj, targetModule: threadData.targetModule, targetTab: threadData.targetTab, cloudPermissions, departmentOverrides, departments })) return false;
-        if (threadData.isSensitive) {
-          const hasSensitiveAccess =
-            userObj.isGeneralAdmin ||
-            userObj.role === 'general_admin' ||
-            userObj.canViewSensitiveCosts ||
-            cloudPermissions[userObj.id]?.sensitive?.[threadData.targetFieldKey] === true ||
-            cloudPermissions[userObj.id]?.sensitive?.all === true ||
-            userObj.permissions?.sensitive?.[threadData.targetFieldKey] === true ||
-            userObj.permissions?.sensitive?.all === true;
-          if (!hasSensitiveAccess) return false;
-        }
-        return true;
-      });
-    } else {
-      const participantIds = new Set();
-      if (threadData.createdBy && threadData.createdBy !== currentUser.id) {
-        participantIds.add(threadData.createdBy);
-      }
-      (mentions || []).forEach((m) => {
-        if (m.id && m.id !== currentUser.id) participantIds.add(m.id);
-      });
-
-      // Exclude all assigned task recipients
-      const effectiveAssignees = isActionRequired ? mergedAssignedUserIds : (threadData.assignedUserIds || []);
-      effectiveAssignees.forEach((uid) => participantIds.delete(uid));
-
-      // Exclude users without tab permission
-      targetNotificationUserIds = Array.from(participantIds).filter((uid) => {
-        const userObj = allUsers.find((u) => u.id === uid);
-        return userObj
-          ? isUserAuthorizedForTab({
-              user: userObj,
-              targetModule: threadData.targetModule,
-              targetTab: threadData.targetTab,
-              cloudPermissions,
-              departmentOverrides,
-              departments
-            })
-          : false;
-      });
-    }
-
-    if (targetNotificationUserIds.length > 0) {
-      await createNotification({
-        type: 'comment_reply',
-        notificationType: 'comment_reply',
-        docId: threadId,
-        docNumber: threadData.targetDocNumber || threadData.targetDocId,
-        title: `رد جديد على تعليق: ${threadData.targetDocNumber || threadData.targetDocId}`,
-        titleEn: `New Reply: ${threadData.targetDocNumber || threadData.targetDocId}`,
-        message: `${currentUser.name || 'User'}: ${text.trim().slice(0, 120)}`,
-        messageEn: `${currentUser.name || 'User'}: ${text.trim().slice(0, 120)}`,
-        targetTab: threadData.targetTab || '',
-        targetModule: threadData.targetModule || '',
-        highlightId: threadData.targetDocId,
-        commentThreadId: threadId,
-        createdBy: currentUser.id,
-        createdByName: currentUser.name || 'User',
-        targetUserIds: targetNotificationUserIds,
-        includeGeneralAdmins: false,
-        metadata: {
-          threadId,
-          targetDocId: threadData.targetDocId,
-          targetTab: threadData.targetTab || '',
-          targetModule: threadData.targetModule || ''
-        }
-      });
-    }
-  } catch (err) {
-    console.debug('[CommentEngine] Failed to send reply notification:', err);
+  // Q3: Non-task recipients receive Push ONLY (no duplicate Notifications Bell document)
+  if (targetNotificationUserIds.length > 0) {
+    sendFcmPushViaServer({
+      targetUserIds: targetNotificationUserIds,
+      includeGeneralAdmins: false,
+      excludeUserId: currentUser.id,
+      title: `رد جديد على تعليق: ${threadData.targetDocNumber || threadData.targetDocId}`,
+      body: `${currentUser.name || 'User'}: ${text.trim().slice(0, 120)}`,
+      targetModule: threadData.targetModule || '',
+      targetTab: threadData.targetTab || '',
+      highlightId: String(threadData.targetDocId),
+      commentThreadId: threadId,
+      actionType: 'comment_reply',
+      priority: 'normal',
+      tag: threadId,
+    }).catch(() => {});
   }
 
   return newReply;
@@ -635,31 +746,6 @@ export async function markThreadAsRead({ threadId, userId }) {
     }
   } catch (err) {
     console.debug('[CommentEngine] markThreadAsRead note:', err.message);
-  }
-
-  // Best-effort sync: mark linked unread system_notifications as read for this user
-  try {
-    const [byMetaSnap, byFieldSnap] = await Promise.all([
-      getDocs(query(collection(db, 'system_notifications'), where('metadata.threadId', '==', threadId))),
-      getDocs(query(collection(db, 'system_notifications'), where('commentThreadId', '==', threadId)))
-    ]);
-    const seenNotifIds = new Set();
-    const updates = [];
-    [...byMetaSnap.docs, ...byFieldSnap.docs].forEach((docSnap) => {
-      if (seenNotifIds.has(docSnap.id)) return;
-      seenNotifIds.add(docSnap.id);
-      const readList = Array.isArray(docSnap.data()?.readBy) ? docSnap.data().readBy : [];
-      if (!readList.includes(userId)) {
-        updates.push(
-          updateDoc(docSnap.ref, { readBy: arrayUnion(userId) }).catch(() => {})
-        );
-      }
-    });
-    if (updates.length > 0) {
-      await Promise.all(updates);
-    }
-  } catch (err) {
-    console.debug('[CommentEngine] markThreadAsRead notif sync note:', err.message);
   }
 }
 
