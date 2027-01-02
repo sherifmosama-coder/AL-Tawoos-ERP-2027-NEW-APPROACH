@@ -159,60 +159,6 @@ import CommentContextMenu from './components/comments/CommentContextMenu';
 import CommentThreadPopover from './components/comments/CommentThreadPopover';
 import GlobalCommentsDrawer from './components/comments/GlobalCommentsDrawer';
 
-// Initial Seeds (with Login Email Addresses & 2-Tier Roles)
-const INITIAL_SEED_USERS = [
-  {
-    id: 'USR-001',
-    email: 'admin@altawoos.com',
-    name: 'Sherif (General Admin)',
-    nameAr: 'شريف (المسؤول العام)',
-    role: 'general_admin',
-    department: 'الإدارة العليا',
-    isGeneralAdmin: true,
-    status: 'active',
-  },
-  {
-    id: 'USR-002',
-    email: 'tarek@altawoos.com',
-    name: 'Eng. Tarek (Purchasing Manager)',
-    nameAr: 'م. طارق (مدير المشتريات)',
-    role: 'standard',
-    department: 'المشتريات',
-    isGeneralAdmin: false,
-    status: 'active',
-  },
-  {
-    id: 'USR-003',
-    email: 'mostafa@altawoos.com',
-    name: 'Eng. Mostafa (Production & Materials)',
-    nameAr: 'م. مصطفى (مدير الإنتاج والخامات)',
-    role: 'standard',
-    department: 'الإنتاج والتشغيل',
-    isGeneralAdmin: false,
-    status: 'active',
-  },
-  {
-    id: 'USR-004',
-    email: 'ahmed@altawoos.com',
-    name: 'Ahmed Samir (Procurement Specialist)',
-    nameAr: 'أحمد سمير (أخصائي مشتريات)',
-    role: 'standard',
-    department: 'المشتريات',
-    isGeneralAdmin: false,
-    status: 'active',
-  },
-  {
-    id: 'USR-005',
-    email: 'mahmoud@altawoos.com',
-    name: 'Mahmoud Ali (Storekeeper)',
-    nameAr: 'محمود علي (أمين مخزن)',
-    role: 'standard',
-    department: 'المخازن والتشغيل',
-    isGeneralAdmin: false,
-    status: 'active',
-  },
-];
-
 // Helper to initialize active route synchronously on startup / reload
 const getInitialRoute = () => {
   if (typeof window === 'undefined') return { module: 'landing', tab: 'landing' };
@@ -280,7 +226,8 @@ export default function App() {
   const [quotaError, setQuotaError] = useState('');
   const [showQuotaModal, setShowQuotaModal] = useState(false);
   const [quotaHoverCard, setQuotaHoverCard] = useState(null); // { top, rectLeft, rectRight }
-  const [usersList, setUsersList] = useState(INITIAL_SEED_USERS);
+  const [usersList, setUsersList] = useState([]);
+  const [usersLoaded, setUsersLoaded] = useState(false);
   const collapsedUserMenuRef = useRef(null);
 
   // Close collapsed persona popover on outside click
@@ -299,7 +246,7 @@ export default function App() {
       const saved = localStorage.getItem('tawoos_current_user_id');
       if (saved) return saved;
     }
-    return INITIAL_SEED_USERS[0].id;
+    return '';
   });
 
   const handleSwitchUser = (userId) => {
@@ -785,25 +732,21 @@ export default function App() {
   useEffect(() => {
     if (authState.status !== 'authenticated') {
       clearFirestoreSubscriptionPool();
+      setUsersList([]);
+      setUsersLoaded(false);
       return undefined;
     }
 
     const unsubUsers = onSnapshot(
       collection(db, 'users'),
-      async (snap) => {
-        if (snap.empty) {
-          // Auto-seed initial users into Firestore
-          for (const u of INITIAL_SEED_USERS) {
-            await setDoc(doc(db, 'users', u.id), { ...u, createdAt: serverTimestamp() });
-          }
-        } else {
-          const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
-          setUsersList(list);
-        }
+      (snap) => {
+        const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+        setUsersList(list);
+        setUsersLoaded(true);
       },
       (error) => {
         console.warn('Firestore users snapshot listener failed (check rules):', error.message);
-        setUsersList(INITIAL_SEED_USERS);
+        setUsersLoaded(true);
       }
     );
 
@@ -862,7 +805,7 @@ export default function App() {
 
   // Compute Authenticated Identity + Admin-Only Dev Persona Switcher
   const authenticatedErpUser = useMemo(() => {
-    if (!authState.erpUserId) return INITIAL_SEED_USERS[0];
+    if (!authState.erpUserId) return null;
     return (
       usersList.find((u) => u.id === authState.erpUserId) ||
       authState.fallbackUser || {
@@ -937,6 +880,8 @@ export default function App() {
     isAuthenticated: authState.status === 'authenticated',
     firebaseUser: authState.firebaseUser,
     authenticatedErpUser,
+    usersList,
+    usersLoaded,
     activeTab,
     activeModule,
     isAr: i18n.language === 'ar',
@@ -1009,7 +954,7 @@ export default function App() {
     if (activeTab === 'landing') return;
 
     if (activeTab === 'admin_panel') {
-      if (!currentUser.isGeneralAdmin && currentUser.role !== 'general_admin') {
+      if (!currentUser?.isGeneralAdmin && currentUser?.role !== 'general_admin') {
         handleSelectModule(activeModule === 'landing' ? 'purchases' : activeModule);
       }
       return;
@@ -1042,8 +987,8 @@ export default function App() {
     // Verify if activeTab is in current user's permitted tabs
     const currentModuleNav = MODULE_NAV_DEFINITIONS[activeModule] || MODULE_NAV_DEFINITIONS.purchases;
     const isTabPermitted =
-      currentUser.isGeneralAdmin ||
-      currentUser.role === 'general_admin' ||
+      currentUser?.isGeneralAdmin ||
+      currentUser?.role === 'general_admin' ||
       currentModuleNav.some((item) => item.id === activeTab && effectivePermissions.modules[item.moduleKey] !== false);
 
     if (!isTabPermitted) {
@@ -1165,7 +1110,7 @@ export default function App() {
       if (isOpeningRouteTab(item.id)) {
         return canSeeOpeningBalances && assignedOpeningRouteTabIds.includes(item.id);
       }
-      if (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') return true;
+      if (currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') return true;
       return effectivePermissions.modules[item.moduleKey] !== false;
     })
     .map((item) => ({
@@ -1210,7 +1155,7 @@ export default function App() {
         if (isOpeningRouteTab(item.id)) {
           return canSeeOpeningBalances && assignedOpeningRouteTabIds.includes(item.id);
         }
-        if (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') return true;
+        if (currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') return true;
         return effectivePermissions.modules[item.moduleKey] !== false;
       })
       .sort((a, b) => {
@@ -1237,7 +1182,7 @@ export default function App() {
     const isFallbackPermitted = permittedNav.some((t) => t.id === defaultFallback);
 
     // If the user has zero permitted tabs in this module, redirect cleanly to the landing hub
-    if (permittedNav.length === 0 && !(currentUser.isGeneralAdmin || currentUser.role === 'general_admin')) {
+    if (permittedNav.length === 0 && !(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin')) {
       setActiveModule('landing');
       setActiveTab('landing');
       try {
@@ -1268,8 +1213,9 @@ export default function App() {
 
   // Persist user preferred default tab per module to Firestore
   const handleUpdateUserDefaultTab = async (moduleId, tabId) => {
+    if (!currentUser?.id) return;
     try {
-      const currentDefaults = currentUser.defaultModuleTabs || {};
+      const currentDefaults = currentUser?.defaultModuleTabs || {};
       const updated = { ...currentDefaults, [moduleId]: tabId };
       await setDoc(
         doc(db, 'users', currentUser.id),
@@ -1539,15 +1485,15 @@ export default function App() {
         recentTabs={enrichedRecentTabs}
       />
 
-      {canUsePersonaSwitcher && currentUser.id !== authenticatedErpUser.id && (
+      {canUsePersonaSwitcher && currentUser?.id !== authenticatedErpUser?.id && (
         <div
           dir={isAr ? 'rtl' : 'ltr'}
           className="bg-amber-50 border-b border-amber-200 px-4 py-1.5 text-xs font-bold text-amber-950 flex flex-wrap items-center justify-between gap-2"
         >
           <span>
             {isAr
-              ? `معاينة بصلاحيات: ${currentUser.nameAr || currentUser.name} (${currentUser.role || 'standard'})`
-              : `Developer Persona Preview: ${currentUser.name || currentUser.nameAr} (${currentUser.role || 'standard'})`}
+              ? `معاينة بصلاحيات: ${currentUser?.nameAr || currentUser?.name} (${currentUser?.role || 'standard'})`
+              : `Developer Persona Preview: ${currentUser?.name || currentUser?.nameAr} (${currentUser?.role || 'standard'})`}
           </span>
           <button
             type="button"
@@ -1638,7 +1584,7 @@ export default function App() {
                 const isActive = activeTab === item.id;
                 const tabColor = item.color || '#014EA8';
                 const { r, g, b } = hexToRgb(tabColor);
-                const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
+                const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
                 const isObClosing = item.id === 'ob_balance_sheet';
                 const obDomainId = isOpeningRouteTab(item.id) ? item.id.replace(/^ob_/, '') : '';
                 const isObPosted = Boolean(obDomainId && openingSessionsStatusMap[obDomainId] === 'posted_locked');
@@ -1786,7 +1732,7 @@ export default function App() {
               {/* --- MOBILE DRAWER ADAPTIVE CONTROLS (md:hidden) --- */}
               <div className="md:hidden space-y-2 p-1">
                 {/* 1. Admin Panel Link */}
-                {(currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
+                {(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') && (
                   <>
                     <button
                       type="button"
@@ -1858,7 +1804,7 @@ export default function App() {
                         {isAr ? 'المستخدم النشط (تبديل المطور):' : 'Active Persona (Dev Preview):'}
                       </span>
                       <select
-                        value={currentUser.id}
+                        value={currentUser?.id || ''}
                         onChange={(e) => handleSwitchUser(e.target.value)}
                         className="w-full bg-transparent text-xs text-slate-900 font-extrabold focus:outline-none cursor-pointer truncate"
                         title={isAr ? 'تبديل المستخدم' : 'Switch live user persona'}
@@ -1884,7 +1830,7 @@ export default function App() {
                     <div className="flex items-center gap-2 min-w-0">
                       <ShieldCheck className="h-4 w-4 text-brand-600 shrink-0" />
                       <span className="text-xs font-extrabold text-slate-900 truncate">
-                        {isAr ? (currentUser.nameAr || currentUser.name) : (currentUser.name || currentUser.nameAr)}
+                        {isAr ? (currentUser?.nameAr || currentUser?.name) : (currentUser?.name || currentUser?.nameAr)}
                       </span>
                     </div>
                     <button
@@ -1934,7 +1880,7 @@ export default function App() {
               {/* --- DESKTOP SIDEBAR CONTROLS (hidden on mobile drawer) --- */}
               <div className="hidden md:block space-y-1.5">
                 {/* 1. General Admin Control Panel Button + Firebase Quota Monitor */}
-                {(currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
+                {(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') && (
                   <>
                     <div className="relative group">
                       <button
@@ -2107,7 +2053,7 @@ export default function App() {
                     <div className="flex items-center gap-2 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200">
                       <ShieldCheck className="h-4 w-4 text-brand-600 shrink-0" />
                       <select
-                        value={currentUser.id}
+                        value={currentUser?.id || ''}
                         onChange={(e) => handleSwitchUser(e.target.value)}
                         className="w-full bg-transparent text-xs text-slate-800 font-bold focus:outline-none cursor-pointer truncate"
                         title={isAr ? 'تبديل المستخدم' : 'Switch live user persona'}
@@ -2137,7 +2083,7 @@ export default function App() {
                             ? 'bg-brand-50 text-brand-700 border-brand-300 shadow-xs'
                             : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
                         }`}
-                        title={isAr ? `المستخدم الحالي: ${currentUser.nameAr || currentUser.name}` : `Current User: ${currentUser.name}`}
+                        title={isAr ? `المستخدم الحالي: ${currentUser?.nameAr || currentUser?.name}` : `Current User: ${currentUser?.name}`}
                       >
                         <ShieldCheck className="h-4 w-4 text-brand-600" />
                       </button>
@@ -2151,7 +2097,7 @@ export default function App() {
                           </div>
                           <div className="space-y-0.5 max-h-56 overflow-y-auto">
                             {usersList.map((u) => {
-                              const isSelected = u.id === currentUser.id;
+                              const isSelected = u.id === currentUser?.id;
                               return (
                                 <button
                                   key={u.id}
@@ -2695,7 +2641,7 @@ export default function App() {
             )}
 
             {/* Admin Panel (General Admin Only) */}
-            {activeTab === 'admin_panel' && (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
+            {activeTab === 'admin_panel' && (currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') && (
               <AdminControlPanel 
                 currentUser={currentUser}
                 initialSubTab={adminPanelSubTab || 'users'}
@@ -2744,7 +2690,7 @@ export default function App() {
       />
 
       {/* General Admin Only: Firebase Quota & Consumption Details Modal */}
-      {(currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
+      {(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') && (
         <FirebaseQuotaModal
           isOpen={showQuotaModal}
           onClose={() => setShowQuotaModal(false)}

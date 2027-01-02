@@ -44,12 +44,35 @@ export function useUserPresence({
   isAuthenticated = false,
   firebaseUser = null,
   authenticatedErpUser = null,
+  usersList = [],
+  usersLoaded = false,
   activeTab = '',
   activeModule = '',
   isAr = true,
 }) {
   const uid = isAuthenticated ? String(firebaseUser?.uid || '').trim() : '';
   const erpUserId = String(authenticatedErpUser?.id || '').trim();
+
+  const profileSignature = useMemo(
+    () =>
+      [
+        erpUserId,
+        authenticatedErpUser?.name || '',
+        authenticatedErpUser?.nameAr || '',
+        authenticatedErpUser?.department || '',
+        authenticatedErpUser?.role || '',
+        authenticatedErpUser?.photoURL || authenticatedErpUser?.avatar || '',
+      ].join('|'),
+    [
+      erpUserId,
+      authenticatedErpUser?.name,
+      authenticatedErpUser?.nameAr,
+      authenticatedErpUser?.department,
+      authenticatedErpUser?.role,
+      authenticatedErpUser?.photoURL,
+      authenticatedErpUser?.avatar,
+    ]
+  );
 
   const [presenceDocs, setPresenceDocs] = useState([]);
   const [presenceLoading, setPresenceLoading] = useState(false);
@@ -59,6 +82,7 @@ export function useUserPresence({
   const currentTabRef = useRef(activeTab);
   const currentModuleRef = useRef(activeModule);
   const userMetaRef = useRef({ authenticatedErpUser, firebaseUser, erpUserId });
+  const lastWrittenProfileSigRef = useRef('');
 
   useEffect(() => {
     currentTabRef.current = activeTab;
@@ -140,25 +164,30 @@ export function useUserPresence({
     }
   }, [uid, buildPayload]);
 
-  // Reset cached teammates on sign-out and perform single session check-in on sign-in (0 reads)
+  // Reset cached teammates on sign-out and write/re-sync self presence once live users record is loaded
   useEffect(() => {
     if (!uid) {
       setPresenceDocs([]);
+      lastWrittenProfileSigRef.current = '';
       return;
     }
     sessionStartRef.current = getOrCreateSessionStartedMs(uid);
+    if (!usersLoaded || !erpUserId) return;
+    if (lastWrittenProfileSigRef.current === profileSignature) return;
+    lastWrittenProfileSigRef.current = profileSignature;
     void writePresence('active');
-  }, [uid, writePresence]);
+  }, [uid, usersLoaded, erpUserId, profileSignature, writePresence]);
 
   const onlineTeammates = useMemo(() => {
     if (!uid) return [];
     return buildOnlineTeammatesList(presenceDocs, {
       currentUid: uid,
       currentErpUserId: erpUserId,
+      usersList,
       nowMs: clockNowMs,
       isAr,
     });
-  }, [presenceDocs, uid, erpUserId, clockNowMs, isAr]);
+  }, [presenceDocs, uid, erpUserId, usersList, clockNowMs, isAr]);
 
   return {
     onlineTeammates,

@@ -93,9 +93,15 @@ export function evaluatePresenceRecord(docData, nowMs = Date.now()) {
 
 export function buildOnlineTeammatesList(
   presenceDocs = [],
-  { currentUid = '', currentErpUserId = '', nowMs = Date.now(), isAr = true } = {}
+  { currentUid = '', currentErpUserId = '', usersList = [], nowMs = Date.now(), isAr = true } = {}
 ) {
   const byKey = new Map();
+  const usersById = new Map();
+
+  (Array.isArray(usersList) ? usersList : []).forEach((u) => {
+    const id = String(u?.id || '').trim();
+    if (id) usersById.set(id, u);
+  });
 
   (Array.isArray(presenceDocs) ? presenceDocs : []).forEach((docData) => {
     if (!docData) return;
@@ -109,18 +115,27 @@ export function buildOnlineTeammatesList(
     const effectiveStatus = evaluatePresenceRecord(docData, nowMs);
     if (effectiveStatus === 'offline') return;
 
+    const liveUser = erpUserId ? usersById.get(erpUserId) || null : null;
+    if (liveUser && (liveUser.status === 'inactive' || liveUser.isActive === false)) return;
+
     const dedupeKey = erpUserId || uid;
     const prev = byKey.get(dedupeKey);
     const curLastSeen = Number(docData.lastSeenMs || 0);
     if (prev && Number(prev.lastSeenMs || 0) >= curLastSeen) return;
 
+    const resolvedName = liveUser?.name || docData.name || '';
+    const resolvedNameAr = liveUser?.nameAr || docData.nameAr || '';
+    const resolvedDepartment = liveUser?.department || docData.department || '';
+    const resolvedRole = liveUser?.role || docData.role || '';
+    const resolvedAvatar = liveUser?.photoURL || liveUser?.avatar || docData.photoURL || null;
+
     const displayName = isAr
-      ? docData.nameAr || docData.name || 'مستخدم'
-      : docData.name || docData.nameAr || 'User';
+      ? resolvedNameAr || resolvedName || 'مستخدم'
+      : resolvedName || resolvedNameAr || 'User';
 
     const roleLabel =
-      docData.department ||
-      (docData.role === 'general_admin'
+      resolvedDepartment ||
+      (resolvedRole === 'general_admin'
         ? isAr
           ? 'الإدارة العامة'
           : 'General Admin'
@@ -137,11 +152,11 @@ export function buildOnlineTeammatesList(
       uid,
       erpUserId,
       name: displayName,
-      nameAr: docData.nameAr || displayName,
+      nameAr: resolvedNameAr || displayName,
       role: roleLabel,
-      department: docData.department || '',
-      avatar: docData.photoURL || null,
-      photoURL: docData.photoURL || null,
+      department: resolvedDepartment,
+      avatar: resolvedAvatar,
+      photoURL: resolvedAvatar,
       status: effectiveStatus,
       sessionDuration: formatSessionDuration(docData.sessionStartedMs, nowMs, isAr),
       currentActivity: activityLabel,
