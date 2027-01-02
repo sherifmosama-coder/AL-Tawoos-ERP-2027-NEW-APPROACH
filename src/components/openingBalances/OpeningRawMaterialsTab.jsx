@@ -727,7 +727,7 @@ export default function OpeningRawMaterialsTab({ tab, currentUser, isAr = true, 
         data-comment-module="opening_balances"
         style={{
           borderInlineStartColor: whColor,
-          backgroundColor: highlightedRecordId === r.id ? undefined : missingCost ? undefined : `${whColor}14`,
+          backgroundColor: highlightedRecordId === r.id ? undefined : missingCost ? undefined : `${whColor}0a`,
         }}
         className={`border-s-[6px] scroll-mt-56 transition-colors ${
           highlightedRecordId === r.id
